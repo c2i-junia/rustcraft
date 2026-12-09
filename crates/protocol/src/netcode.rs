@@ -43,7 +43,7 @@ pub fn connect_token(
 ) -> Result<Vec<u8>, String> {
     let token = renetcode::ConnectToken::generate(
         now,
-        crate::PROTOCOL_ID,
+        crate::PROTOCOL_HASH,
         TOKEN_EXPIRE_SECS,
         crate::identity::player_id(account),
         TOKEN_TIMEOUT_SECS,
@@ -73,7 +73,7 @@ mod tests {
         );
         let token = renetcode::ConnectToken::read(&mut &bytes[..]).unwrap();
         assert_eq!(token.client_id, crate::identity::player_id(&account));
-        assert_eq!(token.protocol_id, crate::PROTOCOL_ID);
+        assert_eq!(token.protocol_id, crate::PROTOCOL_HASH);
         assert_eq!(token.expire_timestamp, 1_000_000 + TOKEN_EXPIRE_SECS);
         assert_eq!(token.server_addresses[0], Some(address));
         assert_eq!(token.server_addresses[1], None);

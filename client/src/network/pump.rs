@@ -233,7 +233,7 @@ mod tests {
         ServerConfig, NETCODE_KEY_BYTES,
     };
     use bevy_renet::RenetServer;
-    use shared::{get_shared_renet_config, PROTOCOL_ID};
+    use shared::{get_shared_renet_config, PROTOCOL_HASH};
     use std::net::UdpSocket;
     use std::time::SystemTime;
 
@@ -249,7 +249,7 @@ mod tests {
             current_time: now,
             // the one of each test, and a second one after it
             max_clients: 2,
-            protocol_id: PROTOCOL_ID,
+            protocol_id: PROTOCOL_HASH,
             public_addresses: vec![addr],
             authentication: ServerAuthentication::Unsecure,
         };
@@ -288,7 +288,7 @@ mod tests {
             .unwrap();
         let connect_token = ConnectToken::generate(
             now,
-            PROTOCOL_ID,
+            PROTOCOL_HASH,
             expire_seconds,
             client_id,
             timeout_seconds,

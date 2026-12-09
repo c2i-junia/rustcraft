@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-pub use rustcraft_protocol::{DEFAULT_PORT, PROTOCOL_ID};
+pub use rustcraft_protocol::{DEFAULT_PORT, PROTOCOL_HASH, PROTOCOL_ID, PROTOCOL_VERSION};
 
 /// The real-time rate of a server (`docs/design/netcode-v2.md`, §1): its fixed step runs this
 /// many times a second, and each of them takes one input of each client, moves the players,

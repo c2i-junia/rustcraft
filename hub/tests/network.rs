@@ -1034,7 +1034,7 @@ async fn the_servers_of_the_network_get_a_key_and_their_players_tokens_of_their_
         token.client_id,
         rustcraft_protocol::identity::player_id(&account)
     );
-    assert_eq!(token.protocol_id, rustcraft_protocol::PROTOCOL_ID);
+    assert_eq!(token.protocol_id, rustcraft_protocol::PROTOCOL_HASH);
     assert_eq!(
         token.server_addresses[0],
         Some(format!("127.0.0.1:{BASE_PORT}").parse().unwrap())

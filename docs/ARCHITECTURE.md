@@ -96,7 +96,9 @@ drawn as sent, and the game warns about them. `worldgen_dump` and
 
 The enums that travel in messages are append only: their position is their encoding. Tests
 pin every value (`messages/mod.rs`, and `world/blocks.rs` and `world/items.rs` for
-`BlockDirection`, `BlockData` and `ItemType`), and `PROTOCOL_ID` must be bumped with any change.
+`BlockDirection`, `BlockData` and `ItemType`), and any change adds a file to
+`crates/protocol/changes/`, which the build counts into `PROTOCOL_ID` and hashes into
+`PROTOCOL_HASH`, what two peers compare ([reference/protocol.md](reference/protocol.md)).
 `BlockId` and `ItemId` are not enums but numbers (`u16`) given by name: the blocks and the items
 the engine names first (`BlockId::ENGINE`, `ItemId::ENGINE`, constants spelled as the variants
 they once were), then those only the content files define, in the order of their names; a
@@ -263,14 +265,18 @@ itself and drops whatever is not netcode: a second reader would race it for pack
 
 A request and a reply are both `STATUS_PACKET_LEN` = 32 bytes (`crates/protocol/src/status.rs`,
 re-exported as `shared::status`): the magic `RCST`, `STATUS_FORMAT`, the kind and a nonce, and
-in a reply the server's `PROTOCOL_ID`, its players and its maximum. A reply is never larger than
+in a reply the server's `PROTOCOL_ID`, its players, its maximum and, in the two bytes that were
+padding, the hash of the changes of its protocol folded to a tag
+(`ProtocolVersion::status_tag`; zero from a server older than the tag). A reply is never larger than
 its request, so the port cannot amplify a spoofed request, and the server drops anything but a
 well-formed request of exactly 32 bytes. The client (`client/src/network/status.rs`) asks from a
 connected socket, sends a new nonce every 500 ms, takes only a reply that carries one of them,
 measures the latency from the send of that nonce, and says "Offline" after 2 s, or at once when
 the port is refused. The exchange is versioned by its own `STATUS_FORMAT`, not by `PROTOCOL_ID`,
-which it leaves unchanged: a reply whose protocol differs from the client's makes the server
-"Incompatible", and the client never joins it. Format 1 never changes; a new layout gets a new
+which it leaves unchanged: a reply whose protocol or tag differs from the client's makes the
+server "Incompatible", and the client never joins it. Netcode itself is given `PROTOCOL_HASH`
+as its protocol id, so a client of other changes is refused by the handshake whatever the
+status said. Format 1 never changes; a new layout gets a new
 format, and servers keep answering the older ones.
 
 A session (`client/src/network/session.rs`) goes from the Singleplayer or Multiplayer screen to

@@ -16,7 +16,7 @@ use shared::messages::{
 };
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
-    ChannelResolvableExt, GameFolderPaths, GameServerConfig, ModSource, PROTOCOL_ID,
+    ChannelResolvableExt, GameFolderPaths, GameServerConfig, ModSource, PROTOCOL_HASH,
 };
 
 /// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
@@ -36,7 +36,7 @@ impl TestClient {
             server_addr,
             client_id: 7,
             user_data: None,
-            protocol_id: PROTOCOL_ID,
+            protocol_id: PROTOCOL_HASH,
         };
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let now = SystemTime::now()

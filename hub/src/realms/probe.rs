@@ -114,6 +114,7 @@ mod tests {
                     protocol: 1,
                     players: 9,
                     max_players: 10,
+                    tag: 0,
                 };
                 server.send_to(&stray.encode(), from).await.unwrap();
                 let reply = StatusReply {

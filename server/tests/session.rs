@@ -34,7 +34,8 @@ use shared::world::{
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, GameFolderPaths, GameServerConfig, HubTrust, ModSource, ServerAuth,
-    DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY, PROTOCOL_ID,
+    DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY, PROTOCOL_HASH,
+    PROTOCOL_ID,
 };
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
@@ -310,7 +311,7 @@ impl TestClient {
             server_addr,
             client_id,
             user_data: None,
-            protocol_id: PROTOCOL_ID,
+            protocol_id: PROTOCOL_HASH,
         };
         Self::connect_with(authentication, client_id)
     }
@@ -2531,6 +2532,7 @@ fn the_status_port_counts_the_players_and_ignores_garbage() {
         protocol: PROTOCOL_ID,
         players: 0,
         max_players: 64,
+        tag: shared::PROTOCOL_VERSION.status_tag(),
     }
     .encode();
     let garbage = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2550,6 +2552,7 @@ fn the_status_port_counts_the_players_and_ignores_garbage() {
     let first = wait_for_status(status_addr, 42, "from the started server", |_| true);
     assert_eq!(first.nonce, 42);
     assert_eq!(first.protocol, PROTOCOL_ID);
+    assert_eq!(first.tag, shared::PROTOCOL_VERSION.status_tag());
     assert_eq!(first.players, 0);
     assert_eq!(first.max_players, 64);
     garbage

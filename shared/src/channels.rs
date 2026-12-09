@@ -289,7 +289,7 @@ mod tests {
         let config = ServerConfig {
             current_time: now,
             max_clients: 1,
-            protocol_id: crate::PROTOCOL_ID,
+            protocol_id: crate::PROTOCOL_HASH,
             public_addresses: vec![relay_addr],
             authentication: ServerAuthentication::Unsecure,
         };
@@ -298,7 +298,7 @@ mod tests {
         let client_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let client_addr = client_socket.local_addr().unwrap();
         let authentication = ClientAuthentication::Unsecure {
-            protocol_id: crate::PROTOCOL_ID,
+            protocol_id: crate::PROTOCOL_HASH,
             client_id: 7,
             server_addr: relay_addr,
             user_data: None,
@@ -349,6 +349,82 @@ mod tests {
             "the client never read the challenge (keep-alive lost: {lost_keep_alive}, connected: {})",
             client.is_connected()
         );
+    }
+
+    /// Whether a client built with the changes of the protocol `client_changes` gets connected
+    /// to a server built with `server_changes`, within two seconds of netcode's handshake.
+    fn connects(server_changes: &[&str], client_changes: &[&str]) -> bool {
+        use bevy_renet::netcode::{
+            ClientAuthentication, NetcodeClientTransport, NetcodeServerTransport,
+            ServerAuthentication, ServerConfig,
+        };
+        use bevy_renet::renet::{RenetClient, RenetServer};
+        use rustcraft_protocol::ProtocolVersion;
+        use std::net::UdpSocket;
+        use std::time::SystemTime;
+
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        let server_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let server_addr = server_socket.local_addr().unwrap();
+        let config = ServerConfig {
+            current_time: now,
+            max_clients: 1,
+            protocol_id: ProtocolVersion::of_changes(server_changes).unwrap().hash,
+            public_addresses: vec![server_addr],
+            authentication: ServerAuthentication::Unsecure,
+        };
+        let mut server = RenetServer::new(get_shared_renet_config());
+        let mut server_transport = NetcodeServerTransport::new(config, server_socket).unwrap();
+        let authentication = ClientAuthentication::Unsecure {
+            protocol_id: ProtocolVersion::of_changes(client_changes).unwrap().hash,
+            client_id: 7,
+            server_addr,
+            user_data: None,
+        };
+        let mut client = RenetClient::new(get_shared_renet_config());
+        let client_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut client_transport =
+            NetcodeClientTransport::new(now, authentication, client_socket).unwrap();
+
+        let step = Duration::from_millis(10);
+        for _ in 0..200 {
+            client.update(step);
+            // a refusal is an error of the transport: the client is not connected either way
+            if client_transport.update(step, &mut client).is_err() {
+                return false;
+            }
+            let _ = client_transport.send_packets(&mut client);
+            server.update(step);
+            server_transport.update(step, &mut server).unwrap();
+            server_transport.send_packets(&mut server);
+            if client.is_connected() && !server.clients_id().is_empty() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Two branches that each added one change of the protocol reach the same number: the
+    /// handshake compares the hash of the changes, so each refuses the other instead of
+    /// misreading its messages, as it refuses a build one change behind.
+    #[test]
+    fn a_server_lets_in_only_a_client_built_from_the_same_changes_of_the_protocol() {
+        use rustcraft_protocol::ProtocolVersion;
+
+        let baseline = "0001-baseline-149.md";
+        let ender_chest = [baseline, "ender-chest.md"];
+        let party_key = [baseline, "party-team-key.md"];
+        assert_eq!(
+            ProtocolVersion::of_changes(&ender_chest).unwrap().id,
+            ProtocolVersion::of_changes(&party_key).unwrap().id,
+        );
+
+        assert!(connects(&ender_chest, &ender_chest), "the same build");
+        assert!(!connects(&ender_chest, &party_key), "another branch");
+        assert!(!connects(&ender_chest, &[baseline]), "an older client");
+        assert!(!connects(&[baseline], &ender_chest), "an older server");
     }
 
     #[test]

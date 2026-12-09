@@ -11,7 +11,7 @@ use shared::world::{WorldGenSettings, WorldPreset};
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings,
-    ServerAuth, PROTOCOL_ID,
+    ServerAuth, PROTOCOL_HASH,
 };
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -103,7 +103,7 @@ impl TestClient {
             server_addr,
             client_id,
             user_data: None,
-            protocol_id: PROTOCOL_ID,
+            protocol_id: PROTOCOL_HASH,
         };
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let now = SystemTime::now()

@@ -44,8 +44,9 @@ the mini-games); see [MODS.md](./MODS.md), [MINIGAMES.md](./MINIGAMES.md) and
    `WorldRules` field, a server option or the absence of its pack, never by a code change.
 5. **Data out of the code.** Numbers, recipes, items and blocks of a feature go in its content
    file (`data/content/rustcraft/<feature>.ron`), so tuning it rebuilds nothing.
-6. **Protocol discipline.** A new message bumps `PROTOCOL_ID` (`crates/protocol/src/lib.rs`), and
-   lives in the messages of its feature, not in a generic catch-all.
+6. **Protocol discipline.** A new message adds a file to `crates/protocol/changes/` (the build
+   counts them into `PROTOCOL_ID`; no number is written by hand), and lives in the messages of
+   its feature, not in a generic catch-all.
 
 ## Feature inventory
 

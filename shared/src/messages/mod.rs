@@ -1036,7 +1036,7 @@ mod tests {
 
     const ENCODING_WARNING: &str = "the order of the variants is the wire format: reordering \
         them makes a client and a server misread each other. New variants go at the END of the \
-        enum; then add them to this table and bump PROTOCOL_ID.";
+        enum; then add them to this table and a file to crates/protocol/changes/.";
 
     /// The index a message starts with on the wire.
     fn variant_index<T: Serialize>(value: &T) -> u8 {

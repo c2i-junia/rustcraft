@@ -553,7 +553,7 @@ mod tests {
             bincode::options().serialize(&furnace).unwrap(),
             [1, 6, 1, 7, 3, 0, 1, 9, 1, 10, 1, 5, 7, 9],
             "the fields of Furnace changed: the furnace files of the saved worlds would be \
-            misread; bump PROTOCOL_ID and convert them"
+            misread; add a file to crates/protocol/changes/ and convert them"
         );
     }
 }

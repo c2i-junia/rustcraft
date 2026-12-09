@@ -1306,7 +1306,7 @@ mod tests {
 
     const ENCODING_WARNING: &str = "the encoded value of an existing variant changed: this \
         corrupts the saved worlds and breaks the protocol. New variants go at the END of the \
-        enum; then add them to this table (and bump PROTOCOL_ID).";
+        enum; then add them to this table (and a file to crates/protocol/changes/).";
 
     fn encoded<T: serde::Serialize>(value: &T) -> Vec<u8> {
         use bincode::Options;
@@ -1753,7 +1753,8 @@ mod tests {
         assert_eq!(
             encoded(&block),
             [3, 1, 3, 5],
-            "the fields of BlockData changed: bump PROTOCOL_ID and FORMAT_VERSION, and convert \
+            "the fields of BlockData changed: add a file to crates/protocol/changes/, bump \
+            FORMAT_VERSION, and convert \
             the chunk files of the previous version"
         );
     }

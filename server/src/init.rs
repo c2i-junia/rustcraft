@@ -197,7 +197,7 @@ fn add_netcode_network(
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default(),
         max_clients,
-        protocol_id: shared::PROTOCOL_ID,
+        protocol_id: shared::PROTOCOL_HASH,
         public_addresses,
         authentication,
     };

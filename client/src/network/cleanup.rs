@@ -305,8 +305,8 @@ mod tests {
     use shared::messages::PlayerSpawnEvent;
     use shared::messages::{AuthRegisterRequest, ServerToClientMessage};
     use shared::{
-        get_shared_renet_config, GameFolderPaths, GameServerConfig, PROTOCOL_ID, STC_AUTH_CHANNEL,
-        STC_CHUNK_DATA_CHANNEL,
+        get_shared_renet_config, GameFolderPaths, GameServerConfig, PROTOCOL_HASH,
+        STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL,
     };
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
     use std::path::PathBuf;
@@ -405,7 +405,7 @@ mod tests {
                 server_addr: addr,
                 client_id,
                 user_data: None,
-                protocol_id: PROTOCOL_ID,
+                protocol_id: PROTOCOL_HASH,
             };
             let transport = NetcodeClientTransport::new(
                 now,
@@ -782,7 +782,7 @@ mod tests {
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .unwrap(),
             max_clients: 1,
-            protocol_id: PROTOCOL_ID,
+            protocol_id: PROTOCOL_HASH,
             public_addresses: vec![addr],
             authentication: ServerAuthentication::Unsecure,
         };
@@ -816,7 +816,7 @@ mod tests {
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .unwrap(),
             max_clients: 1,
-            protocol_id: PROTOCOL_ID,
+            protocol_id: PROTOCOL_HASH,
             public_addresses: vec![addr],
             authentication: ServerAuthentication::Unsecure,
         };

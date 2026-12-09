@@ -750,7 +750,7 @@ mod tests {
     use crate::ui::menus::connect_error::back_label;
     use bevy_renet::netcode::{NetcodeServerTransport, ServerAuthentication, ServerConfig};
     use bevy_renet::RenetServer;
-    use shared::PROTOCOL_ID;
+    use shared::PROTOCOL_HASH;
     use std::net::UdpSocket;
     use std::thread::JoinHandle;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -1369,7 +1369,7 @@ mod tests {
         let config = ServerConfig {
             current_time: SystemTime::now().duration_since(UNIX_EPOCH).unwrap(),
             max_clients: 1,
-            protocol_id: PROTOCOL_ID,
+            protocol_id: PROTOCOL_HASH,
             public_addresses: vec![addr],
             authentication: ServerAuthentication::Unsecure,
         };

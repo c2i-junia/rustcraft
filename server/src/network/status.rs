@@ -6,7 +6,7 @@
 use crate::init::ServerLobby;
 use bevy::prelude::*;
 use shared::status::{StatusReply, StatusRequest, STATUS_PACKET_LEN};
-use shared::PROTOCOL_ID;
+use shared::{PROTOCOL_ID, PROTOCOL_VERSION};
 use std::io::ErrorKind;
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -43,6 +43,7 @@ pub(crate) fn answer(
             protocol: PROTOCOL_ID,
             players,
             max_players,
+            tag: PROTOCOL_VERSION.status_tag(),
         }
         .encode(),
     )
@@ -111,6 +112,7 @@ mod tests {
                 protocol: PROTOCOL_ID,
                 players: 2,
                 max_players: 64,
+                tag: PROTOCOL_VERSION.status_tag(),
             })
         );
 

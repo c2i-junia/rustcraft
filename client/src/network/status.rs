@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use shared::status::{status_port, StatusReply, StatusRequest, STATUS_PACKET_LEN};
-use shared::PROTOCOL_ID;
+use shared::PROTOCOL_VERSION;
 
 use super::address::{parse_server_address, resolve};
 
@@ -106,7 +106,7 @@ pub fn query_status_at(status: SocketAddr, timeout: Duration) -> ServerStatus {
                 else {
                     continue;
                 };
-                return if reply.protocol == PROTOCOL_ID {
+                return if PROTOCOL_VERSION.accepts_status(reply.protocol, reply.tag) {
                     ServerStatus::Online {
                         players: reply.players,
                         max_players: reply.max_players,
@@ -186,6 +186,7 @@ impl<T: Send + 'static> InFlight<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::PROTOCOL_ID;
 
     /// A status port on `127.0.0.1` answering each request, given with its index, by `reply`.
     fn fake_server(
@@ -211,12 +212,14 @@ mod tests {
         address
     }
 
+    /// The reply of a server of the protocol `protocol` with the changes of this build.
     fn reply(request: StatusRequest, protocol: u64) -> StatusReply {
         StatusReply {
             nonce: request.nonce,
             protocol,
             players: 3,
             max_players: 20,
+            tag: PROTOCOL_VERSION.status_tag(),
         }
     }
 
@@ -241,6 +244,38 @@ mod tests {
     #[test]
     fn a_server_of_another_protocol_is_incompatible() {
         let server = fake_server(|request, _| Some(reply(request, PROTOCOL_ID + 1)));
+
+        assert_eq!(
+            query_status_at(server, STATUS_TIMEOUT),
+            ServerStatus::Incompatible
+        );
+    }
+
+    #[test]
+    fn a_server_of_the_same_number_built_from_other_changes_is_incompatible() {
+        // two branches that each added one change of the protocol: same number, other hash
+        let server = fake_server(|request, _| {
+            Some(StatusReply {
+                tag: PROTOCOL_VERSION.status_tag().wrapping_add(1).max(1),
+                ..reply(request, PROTOCOL_ID)
+            })
+        });
+
+        assert_eq!(
+            query_status_at(server, STATUS_TIMEOUT),
+            ServerStatus::Incompatible
+        );
+    }
+
+    #[test]
+    fn a_server_older_than_the_hash_is_incompatible_not_unreadable() {
+        // it answers with a lower number and zeros where the tag is
+        let server = fake_server(|request, _| {
+            Some(StatusReply {
+                tag: 0,
+                ..reply(request, PROTOCOL_ID - 1)
+            })
+        });
 
         assert_eq!(
             query_status_at(server, STATUS_TIMEOUT),

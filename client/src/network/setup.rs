@@ -546,7 +546,7 @@ fn authentication(
         server_addr: addr,
         client_id,
         user_data: None,
-        protocol_id: shared::PROTOCOL_ID,
+        protocol_id: shared::PROTOCOL_HASH,
     })
 }
 
@@ -561,7 +561,7 @@ fn authentication(
 ) -> Result<ClientAuthentication, String> {
     let connect_token = ConnectToken::generate(
         current_time,
-        shared::PROTOCOL_ID,
+        shared::PROTOCOL_HASH,
         300,
         client_id,
         120,

@@ -3,9 +3,11 @@
 //! port, and is versioned by its own magic and format instead of `PROTOCOL_ID`.
 //!
 //! A packet is 32 bytes, little-endian, zero padded: magic (4), format (1), kind (1: `0`
-//! request, `1` reply), nonce (8), and for a reply protocol (8), players (4), max players (4).
-//! A request is as large as a reply, so a spoofed request cannot amplify traffic. Format 1
-//! never changes: a new layout gets a new format.
+//! request, `1` reply), nonce (8), and for a reply protocol (8), players (4), max players (4),
+//! tag (2). A request is as large as a reply, so a spoofed request cannot amplify traffic.
+//! Format 1 never changes: a new layout gets a new format. The tag took the two bytes of padding
+//! that closed a reply: a server from before it sends zeros there, and a client from before it
+//! does not read them.
 
 pub const STATUS_MAGIC: [u8; 4] = *b"RCST";
 pub const STATUS_FORMAT: u8 = 1;
@@ -30,6 +32,10 @@ pub struct StatusReply {
     pub protocol: u64,
     pub players: u32,
     pub max_players: u32,
+    /// The changes of the server's protocol, folded to two bytes
+    /// (`ProtocolVersion::status_tag`): what tells apart two builds of the same `protocol`. 0
+    /// from a server older than the tag.
+    pub tag: u16,
 }
 
 impl StatusRequest {
@@ -52,6 +58,7 @@ impl StatusReply {
         packet[14..22].copy_from_slice(&self.protocol.to_le_bytes());
         packet[22..26].copy_from_slice(&self.players.to_le_bytes());
         packet[26..30].copy_from_slice(&self.max_players.to_le_bytes());
+        packet[30..32].copy_from_slice(&self.tag.to_le_bytes());
         packet
     }
 
@@ -63,6 +70,7 @@ impl StatusReply {
             protocol: u64::from_le_bytes(field(packet, 14)),
             players: u32::from_le_bytes(field(packet, 22)),
             max_players: u32::from_le_bytes(field(packet, 26)),
+            tag: u16::from_le_bytes(field(packet, 30)),
         })
     }
 }
@@ -103,6 +111,7 @@ mod tests {
         protocol: 5,
         players: 3,
         max_players: 64,
+        tag: 0xbeef,
     };
 
     #[test]
@@ -145,6 +154,18 @@ mod tests {
         for packet in [&request[..], &reply_format_2] {
             assert_eq!(StatusReply::decode(packet), None, "{packet:?}");
         }
+    }
+
+    #[test]
+    fn a_reply_of_a_server_older_than_the_tag_reads_with_a_tag_of_zero() {
+        // such a server leaves the two bytes after the maximum at zero
+        let mut old = REPLY.encode();
+        old[30..32].fill(0);
+
+        assert_eq!(
+            StatusReply::decode(&old),
+            Some(StatusReply { tag: 0, ..REPLY })
+        );
     }
 
     #[test]
