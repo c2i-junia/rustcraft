@@ -6497,6 +6497,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustcraft-android"
+version = "0.26.0"
+dependencies = [
+ "bevy",
+ "client",
+ "server",
+]
+
+[[package]]
 name = "rustcraft-game"
 version = "0.26.0"
 dependencies = [

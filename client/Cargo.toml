@@ -9,7 +9,7 @@ license.workspace = true
 # their own
 # `trace`: the spans around each system, which the performance report times
 # (`crates/rc_perf/src/systems.rs`)
-bevy = { workspace = true, default-features = true, features = ["serialize", "system_clipboard", "trace"] }
+bevy = { workspace = true, default-features = true, features = ["serialize", "trace"] }
 # debug: the components keep their names, by which `world/rendering/shaders.rs` finds one that
 # Bevy keeps private (`forget_the_sky_tables_while_off`); bevy_egui happens to turn it on too
 bevy_utils = { workspace = true, features = ["debug"] }
@@ -143,6 +143,14 @@ renetcode.workspace = true
 # ureq's TLS compiles for the browser (its calls fail there: a page has no TCP socket)
 ring = { workspace = true, features = ["wasm32_unknown_unknown_js"] }
 rustls-pki-types = { workspace = true, features = ["web"] }
+
+# Android (study/android probe): the activity winit runs in. NativeActivity needs no Java code.
+# The clipboard of the system: arboard has no Android backend (Android counts as `unix`)
+[target.'cfg(not(target_os = "android"))'.dependencies]
+bevy = { workspace = true, default-features = true, features = ["system_clipboard"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { workspace = true, default-features = true, features = ["android-native-activity"] }
 
 [lints]
 workspace = true

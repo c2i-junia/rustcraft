@@ -1,0 +1,21 @@
+[package]
+name = "rustcraft-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The game as the shared library an Android activity loads (study/android probe): the same
+# client and embedded server as `crates/game`, behind `android_main` instead of `main`.
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+client = { path = "../../client", default-features = false }
+server = { path = "../../server", default-features = false }
+bevy = { workspace = true, features = ["android-native-activity"] }
+
+[lints]
+workspace = true

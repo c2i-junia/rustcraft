@@ -138,7 +138,15 @@ pub fn run() {
     // a page has no command line: its arguments come after the `#` of its address
     #[cfg(target_arch = "wasm32")]
     let args = Args::parse_from(web::args());
-    #[cfg(not(target_arch = "wasm32"))]
+    // (study/android probe) An app has no command line: its arguments come from `args.txt`
+    #[cfg(target_os = "android")]
+    let args = {
+        let line = std::env::var_os("HOME")
+            .and_then(|home| std::fs::read_to_string(Path::new(&home).join("args.txt")).ok())
+            .unwrap_or_default();
+        Args::parse_from(std::iter::once("rustcraft").chain(line.split_whitespace()))
+    };
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     let args = Args::parse();
     let texture_path = if args.use_custom_textures {
         TEXTURE_PATH_CUSTOM
@@ -196,6 +204,17 @@ pub fn run() {
         // before the `AssetPlugin`
         web::register_pack_source(&mut app);
     }
+    // Android (study/android probe): the assets come from the data folder, as on the desktop,
+    // not from the APK's assets, which Bevy reads there by default
+    #[cfg(target_os = "android")]
+    app.register_asset_source(
+        bevy::asset::io::AssetSourceId::Default,
+        bevy::asset::io::AssetSourceBuilder::new(|| {
+            Box::new(bevy::asset::io::file::FileAssetReader::new(data_folder(
+                &shader_assets::asset_base_path(),
+            )))
+        }),
+    );
     app.add_plugins(plugins);
     set_mesh_slabs(&mut app);
     app.add_plugins(window_icon::plugin);
@@ -323,7 +342,13 @@ fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
             render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
                 // Drawing wireframes, for the block debug mode. Native only: it does not
                 // exist in WebGL or WebGPU.
-                features: WgpuFeatures::POLYGON_MODE_LINE,
+                // (study/android probe) Many phone GPUs lack it: asked for, the game
+                // would not start there
+                features: if cfg!(target_os = "android") {
+                    WgpuFeatures::empty()
+                } else {
+                    WgpuFeatures::POLYGON_MODE_LINE
+                },
                 ..default()
             })),
             ..default()

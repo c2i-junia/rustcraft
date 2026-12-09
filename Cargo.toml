@@ -13,6 +13,7 @@ members = [
     "crates/rc_modhost",
     "crates/rc_perf",
     "crates/web",
+    "crates/android",
     "tools/xtask",
 ]
 
