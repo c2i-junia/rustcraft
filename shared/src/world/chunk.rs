@@ -360,6 +360,66 @@ impl PartialEq for Chunk {
 
 impl Eq for Chunk {}
 
+/// The cells of a chunk as it holds them, borrowed: what a codec writes as they are, without
+/// looking at the cells one by one (`codec::wire_chunks`).
+pub enum HeldCells<'a> {
+    /// Every position holds this cell.
+    Uniform(Option<BlockData>),
+    /// The kinds of cells (at most 256, a kind no position holds any more among them), and the
+    /// index among them of the kind of each position, indexed by `Chunk::index`.
+    Paletted {
+        palette: &'a [Option<BlockData>],
+        indices: &'a [u8],
+    },
+    /// The cell of each position, indexed by `Chunk::index`.
+    Cells(&'a [Option<BlockData>]),
+}
+
+impl Chunk {
+    /// The cells as the chunk holds them.
+    pub fn held_cells(&self) -> HeldCells<'_> {
+        match &self.cells {
+            Cells::Uniform(cell) => HeldCells::Uniform(*cell),
+            Cells::Paletted(paletted) => HeldCells::Paletted {
+                palette: &paletted.palette,
+                indices: &paletted.indices,
+            },
+            Cells::Varied(cells) => HeldCells::Cells(cells),
+        }
+    }
+
+    /// A chunk made of `cell` only, air for `None`.
+    pub fn uniform_of(cell: Option<BlockData>) -> Self {
+        Self::of(Cells::Uniform(cell))
+    }
+
+    /// The chunk of the kinds of cells `palette` and of the index among them of the kind of each
+    /// position, `indices`, indexed by `Chunk::index`, as `held_cells` gives them: held as one
+    /// cell when every position is of the same kind, else as this palette, rebuilding nothing.
+    /// `None` if there is not one index per position, if the palette holds no kind or more than
+    /// 256, or if an index is past its end.
+    pub fn from_palette(palette: Vec<Option<BlockData>>, indices: &[u8]) -> Option<Self> {
+        if indices.len() != CHUNK_VOLUME || palette.is_empty() || palette.len() > PALETTE_SIZE {
+            return None;
+        }
+        let first = indices[0];
+        // Both loops over the bytes are vectorized: a few hundred nanoseconds
+        if usize::from(*indices.iter().max()?) >= palette.len() {
+            return None;
+        }
+        if indices.iter().all(|&kind| kind == first) {
+            return Some(Self::of(Cells::Uniform(palette[usize::from(first)])));
+        }
+        let mut kinds = [0; CHUNK_VOLUME];
+        kinds.copy_from_slice(indices);
+        Some(Self::of(Cells::Paletted(Arc::new(Paletted {
+            palette,
+            indices: kinds,
+            last: 0,
+        }))))
+    }
+}
+
 impl Default for Chunk {
     fn default() -> Self {
         Self::new()

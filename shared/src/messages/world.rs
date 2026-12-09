@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 pub struct WorldUpdate {
     pub tick: u64,
     pub time: u64,
+    /// Written as each chunk holds its cells (`codec::wire_chunks`).
+    #[serde(with = "crate::codec::wire_chunks")]
     pub new_map: HashMap<IVec3, Chunk>,
     pub mobs: HashMap<MobId, ServerMob>,
     /// The generation of these copies of their chunks (`BlockUpdate::generation`): the

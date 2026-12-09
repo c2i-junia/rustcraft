@@ -155,7 +155,9 @@ pub mod telemetry;
 /// (`ClientToServerMessage::Feature`, `ServerToClientMessage::Feature`, `FeatureMessage`): new
 /// features send their messages in it, and the core message enums stop growing for them.
 /// 148: the rule `keep_inventory` (`WorldRules::keep_inventory`), in the answer to a join.
-pub const PROTOCOL_ID: u64 = 148;
+/// 149: the chunks of a `WorldUpdate` written as they hold their cells, a palette and a byte per
+/// position (`codec::wire_chunks`), rather than as runs.
+pub const PROTOCOL_ID: u64 = 149;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

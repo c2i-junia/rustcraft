@@ -383,14 +383,47 @@ pub fn broadcast_world_state(
 /// chunks may outlive (its drop does not use them), and a few a tick, not worth a faster hash.
 type NewChunks<'a> = std::collections::HashMap<IVec3, &'a Chunk>;
 
-/// The most chunks in one `WorldUpdate`: the new chunks of a tick are split into messages of
-/// this many, encoded in parallel, which the client decodes in parallel too.
+/// The most chunks of varied cells in one `WorldUpdate`: the new chunks of a tick are split
+/// into messages of this many, encoded in parallel, which the client decodes in parallel too.
 const CHUNKS_PER_MESSAGE: usize = 32;
+/// How many chunks of one kind of cell weigh as much in a message as one of varied cells: a
+/// few bytes each against some 4 KiB before lz4 (`codec::wire_chunks`). Up to 256 of them make
+/// one message, rather than the 16 messages of 32, each a task to encode and one to decode,
+/// that the 512 of a broadcast took (`MAX_UNIFORM_CHUNKS_PER_BROADCAST`).
+const UNIFORM_PER_VARIED: usize = MAX_UNIFORM_CHUNKS_PER_BROADCAST / MAX_CHUNKS_PER_BROADCAST;
+
+/// What `chunk` weighs in a message, `CHUNKS_PER_MESSAGE * UNIFORM_PER_VARIED` at most.
+fn message_weight(chunk: &Chunk) -> usize {
+    if chunk.uniform().is_some() {
+        1
+    } else {
+        UNIFORM_PER_VARIED
+    }
+}
+
+/// `chunks` split, in order, into the parts that make one message each.
+fn message_parts<'c, 'a>(chunks: &'c [(IVec3, &'a Chunk)]) -> Vec<&'c [(IVec3, &'a Chunk)]> {
+    const MOST: usize = CHUNKS_PER_MESSAGE * UNIFORM_PER_VARIED;
+    let mut parts = Vec::new();
+    let (mut start, mut weight) = (0, 0);
+    for (index, (_, chunk)) in chunks.iter().enumerate() {
+        let chunk_weight = message_weight(chunk);
+        if weight + chunk_weight > MOST {
+            parts.push(&chunks[start..index]);
+            (start, weight) = (index, 0);
+        }
+        weight += chunk_weight;
+    }
+    if start < chunks.len() {
+        parts.push(&chunks[start..]);
+    }
+    parts
+}
 
 /// The messages that carry `new_map` to a client whose player is in `player_chunk`, encoded,
-/// nearest chunks first, at the server's `tick`, as copies of `generation`. Each message copies
-/// its chunks and is encoded on its own task. They carry no mobs: those are sent on their own
-/// (`mob_messages`).
+/// nearest chunks first, at the server's `tick`, as copies of `generation`, as many chunks in
+/// each as `message_parts` puts. Each message copies its chunks and is encoded on its own task.
+/// They carry no mobs: those are sent on their own (`mob_messages`).
 fn encode_world_updates(
     new_map: NewChunks<'_>,
     reach: &ChunkReach,
@@ -410,7 +443,7 @@ fn encode_world_updates(
             (true, to_twin.unwrap_or_else(|| distance(reach.center)))
         }
     });
-    let encode = |_: usize, chunks: &[(IVec3, &Chunk)]| {
+    let encode = |chunks: &[(IVec3, &Chunk)]| {
         game_message_to_payload(ServerToClientMessage::WorldUpdate(WorldUpdate {
             tick,
             generation,
@@ -422,12 +455,12 @@ fn encode_world_updates(
             mobs: Default::default(),
         }))
     };
-    match chunks.len() {
-        0 => Vec::new(),
-        1..=CHUNKS_PER_MESSAGE => vec![encode(0, &chunks)],
-        _ => server_pool().scope(|scope| {
-            for (index, part) in chunks.chunks(CHUNKS_PER_MESSAGE).enumerate() {
-                scope.spawn(async move { encode(index, part) });
+    match message_parts(&chunks).as_slice() {
+        [] => Vec::new(),
+        [part] => vec![encode(part)],
+        parts => server_pool().scope(|scope| {
+            for &part in parts {
+                scope.spawn(async move { encode(part) });
             }
         }),
     }
@@ -1725,16 +1758,9 @@ mod tests {
         )
     }
 
-    /// The x of each chunk, sorted.
-    #[test]
-    fn new_chunks_are_split_into_messages_nearest_first() {
-        let air = Chunk::new();
-        let new_map: NewChunks<'_> = (0..70).map(|x| (IVec3::new(x, 0, 0), &air)).collect();
-
-        let reach = ChunkReach::new(IVec3::ZERO, 70, &Default::default());
-        let payloads = encode_world_updates(new_map, &reach, (3, 1), 4);
-
-        let updates: Vec<WorldUpdate> = payloads
+    /// The chunks of each message of `payloads`.
+    fn decoded_updates(payloads: &[Vec<u8>]) -> Vec<WorldUpdate> {
+        payloads
             .iter()
             .map(
                 |payload| match shared::payload_to_game_message(payload).unwrap() {
@@ -1742,7 +1768,17 @@ mod tests {
                     other => panic!("not a world update: {other:?}"),
                 },
             )
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn new_chunks_are_split_into_messages_nearest_first() {
+        let mut varied = Chunk::new();
+        varied.set(IVec3::ONE, stone());
+        let new_map: NewChunks<'_> = (0..70).map(|x| (IVec3::new(x, 0, 0), &varied)).collect();
+
+        let reach = ChunkReach::new(IVec3::ZERO, 70, &Default::default());
+        let updates = decoded_updates(&encode_world_updates(new_map, &reach, (3, 1), 4));
         let sizes: Vec<usize> = updates.iter().map(|u| u.new_map.len()).collect();
         assert_eq!(
             sizes,
@@ -1754,6 +1790,48 @@ mod tests {
         );
         assert_eq!(xs(updates[0].new_map.keys()), (0..32).collect::<Vec<_>>());
         assert!(updates.iter().all(|u| u.mobs.is_empty()));
+        assert!(updates.iter().all(|u| (u.tick, u.time) == (3, 4)));
+        assert!(updates
+            .iter()
+            .flat_map(|u| u.new_map.values())
+            .all(|chunk| *chunk == varied));
+    }
+
+    #[test]
+    fn chunks_of_one_kind_of_cell_weigh_an_eighth_of_a_message_slot() {
+        let air = Chunk::new();
+        let mut varied = Chunk::new();
+        varied.set(IVec3::ONE, stone());
+        // Those beyond its render distance come after, nearest first too
+        let reach = ChunkReach::new(IVec3::ZERO, 70, &Default::default());
+
+        // A whole broadcast of them in two messages
+        let new_map: NewChunks<'_> = (0..MAX_UNIFORM_CHUNKS_PER_BROADCAST as i32)
+            .map(|x| (IVec3::new(x, 0, 0), &air))
+            .collect();
+        let updates = decoded_updates(&encode_world_updates(new_map, &reach, (0, 0), 0));
+        let sizes: Vec<usize> = updates.iter().map(|u| u.new_map.len()).collect();
+        assert_eq!(sizes, [256, 256]);
+        assert_eq!(xs(updates[0].new_map.keys()), (0..256).collect::<Vec<_>>());
+
+        // In order, mixed: 16 of varied cells and 128 of air fill one
+        let new_map: NewChunks<'_> = (0..300)
+            .map(|x| (IVec3::new(x, 0, 0), if x % 9 == 0 { &varied } else { &air }))
+            .collect();
+        let updates = decoded_updates(&encode_world_updates(new_map, &reach, (0, 0), 0));
+        let weights: Vec<usize> = updates
+            .iter()
+            .map(|u| u.new_map.values().map(message_weight).sum())
+            .collect();
+        assert!(weights.iter().all(|&w| w <= 256), "{weights:?}");
+        assert!(weights[..weights.len() - 1].iter().all(|&w| w > 256 - 8));
+        let order: Vec<i32> = updates.iter().flat_map(|u| xs(u.new_map.keys())).collect();
+        assert_eq!(order, (0..300).collect::<Vec<_>>());
+        for update in &updates {
+            for (pos, chunk) in &update.new_map {
+                assert_eq!(chunk.uniform().is_none(), pos.x % 9 == 0, "{pos}");
+            }
+        }
     }
 
     /// The ids of the mobs `news` tells of (whole or their motion), of those it takes out of
