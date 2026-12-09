@@ -1924,7 +1924,7 @@ mod tests {
         .unwrap();
         assert_eq!(names(&mods), ["lobby", "rustcraft"]);
         let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
-        assert_eq!(told, ["Mod lobby is not built: run just build-mods"]);
+        assert_eq!(told, ["Mod lobby is not built: run just build-mods lobby"]);
         assert_eq!(mods.enabled_packs(), Some(&[][..]));
 
         let mods = Mods::start_selected_on_network(
