@@ -8,7 +8,10 @@
 use bevy::math::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::world::{ItemId, ToolKind};
+use crate::{
+    players::game_mode::GameMode,
+    world::{ItemId, ToolKind},
+};
 
 /// What a weapon is, for its rhythm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,11 +105,14 @@ impl WeaponClass {
         self == Self::Axe
     }
 
-    /// Whether a left click with the weapon breaks the blocks it aims at: a sword, a spear, a mace
-    /// and a dagger only strike, and break nothing but the beds (`blocks::aims_at_breakable`);
-    /// an axe chops wood, and the rest break as a hand does.
-    pub fn breaks_blocks(self) -> bool {
-        !matches!(self, Self::Sword | Self::Spear | Self::Mace | Self::Dagger)
+    /// Whether a left click with the weapon, by a player in `mode`, breaks the blocks it aims at
+    /// (`blocks::aims_at_breakable`). In creative a sword, a spear, a mace and a dagger only
+    /// strike, and break nothing but the beds, as in Minecraft; elsewhere (survival, the
+    /// minigames) they break as their tool does, or as a hand. An axe chops wood, and the rest
+    /// break as a hand does, in every mode.
+    pub fn breaks_blocks(self, mode: GameMode) -> bool {
+        !mode.is_creative()
+            || !matches!(self, Self::Sword | Self::Spear | Self::Mace | Self::Dagger)
     }
 
     /// Whether the weapon fights at close quarters, under crossing blades (`fencing`): the slide

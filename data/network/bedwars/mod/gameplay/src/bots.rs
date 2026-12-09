@@ -45,7 +45,7 @@ const LEASH: f32 = 2.0;
 /// The slots of the sword and of the wool (the wool bought is gathered there).
 const SWORD_SLOT: u8 = 0;
 const WOOL_SLOT: u8 = 8;
-/// An empty slot: the bare hand, which breaks wool (a sword does not).
+/// An empty slot: the bare hand, which breaks the wool and the bed without wearing the sword.
 const HAND_SLOT: u8 = 7;
 /// The wool a bot sets out to bridge with: about the two bridges of a way; a rusher's less.
 const BRIDGE_WOOL: u32 = 24;
@@ -285,7 +285,7 @@ impl BedWars {
         }
         if self.sides[target].bed {
             ctx.set_mind(bot, mind);
-            // a sword breaks a bed but not the wool over it: the bare hand does both
+            // the bare hand breaks the wool over the bed and the bed, and wears no sword
             ctx.host.select_slot(bot, HAND_SLOT);
             // before its foot, the bed broken through the wool over it
             let foot = self.base(target).bed()[0];

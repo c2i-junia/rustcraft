@@ -121,7 +121,8 @@ Reworked after lot 7, from a first build of 170 + 350 ms and a lunge dashing 3 b
   `LUNGE_SPEED` 18 b/s, about 1.5 blocks, which stops where it ends: no air dash, and no Dash
   Bracer dash starts during it. It has no streak nor whoosh of the bracer; the swing of its blow
   is heard as it strikes.
-- Mining: a sword, a spear, a mace and a dagger break no block but a bed
+- Mining: in creative, a sword, a spear, a mace and a dagger break no block but a bed; in
+  survival and in the minigames they break blocks as their tool does, or as a hand
   (`WeaponClass::breaks_blocks`). While the button breaks the block aimed at
   (`blocks::aims_at_breakable`), nothing charges: an axe held on a tree fells it, and charges
   its chop on air or where it may not build.
