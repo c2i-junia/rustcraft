@@ -172,6 +172,7 @@ pub fn run() {
         });
     }
     app.add_plugins(plugins);
+    set_mesh_slabs(&mut app);
     app.add_plugins(window_icon::plugin);
 
     // Logging is set up by the engine plugins above, so these lines come after them
@@ -317,6 +318,33 @@ fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
             close_when_requested: false,
             ..default()
         })
+}
+
+/// How large the GPU buffers Bevy packs the meshes into (its slabs) are: 32 MiB each, from the
+/// start and for good. Bevy's slabs start at 1 MiB and grow by half each time they are full,
+/// up to 512 MiB, and each growth copies the whole slab into a new buffer: in a flight at a
+/// large render distance, the frames that grew the slab of the chunks' vertices took up to
+/// 41 ms. A full slab of 32 MiB is left as it is and another is made beside it. A group's mesh
+/// is far smaller (tens of KiB), and a mesh as large as a slab gets one of its own.
+const MESH_SLAB_SIZE: u64 = 32 << 20;
+
+/// Sets the size of the slabs of the meshes (`MESH_SLAB_SIZE`), once the render plugins are
+/// added, before the allocator is made from it (`MeshAllocatorPlugin::finish`).
+fn set_mesh_slabs(app: &mut App) {
+    use bevy::render::{
+        mesh::allocator::MeshAllocatorSettings, slab_allocator::SlabAllocatorSettings, RenderApp,
+    };
+    let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+        return;
+    };
+    render_app.insert_resource(MeshAllocatorSettings {
+        slab_allocator_settings: SlabAllocatorSettings {
+            min_slab_size: MESH_SLAB_SIZE,
+            max_slab_size: MESH_SLAB_SIZE,
+            ..default()
+        },
+        ..default()
+    });
 }
 
 /// The egui window listing the entities and the resources of the app. It follows the debug

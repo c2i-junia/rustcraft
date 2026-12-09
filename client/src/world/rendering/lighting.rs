@@ -153,12 +153,28 @@ pub(crate) struct LightVolume {
     /// The cell at the lowest corner of the box.
     min: IVec3,
     size: IVec3,
-    /// By cell, `(x * size.z + z) * size.y + y` from `min`: the cells of a column follow one
-    /// another, from the bottom up.
-    opacity: Vec<u8>,
-    sky: Vec<u8>,
-    block: Vec<u8>,
+    /// The box and a border one cell wide around it, by cell `(x * (size.z + 2) + z) * (size.y
+    /// + 2) + y` from `min - 1`: the cells of a column follow one another, from the bottom up.
+    /// No light goes through the border (`BORDER`): the cells next to a cell of the box are a
+    /// stride away along each axis (`neighbours`), with no edge to look for.
+    cells: Vec<Cell>,
 }
+
+/// A cell of a `LightVolume`: how much light it stops, and its light of the sky and of the
+/// blocks, side by side, as the light spreads reading them together.
+#[derive(Clone, Copy, Default)]
+struct Cell {
+    opacity: u8,
+    sky: u8,
+    block: u8,
+}
+
+/// A cell of the border around a `LightVolume`: no light goes through it.
+const BORDER: Cell = Cell {
+    opacity: OPAQUE,
+    sky: 0,
+    block: 0,
+};
 
 /// The light of a cell, as `LightVolume::light` gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -242,14 +258,7 @@ impl LightVolume {
         let (lowest, highest) = (lowest.with_y(bottom), highest.with_y(top.max(bottom)));
         let min = lowest * CHUNK_SIZE;
         let size = (highest - lowest + IVec3::ONE) * CHUNK_SIZE;
-        let cells = (size.x * size.y * size.z) as usize;
-        let mut volume = Self {
-            min,
-            size,
-            opacity: vec![0; cells],
-            sky: vec![0; cells],
-            block: vec![0; cells],
-        };
+        let mut volume = Self::dark(min, size);
         let emitters = volume.fill(blocks, prior, (lowest, highest));
         volume.light_sky(blocks, prior, highest.y + 1);
         volume.light_blocks(emitters);
@@ -261,10 +270,31 @@ impl LightVolume {
         Self {
             min: IVec3::ZERO,
             size: IVec3::ZERO,
-            opacity: Vec::new(),
-            sky: Vec::new(),
-            block: Vec::new(),
+            cells: Vec::new(),
         }
+    }
+
+    /// A box of `size` cells from `min`, dark and letting light through, in its border.
+    fn dark(min: IVec3, size: IVec3) -> Self {
+        let padded = (size + IVec3::splat(2)).as_uvec3();
+        let (width, depth, height) = (padded.x as usize, padded.z as usize, padded.y as usize);
+        let mut cells = vec![Cell::default(); width * depth * height];
+        for (at, column) in cells.chunks_exact_mut(height).enumerate() {
+            let (x, z) = (at / depth, at % depth);
+            if x == 0 || z == 0 || x + 1 == width || z + 1 == depth {
+                column.fill(BORDER);
+            } else {
+                column[0] = BORDER;
+                column[height - 1] = BORDER;
+            }
+        }
+        Self { min, size, cells }
+    }
+
+    /// The steps from a cell to the next one along z and along x; along y, 1.
+    fn strides(&self) -> (usize, usize) {
+        let height = self.size.y as usize + 2;
+        (height, height * (self.size.z as usize + 2))
     }
 
     /// The light of the coarse cells of the box from `min`, `size` wide, a cell `k` blocks wide
@@ -276,21 +306,14 @@ impl LightVolume {
         k: i32,
         block: impl Fn(IVec3) -> Option<BlockData>,
     ) -> Self {
-        let cells = (size.x * size.y * size.z) as usize;
-        let mut volume = Self {
-            min,
-            size,
-            opacity: vec![0; cells],
-            sky: vec![0; cells],
-            block: vec![0; cells],
-        };
+        let mut volume = Self::dark(min, size);
         for x in 0..size.x {
             for z in 0..size.z {
                 for y in 0..size.y {
                     let local = IVec3::new(x, y, z);
                     let index = volume.index(local);
                     let cell = min + local;
-                    volume.opacity[index] = opacity(block(cell).as_ref());
+                    let cell_opacity = opacity(block(cell).as_ref());
                     let (mut sky, mut lit) = (0, 0);
                     for dx in 0..k {
                         for dy in 0..k {
@@ -303,16 +326,21 @@ impl LightVolume {
                             }
                         }
                     }
-                    volume.sky[index] = sky;
-                    volume.block[index] = lit;
+                    volume.cells[index] = Cell {
+                        opacity: cell_opacity,
+                        sky,
+                        block: lit,
+                    };
                 }
             }
         }
         volume
     }
 
+    /// The index of the cell at `local` from `min`, in the box or in its border.
     fn index(&self, local: IVec3) -> usize {
-        ((local.x * self.size.z + local.z) * self.size.y + local.y) as usize
+        let padded = local + IVec3::ONE;
+        ((padded.x * (self.size.z + 2) + padded.z) * (self.size.y + 2) + padded.y) as usize
     }
 
     /// The index of the cell at `pos`, in the world, `None` outside the box.
@@ -326,8 +354,8 @@ impl LightVolume {
     pub fn light(&self, pos: IVec3) -> Light {
         match self.index_of(pos) {
             Some(index) => Light {
-                sky: self.sky[index],
-                block: self.block[index],
+                sky: self.cells[index].sky,
+                block: self.cells[index].block,
             },
             None if self.size.y > 0 && pos.y < self.min.y => Light { sky: 0, block: 0 },
             None => Light {
@@ -341,13 +369,16 @@ impl LightVolume {
     /// `is_opaque` says: both read at once.
     pub fn cell(&self, pos: IVec3) -> (Light, bool) {
         match self.index_of(pos) {
-            Some(index) => (
-                Light {
-                    sky: self.sky[index],
-                    block: self.block[index],
-                },
-                self.opacity[index] == OPAQUE,
-            ),
+            Some(index) => {
+                let cell = self.cells[index];
+                (
+                    Light {
+                        sky: cell.sky,
+                        block: cell.block,
+                    },
+                    cell.opacity == OPAQUE,
+                )
+            }
             None => (self.light(pos), false),
         }
     }
@@ -355,7 +386,7 @@ impl LightVolume {
     /// Whether no light goes through the cell at `pos`, in the world: none outside the box.
     pub fn is_opaque(&self, pos: IVec3) -> bool {
         self.index_of(pos)
-            .is_some_and(|index| self.opacity[index] == OPAQUE)
+            .is_some_and(|index| self.cells[index].opacity == OPAQUE)
     }
 
     /// Writes the opacity of each cell of the chunks from `lowest` to `highest`, from their
@@ -383,18 +414,25 @@ impl LightVolume {
                                 let column = first.xz() + IVec2::new(x, z);
                                 let ground = prior.ground_cells(column, first.y, CHUNK_SIZE);
                                 let start = self.index(corner + IVec3::new(x, 0, z));
-                                self.opacity[start..start + ground].fill(OPAQUE);
+                                for cell in &mut self.cells[start..start + ground] {
+                                    cell.opacity = OPAQUE;
+                                }
                             }
                         }
                         continue;
                     };
                     if let Some(cell) = chunk.uniform() {
-                        if opacity(cell) != 0 || emission(cell) != 0 {
-                            for local in chunk_cells() {
-                                let index = self.index(corner + local);
-                                self.opacity[index] = opacity(cell);
-                                if emission(cell) > 0 {
-                                    emitters.push((index, emission(cell)));
+                        let (cell_opacity, level) = (opacity(cell), emission(cell));
+                        if cell_opacity != 0 || level != 0 {
+                            for x in 0..CHUNK_SIZE {
+                                for z in 0..CHUNK_SIZE {
+                                    let start = self.index(corner + IVec3::new(x, 0, z));
+                                    for cell in &mut self.cells[start..start + side] {
+                                        cell.opacity = cell_opacity;
+                                    }
+                                    if level > 0 {
+                                        emitters.extend((start..start + side).map(|i| (i, level)));
+                                    }
                                 }
                             }
                         }
@@ -411,7 +449,7 @@ impl LightVolume {
                             let start = self.index(corner + local);
                             for y in 0..side {
                                 let at = (x * side + y) * side + z;
-                                self.opacity[start + y] = opacities[at];
+                                self.cells[start + y].opacity = opacities[at];
                                 if let Some(level) = emissions.as_ref().map(|e| e[at]) {
                                     if level > 0 {
                                         emitters.push((start + y, level));
@@ -444,15 +482,16 @@ impl LightVolume {
                         chunk_z * CHUNK_SIZE + at as i32 % CHUNK_SIZE,
                     );
                     let column = (local.x * columns.y + local.y) as usize;
-                    let start = column * height;
+                    let start = self.index(IVec3::new(local.x, 0, local.y));
                     let mut level = level;
                     let mut full = level == MAX_LIGHT;
                     for y in (0..height).rev() {
-                        level = match self.opacity[start + y] {
+                        let cell = &mut self.cells[start + y];
+                        level = match cell.opacity {
                             OPAQUE => 0,
                             cell_opacity => level.saturating_sub(cell_opacity),
                         };
-                        self.sky[start + y] = level;
+                        cell.sky = level;
                         full &= level == MAX_LIGHT;
                         if full {
                             full_from[column] = y;
@@ -465,6 +504,7 @@ impl LightVolume {
         // A cell spreads light if a cell next to it would take more: the cells of a column
         // above the fully lit ones of its own and of its neighbours have nothing to give
         let mut buckets = vec![Vec::new(); MAX_LIGHT as usize + 1];
+        let strides = self.strides();
         for x in 0..columns.x {
             for z in 0..columns.y {
                 let column = |x: i32, z: i32| full_from[(x * columns.y + z) as usize];
@@ -474,22 +514,20 @@ impl LightVolume {
                         highest = highest.max(column(nx, nz));
                     }
                 }
-                for y in 0..=highest.min(height - 1) {
-                    let index = self.index(IVec3::new(x, y as i32, z));
-                    let level = self.sky[index];
+                let start = self.index(IVec3::new(x, 0, z));
+                for index in start..=start + highest.min(height - 1) {
+                    let level = self.cells[index].sky;
                     if level > 1
-                        && self
-                            .neighbours(index)
-                            .any(|next| self.takes_more(&self.sky, next, level))
+                        && neighbours(index, strides)
+                            .iter()
+                            .any(|&next| takes_more::<true>(&self.cells[next], level))
                     {
                         buckets[level as usize].push(index as u32);
                     }
                 }
             }
         }
-        let mut sky = std::mem::take(&mut self.sky);
-        self.spread(&mut sky, buckets);
-        self.sky = sky;
+        spread::<true>(&mut self.cells, strides, buckets);
     }
 
     /// Lights the cells from the blocks that give light, `emitters`.
@@ -498,71 +536,83 @@ impl LightVolume {
             return;
         }
         let mut buckets = vec![Vec::new(); MAX_LIGHT as usize + 1];
-        let mut block = std::mem::take(&mut self.block);
         for (index, level) in emitters {
-            if level > block[index] {
-                block[index] = level;
+            let cell = &mut self.cells[index];
+            if level > cell.block {
+                cell.block = level;
                 buckets[level as usize].push(index as u32);
             }
         }
-        self.spread(&mut block, buckets);
-        self.block = block;
+        let strides = self.strides();
+        spread::<false>(&mut self.cells, strides, buckets);
     }
+}
 
-    /// Whether the cell `next` would take more light in `light` from a cell next to it at
-    /// `level`.
-    fn takes_more(&self, light: &[u8], next: usize, level: u8) -> bool {
-        let next_opacity = self.opacity[next];
-        next_opacity != OPAQUE && level.saturating_sub(next_opacity.max(1)) > light[next]
+/// The light of `cell` that spreads: of the sky, or of the blocks.
+#[inline]
+fn level_of<const SKY: bool>(cell: &Cell) -> u8 {
+    if SKY {
+        cell.sky
+    } else {
+        cell.block
     }
+}
 
-    /// Spreads the light of `light` from the cells of `buckets`, each in the bucket of its
-    /// level: the brightest first, so that each cell is lit once.
-    fn spread(&self, light: &mut [u8], mut buckets: Vec<Vec<u32>>) {
-        for level in (2..=MAX_LIGHT).rev() {
-            while let Some(index) = buckets[level as usize].pop() {
-                let index = index as usize;
-                // Lit brighter since it was put in
-                if light[index] != level {
-                    continue;
-                }
-                for next in self.neighbours(index) {
-                    if self.takes_more(light, next, level) {
-                        let next_level = level - self.opacity[next].max(1);
-                        light[next] = next_level;
-                        buckets[next_level as usize].push(next as u32);
-                    }
+#[inline]
+fn level_mut<const SKY: bool>(cell: &mut Cell) -> &mut u8 {
+    if SKY {
+        &mut cell.sky
+    } else {
+        &mut cell.block
+    }
+}
+
+/// Whether the cell `next` would take more light (`level_of`) from a cell next to it at
+/// `level`: never one of the border.
+#[inline]
+fn takes_more<const SKY: bool>(next: &Cell, level: u8) -> bool {
+    next.opacity != OPAQUE && level.saturating_sub(next.opacity.max(1)) > level_of::<SKY>(next)
+}
+
+/// Spreads the light (`level_of`) of `cells` from the cells of `buckets`, each in the bucket of
+/// its level: the brightest first, so that each cell is lit once. `strides` are those of the
+/// box (`LightVolume::strides`).
+fn spread<const SKY: bool>(
+    cells: &mut [Cell],
+    strides: (usize, usize),
+    mut buckets: Vec<Vec<u32>>,
+) {
+    for level in (2..=MAX_LIGHT).rev() {
+        while let Some(index) = buckets[level as usize].pop() {
+            let index = index as usize;
+            // Lit brighter since it was put in
+            if level_of::<SKY>(&cells[index]) != level {
+                continue;
+            }
+            for next in neighbours(index, strides) {
+                let cell = &mut cells[next];
+                if takes_more::<SKY>(cell, level) {
+                    let next_level = level - cell.opacity.max(1);
+                    *level_mut::<SKY>(cell) = next_level;
+                    buckets[next_level as usize].push(next as u32);
                 }
             }
         }
     }
-
-    /// The indices of the cells next to the cell at `index`, in the box.
-    fn neighbours(&self, index: usize) -> impl Iterator<Item = usize> {
-        let height = self.size.y as usize;
-        let depth = self.size.z as usize;
-        let y = index % height;
-        let z = index / height % depth;
-        let x = index / (height * depth);
-        let (width, column) = (self.size.x as usize, height * depth);
-        [
-            (y > 0).then(|| index - 1),
-            (y + 1 < height).then(|| index + 1),
-            (z > 0).then(|| index - height),
-            (z + 1 < depth).then(|| index + height),
-            (x > 0).then(|| index - column),
-            (x + 1 < width).then(|| index + column),
-        ]
-        .into_iter()
-        .flatten()
-    }
 }
 
-/// The local positions of a chunk.
-fn chunk_cells() -> impl Iterator<Item = IVec3> {
-    (0..CHUNK_SIZE).flat_map(|x| {
-        (0..CHUNK_SIZE).flat_map(move |y| (0..CHUNK_SIZE).map(move |z| IVec3::new(x, y, z)))
-    })
+/// The indices of the cells next to the cell of the box at `index`, below and above it, then
+/// along z and along x, by the `strides` of the box: in the box or in its border.
+#[inline]
+fn neighbours(index: usize, (along_z, along_x): (usize, usize)) -> [usize; 6] {
+    [
+        index - 1,
+        index + 1,
+        index - along_z,
+        index + along_z,
+        index - along_x,
+        index + along_x,
+    ]
 }
 
 /// The light of the sky that comes down into the chunk below `(column.x, above, column.y)`,
@@ -573,25 +623,23 @@ fn sky_from_above(
     prior: &mut TerrainPrior,
     column: IVec2,
     above: i32,
-) -> Vec<u8> {
+) -> [u8; (CHUNK_SIZE * CHUNK_SIZE) as usize] {
     let chunk_at = |y: i32| blocks.chunk(IVec3::new(column.x, y, column.y));
     let loaded: Vec<_> = (above..).map_while(chunk_at).collect();
     let top = (above + loaded.len() as i32) * CHUNK_SIZE;
     let side = CHUNK_SIZE as usize;
-    let mut levels: Vec<u8> = (0..side * side)
-        .map(|at| {
-            let cell = IVec3::new(
-                column.x * CHUNK_SIZE + (at / side) as i32,
-                top,
-                column.y * CHUNK_SIZE + (at % side) as i32,
-            );
-            if prior.is_ground(cell) {
-                0
-            } else {
-                MAX_LIGHT
-            }
-        })
-        .collect();
+    let mut levels: [u8; (CHUNK_SIZE * CHUNK_SIZE) as usize] = std::array::from_fn(|at| {
+        let cell = IVec3::new(
+            column.x * CHUNK_SIZE + (at / side) as i32,
+            top,
+            column.y * CHUNK_SIZE + (at % side) as i32,
+        );
+        if prior.is_ground(cell) {
+            0
+        } else {
+            MAX_LIGHT
+        }
+    });
     for chunk in loaded.iter().rev() {
         if levels.iter().all(|level| *level == 0) {
             break;
@@ -873,7 +921,12 @@ mod tests {
         world.set_block(high * CHUNK_SIZE, block(BlockId::Stone));
         let lit = |world: &ChunkMap| {
             let mut prior = TerrainPrior::new(Some(surfaces.clone()));
-            LightVolume::of_chunks(world, &[high], &mut prior).sky
+            let volume = LightVolume::of_chunks(world, &[high], &mut prior);
+            volume
+                .cells
+                .iter()
+                .map(|cell| cell.sky)
+                .collect::<Vec<u8>>()
         };
         let without = lit(&world);
         // The layer over the box comes, all air

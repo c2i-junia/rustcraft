@@ -402,6 +402,28 @@ fn declutter<'a>(marks: impl IntoIterator<Item = &'a mut Shown>) {
     }
 }
 
+/// The transform that puts a mark of look `look` with its top-left corner at `corner` on the
+/// map: the node of a mark stays at the top-left corner of the map, and only its transform
+/// moves, which lays nothing out again (`place_minimap_dots`). Hostile marks are turned into
+/// diamonds.
+fn mark_transform(look: MarkLook, corner: Vec2) -> UiTransform {
+    UiTransform {
+        translation: Val2::px(corner.x, corner.y),
+        rotation: if look == MarkLook::Hostile {
+            Rot2::degrees(45.0)
+        } else {
+            Rot2::IDENTITY
+        },
+        ..UiTransform::IDENTITY
+    }
+}
+
+/// `corner` on the grid of the physical pixels, `pixel` logical px wide: where the layout would
+/// have put a node placed there (it rounds every position to the physical pixels), and the mark
+/// is written again only once it moves by a pixel.
+fn snapped(corner: Vec2, pixel: f32) -> Vec2 {
+    (corner / pixel).round() * pixel
+}
 /// Spawns the mark of `target` as `shown` says, in `view`.
 fn spawn_mark(
     commands: &mut Commands,
@@ -416,8 +438,8 @@ fn spawn_mark(
         position_type: PositionType::Absolute,
         width: px(size),
         height: px(size),
-        left: px(shown.corner.x),
-        top: px(shown.corner.y),
+        left: px(0),
+        top: px(0),
         ..default()
     };
     let mark = commands
@@ -438,10 +460,7 @@ fn spawn_mark(
                     node.border_radius = BorderRadius::MAX;
                     theme::text()
                 }
-                MarkLook::Hostile => {
-                    mark.insert(UiTransform::from_rotation(Rot2::degrees(45.0)));
-                    theme::danger()
-                }
+                MarkLook::Hostile => theme::danger(),
                 _ => theme::experience(),
             };
             mark.insert((BackgroundColor(color), BorderColor::all(theme::bevel_lo())));
@@ -459,7 +478,7 @@ fn spawn_mark(
             ));
         }
     }
-    mark.insert(node);
+    mark.insert((node, mark_transform(shown.look, shown.corner)));
     if matches!(shown.look, MarkLook::Player | MarkLook::Held) {
         let mut label = label_node(shown.look, shown.corner);
         if shown.label.is_empty() {
@@ -483,7 +502,8 @@ fn spawn_mark(
 
 /// Puts a mark on the map for every other player, held at its edge, and for every mob within it,
 /// and takes away the marks of those gone or beyond the map. Only what the map shows has a node,
-/// and none while the minimap is off.
+/// and none while the minimap is off. A mark moves by its `UiTransform`, not by its `Node`: a
+/// node written lays the whole interface out again, in every frame of a walk among mobs.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn place_minimap_dots(
     mut commands: Commands,
@@ -491,19 +511,22 @@ pub fn place_minimap_dots(
     image: Option<Res<MinimapImage>>,
     marks: Option<Res<MarkImages>>,
     assets: Option<Res<AssetServer>>,
-    view: Query<Entity, With<MinimapView>>,
+    view: Query<(Entity, Option<&ComputedNode>), With<MinimapView>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     others: Query<(Entity, &GlobalTransform, &Player), Without<CurrentPlayerMarker>>,
     mobs: Query<(Entity, &GlobalTransform, Option<&Mob>), With<MobRoot>>,
-    mut dots: Query<(Entity, &MinimapDot, &mut Node, Option<&Children>)>,
-    mut chevrons: Query<&mut UiTransform, With<MinimapChevron>>,
+    mut dots: Query<(Entity, &MinimapDot, &mut UiTransform, Option<&Children>)>,
+    mut chevrons: Query<&mut UiTransform, (With<MinimapChevron>, Without<MinimapDot>)>,
     mut labels: Query<(&mut Text, &mut Node), (With<MinimapDotLabel>, Without<MinimapDot>)>,
     mut shown: Local<EntityHashMap<Shown>>,
 ) {
     shared::perf_scope!("client.minimap.dots");
-    let (Some(image), Ok(view), Ok(player)) = (image, view.single(), player.single()) else {
+    let (Some(image), Ok((view, view_node)), Ok(player)) = (image, view.single(), player.single())
+    else {
         return;
     };
+    // a logical px, in the tests where nothing was laid out
+    let pixel = view_node.map_or(1.0, |node| node.inverse_scale_factor());
     if settings.minimap == MinimapChoice::Off {
         for (dot, ..) in &dots {
             commands.entity(dot).despawn();
@@ -559,7 +582,7 @@ pub fn place_minimap_dots(
         }
     }
 
-    for (dot, mark, mut node, children) in &mut dots {
+    for (dot, mark, mut transform, children) in &mut dots {
         // taken out, so that what is left has no mark yet; a mark that changes its look goes,
         // and comes again
         let Some(here) = shown.remove(&mark.target) else {
@@ -571,10 +594,10 @@ pub fn place_minimap_dots(
             shown.insert(mark.target, here);
             continue;
         }
-        // A write marks the node changed, which lays the UI out again: only on a move
-        if node.left != px(here.corner.x) || node.top != px(here.corner.y) {
-            node.left = px(here.corner.x);
-            node.top = px(here.corner.y);
+        // Written only on a move of a pixel
+        let wanted = mark_transform(here.look, snapped(here.corner, pixel));
+        if *transform != wanted {
+            *transform = wanted;
         }
         for child in children.into_iter().flatten() {
             if let Ok(mut chevron) = chevrons.get_mut(*child) {
@@ -613,7 +636,8 @@ pub fn place_minimap_dots(
         .map(|(entity, ..)| entity)
         .chain(others.iter().map(|(entity, ..)| entity));
     for target in targets {
-        if let Some(here) = shown.remove(&target) {
+        if let Some(mut here) = shown.remove(&target) {
+            here.corner = snapped(here.corner, pixel);
             spawn_mark(&mut commands, target, &here, view, &font, chevron);
         }
     }
@@ -761,7 +785,7 @@ mod tests {
         place(&mut world);
         assert_eq!(dotted(&mut world), on_the_map);
         let changed = world
-            .query_filtered::<(), (With<MinimapDot>, Changed<Node>)>()
+            .query_filtered::<(), (With<MinimapDot>, Or<(Changed<Node>, Changed<UiTransform>)>)>()
             .iter(&world)
             .count();
         assert_eq!(changed, 0);
@@ -789,8 +813,8 @@ mod tests {
             .insert(GlobalTransform::from_xyz(30.0, 64.0, -30.0));
         place(&mut world);
         assert_eq!(dotted(&mut world), vec![mobs[2]]);
-        let node = world
-            .query::<(&MinimapDot, &Node)>()
+        let transform = *world
+            .query::<(&MinimapDot, &UiTransform)>()
             .single(&world)
             .unwrap()
             .1;
@@ -800,7 +824,11 @@ mod tests {
             false,
         )
         .unwrap();
-        assert_eq!((node.left, node.top), (px(corner.x), px(corner.y)));
+        // on the grid of the pixels, by its transform
+        assert_eq!(
+            transform.translation,
+            Val2::px(corner.x.round(), corner.y.round())
+        );
     }
 
     #[test]

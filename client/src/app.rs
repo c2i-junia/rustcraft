@@ -21,19 +21,45 @@ use crate::ui::widgets::widgets_plugin;
 use crate::world::load_video_settings;
 use crate::world::ClientWorldMap;
 
+/// How much the threads of the async compute pool give way to the others (their nice value on
+/// Linux): the meshing of a flight keeps them all busy, and the main thread and the render
+/// thread, which make each frame, are to run first when they are ready.
+#[cfg(target_os = "linux")]
+const ASYNC_COMPUTE_NICE: i32 = 4;
+
 /// The threads of the task pools. The chunks are meshed on the async compute pool, which
 /// also compiles the pipelines in the background: Bevy gives it at most 4 threads, where
-/// meshing the chunks of a world that opens keeps many more busy.
+/// meshing the chunks of a world that opens keeps many more busy. Its threads give way to the
+/// frame's (`ASYNC_COMPUTE_NICE`).
 pub fn task_pool_plugin() -> TaskPoolPlugin {
     let mut options = TaskPoolOptions::default();
     options.async_compute = TaskPoolThreadAssignmentPolicy {
         max_threads: 8,
         percent: 0.25,
+        on_thread_spawn: lower_priority(),
         ..options.async_compute
     };
     TaskPoolPlugin {
         task_pool_options: options,
     }
+}
+
+/// What each thread of the async compute pool runs as it starts: on Linux, it lowers its own
+/// priority to `ASYNC_COMPUTE_NICE`. Not in the tests, which wait for the meshes and have no
+/// frame to give way to.
+fn lower_priority() -> Option<std::sync::Arc<dyn Fn() + Send + Sync + 'static>> {
+    #[cfg(target_os = "linux")]
+    if !cfg!(test) {
+        return Some(std::sync::Arc::new(|| {
+            // this thread only: on Linux, a thread is a process of its own to setpriority
+            let thread = rustix::thread::gettid();
+            if let Err(err) = rustix::process::setpriority_process(Some(thread), ASYNC_COMPUTE_NICE)
+            {
+                debug!("Could not lower the priority of a meshing thread: {err}");
+            }
+        }));
+    }
+    None
 }
 
 /// What distinguishes one run of the client from another.

@@ -57,6 +57,11 @@ pub fn shade(color: [u8; 3], water: [u8; 3], surface: Surface, north: Option<Sur
 
 /// Writes into `pixels`, RGBA rows from the north, the map centred on the column `center`
 /// (x, z), each pixel showing a column every `zoom` blocks.
+///
+/// Row by row, each row tile by tile: the tiles of a pixel and of its northern neighbour are
+/// looked up once for the pixels of a row that fall in the same column of chunks, and a pixel
+/// shaded as the one before it (`Shading`) takes its colour, rather than three lookups in hash
+/// maps a pixel, 50 000 for a drawing, and the shading of each.
 pub fn compose(
     surface: &MinimapSurface,
     colors: &MinimapColors,
@@ -66,22 +71,78 @@ pub fn compose(
 ) {
     let half = MAP_SIZE as i32 / 2;
     let water = colors.get(BlockId::Water);
-    for (index, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let column = IVec2::new(
-            index as i32 % MAP_SIZE as i32 - half,
-            index as i32 / MAP_SIZE as i32 - half,
+    let mut last: Option<(Shading, [u8; 3])> = None;
+    let (rows, _) = pixels
+        .as_chunks_mut::<4>()
+        .0
+        .as_chunks_mut::<{ MAP_SIZE as usize }>();
+    for (y, row) in rows.iter_mut().enumerate() {
+        let z = center.y + (y as i32 - half) * zoom;
+        let (tile_z, cell_z) = (z.div_euclid(CHUNK_SIZE), z.rem_euclid(CHUNK_SIZE));
+        let north_z = z - zoom;
+        let (north_tile_z, north_cell_z) = (
+            north_z.div_euclid(CHUNK_SIZE),
+            north_z.rem_euclid(CHUNK_SIZE),
         );
-        let at = center + column * zoom;
-        let color = match surface.get(at.x, at.y) {
-            Some(here) => shade(
-                colors.get(here.block),
-                water,
-                here,
-                surface.get(at.x, at.y - zoom),
-            ),
-            None => unloaded(index as u32 % MAP_SIZE, index as u32 / MAP_SIZE),
+        let mut tiles = None;
+        for (x, pixel) in row.iter_mut().enumerate() {
+            let at = center.x + (x as i32 - half) * zoom;
+            let tile_x = at.div_euclid(CHUNK_SIZE);
+            let (here_tile, north_tile) = match tiles {
+                Some((tx, here, north)) if tx == tile_x => (here, north),
+                _ => {
+                    let here = surface.tile(IVec2::new(tile_x, tile_z));
+                    let north = if north_tile_z == tile_z {
+                        here
+                    } else {
+                        surface.tile(IVec2::new(tile_x, north_tile_z))
+                    };
+                    tiles = Some((tile_x, here, north));
+                    (here, north)
+                }
+            };
+            let column = at.rem_euclid(CHUNK_SIZE) * CHUNK_SIZE;
+            let here = here_tile.and_then(|tile| tile[(column + cell_z) as usize]);
+            let color = match here {
+                Some(here) => {
+                    let north = north_tile.and_then(|tile| tile[(column + north_cell_z) as usize]);
+                    let shading = Shading::of(here, north);
+                    match last {
+                        Some((last, color)) if last == shading => color,
+                        _ => {
+                            let color = shade(colors.get(here.block), water, here, north);
+                            last = Some((shading, color));
+                            color
+                        }
+                    }
+                }
+                None => unloaded(x as u32, y as u32),
+            };
+            *pixel = [color[0], color[1], color[2], 255];
+        }
+    }
+}
+
+/// What the colour `shade` gives a surface depends on: its block, the depth of its water, and
+/// out of the water, whether it is higher or lower than its northern neighbour.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Shading {
+    block: BlockId,
+    water_depth: u8,
+    slope: std::cmp::Ordering,
+}
+
+impl Shading {
+    fn of(surface: Surface, north: Option<Surface>) -> Self {
+        let slope = match north {
+            Some(north) if surface.water_depth == 0 => surface.y.cmp(&north.y),
+            _ => std::cmp::Ordering::Equal,
         };
-        *pixel = [color[0], color[1], color[2], 255];
+        Self {
+            block: surface.block,
+            water_depth: surface.water_depth,
+            slope,
+        }
     }
 }
 
@@ -186,6 +247,84 @@ mod tests {
         compose(&surface, &colors, IVec2::new(4, 2), 2, &mut pixels);
         assert_eq!(pixel(&pixels, 0, 0), [1, 2, 3, 255]);
         assert_eq!(pixel(&pixels, 1, -1)[..3], unloaded(65, 63));
+    }
+
+    /// `compose` as it was, a pixel at a time, each looked up in the surface.
+    fn compose_pixel_by_pixel(
+        surface: &MinimapSurface,
+        colors: &MinimapColors,
+        center: IVec2,
+        zoom: i32,
+        pixels: &mut [u8],
+    ) {
+        let half = MAP_SIZE as i32 / 2;
+        let water = colors.get(BlockId::Water);
+        for (index, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let column = IVec2::new(
+                index as i32 % MAP_SIZE as i32 - half,
+                index as i32 / MAP_SIZE as i32 - half,
+            );
+            let at = center + column * zoom;
+            let color = match surface.get(at.x, at.y) {
+                Some(here) => shade(
+                    colors.get(here.block),
+                    water,
+                    here,
+                    surface.get(at.x, at.y - zoom),
+                ),
+                None => unloaded(index as u32 % MAP_SIZE, index as u32 / MAP_SIZE),
+            };
+            *pixel = [color[0], color[1], color[2], 255];
+        }
+    }
+
+    #[test]
+    fn the_map_is_drawn_tile_by_tile_as_it_was_pixel_by_pixel() {
+        let mut map = ChunkMap::default();
+        let block = |id| BlockData::new(id, BlockDirection::Front);
+        // Hills of stone, grass and sand in some chunks around the origin, water in the
+        // hollows, holes where no chunk is
+        for cx in -5..5_i32 {
+            for cz in -5..5_i32 {
+                if (cx * 7 + cz * 3).rem_euclid(5) == 0 {
+                    continue;
+                }
+                map.insert_chunk(IVec3::new(cx, 0, cz), Chunk::new());
+                for x in cx * 16..cx * 16 + 16 {
+                    for z in cz * 16..cz * 16 + 16 {
+                        let height = (x * 3 + z * 5).rem_euclid(11) + (x * z).rem_euclid(3);
+                        let id = [BlockId::Stone, BlockId::Grass, BlockId::Sand]
+                            [(x + z).rem_euclid(3) as usize];
+                        map.set_block(IVec3::new(x, height, z), block(id));
+                        for y in height + 1..8 {
+                            map.set_block(IVec3::new(x, y, z), block(BlockId::Water));
+                        }
+                    }
+                }
+            }
+        }
+        let mut surface = MinimapSurface::of(&map);
+        surface.scan_dirty(&map, IVec2::ZERO, i32::MAX, usize::MAX);
+        let colors = MinimapColors::of([
+            (BlockId::Stone, [100, 100, 100]),
+            (BlockId::Grass, [40, 160, 30]),
+            (BlockId::Sand, [220, 200, 120]),
+            (BlockId::Water, [20, 40, 200]),
+        ]);
+        let size = (MAP_SIZE * MAP_SIZE * 4) as usize;
+        let (mut tiled, mut by_pixel) = (vec![0; size], vec![0; size]);
+        for zoom in super::super::ZOOMS {
+            for center in [
+                IVec2::ZERO,
+                IVec2::new(-17, 33),
+                IVec2::new(5, -61),
+                IVec2::new(-80, -3),
+            ] {
+                compose(&surface, &colors, center, zoom, &mut tiled);
+                compose_pixel_by_pixel(&surface, &colors, center, zoom, &mut by_pixel);
+                assert!(tiled == by_pixel, "zoom {zoom}, centre {center}");
+            }
+        }
     }
 
     #[test]

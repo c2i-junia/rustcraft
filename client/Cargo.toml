@@ -62,6 +62,10 @@ notify = { version = "8", optional = true }
 profiling = { version = "1.0", features = ["profile-with-tracing"] }
 wgpu = { version = "29", default-features = false }
 
+# The priority of the meshing threads (`app::task_pool_plugin`), as the server's generation pool
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1", features = ["process", "thread"] }
+
 # No doc tests: `cargo test` would build the library once more for them, and it has none
 [lib]
 doctest = false

@@ -539,7 +539,14 @@ fn bench_waiting_chunks() {
                 continue;
             }
             let began = Instant::now();
-            ask_for_loads(&mut waiting, &mut requested, &blocks, loads.iter(), now);
+            ask_for_loads(
+                &mut waiting,
+                &mut requested,
+                &blocks,
+                loads.iter(),
+                now,
+                |_| true,
+            );
             loads_ms.push(millis(began));
             let asked = requested
                 .drain()

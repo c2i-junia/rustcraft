@@ -48,9 +48,21 @@ use world_map::{
 /// The blocks a pixel of the map shows a column of, from the nearest to the farthest view.
 pub const ZOOMS: [i32; 3] = [1, 2, 4];
 
-/// The columns of chunks around the player's the minimap can show, at its farthest view: one
-/// more for the column the player is in, and for the shading of a cell by its northern neighbour.
-const SHOWN_COLUMNS: i32 = MAP_SIZE as i32 / 2 * ZOOMS[ZOOMS.len() - 1] / CHUNK_SIZE + 1;
+/// How many columns of chunks from the player's the minimap shows at `zoom` blocks a pixel,
+/// with the player at `column` (x, z): the farthest column of chunks that holds a pixel of the
+/// map, or the northern neighbour that shades the top row (`compose`). At 1 block a pixel, 5
+/// columns of chunks where the farthest view reaches 17: a chunk coming or going beyond that,
+/// which a flight at a large render distance does in every frame, does not draw the map again.
+fn shown_columns(column: IVec2, zoom: i32) -> i32 {
+    let half = MAP_SIZE as i32 / 2;
+    let chunk = |block: i32| block.div_euclid(CHUNK_SIZE);
+    let near = column.map(chunk);
+    // the first and the last pixels along x, then from the northern neighbour of the top row
+    // to the last row along z
+    let first = IVec2::new(column.x - half * zoom, column.y - (half + 1) * zoom).map(chunk);
+    let last = (column + IVec2::splat((half - 1) * zoom)).map(chunk);
+    (near - first).max(last - near).max_element()
+}
 
 /// The frame of the minimap, hidden with it.
 #[derive(Component)]
@@ -555,6 +567,7 @@ fn follow_the_world(
     world_map: Res<ClientWorldMap>,
     surface: Option<ResMut<MinimapSurface>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
+    image: Option<Res<MinimapImage>>,
     mut trace: Option<ResMut<crate::perf_report::minimap::MinimapWork>>,
 ) {
     use std::time::Instant;
@@ -568,11 +581,15 @@ fn follow_the_world(
     let started = || measuring.then(Instant::now);
     let elapsed = |at: Option<Instant>| at.map_or(0., |at| at.elapsed().as_secs_f32() * 1e3);
 
-    // What changes beyond the columns the minimap can show does not draw it again
-    let near = player
+    // What changes beyond the columns the minimap shows at its zoom does not draw it again: a
+    // zoom drawing it anyway, from the surface as it is
+    let column = player
         .single()
-        .map(|transform| column_of(transform.translation).div_euclid(IVec2::splat(16)))
+        .map(|transform| column_of(transform.translation))
         .unwrap_or_default();
+    let near = column.div_euclid(IVec2::splat(CHUNK_SIZE));
+    let zoom = image.map_or(ZOOMS[ZOOMS.len() - 1], |image| image.blocks_per_pixel());
+    let reach = shown_columns(column, zoom);
     let start = started();
     for change in chunk_loads.read() {
         match *change {
@@ -582,7 +599,7 @@ fn follow_the_world(
             }
             ChunkLoadEvent::Unloaded { chunk, .. } => {
                 work.unloads += u32::from(measuring);
-                surface.chunk_unloaded(chunk, near, SHOWN_COLUMNS);
+                surface.chunk_unloaded(chunk, near, reach);
             }
         }
     }
@@ -590,8 +607,7 @@ fn follow_the_world(
 
     let start = started();
     for change in block_changes.read() {
-        let rescanned =
-            surface.block_changed(&world_map.blocks, change.position, near, SHOWN_COLUMNS);
+        let rescanned = surface.block_changed(&world_map.blocks, change.position, near, reach);
         work.block_changes += u32::from(measuring);
         work.cells_rescanned += u32::from(measuring && rescanned);
     }
@@ -605,11 +621,11 @@ fn follow_the_world(
             work.select_columns_ms = elapsed(Some(start));
             work.columns_scanned = columns.len() as u32;
             let start = Instant::now();
-            surface.scan_columns(&world_map.blocks, near, SHOWN_COLUMNS, columns);
+            surface.scan_columns(&world_map.blocks, near, reach, columns);
             work.scan_columns_ms = elapsed(Some(start));
             work.dirty_after = surface.dirty_count() as u32;
         } else {
-            surface.scan_dirty(&world_map.blocks, near, SHOWN_COLUMNS, COLUMNS_PER_FRAME);
+            surface.scan_dirty(&world_map.blocks, near, reach, COLUMNS_PER_FRAME);
         }
     }
     if let Some(trace) = trace {
@@ -653,4 +669,37 @@ fn draw_minimap(
     };
     compose(&surface, &colors, state.0, state.1, pixels);
     image.drawn = Some(state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_columns_of_chunks_shown_are_those_of_the_pixels_and_their_northern_neighbours() {
+        let half = MAP_SIZE as i32 / 2;
+        for zoom in ZOOMS {
+            for column in [
+                IVec2::ZERO,
+                IVec2::new(15, 15),
+                IVec2::new(-1, 7),
+                IVec2::new(-33, -48),
+            ] {
+                let near = column.div_euclid(IVec2::splat(CHUNK_SIZE));
+                let mut farthest = 0;
+                for x in 0..MAP_SIZE as i32 {
+                    for y in 0..MAP_SIZE as i32 {
+                        let at = column + (IVec2::new(x, y) - half) * zoom;
+                        for block in [at, at - IVec2::Y * zoom] {
+                            let chunk = block.div_euclid(IVec2::splat(CHUNK_SIZE));
+                            farthest = farthest.max((chunk - near).abs().max_element());
+                        }
+                    }
+                }
+                assert_eq!(shown_columns(column, zoom), farthest, "{zoom} {column}");
+            }
+        }
+        // the nearest view no longer moves with the chunks of a large render distance
+        assert_eq!(shown_columns(IVec2::ZERO, 1), 5);
+    }
 }

@@ -66,6 +66,9 @@ use super::meshing::{
 #[derive(Debug)]
 pub struct MeshingTask {
     pub groups: Vec<IVec3>,
+    /// Of `groups`, those asked for again since the task started: their meshes would be
+    /// outdated, and are not shown. The task goes on for the others.
+    pub stale: Vec<IVec3>,
     pub mesh_request_ts: Instant,
     /// The meshes of each of `groups`, in their order
     pub thread: Task<Vec<GroupMeshes>>,
@@ -86,9 +89,12 @@ const MESHES_IN_FLIGHT: usize = 1024;
 const GROUPS_STARTED_PER_FRAME: usize = 64;
 
 impl QueuedMeshes {
-    /// How many group meshes are being made.
+    /// How many group meshes are being made, but those that will not be shown.
     fn in_flight(&self) -> usize {
-        self.meshes.iter().map(|task| task.groups.len()).sum()
+        self.meshes
+            .iter()
+            .map(|task| task.groups.len() - task.stale.len())
+            .sum()
     }
 }
 
@@ -106,20 +112,24 @@ pub struct QueuedMeshes {
 }
 
 impl QueuedMeshes {
-    /// Asks for a new mesh of each of `groups`: a mesh of one of them still being made is
-    /// dropped, which cancels it, as it would be outdated; the other groups of its task wait
-    /// again.
+    /// Asks for a new mesh of each of `groups`: a mesh of one of them still being made would be
+    /// outdated, and is not shown (`MeshingTask::stale`). Its task goes on for its other groups:
+    /// they were asked to wait again before, while the task, which was dropped but had started,
+    /// made their meshes all the same, to throw them away. A task whose every mesh is outdated
+    /// is dropped, which cancels it if it has not started.
     fn request(&mut self, groups: Vec<IVec3>) {
-        let remeshed: HashSet<IVec3> = groups.iter().copied().collect();
-        let mut again = Vec::new();
-        self.meshes.retain(|task| {
-            let outdated = task.groups.iter().any(|group| remeshed.contains(group));
-            if outdated {
-                again.extend(task.groups.iter().filter(|g| !remeshed.contains(*g)));
-            }
-            !outdated
-        });
-        for group in groups.into_iter().chain(again) {
+        if !self.meshes.is_empty() {
+            let remeshed: HashSet<IVec3> = groups.iter().copied().collect();
+            self.meshes.retain_mut(|task| {
+                for group in &task.groups {
+                    if remeshed.contains(group) && !task.stale.contains(group) {
+                        task.stale.push(*group);
+                    }
+                }
+                task.stale.len() < task.groups.len()
+            });
+        }
+        for group in groups {
             if self.pending_set.insert(group) {
                 self.pending.push(group);
             }
@@ -840,12 +850,18 @@ pub(crate) fn lets_the_sky_down_as_before(blocks: &ChunkMap, chunk_pos: IVec3) -
 /// that wait around it (`WaitingChunks::woken_by`); as one goes, it, for the other chunks of its
 /// group are drawn without it; and those the sky comes down to through it, or no longer, unless
 /// it comes down the same (`lets_the_sky_down_as_before`, `ChunkLoadEvent::Unloaded`).
+///
+/// A chunk going asks for nothing that `kept` says goes too, the chunks the client no longer
+/// keeps (`kept_chunks`): at the trailing edge of a flight, the chunks under it, in the same
+/// column, and the other chunks of its group leave with it or a few ticks later, and meshing
+/// them again in the meantime is thrown away.
 pub(super) fn ask_for_loads<'a>(
     waiting: &mut WaitingChunks,
     requested: &mut fast::HashSet<IVec3>,
     blocks: &ChunkMap,
     loads: impl Iterator<Item = &'a ChunkLoadEvent>,
     now: Instant,
+    kept: impl Fn(IVec3) -> bool,
 ) {
     // The chunks of a group woken are asked for once, however many chunks arrive around it
     let mut woken: fast::HashSet<IVec3> = fast::HashSet::default();
@@ -867,14 +883,41 @@ pub(super) fn ask_for_loads<'a>(
                 chunk,
                 sky_as_before,
             } => {
-                requested.insert(*chunk);
-                if *sky_as_before {
-                    continue;
+                let first = group_of(*chunk) * GROUP_WIDTH;
+                let group_kept = (0..GROUP_WIDTH).any(|x| {
+                    (0..GROUP_WIDTH).any(|y| {
+                        (0..GROUP_WIDTH).any(|z| {
+                            let other = first + IVec3::new(x, y, z);
+                            blocks.is_chunk_loaded(other) && kept(other)
+                        })
+                    })
+                });
+                if group_kept {
+                    requested.insert(*chunk);
                 }
-                chunk
+                if !*sky_as_before {
+                    requested.extend(lit_from_above(blocks, *chunk).filter(|c| kept(*c)));
+                }
+                continue;
             }
         };
         requested.extend(lit_from_above(blocks, *chunk_pos));
+    }
+}
+
+/// Whether the client keeps the chunk at `chunk` for the player in `player_chunk` with the
+/// render distance `distance`: the server unloads it otherwise (`ChunkReach::kept`). Along x and
+/// z only for the player's own chunks: a chunk going up or down leaves the rest of its column.
+/// The areas around the twins of the portals are kept whole, with the margin.
+fn kept_chunks(
+    player_chunk: IVec3,
+    distance: i32,
+    areas: &[shared::world::TwinArea],
+) -> impl Fn(IVec3) -> bool + '_ {
+    move |chunk| {
+        let gap = (chunk - player_chunk).abs();
+        gap.x.max(gap.z) <= distance + UNLOAD_MARGIN
+            || areas.iter().any(|area| area.contains(chunk, UNLOAD_MARGIN))
     }
 }
 
@@ -982,12 +1025,24 @@ pub fn world_render_system(
     );
     let now = Instant::now();
     let loads_zone = shared::perf::scope("client.meshing.requests.loads");
+    let player = player.single().ok();
+    let player_chunk =
+        world_position_to_chunk_position(player.map_or(Vec3::ZERO, |(t, _)| t.translation));
+    let distance = granted_render_distance(Some(&render_distance), server_limit.as_deref()) as i32;
+    let kept_areas = if chunk_loads.is_empty() {
+        Vec::new()
+    } else {
+        approach
+            .reach(player_chunk, distance, &world_map)
+            .areas_within(UNLOAD_MARGIN)
+    };
     ask_for_loads(
         &mut waiting,
         &mut requested_chunks,
         &world_map.blocks,
         chunk_loads.read(),
         now,
+        kept_chunks(player_chunk, distance, &kept_areas),
     );
     drop(loads_zone);
 
@@ -996,16 +1051,12 @@ pub fn world_render_system(
         return;
     };
 
-    let player = player.single().ok();
-    let player_chunk =
-        world_position_to_chunk_position(player.map_or(Vec3::ZERO, |(t, _)| t.translation));
     let night_vision = player.and_then(|(_, player)| player).is_some_and(|player| {
         player
             .effects
             .get(shared::players::effects::EffectKind::NightVision)
             .is_some()
     });
-    let distance = granted_render_distance(Some(&render_distance), server_limit.as_deref()) as i32;
     // Whether a group is to be meshed is asked once it is taken: each chunk that arrives asks for
     // its group seven times, with its neighbours
     let requested = requested_chunks
@@ -1036,7 +1087,8 @@ pub fn world_render_system(
     }
     if !to_reshade.is_empty() {
         let reshade_zone = shared::perf::scope("client.meshing.reshade");
-        let reshaded = reshade_among(&mut world_map, to_reshade, &centres, night_vision);
+        let busy = !queued_meshes.pending.is_empty() || queued_meshes.in_flight() > 0;
+        let reshaded = reshade_among(&mut world_map, to_reshade, &centres, night_vision, busy);
         queued_meshes.request(reshaded);
         drop(reshade_zone);
     }
@@ -1140,10 +1192,12 @@ pub fn world_render_system(
         // The groups gone want no mesh, nor those shown with a mesh requested after this one,
         // which it must not replace
         let request_ts = task.mesh_request_ts;
+        let stale = &task.stale;
         let wanted = |render: &fast::HashMap<IVec3, ChunkRender>, group: &IVec3| {
-            render
-                .get(group)
-                .is_some_and(|chunk| chunk.is_newer_than_displayed(request_ts))
+            !stale.contains(group)
+                && render
+                    .get(group)
+                    .is_some_and(|chunk| chunk.is_newer_than_displayed(request_ts))
         };
         if !task.groups.iter().any(|group| wanted(render, group)) {
             return false;
@@ -1433,25 +1487,34 @@ fn reshaded_groups(
     night_vision: bool,
 ) -> (Vec<IVec3>, bool) {
     let mut candidates: Vec<IVec3> = world_map.render.keys().copied().collect();
-    let groups = reshade_among(world_map, &mut candidates, centres, night_vision);
+    let groups = reshade_among(world_map, &mut candidates, centres, night_vision, false);
     (groups, !candidates.is_empty())
 }
 
 /// `reshaded_groups` among the groups `candidates` only, which keeps those whose shading is
-/// still to change once these are taken.
+/// still to change once these are taken. While `busy`, with groups waiting for their mesh or
+/// being meshed, a group that goes from `Shading::Near` to `Shading::Dark` waits, kept among
+/// the candidates: its mesh is right at any distance, only heavier, and in a flight the
+/// threads are to mesh the chunks coming in ahead rather than those left behind.
 fn reshade_among(
     world_map: &mut ClientWorldMap,
     candidates: &mut Vec<IVec3>,
     centres: &[IVec3],
     night_vision: bool,
+    busy: bool,
 ) -> Vec<IVec3> {
     let shows = |render: &ChunkRender| render.has_solid() || render.liquid.is_some();
+    let mut deferred = Vec::new();
     let mut changed: Vec<(i32, IVec3, Shading)> = candidates
         .iter()
         .filter_map(|group| {
             let render = world_map.render.get(group).filter(|render| shows(render))?;
             let distance = group_distance(*group, centres);
             let shading = Shading::of(distance, render.shading, night_vision);
+            if busy && render.shading == Some(Shading::Near) && shading == Shading::Dark {
+                deferred.push(*group);
+                return None;
+            }
             (render.shading != Some(shading)).then_some((distance, *group, shading))
         })
         .collect();
@@ -1465,6 +1528,7 @@ fn reshade_among(
     } else {
         candidates.clear();
     }
+    candidates.extend(deferred);
     let mut groups: Vec<IVec3> = Vec::with_capacity(changed.len());
     let mut finer = Vec::new();
     for (_, group, shading) in changed {
@@ -1706,13 +1770,16 @@ pub(super) type GroupToMesh = (IVec3, Vec<IVec3>, Shading, u8);
 /// by the light of the groups of its columns among them (`LightVolume`), a task for them all,
 /// where the terrain `surfaces` say what the chunks that are not loaded hold, and smoothly if
 /// `smooth` (`Lighting`). The chunks of a group are
-/// meshed side by side if it is `alone`, the only mesh being made. The task of each column gets
-/// a copy of the chunks it reads: theirs, those around each that `read_by_mesh` gives, as a
-/// mesh depends on the neighbours of its chunk, and those its light depends on, up to the top
+/// meshed side by side if it is `alone`, the only mesh being made. The tasks share a copy of the
+/// chunks they read: those of their groups, those around each that `read_by_mesh` gives, as a
+/// mesh depends on the neighbours of its chunk, and those their light depends on, up to the top
 /// of the loaded column over an open sky. Copying the whole world instead would stall the frame
-/// once it is large. The copies are made on every thread of the compute pool: over the Abyss,
-/// the columns read thousands of chunks in a frame. A loaded chunk beside them that `shown`
-/// says is not shown yet is drawn against as air by the solid faces (`meshing::Unshown`).
+/// once it is large. One copy for every task: the columns side by side read most of the same
+/// chunks (a box one chunk larger than theirs on every side), and a copy for each read each
+/// chunk up to four times. What each reads is found on every thread of the compute pool: over
+/// the Abyss, the columns read thousands of chunks in a frame. A loaded chunk beside them that
+/// `shown` says is not shown yet is drawn against as air by the solid faces
+/// (`meshing::Unshown`).
 pub(super) fn spawn_meshing_tasks(
     blocks: &ChunkMap,
     portals: &Portals,
@@ -1742,42 +1809,46 @@ pub(super) fn spawn_meshing_tasks(
             None => columns.push(vec![group]),
         }
     }
-    let copies = {
+    let nearby = {
         shared::perf_scope!("client.meshing.start.copy");
-        on_the_compute_pool(&columns, 1, |column| {
-            let mut nearby = ChunkMap::default();
+        // The chunks each column reads that are loaded
+        let reads = on_the_compute_pool(&columns, 1, |column| {
             let read = column.iter().flat_map(|(_, chunks, _, _)| {
                 let around = chunks
                     .iter()
                     .flat_map(|chunk_pos| read_by_mesh().map(move |offset| *chunk_pos + offset));
                 around.chain(chunks_lighting(blocks, chunks))
             });
-            for chunk_pos in read {
+            read.filter(|chunk_pos| blocks.is_chunk_loaded(*chunk_pos))
+                .collect::<Vec<IVec3>>()
+        });
+        let mut nearby = ChunkMap::default();
+        for chunk_pos in reads.into_iter().flatten() {
+            if !nearby.is_chunk_loaded(chunk_pos) {
                 if let Some(chunk) = blocks.chunk(chunk_pos) {
-                    if !nearby.is_chunk_loaded(chunk_pos) {
-                        nearby.insert_chunk(chunk_pos, chunk.clone());
-                    }
+                    nearby.insert_chunk(chunk_pos, chunk.clone());
                 }
             }
-            // The faces the portals shown cover are not drawn
-            *nearby.portals_mut() = portals.clone();
-            // and the chests drawn open, as models of their own, not at all
-            nearby.open_lids.clone_from(&blocks.open_lids);
-            // and the cracks of the blocks being mined over them
-            nearby.clone_cracks_from(blocks);
-            Arc::new(nearby)
-        })
+        }
+        // The faces the portals shown cover are not drawn
+        *nearby.portals_mut() = portals.clone();
+        // and the chests drawn open, as models of their own, not at all
+        nearby.open_lids.clone_from(&blocks.open_lids);
+        // and the cracks of the blocks being mined over them
+        nearby.clone_cracks_from(blocks);
+        Arc::new(nearby)
     };
     columns
         .into_iter()
-        .zip(copies)
-        .map(|(column, blocks)| {
+        .map(|column| {
+            let blocks = Arc::clone(&nearby);
             MESHES_STARTED.fetch_add(column.len(), std::sync::atomic::Ordering::Relaxed);
             let looks = Arc::clone(looks);
             let surfaces = surfaces.clone();
             let unshown = Arc::clone(&unshown);
             MeshingTask {
                 groups: column.iter().map(|(group, _, _, _)| *group).collect(),
+                stale: Vec::new(),
                 mesh_request_ts: Instant::now(),
                 thread: pool.spawn(async move {
                     // with the waits for the chunk tasks it spawned
@@ -2590,6 +2661,37 @@ mod tests {
     }
 
     #[test]
+    fn while_meshes_wait_the_groups_left_behind_keep_their_near_shading() {
+        let mut map = ClientWorldMap::default();
+        let mut world = World::new();
+        // Two groups shown near the player at the origin
+        let (behind, ahead) = (IVec3::new(-1, 0, 0), IVec3::new(6, 0, 0));
+        for (group, shading) in [(behind, Shading::Near), (ahead, Shading::Dark)] {
+            map.render.insert(
+                group,
+                ChunkRender {
+                    entities: any_entity(world.spawn_empty().id()),
+                    shading: Some(shading),
+                    ..ChunkRender::new()
+                },
+            );
+        }
+        // The player flies on to the group x = 8: the one behind should merge its dark faces,
+        // the one ahead no longer
+        let centre = [IVec3::new(8 * GROUP_WIDTH, 0, 0)];
+        let mut candidates = vec![behind, ahead];
+        let groups = reshade_among(&mut map, &mut candidates, &centre, false, true);
+        assert_eq!(groups, vec![ahead]);
+        assert_eq!(map.render[&behind].shading, Some(Shading::Near));
+        // it waits among the candidates until no mesh does
+        assert_eq!(candidates, vec![behind]);
+        let groups = reshade_among(&mut map, &mut candidates, &centre, false, false);
+        assert_eq!(groups, vec![behind]);
+        assert_eq!(map.render[&behind].shading, Some(Shading::Dark));
+        assert!(candidates.is_empty());
+    }
+
+    #[test]
     fn only_the_groups_near_the_player_cast_shadows_as_it_moves() {
         let mut world = World::new();
         // Its nearest column is as far as shadows are cast
@@ -3045,12 +3147,19 @@ mod tests {
         queued.meshes = tasks;
         assert_eq!(queued.in_flight(), 3);
 
-        // One group asked for again: the other one of its task waits again with it
+        // One group asked for again: it waits again, and the mesh its task makes is not shown;
+        // the other one of its task is still made there
         queued.request(vec![below]);
-        assert_eq!(queued.in_flight(), 1);
-        let mut waiting = queued.take_nearest(IVec3::ZERO, usize::MAX);
-        waiting.sort_by_key(|group| group.y);
-        assert_eq!(waiting, vec![below, above]);
+        assert_eq!(queued.in_flight(), 2);
+        assert_eq!(queued.meshes.len(), 2);
+        assert_eq!(queued.meshes[0].stale, vec![below]);
+        let waiting = queued.take_nearest(IVec3::ZERO, usize::MAX);
+        assert_eq!(waiting, vec![below]);
+
+        // Every group of a task asked for again: the task is dropped
+        queued.request(vec![above, next]);
+        assert_eq!(queued.meshes.len(), 0);
+        assert_eq!(queued.in_flight(), 0);
     }
 
     #[test]
@@ -3142,6 +3251,7 @@ mod tests {
                 blocks,
                 loads.iter(),
                 Instant::now(),
+                |_| true,
             );
             requested
         };
@@ -3168,6 +3278,7 @@ mod tests {
             &blocks,
             [gone(true)].iter(),
             now,
+            |_| true,
         );
         assert_eq!(requested, [IVec3::new(0, top, 0)].into_iter().collect());
         ask_for_loads(
@@ -3176,6 +3287,7 @@ mod tests {
             &blocks,
             [gone(false)].iter(),
             now,
+            |_| true,
         );
         assert!(requested.contains(&IVec3::new(0, top - 1, 0)));
         // A chunk that is not all air shades what is under it
@@ -3184,6 +3296,51 @@ mod tests {
             BlockData::new(BlockId::Stone, BlockDirection::Front),
         );
         assert!(!asked(&blocks, IVec3::new(0, top, 0)).is_empty());
+    }
+
+    #[test]
+    fn a_chunk_going_with_its_group_and_its_column_asks_for_none_of_them() {
+        // A player at the origin with a render distance of 4: kept up to 5 chunks away
+        let kept_areas = Vec::new();
+        let kept = kept_chunks(IVec3::ZERO, 4, &kept_areas);
+        assert!(kept(IVec3::new(5, -40, 0)) && !kept(IVec3::new(6, 0, 0)));
+        let mut blocks = ChunkMap::default();
+        // The columns 5 to 7 along x, two chunks high, in groups of two columns: 4-5 and 6-7
+        for x in 5..=7 {
+            for y in 0..2 {
+                blocks.insert_chunk(IVec3::new(x, y, 0), Chunk::new());
+            }
+        }
+        let gone = |blocks: &mut ChunkMap, chunk: IVec3| {
+            blocks.remove_chunk(chunk);
+            let mut requested = fast::HashSet::default();
+            let loads = [ChunkLoadEvent::Unloaded {
+                chunk,
+                sky_as_before: false,
+            }];
+            let kept = kept_chunks(IVec3::ZERO, 4, &kept_areas);
+            let mut waiting = WaitingChunks::default();
+            ask_for_loads(
+                &mut waiting,
+                &mut requested,
+                blocks,
+                loads.iter(),
+                Instant::now(),
+                kept,
+            );
+            requested
+        };
+        // Beyond the margin, with the rest of its group and of its column: nothing to mesh
+        assert!(gone(&mut blocks, IVec3::new(6, 1, 0)).is_empty());
+        // Within the margin, as the player climbs: its group is drawn without it, and the
+        // chunk under it with the sky it lets down
+        let asked = gone(&mut blocks, IVec3::new(5, 1, 0));
+        assert_eq!(
+            asked,
+            [IVec3::new(5, 1, 0), IVec3::new(5, 0, 0)]
+                .into_iter()
+                .collect::<fast::HashSet<_>>()
+        );
     }
 
     #[test]
