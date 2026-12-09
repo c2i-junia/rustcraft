@@ -552,3 +552,73 @@ fn bedwars_alone_with_a_bot() {
         bots(app).is_empty()
     });
 }
+
+#[test]
+fn skyblock_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "skyblock",
+        content.path(),
+        &hub,
+        (IVec3::new(-5, 2, -5), IVec3::new(4, 5, 4)),
+        Vec3::new(0.5, 65.0, 0.5),
+    );
+    // a short round, an island each: Ann's east, the bot's west
+    assert!(command(&mut app, "option length short").is_some());
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    until(&mut app, 20 * 20, "the go", |app| {
+        map(app).players[&bot].game_mode == GameMode::Survival
+    });
+    assert!(feet(&app, bot).x < -40.0, "{}", feet(&app, bot));
+    let block = |name: &str| shared::world::BlockId::from_name(name).unwrap();
+    // the blocks the bot laid on the top level of its island, around it
+    let laid = |app: &App| {
+        let (cobblestone, dirt) = (block("cobblestone"), block("dirt"));
+        let mut n = 0;
+        for x in -64..=-40 {
+            for z in -12..=12 {
+                let at = map(app)
+                    .chunks
+                    .get_block(IVec3::new(x, 64, z))
+                    .map(|b| b.id);
+                n += usize::from(at == Some(cobblestone) || at == Some(dirt));
+            }
+        }
+        n
+    };
+    assert_eq!(laid(&app), 0, "the island as saved");
+    // it mines its generator, picks up its stone and widens its island with it
+    until(&mut app, 5 * 60 * 20, "the bot's island widened", |app| {
+        let now = app.world().resource::<server::ServerTime>().0;
+        if std::env::var_os("BOTS_TRACE").is_some() && now.is_multiple_of(200) {
+            let inventory = &map(app).players[&bot].inventory;
+            let held: Vec<String> = inventory
+                .inner
+                .values()
+                .map(|stack| format!("{:?}x{}", stack.item_id, stack.nb))
+                .collect();
+            eprintln!("{now} laid {} held {held:?}", laid(app));
+        }
+        laid(app) >= 8
+    });
+    // and the round ends with the bot's island first, Ann doing nothing
+    until(&mut app, 11 * 60 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+    if std::env::var_os("BOTS_TRACE").is_some() {
+        let inventory = &map(&app).players[&bot].inventory;
+        let held: Vec<String> = inventory
+            .inner
+            .values()
+            .map(|stack| format!("{:?}x{}", stack.item_id, stack.nb))
+            .collect();
+        eprintln!("the end: laid {} held {held:?}", laid(&app));
+    }
+    assert!(laid(&app) >= 16, "{} blocks laid", laid(&app));
+    until(&mut app, 30 * 20, "the bot gone", |app| {
+        bots(app).is_empty()
+    });
+}

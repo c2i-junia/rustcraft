@@ -446,6 +446,12 @@ fn two_islands_mine_their_generator_trade_upgrade_build_and_the_richest_wins() {
         assert_eq!(game.mine_generator(1, gen), cobblestone, "no forge: stone");
         assert_eq!(game.block(source), Some(lava));
     }
+    // what it yields goes to the miner's hand (what pops out of the cell sinks into its water)
+    assert_eq!(
+        game.count(1, item("cobblestone")),
+        3,
+        "mined with the wooden pickaxe"
+    );
 
     // the basin is kept: out of the build zone, and put back when a bucket empties it
     let player = &game.world_map.players[&1];
@@ -462,8 +468,8 @@ fn two_islands_mine_their_generator_trade_upgrade_build_and_the_richest_wins() {
     game.break_block(1, gen);
     game.place_block(1, gen, "cobblestone");
     assert_ne!(game.block(gen), Some(cobblestone), "taken back");
-    // (the harness places without taking from the hand)
-    assert_eq!(game.count(1, item("cobblestone")), 1, "given back");
+    // (the harness places without taking from the hand: three mined, one more, one given back)
+    assert_eq!(game.count(1, item("cobblestone")), 5, "given back");
 
     // the merchant's shop opens on a right click, with every ware of the content
     game.mods.use_mob(1, farmers[0], &mut game.world_map);
@@ -476,7 +482,7 @@ fn two_islands_mine_their_generator_trade_upgrade_build_and_the_richest_wins() {
     game.give(1, item("cobblestone"), 16);
     game.buy(1, SELL_COBBLESTONE);
     assert_eq!(game.count(1, coin), 2, "16 cobblestone sold");
-    assert_eq!(game.count(1, item("cobblestone")), 1, "the one given back");
+    assert_eq!(game.count(1, item("cobblestone")), 5, "the ones mined");
     game.buy(1, DIRT);
     assert_eq!(game.count(1, item("dirt")), 8, "dirt bought");
     assert_eq!(game.count(1, coin), 0);
@@ -500,10 +506,10 @@ fn two_islands_mine_their_generator_trade_upgrade_build_and_the_richest_wins() {
     }
     assert_eq!(game.count(1, coin), 0, "Forge I to IV bought");
     let ores: Vec<BlockId> = ORES.iter().map(|name| block(name)).collect();
-    assert_eq!(
-        game.formed(gen),
-        cobblestone,
-        "formed again after the one taken back"
+    let formed = game.formed(gen);
+    assert!(
+        formed == cobblestone || ores.contains(&formed),
+        "formed again after the one taken back: {formed:?}"
     );
     let mut forged = 0;
     for _ in 0..16 {
@@ -555,7 +561,8 @@ fn two_islands_mine_their_generator_trade_upgrade_build_and_the_richest_wins() {
     game.tick(3);
     assert_eq!(game.feet(2), other, "respawned on its island");
 
-    // the short round ends at 10 minutes: Ann's island, level 8, first
+    // the short round ends at 10 minutes: Ann's island first, level 9 with the milestones First
+    // forge and Homestead (50 each) reached by themselves
     game.tick(start + 10 * 60 * 20 - 40 - game.now);
     assert!(
         hub.requests("POST /v1/network/results").is_empty(),
@@ -564,9 +571,10 @@ fn two_islands_mine_their_generator_trade_upgrade_build_and_the_richest_wins() {
     game.tick(40);
     let results = game.results(&hub);
     let ann = of(&results, 1);
-    assert_eq!((ann.placement, ann.won, ann.score), (1, true, 800));
-    assert_eq!(ann.stats["level"], 8);
-    assert_eq!(ann.stats["challenges"], 0);
+    assert_eq!((ann.placement, ann.won, ann.score), (1, true, 900));
+    assert_eq!(ann.stats["level"], 9);
+    assert_eq!(ann.stats["challenges"], 2);
+    assert_eq!(ann.stats["orders"], 0);
     assert!(ann.stats["ores"].as_i64().unwrap() >= 1, "{:?}", ann.stats);
     assert_eq!(ann.stats["coins"], 2);
     let bob = of(&results, 2);
@@ -623,7 +631,8 @@ fn a_pair_shares_an_island_and_its_upgrades() {
     game.tick(10 * 20);
     assert_eq!(game.block(rye), Some(block("young_rye")), "a gust, a stage");
 
-    // the round ends at 15 minutes, the length by default: the pair's island first
+    // the round ends at 15 minutes, the length by default: the pair's island first, its two
+    // iron blocks and Homestead
     game.tick(15 * 60 * 20);
     let results = game.results(&hub);
     assert_eq!(game.block(rye), Some(block("ripe_rye")));
@@ -634,8 +643,222 @@ fn a_pair_shares_an_island_and_its_upgrades() {
     );
     for id in [1, 2] {
         let r = of(&results, id);
-        assert_eq!((r.placement, r.won, r.score), (1, true, 120), "{id}");
+        assert_eq!((r.placement, r.won, r.score), (1, true, 120 + 50), "{id}");
         assert_eq!(r.stats["level"], 1);
     }
     assert_eq!(of(&results, 3).placement, 2);
+}
+
+/// The ids of the challenges (`common::challenges`), the order's offer (`common::timeline`) and
+/// the travelling merchant's wares.
+const STONECUTTER: u32 = 101;
+const FARMER: u32 = 104;
+const SMITH: u32 = 107;
+const ORDER_OFFER: u32 = 200;
+const IRON_PICKAXE: u32 = 72;
+const HALF_FORGE: u32 = 75;
+/// The orders of the first slot (`common::timeline::ORDERS`, stage 0): their id, what they
+/// ask, and the reward of the first.
+const FIRST_ORDERS: [(u32, &str, u32, (&str, u32)); 3] = [
+    (1, "cobblestone", 32, ("sky_coin", 12)),
+    (2, "oak_log", 4, ("apple_sapling", 2)),
+    (3, "oak_planks", 16, ("sky_coin", 12)),
+];
+
+impl Game {
+    /// The ticks until the second `secs` of the round begun at the tick `start`.
+    fn tick_to(&mut self, start: u64, secs: u64) {
+        let at = start + secs * 20;
+        assert!(at >= self.now, "the second {secs} is past");
+        self.tick(at - self.now);
+    }
+
+    /// The items lying within `radius` blocks across of `at`.
+    fn lying(&self, at: Vec3, radius: f32) -> usize {
+        self.world_map
+            .dropped_items
+            .positions()
+            .filter(|p| Vec3::new(p.x - at.x, 0.0, p.z - at.z).length() <= radius)
+            .count()
+    }
+
+    /// `player` at its merchant's counter.
+    fn at_counter(&mut self, player: u64, team: usize) {
+        let shop = self.mark(&format!("shop{team}"));
+        let island = self.on_mark(&format!("spawn{team}"));
+        // two blocks from the merchant, toward the spawn of its island
+        let toward = (island - shop.as_vec3()).normalize() * 2.0;
+        self.stand(
+            player,
+            shop.as_vec3() + Vec3::new(0.5, 0.0, 0.5) + toward.with_y(0.0),
+        );
+    }
+}
+
+/// The order of the first slot that `player`, holding what each asks, delivered: the one whose
+/// items went.
+fn delivered(game: &mut Game, player: u64) -> (u32, &'static str, u32, (&'static str, u32)) {
+    for &(_, name, count, _) in &FIRST_ORDERS {
+        game.give(player, item(name), count);
+    }
+    for &(id, ..) in &FIRST_ORDERS {
+        game.buy(player, ORDER_OFFER + id);
+    }
+    let taken: Vec<_> = FIRST_ORDERS
+        .iter()
+        .filter(|&&(_, name, count, _)| game.count(player, item(name)) < count)
+        .collect();
+    let [&order] = &taken[..] else {
+        panic!("one order delivered by {player}: {taken:?}");
+    };
+    order
+}
+
+#[test]
+fn challenges_orders_and_the_events_of_a_round() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    assert!(game.command(1, "option length short").is_some());
+    game.ready(&[1, 2]);
+    let start = game.now;
+    let home = game.on_mark("spawn0");
+
+    // the shop opens on its tab of the challenges
+    let farmers = game.mobs(MobKind::Farmer);
+    game.mods.use_mob(1, farmers[0], &mut game.world_map);
+    game.tick(1);
+
+    // a delivery: 64 cobblestone for the Stonecutter, its reward given, once only
+    game.at_counter(1, 0);
+    let (coin, cobblestone) = (item("sky_coin"), item("cobblestone"));
+    game.give(1, cobblestone, 64);
+    game.buy(1, STONECUTTER);
+    assert_eq!(game.count(1, cobblestone), 0, "delivered");
+    assert_eq!(game.count(1, coin), 8, "its reward");
+    game.give(1, cobblestone, 64);
+    game.buy(1, STONECUTTER);
+    assert_eq!(game.count(1, cobblestone), 64, "done once per island");
+    // the Artisan stays locked while four Novice are not done
+    game.give(1, item("iron_ingot"), 8);
+    game.buy(1, SMITH);
+    assert_eq!(game.count(1, item("iron_ingot")), 8, "locked");
+
+    // milestones reach themselves: a furnace placed, Forge I bought, and the level 1 they make
+    let spot = home.floor().as_ivec3() + IVec3::new(1, 0, 0);
+    game.place_block(1, spot, "furnace");
+    game.give(1, item("rye"), 16);
+    game.buy(1, FARMER);
+    assert_eq!(game.count(1, item("carrot")), 4, "the Farmer's carrots");
+    game.buy(1, FORGE);
+    assert_eq!(
+        game.count(1, coin),
+        0,
+        "Forge I for the coins of the Stonecutter"
+    );
+    game.tick(25);
+    assert_eq!(
+        game.count(1, item("torch")),
+        8,
+        "First fire: a furnace placed"
+    );
+    assert_eq!(game.count(1, item("compost")), 2 + 4, "First forge");
+    assert_eq!(
+        game.count(1, item("dirt")),
+        16,
+        "Homestead: the island at level 1"
+    );
+    // four of the Novice open the Artisan: the Smith takes his iron now
+    game.buy(1, SMITH);
+    assert_eq!(game.count(1, item("iron_ingot")), 0);
+    assert_eq!(game.count(1, item("water_bucket")), 1);
+    game.tick(25);
+    assert_eq!(game.count(1, item("dirt")), 16, "Homestead once");
+
+    // the first order, posted at 1:20 of a short round: Bob's island first, Ann's second
+    game.tick_to(start, 79);
+    game.at_counter(2, 1);
+    game.give(2, item("oak_log"), 4);
+    game.buy(2, ORDER_OFFER + 2);
+    assert_eq!(game.count(2, item("oak_log")), 4, "no order yet");
+    game.tick_to(start, 82);
+    let (_, name, count, (reward, n)) = delivered(&mut game, 2);
+    assert_eq!(game.count(2, item(name)), 0, "Bob's {name}");
+    assert!(
+        game.count(2, item(reward)) >= n,
+        "the rare reward of the first"
+    );
+    let (_, second, ..) = delivered(&mut game, 1);
+    assert_eq!(second, name, "the same order");
+    assert_eq!(
+        game.count(1, item("apple_sapling")),
+        0,
+        "no reward for the second"
+    );
+    // taken twice, it is closed: Bob cannot deliver again
+    game.give(2, item(name), count);
+    for &(id, ..) in &FIRST_ORDERS {
+        game.buy(2, ORDER_OFFER + id);
+    }
+    assert_eq!(game.count(2, item(name)), count, "closed");
+
+    // the Starfall at 2:40, for 30 s: stars on every island
+    let tops = [game.on_mark("spawn0"), game.on_mark("spawn1")];
+    game.tick_to(start, 150);
+    assert_eq!(game.lying(tops[0], 9.0), 0, "no star yet");
+    game.tick_to(start, 175);
+    for top in tops {
+        assert!(
+            game.lying(top, 9.0) >= 5,
+            "stars fell: {}",
+            game.lying(top, 9.0)
+        );
+    }
+
+    // the travelling merchant at 5:00, for 90 s: an iron pickaxe, Forge II at half price
+    game.tick_to(start, 290);
+    game.give(1, coin, 20);
+    game.at_counter(1, 0);
+    game.buy(1, IRON_PICKAXE);
+    assert_eq!(game.count(1, coin), 20, "not there yet");
+    game.tick_to(start, 305);
+    game.buy(1, IRON_PICKAXE);
+    game.buy(1, HALF_FORGE);
+    assert_eq!(game.count(1, item("iron_pickaxe")), 1);
+    assert_eq!(
+        game.count(1, coin),
+        0,
+        "10 for the pickaxe, 10 for Forge II"
+    );
+    game.tick(25);
+    assert_eq!(game.count(1, coin), 10, "the Bellows: Forge II");
+    game.tick_to(start, 395);
+    game.buy(1, IRON_PICKAXE);
+    assert_eq!(game.count(1, coin), 10, "the merchant went on");
+
+    // the Fertile winds for everyone at 6:40: Ann's rye grows, though she has no winds
+    let rye = spot + IVec3::Z;
+    game.place_block(1, rye, "rye_sprout");
+    game.tick_to(start, 412);
+    assert_ne!(game.block(rye), Some(block("rye_sprout")), "a gust grew it");
+
+    // the round ends at 10 minutes: the challenges and the orders count, and their stats
+    game.tick_to(start, 600);
+    let results = game.results(&hub);
+    let ann = of(&results, 1);
+    // Stonecutter, First fire, Farmer, First forge, Homestead (50 each), Smith and Bellows (100
+    // each), the furnace (5), the order second (50)
+    assert_eq!(ann.score, 5 * 50 + 2 * 100 + 5 + 50, "{:?}", ann.stats);
+    assert_eq!(ann.stats["challenges"], 7);
+    assert_eq!(ann.stats["orders"], 1);
+    let bob = of(&results, 2);
+    // the order first (100) and Homestead
+    assert_eq!(bob.score, 100 + 50);
+    assert_eq!(
+        (
+            bob.stats["challenges"].as_i64(),
+            bob.stats["orders"].as_i64()
+        ),
+        (Some(1), Some(1))
+    );
 }
