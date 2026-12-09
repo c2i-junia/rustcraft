@@ -154,7 +154,8 @@ pub mod telemetry;
 /// `pack_manifests`); the extensible envelope of the feature modules' messages, in both directions
 /// (`ClientToServerMessage::Feature`, `ServerToClientMessage::Feature`, `FeatureMessage`): new
 /// features send their messages in it, and the core message enums stop growing for them.
-pub const PROTOCOL_ID: u64 = 147;
+/// 148: the rule `keep_inventory` (`WorldRules::keep_inventory`), in the answer to a join.
+pub const PROTOCOL_ID: u64 = 148;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
