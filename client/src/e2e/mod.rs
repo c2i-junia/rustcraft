@@ -41,6 +41,7 @@ mod input;
 mod inventory;
 mod item_browser;
 mod lair;
+mod layout;
 mod locator;
 mod main_menu;
 mod minigame_shots;
