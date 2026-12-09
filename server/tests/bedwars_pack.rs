@@ -932,7 +932,7 @@ fn a_fireball_flies_as_a_projectile_and_bursts_on_the_wool_or_the_enemy_it_meets
 }
 
 #[test]
-fn a_tnt_bought_lights_itself_breaks_what_was_placed_and_the_enemy_bed_and_hurts() {
+fn a_tnt_bought_lights_itself_breaks_what_was_placed_spares_the_enemy_bed_and_hurts() {
     let content = content();
     let hub = hub();
     let mut game = Game::start(content.path(), &hub, &[1, 2]);
@@ -955,11 +955,13 @@ fn a_tnt_bought_lights_itself_breaks_what_was_placed_and_the_enemy_bed_and_hurts
     let lit = bed1 + IVec3::new(0, 0, 2);
     let floor = lit - IVec3::Y;
     let floor_block = game.block(floor).expect("the base's floor");
+    let bed_block = game.block(bed1);
+    assert!(bed_block.is_some(), "Bob's bed laid");
     game.place_block(1, lit, "tnt");
     assert_eq!(game.block(lit), None, "it lit itself");
     assert_eq!(game.world_map.tnt.primed.len(), 1, "primed");
 
-    // it blows up 2.5 s later: the wool and the bed go, the map stays
+    // it blows up 2.5 s later: the wool goes, the bed and the map stay
     game.stand(1, lit.as_vec3() + Vec3::new(2.5, 0.0, 0.5));
     game.stand(2, east);
     game.burn(20);
@@ -967,11 +969,8 @@ fn a_tnt_bought_lights_itself_breaks_what_was_placed_and_the_enemy_bed_and_hurts
     game.burn(40);
     assert!(game.world_map.tnt.primed.is_empty(), "gone");
     assert_eq!(game.block(wool), None, "the wool blown up");
-    assert_eq!(game.block(bed1), None, "the bed blown up");
+    assert_eq!(game.block(bed1), bed_block, "no blast breaks a bed");
     assert_eq!(game.block(floor), Some(floor_block), "the map stands");
-    // the bed does not come back: it is broken for good
-    game.tick(25);
-    assert_eq!(game.block(bed1), None);
 
     // Bob, near, is hurt; Ann, its placer, a little, and thrown
     let health = |game: &Game, id| game.world_map.players[&id].health;
@@ -982,6 +981,10 @@ fn a_tnt_bought_lights_itself_breaks_what_was_placed_and_the_enemy_bed_and_hurts
         game.world_map.players[&1].velocity.length() > 0.0,
         "Ann thrown"
     );
+
+    // a player breaks it by hand, as ever
+    game.break_block(1, bed1);
+    assert_eq!(game.block(bed1), None, "broken by Ann's hand");
 
     // a TNT placed where nothing may go is taken back, unlit
     // (the harness places without taking from the hand)

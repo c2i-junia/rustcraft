@@ -842,31 +842,24 @@ impl BedWars {
     }
 
     /// A fireball bursts, or a TNT blows up, at `at`, as the base game's blast
-    /// (`world::explode`): the soft blocks the players placed around it break, and a TNT's breaks
-    /// the beds of the other teams too, never the map; team glass stops it. The players around
+    /// (`world::explode`): the soft blocks the players placed around it break, never a bed nor
+    /// the map (a bed is broken by a player's hand only); team glass stops it. The players around
     /// fly away; an enemy is hurt, the thrower or the placer a little, a teammate not.
     fn blast(&mut self, ctx: &mut Ctx, at: [f32; 3], owner: PlayerId, now: u64, boom: Boom) {
-        let (power, beds) = match boom {
-            Boom::Fireball => (common::FIREBALL_POWER, false),
-            Boom::Tnt => (common::TNT_POWER, true),
+        let power = match boom {
+            Boom::Fireball => common::FIREBALL_POWER,
+            Boom::Tnt => common::TNT_POWER,
         };
         let owner_team = self.team_of(owner);
         let reach = power.ceil() as i32 + 2;
         let centre = at.map(|v| v.floor() as i32);
-        let mut only: Vec<BlockPos> = self
+        let only: Vec<BlockPos> = self
             .placed
             .iter()
             .filter(|cell| (0..3).all(|i| (cell[i] - centre[i]).abs() <= reach))
             .filter(|&&cell| self.blocks.soft.contains(&world::get_block(pos(cell))))
             .map(|&cell| pos(cell))
             .collect();
-        if beds {
-            for t in 0..self.sides.len() {
-                if self.sides[t].bed && owner_team != Some(t) {
-                    only.extend(self.base(t).bed().map(pos));
-                }
-            }
-        }
         let stops = TEAMS
             .iter()
             .map(|team| team.glass)
@@ -881,17 +874,8 @@ impl BedWars {
             hurts: false,
             stops,
         });
-        let mut beds_hit = BTreeSet::new();
         for cell in &result.broken {
-            let cell = [cell.x, cell.y, cell.z];
-            self.placed.remove(&cell);
-            if let Some(t) = (0..self.sides.len()).find(|&t| self.base(t).bed().contains(&cell)) {
-                beds_hit.insert(t);
-            }
-        }
-        let by = self.index_of(owner);
-        for t in beds_hit {
-            self.break_bed(ctx, t, by);
+            self.placed.remove(&[cell.x, cell.y, cell.z]);
         }
         for hit in &result.hits {
             let Some(index) = self.index_of(hit.player) else {

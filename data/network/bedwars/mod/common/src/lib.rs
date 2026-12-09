@@ -1366,7 +1366,7 @@ pub const FIREBALL_POWER: f32 = 2.0;
 
 /// The TNT: the fuse of one placed, which lights itself at once, in ticks (2.5 s), and its
 /// blast, the base game's (`world::explode`) at the power of a TNT, which breaks the blocks the
-/// players placed (`blast_breaks`) and the enemies' beds within about 4 blocks, and throws the
+/// players placed (`blast_breaks`) within about 4 blocks, never a bed, and throws the
 /// players within 8. It hurts an enemy `TNT_DAMAGE` at most, the farther the less, its placer
 /// `TNT_SELF_DAMAGE` (a TNT jump), and a teammate nothing.
 pub const TNT_FUSE_TICKS: u32 = 50;
