@@ -99,6 +99,20 @@ pub fn get_customized_client_to_server_channels() -> Vec<ChannelConfig> {
     ]
 }
 
+/// How often a netcode server sends a keep-alive to a client it sent nothing else to: the
+/// `NETCODE_SEND_RATE` of renetcode, which does not export it.
+const NETCODE_KEEP_ALIVE: Duration = Duration::from_millis(250);
+
+/// The resend time of the server's authentication: the challenge is the only message a
+/// connected client gets before it asks to join, and it must leave the server silent long
+/// enough for a keep-alive. Renetcode confirms a connection to the client with one keep-alive,
+/// sent again only after `NETCODE_KEEP_ALIVE` without any other packet, and the client drops
+/// every other packet until one comes: resent faster, the challenge would keep a lost keep-alive
+/// from ever being sent again, and the client would wait on a server that talks to it until it
+/// gave up ("Cannot reach").
+const STC_AUTH_RESEND_MS: u64 = 300;
+const _: () = assert!(STC_AUTH_RESEND_MS as u128 > NETCODE_KEEP_ALIVE.as_millis());
+
 /// In the order renet gives them the bandwidth of an update: the snapshots first, as an
 /// unreliable message left without bandwidth is dropped, not kept for the next update, and the
 /// chunks of a join, or the states of thousands of mobs, would spend it all; the chunks last.
@@ -110,7 +124,7 @@ pub fn get_customized_server_to_client_channels() -> Vec<ChannelConfig> {
         unreliable_channel(STC_SNAPSHOT_CHANNEL),
         reliable_ordered_channel(STC_GAMEPLAY_CHANNEL, 90),
         reliable_ordered_channel(STC_STANDARD_CHANNEL, 100),
-        reliable_ordered_channel(STC_AUTH_CHANNEL, 150),
+        reliable_ordered_channel(STC_AUTH_CHANNEL, STC_AUTH_RESEND_MS),
         reliable_ordered_channel(STC_CHUNK_DATA_CHANNEL, 250),
     ]
 }
@@ -239,8 +253,102 @@ mod tests {
         assert_eq!(resend(down(), STC_SNAPSHOT_CHANNEL), None);
         assert_eq!(resend(down(), STC_GAMEPLAY_CHANNEL), Some(90));
         assert_eq!(resend(down(), STC_STANDARD_CHANNEL), Some(100));
-        assert_eq!(resend(down(), STC_AUTH_CHANNEL), Some(150));
+        // slower than the keep-alives of netcode: a connection whose keep-alive was lost gets
+        // another one between two challenges
+        let auth = resend(down(), STC_AUTH_CHANNEL).unwrap();
+        assert!(auth > NETCODE_KEEP_ALIVE.as_millis());
         assert_eq!(resend(down(), STC_CHUNK_DATA_CHANNEL), Some(250));
+    }
+
+    /// The server confirms a connection with one keep-alive, and then sends the challenge of
+    /// the authentication until the client acknowledges it. A client whose keep-alive was lost
+    /// still connects and reads the challenge: the official lobby once kept a player on "Cannot
+    /// reach" while it resent the challenge too often for netcode to send another keep-alive.
+    #[test]
+    fn a_client_whose_keep_alive_was_lost_still_reads_the_challenge() {
+        use bevy_renet::netcode::{
+            ClientAuthentication, NetcodeClientTransport, NetcodeServerTransport,
+            ServerAuthentication, ServerConfig,
+        };
+        use bevy_renet::renet::{RenetClient, RenetServer, ServerEvent};
+        use std::net::UdpSocket;
+        use std::time::SystemTime;
+
+        /// The type of a netcode packet, in the low bits of its first byte.
+        const KEEP_ALIVE: u8 = 4;
+
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        // The client talks to the server through a relay, which loses the first keep-alive
+        let server_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let server_addr = server_socket.local_addr().unwrap();
+        let relay = UdpSocket::bind("127.0.0.1:0").unwrap();
+        relay.set_nonblocking(true).unwrap();
+        let relay_addr = relay.local_addr().unwrap();
+        let config = ServerConfig {
+            current_time: now,
+            max_clients: 1,
+            protocol_id: crate::PROTOCOL_ID,
+            public_addresses: vec![relay_addr],
+            authentication: ServerAuthentication::Unsecure,
+        };
+        let mut server = RenetServer::new(get_shared_renet_config());
+        let mut server_transport = NetcodeServerTransport::new(config, server_socket).unwrap();
+        let client_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let client_addr = client_socket.local_addr().unwrap();
+        let authentication = ClientAuthentication::Unsecure {
+            protocol_id: crate::PROTOCOL_ID,
+            client_id: 7,
+            server_addr: relay_addr,
+            user_data: None,
+        };
+        let mut client = RenetClient::new(get_shared_renet_config());
+        let mut client_transport =
+            NetcodeClientTransport::new(now, authentication, client_socket).unwrap();
+
+        let challenge = vec![1, 2, 3];
+        let mut lost_keep_alive = false;
+        let mut buffer = [0u8; 2048];
+        // the loopback hands each datagram over as it is sent
+        let mut forward = |lost_keep_alive: &mut bool| {
+            while let Ok((len, from)) = relay.recv_from(&mut buffer) {
+                let packet = &buffer[..len];
+                if from == client_addr {
+                    relay.send_to(packet, server_addr).unwrap();
+                } else if !*lost_keep_alive && packet[0] & 0x0f == KEEP_ALIVE {
+                    *lost_keep_alive = true;
+                } else {
+                    relay.send_to(packet, client_addr).unwrap();
+                }
+            }
+        };
+        let step = Duration::from_millis(10);
+        // two seconds of steps: the connection gives up after more
+        for _ in 0..200 {
+            client.update(step);
+            client_transport.update(step, &mut client).unwrap();
+            client_transport.send_packets(&mut client).unwrap();
+            forward(&mut lost_keep_alive);
+            server.update(step);
+            server_transport.update(step, &mut server).unwrap();
+            while let Some(event) = server.get_event() {
+                if let ServerEvent::ClientConnected { client_id } = event {
+                    server.send_message(client_id, STC_AUTH_CHANNEL, challenge.clone());
+                }
+            }
+            server_transport.send_packets(&mut server);
+            forward(&mut lost_keep_alive);
+            if let Some(message) = client.receive_message(STC_AUTH_CHANNEL) {
+                assert!(lost_keep_alive, "the relay lost no keep-alive");
+                assert_eq!(message.as_ref(), challenge.as_slice());
+                return;
+            }
+        }
+        panic!(
+            "the client never read the challenge (keep-alive lost: {lost_keep_alive}, connected: {})",
+            client.is_connected()
+        );
     }
 
     #[test]
