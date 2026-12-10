@@ -280,7 +280,10 @@ mod tests {
             assert!(drawn.translation.distance(giant.centre) < 1e-5);
             assert!(drawn.rotation.angle_between(giant.rotation) < 1e-5);
         }
-        assert!(giant.lasts() < corpse().lasts(), "it goes as soon as it lies");
+        assert!(
+            giant.lasts() < corpse().lasts(),
+            "it goes as soon as it lies"
+        );
     }
 
     #[test]
