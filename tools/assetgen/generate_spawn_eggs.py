@@ -1,5 +1,6 @@
 """Draws the 16x16 icons of the spawn eggs of the mobs:
-a plain egg in the colour of the coat, with a band of patches in a second colour.
+a plain egg in the colour of the coat, with a band of patches in a second colour. The giants
+have an egg of each of their sizes, the bigger ones marked with one to three pips.
 
 Usage: python3 tools/assetgen/generate_spawn_eggs.py
 """
@@ -63,6 +64,14 @@ EGGS = {
     "TrainingDummy": ("#d9b45a", "#c33a2c"),
     "EtherOrb": ("#1f9aa3", "#f2c14e"),
 }
+# The giants (`docs/design/giants.md`): an egg of each size, its tier's word before the name
+GIANTS = {
+    "Titan": ("#7a806b", "#e3a231"),
+    "EmberWyrm": ("#2b2725", "#ff7b1c"),
+    "Behemoth": ("#5d6670", "#2db3a2"),
+}
+TIERS = ["", "Great", "Huge", "Colossal"]
+PIP = "#f6f1e4"
 CENTRE_X, CENTRE_Y = 7.5, 8.5
 
 
@@ -76,7 +85,14 @@ def shade(colour, factor):
     return bytes(min(255, int(c * factor)) for c in bytes.fromhex(colour[1:])) + b"\xff"
 
 
-def egg(base, spot, rng):
+def pip_cells(count):
+    """Where the pips of a bigger giant's egg go: a row across its belly."""
+    xs = {0: [], 1: [7], 2: [6, 9], 3: [5, 7, 9]}[count]
+    return {(x, 11) for x in xs}
+
+
+def egg(base, spot, rng, pips=0):
+    marked = pip_cells(pips)
     rows = []
     patches = [(rng.randint(3, 12), rng.randint(4, 13), rng.uniform(1.2, 2.0)) for _ in range(6)]
     for y in range(16):
@@ -88,6 +104,9 @@ def egg(base, spot, rng):
             edge = not all(inside(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
             patched = any((x - px) ** 2 + (y - py) ** 2 < r * r for px, py, r in patches)
             light = 0.55 if edge else 1.1 - 0.025 * (x + y - 8)
+            if (x, y) in marked:
+                row += shade(PIP, 1.0)
+                continue
             row += shade(spot if patched else base, light)
         rows.append(row)
     return b"".join(rows)
@@ -103,3 +122,7 @@ def png(pixels):
 
 for name, (base, spot) in EGGS.items():
     (OUT / f"{name}SpawnEgg.png").write_bytes(png(egg(base, spot, random.Random(name))))
+for name, (base, spot) in GIANTS.items():
+    for pips, tier in enumerate(TIERS):
+        rng = random.Random(name)
+        (OUT / f"{tier}{name}SpawnEgg.png").write_bytes(png(egg(base, spot, rng, pips)))

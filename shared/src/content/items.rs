@@ -35,6 +35,8 @@ pub struct ItemProps {
     pub horse_armour: Option<u32>,
     /// `ItemId::spawned_mob`.
     pub spawned_mob: Option<MobKind>,
+    /// `ItemId::spawned_size`.
+    pub spawned_size: Option<f32>,
     /// `ItemId::tool`.
     pub tool: Option<Tool>,
     /// `ItemId::durability`.
@@ -62,6 +64,7 @@ impl ItemProps {
         crafting_remains: None,
         horse_armour: None,
         spawned_mob: None,
+        spawned_size: None,
         tool: None,
         durability: None,
         category: ItemCategory::Blocks,

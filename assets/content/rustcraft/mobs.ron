@@ -66,6 +66,22 @@
         "training_dummy_spawn_egg": (spawned_mob: TrainingDummy, category: Mobs),
         // the orb of ether of The Orb, to kick about anywhere
         "ether_orb_spawn_egg": (spawned_mob: EtherOrb, category: Mobs),
+        // the giants (`docs/design/giants.md`), each at four sizes in blocks: a titan's and a
+        // behemoth's height, a wyrm's wingspan; the first is the size of its model as built. The
+        // names of the sizes are words, not numbers: two names a typo apart are told as one
+        // mistyped (`just check-content`)
+        "titan_spawn_egg": (spawned_mob: Titan, spawned_size: 16.0, category: Mobs),
+        "great_titan_spawn_egg": (spawned_mob: Titan, spawned_size: 32.0, category: Mobs),
+        "huge_titan_spawn_egg": (spawned_mob: Titan, spawned_size: 64.0, category: Mobs),
+        "colossal_titan_spawn_egg": (spawned_mob: Titan, spawned_size: 100.0, category: Mobs),
+        "ember_wyrm_spawn_egg": (spawned_mob: EmberWyrm, spawned_size: 20.0, category: Mobs),
+        "great_ember_wyrm_spawn_egg": (spawned_mob: EmberWyrm, spawned_size: 40.0, category: Mobs),
+        "huge_ember_wyrm_spawn_egg": (spawned_mob: EmberWyrm, spawned_size: 70.0, category: Mobs),
+        "colossal_ember_wyrm_spawn_egg": (spawned_mob: EmberWyrm, spawned_size: 110.0, category: Mobs),
+        "behemoth_spawn_egg": (spawned_mob: Behemoth, spawned_size: 12.0, category: Mobs),
+        "great_behemoth_spawn_egg": (spawned_mob: Behemoth, spawned_size: 24.0, category: Mobs),
+        "huge_behemoth_spawn_egg": (spawned_mob: Behemoth, spawned_size: 48.0, category: Mobs),
+        "colossal_behemoth_spawn_egg": (spawned_mob: Behemoth, spawned_size: 80.0, category: Mobs),
     },
     mobs: {
         "fox": (
@@ -888,6 +904,59 @@
             // its three clips are one slow turn
             clips: [Attack, Idle, Walk],
             sounds: "ether_orb",
+        ),
+        // The giants (`server::mob::giants`): the numbers of each at the size of its model as
+        // built (`giant.native`, in blocks); a giant of another size is drawn and boxed at
+        // `size / native`, its health times that to the power 1.5, its speed growing slower than
+        // its size. `giant.stride` is how far one cycle of its walk clip carries it at its
+        // native size. Their models: `scripts/generate_giants.py`.
+        "titan": (
+            health: 120,
+            // its body without its arms: 16 tall, its feet at 2.4 either side
+            size: (7.0, 16.0, 7.0),
+            // in blocks/s at its native size
+            walk_speed: 2.0,
+            experience: 60,
+            model: "models/animated/CairnTitan.glb",
+            clips: [Fall, Idle, Roar, Stomp, Sweep, Throw, Walk],
+            sounds: "cairn_titan",
+            // a step is 4 blocks, a cycle two steps
+            giant: (native: 16.0, stride: 8.0),
+        ),
+        "ember_wyrm": (
+            health: 100,
+            // its body; its wings span 20
+            size: (5.0, 4.0, 5.0),
+            // its flight, in blocks/s at its native size
+            walk_speed: 8.0,
+            experience: 60,
+            model: "models/animated/EmberWyrm.glb",
+            clips: [Bite, Breath, Fall, Fly, Idle, Land, Roar, Walk],
+            sounds: "ember_wyrm",
+            giant: (native: 20.0, stride: 6.0),
+        ),
+        "behemoth": (
+            health: 90,
+            // its body; 12 tall with its head raised
+            size: (9.0, 10.0, 9.0),
+            walk_speed: 2.5,
+            experience: 40,
+            model: "models/animated/StoneBehemoth.glb",
+            clips: [Charge, Fall, Idle, Roar, Stunned, Walk],
+            sounds: "stone_behemoth",
+            // a trot: a pair of feet lands every 2.5 blocks
+            giant: (native: 12.0, stride: 5.0),
+        ),
+        "boulder": (
+            // Never struck: it bursts where it lands
+            health: 1,
+            size: (1.5, 1.5, 1.5),
+            walk_speed: 0.0,
+            // the Roller's boulder, until it has a model of its own
+            model: "models/animated/Roller.glb",
+            clips: [Attack, Idle, Walk],
+            // no voice: its impact is a quake's
+            sounds: "boulder",
         ),
     },
 )

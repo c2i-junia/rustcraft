@@ -1184,6 +1184,7 @@ mod tests {
                 exposed_ticks: 0,
                 splats: 0,
                 touched: None,
+                giant: None,
             },
         };
         for (message, expected) in [
@@ -1715,6 +1716,53 @@ mod tests {
         );
         assert_eq!(variant_index(&MobKind::Fireball), 57, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobKind::EtherOrb), 58, "{ENCODING_WARNING}");
+        assert_eq!(variant_index(&MobKind::Titan), 59, "{ENCODING_WARNING}");
+        assert_eq!(variant_index(&MobKind::EmberWyrm), 60, "{ENCODING_WARNING}");
+        assert_eq!(variant_index(&MobKind::Behemoth), 61, "{ENCODING_WARNING}");
+        assert_eq!(variant_index(&MobKind::Boulder), 62, "{ENCODING_WARNING}");
+        {
+            use crate::world::giants::{GiantPose, QuakeKind};
+            for (index, pose) in [
+                GiantPose::Idle,
+                GiantPose::Walk,
+                GiantPose::Roar,
+                GiantPose::Stomp,
+                GiantPose::Sweep,
+                GiantPose::Throw,
+                GiantPose::Fly,
+                GiantPose::Breath,
+                GiantPose::Land,
+                GiantPose::Charge,
+                GiantPose::Stunned,
+                GiantPose::Fall,
+                GiantPose::Bite,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_eq!(
+                    usize::from(variant_index(&pose)),
+                    index,
+                    "{ENCODING_WARNING}"
+                );
+            }
+            for (index, kind) in [
+                QuakeKind::Step,
+                QuakeKind::Slam,
+                QuakeKind::Land,
+                QuakeKind::Crash,
+                QuakeKind::Impact,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_eq!(
+                    usize::from(variant_index(&kind)),
+                    index,
+                    "{ENCODING_WARNING}"
+                );
+            }
+        }
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobTarget::Position(Vec3::ZERO)), 1);
         assert_eq!(variant_index(&MobTarget::Player(0)), 2);

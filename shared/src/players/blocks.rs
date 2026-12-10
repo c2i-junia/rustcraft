@@ -158,8 +158,10 @@ pub struct BrokenBlock {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpawnedMob {
     pub kind: MobKind,
-    /// The middle of its hitbox.
+    /// The middle of its hitbox, that of its kind.
     pub position: Vec3,
+    /// The size of a giant, in blocks (`ItemId::spawned_size`): its native size when none.
+    pub size: Option<f32>,
 }
 
 /// A shot of the portal gun, placed or refused, which the players see fly.
@@ -1447,6 +1449,7 @@ fn place_block(
         let mob = SpawnedMob {
             kind,
             position: ServerMob::standing_at(kind, cell.x + 0.5, cell.y, cell.z + 0.5),
+            size: item.item_id.spawned_size(),
         };
         return Ok((Some(mob), None));
     }
@@ -2601,6 +2604,7 @@ mod tests {
             vec![SpawnedMob {
                 kind: MobKind::Sheep,
                 position: Vec3::new(0.5, MobKind::Sheep.size().y / 2.0, 0.5),
+                size: None,
             }]
         );
         assert_eq!(world.get_block(IVec3::ZERO), None);

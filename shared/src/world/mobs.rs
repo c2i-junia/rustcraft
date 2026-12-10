@@ -134,10 +134,18 @@ pub enum MobKind {
     /// The orb of ether of The Orb (`is_orb`): a ball with no will, which the spells and the
     /// bodies push, bouncing off the blocks (`server::mob::orb`). Nothing hurts it.
     EtherOrb,
+    /// The giants (`is_giant`, `crate::world::giants`, `docs/design/giants.md`), each at any
+    /// size (`ServerMob::giant`): the Cairn Titan, a biped of stone and moss; the Ember Wyrm, a
+    /// winged dragon that breathes fire; the Stone Behemoth, a charging quadruped.
+    Titan,
+    EmberWyrm,
+    Behemoth,
+    /// A boulder a Cairn Titan throws: a projectile, which bursts where it lands.
+    Boulder,
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 58] = [
+    pub const ALL: [MobKind; 62] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -196,6 +204,10 @@ impl MobKind {
         MobKind::TrainingDummy,
         MobKind::Fireball,
         MobKind::EtherOrb,
+        MobKind::Titan,
+        MobKind::EmberWyrm,
+        MobKind::Behemoth,
+        MobKind::Boulder,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -262,6 +274,10 @@ impl MobKind {
             MobKind::TrainingDummy => 55,
             MobKind::Fireball => 56,
             MobKind::EtherOrb => 57,
+            MobKind::Titan => 58,
+            MobKind::EmberWyrm => 59,
+            MobKind::Behemoth => 60,
+            MobKind::Boulder => 61,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -389,7 +405,24 @@ impl MobKind {
                 | MobKind::FrostShard
                 | MobKind::ThrownPearl
                 | MobKind::Fireball
+                | MobKind::Boulder
         )
+    }
+
+    /// Whether mobs of this kind are giants (`crate::world::giants`): drawn and simulated at
+    /// any size (`ServerMob::giant`), moved by their own system rather than the mobs' physics,
+    /// pushes and paths, and seen from as far as the terrain.
+    pub fn is_giant(self) -> bool {
+        matches!(
+            self,
+            MobKind::Titan | MobKind::EmberWyrm | MobKind::Behemoth
+        )
+    }
+
+    /// The size of the model of a giant kind as built, in blocks (`GiantProps::native`); none
+    /// for the other kinds.
+    pub fn native_size(self) -> Option<f32> {
+        self.props().giant.map(|giant| giant.native)
     }
 
     /// Whether mobs of this kind are training dummies: they stand where they were put, never
@@ -492,7 +525,7 @@ impl MobKind {
     }
 
     /// Whether mobs of this kind are animals: neither hostile, nor projectiles, nor villagers,
-    /// nor vehicles, nor scripted.
+    /// nor vehicles, nor giants, nor scripted.
     pub fn is_animal(self) -> bool {
         !self.is_hostile()
             && !self.is_projectile()
@@ -500,6 +533,7 @@ impl MobKind {
             && !self.is_vehicle()
             && !self.is_dummy()
             && !self.is_orb()
+            && !self.is_giant()
             && !self.is_scripted()
     }
 
@@ -584,6 +618,10 @@ impl MobKind {
             MobKind::TrainingDummy => "Training Dummy",
             MobKind::Fireball => "Fireball",
             MobKind::EtherOrb => "Ether Orb",
+            MobKind::Titan => "Cairn Titan",
+            MobKind::EmberWyrm => "Ember Wyrm",
+            MobKind::Behemoth => "Stone Behemoth",
+            MobKind::Boulder => "Boulder",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {
@@ -1025,6 +1063,11 @@ pub struct ServerMob {
     /// How many times the mob splatted against a wall, wrapping: the clients show each one.
     #[serde(default)]
     pub splats: u8,
+    /// What a giant is (`MobKind::is_giant`): its size and what it does, saved and sent; none
+    /// for the other mobs, and for a giant of a save from before them until the server gives
+    /// it its native size.
+    #[serde(default)]
+    pub giant: Option<crate::world::giants::Giant>,
     /// Who last touched an orb of ether (`MobKind::is_orb`), by a spell, a blow or its body,
     /// and how many ticks ago: the goals of The Orb are its. Neither saved nor sent.
     #[serde(skip)]
@@ -1104,7 +1147,24 @@ impl ServerMob {
             splat_ticks: 0,
             exposed_ticks: 0,
             splats: 0,
+            giant: kind
+                .is_giant()
+                .then(|| crate::world::giants::Giant::new(kind.native_size().unwrap_or(1.0))),
             touched: None,
+        }
+    }
+
+    /// A giant of `kind` of `size` blocks (`crate::world::giants::Giant`), standing still on
+    /// `feet`: its box that of its kind times its scale.
+    pub fn new_giant(kind: MobKind, feet: Vec3, size: f32) -> Self {
+        let giant = crate::world::giants::Giant::new(size);
+        let scaled = kind.size() * giant.scale(kind);
+        Self {
+            height: scaled.y,
+            width: scaled.x,
+            depth: scaled.z,
+            giant: Some(giant),
+            ..Self::new(kind, feet + Vec3::Y * scaled.y / 2.0)
         }
     }
 
@@ -1126,9 +1186,14 @@ impl ServerMob {
         Self { tier, ..self }
     }
 
-    /// The points of health of the mob unhurt: those of its kind, more in the deep tiers.
+    /// The points of health of the mob unhurt: those of its kind, more in the deep tiers; of a
+    /// giant, those of its kind at its native size, times its scale to the power 1.5.
     pub fn max_health(&self) -> u32 {
-        strengthened(self.kind.health(), self.tier) + self.extra_health
+        let health = match &self.giant {
+            Some(giant) => giant.health(self.kind),
+            None => self.kind.health(),
+        };
+        strengthened(health, self.tier) + self.extra_health
     }
 
     /// The points of the orb the mob leaves when a player kills it.
@@ -1142,10 +1207,12 @@ impl ServerMob {
     }
 
     /// The box the content gives a mob of its kind and age: `MobKind::size`, scaled by
-    /// `YOUNG_SCALE` for a young one.
+    /// `YOUNG_SCALE` for a young one, and by its scale for a giant.
     pub fn kind_box(&self) -> Vec3 {
         let size = self.kind.size();
-        if self.is_young() {
+        if let Some(giant) = &self.giant {
+            size * giant.scale(self.kind)
+        } else if self.is_young() {
             size * YOUNG_SCALE
         } else {
             size
@@ -1246,6 +1313,7 @@ mod tests {
                     | MobKind::FrostShard
                     | MobKind::ThrownPearl
                     | MobKind::Fireball
+                    | MobKind::Boulder
             );
             assert_eq!(kind.is_projectile(), expected, "{kind:?}");
         }

@@ -86,6 +86,13 @@ label = { en = "Wall kicks", fr = "Rebonds muraux" }
 help = { en = "Kick off a wall with a jump in the air.", fr = "Rebondir sur un mur en sautant." }
 
 [[modules.settings]]
+key = "giant_breaking"
+kind = { Bool = true }
+rule = "giant_breaking"
+label = { en = "Giants break blocks", fr = "Les géants cassent" }
+help = { en = "The giants crush what they tread on.", fr = "Les géants écrasent ce qu'ils piétinent." }
+
+[[modules.settings]]
 key = "photography"
 kind = { Bool = true }
 rule = "photography"

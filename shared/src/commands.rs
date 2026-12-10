@@ -94,6 +94,9 @@ pub enum Arg {
     /// The id of a cosmetic of the Workshop, or the kind `/workshop unequip` takes off
     /// (`rustcraft_protocol::cosmetics`).
     Cosmetic,
+    /// A size in blocks, which may be left out: that of `/giant`, which the server brings
+    /// within the sizes of the giants. It is the last argument of its command.
+    Size,
 }
 
 impl Arg {
@@ -115,6 +118,7 @@ impl Arg {
             Arg::Address => "<host:port>".into(),
             Arg::Name => "<name>".into(),
             Arg::Cosmetic => "<cosmetic>".into(),
+            Arg::Size => "[size]".into(),
         }
     }
 
@@ -136,7 +140,8 @@ impl Arg {
             | Arg::Reason
             | Arg::Why
             | Arg::Address
-            | Arg::Name => Vec::new(),
+            | Arg::Name
+            | Arg::Size => Vec::new(),
             Arg::Cosmetic => rustcraft_protocol::cosmetics::COSMETICS
                 .iter()
                 .map(|cosmetic| cosmetic.id.to_string())
@@ -165,6 +170,9 @@ impl Arg {
             Arg::Item => ItemId::from_name(word).is_some(),
             Arg::Count | Arg::Number => word.parse::<u32>().is_ok_and(|count| count > 0),
             Arg::Coordinate(_) => Coordinate::parse(word).is_some(),
+            Arg::Size => word
+                .parse::<f32>()
+                .is_ok_and(|size| size.is_finite() && size > 0.0),
             Arg::Address => rustcraft_protocol::normalize_address(word).is_some(),
             Arg::Cosmetic => {
                 rustcraft_protocol::cosmetics::cosmetic_of(word).is_some()
@@ -210,6 +218,7 @@ impl CommandSyntax {
             Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Address => format!("Invalid address: {word}"),
+            Arg::Size => format!("Invalid size: {word}"),
             Arg::Player | Arg::Destination | Arg::Reason | Arg::Why | Arg::Name | Arg::Cosmetic => {
                 format!("Usage: {}", self.usage())
             }
@@ -244,6 +253,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
             Arg::Word(&crate::world::WorldRules::COMMAND_NAMES),
             Arg::Word(&["true", "false", "classic", "crossed"]),
         ],
+    },
+    CommandSyntax {
+        name: "giant",
+        args: &[Arg::Word(&crate::world::giants::FAMILY_NAMES), Arg::Size],
     },
     CommandSyntax {
         name: "give",

@@ -890,6 +890,12 @@ impl ItemId {
         self.props().spawned_mob
     }
 
+    /// The size of the giant a spawn egg of a giant kind makes appear, in blocks: its native
+    /// size when none.
+    pub fn spawned_size(&self) -> Option<f32> {
+        self.props().spawned_size
+    }
+
     /// What the item does as a tool, if it is one.
     #[inline]
     pub fn tool(&self) -> Option<Tool> {
@@ -1244,11 +1250,30 @@ mod tests {
             Some(ItemId::SheepSpawnEgg)
         );
         // every mob has its egg, of the engine or of the files (a vehicle's is its item), the
-        // boss and the guardians too, but a projectile
+        // boss and the guardians too, but a projectile; a giant has one of each of its sizes
         for kind in MobKind::ALL {
-            let eggs = ItemId::all().filter(|item| item.spawned_mob() == Some(kind));
-            let expected = usize::from(!kind.is_projectile());
-            assert_eq!(eggs.count(), expected, "{kind:?}");
+            let eggs: Vec<ItemId> = ItemId::all()
+                .filter(|item| item.spawned_mob() == Some(kind))
+                .collect();
+            if kind.is_projectile() {
+                assert!(eggs.is_empty(), "{kind:?}");
+            } else if kind.is_giant() {
+                let mut sizes: Vec<f32> = eggs
+                    .iter()
+                    .map(|egg| egg.spawned_size().expect("a giant's egg has its size"))
+                    .collect();
+                assert!(!sizes.is_empty(), "{kind:?}");
+                sizes.sort_by(f32::total_cmp);
+                let count = sizes.len();
+                sizes.dedup();
+                assert_eq!(sizes.len(), count, "{kind:?}: one egg of each size");
+                assert!(sizes
+                    .iter()
+                    .all(|size| crate::world::giants::SIZE_RANGE.contains(size)));
+            } else {
+                assert_eq!(eggs.len(), 1, "{kind:?}");
+                assert_eq!(eggs[0].spawned_size(), None, "{kind:?}");
+            }
         }
         assert_eq!(ItemId::Stone.spawned_mob(), None);
     }

@@ -28,7 +28,7 @@ pub use manifest::{
     discover_pack_manifests, resolve_pack_order, DiscoveredPack, LocalizedText, ModuleDef,
     PackAssetsDef, PackCategory, PackDep, PackIssue, PackManifest, SettingDef, SettingKind,
 };
-pub use mobs::{mob_name, Body, MobClip, MobProps};
+pub use mobs::{mob_name, Body, GiantProps, MobClip, MobProps};
 pub use recipes::{Crafting, Recipe, Tag};
 
 use serde::{Deserialize, Serialize};

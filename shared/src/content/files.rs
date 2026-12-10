@@ -1419,6 +1419,7 @@ impl Texts for ItemDef {
             crafting_remains,
             horse_armour: _,
             spawned_mob: _,
+            spawned_size: _,
             tool: _,
             durability: _,
             category: _,
@@ -1485,6 +1486,10 @@ pub(super) struct ItemDef {
     /// kind of the engine, `abyss_wyvern` for one of a pack.
     #[serde(default, deserialize_with = "present")]
     pub spawned_mob: Option<MobName>,
+    /// The size of the giant a spawn egg of a giant kind makes appear, in blocks
+    /// (`crate::world::giants::SIZE_RANGE`): its native size when left out.
+    #[serde(default, deserialize_with = "present")]
+    pub spawned_size: Option<f32>,
     #[serde(default, deserialize_with = "present")]
     pub tool: Option<Tool>,
     #[serde(default, deserialize_with = "present")]
@@ -1528,6 +1533,7 @@ impl ItemDef {
             crafting_remains,
             horse_armour,
             spawned_mob,
+            spawned_size,
             tool,
             durability,
             category,
@@ -1549,6 +1555,19 @@ impl ItemDef {
         let spawned_mob = spawned_mob
             .map(|MobName(name)| names.mob("spawned_mob", &name))
             .transpose()?;
+        if let Some(size) = spawned_size {
+            let range = crate::world::giants::SIZE_RANGE;
+            if spawned_mob.is_none_or(|kind| !kind.is_giant()) {
+                return Err("spawned_size: only an egg of a giant kind has one".to_string());
+            }
+            if !range.contains(&size) {
+                return Err(format!(
+                    "spawned_size {size}: from {} to {} blocks",
+                    range.start(),
+                    range.end()
+                ));
+            }
+        }
         if let Some(accessory) = &accessory {
             check_accessory(accessory, stack)?;
         }
@@ -1565,6 +1584,7 @@ impl ItemDef {
                 .transpose()?,
             horse_armour,
             spawned_mob,
+            spawned_size,
             tool,
             durability,
             category: category.unwrap_or(ItemCategory::Blocks),

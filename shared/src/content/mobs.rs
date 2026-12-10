@@ -28,7 +28,8 @@ use crate::utils::snake_case;
 use crate::world::hostiles::{Hunt, Strike};
 use crate::world::{ItemId, Loot, LootCount, LootWhen, MobKind};
 
-/// What a mob looks like it does: a clip of the animations of its model.
+/// What a mob looks like it does: a clip of the animations of its model. Append only: sent by
+/// index with the content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MobClip {
     Idle,
@@ -37,13 +38,50 @@ pub enum MobClip {
     Eat,
     /// A strike, played once.
     Attack,
+    // The clips of the giants' poses (`crate::world::giants::GiantPose`)
+    Roar,
+    Stomp,
+    Sweep,
+    Throw,
+    Fly,
+    Breath,
+    Land,
+    Charge,
+    Stunned,
+    /// A giant falling dead, played once: it lies as it fell, on the last frame.
+    Fall,
+    Bite,
 }
 
 impl MobClip {
-    /// Whether the clip plays once rather than over and over.
+    /// Whether the clip plays once rather than over and over, then holds its last frame.
     pub fn plays_once(self) -> bool {
-        self == MobClip::Attack
+        matches!(
+            self,
+            MobClip::Attack
+                | MobClip::Roar
+                | MobClip::Stomp
+                | MobClip::Sweep
+                | MobClip::Throw
+                | MobClip::Land
+                | MobClip::Bite
+                | MobClip::Fall
+        )
     }
+}
+
+/// What a giant kind is beside its numbers as a mob (`MobProps::giant`): the size of its model
+/// as built, which a giant of any size is drawn scaled from, and how far its walk takes it.
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GiantProps {
+    /// The size of its model as built, in blocks: a titan's or a behemoth's height, a wyrm's
+    /// wingspan. A giant of `size` is drawn and its box made at `size / native`, and its health
+    /// is that of its kind times that scale to the power 1.5.
+    pub native: f32,
+    /// How far one whole cycle of its walk clip carries it at its native size, in blocks: the
+    /// clip is played at the speed that keeps its feet planted.
+    pub stride: f32,
 }
 
 /// The numbers of a kind of mob, as its getters read them: see each getter.
@@ -84,6 +122,8 @@ pub struct MobProps {
     pub mount: bool,
     /// The name a pack kind is shown under, by language; its name when it has none.
     pub display: Option<DisplayName>,
+    /// What a giant kind is (`MobKind::is_giant`); none for the other kinds.
+    pub giant: Option<GiantProps>,
 }
 
 /// How a kind of a pack moves: on its feet, or flying, without gravity.
@@ -129,6 +169,9 @@ pub(super) struct MobDef {
     /// A pack kind's only: the name it is shown under, by language.
     #[serde(default, deserialize_with = "present")]
     pub name: Option<NameDef>,
+    /// A giant kind's only, which must have it (`MobKind::is_giant`).
+    #[serde(default, deserialize_with = "present")]
+    pub giant: Option<GiantProps>,
 }
 
 impl Kind for MobDef {
@@ -353,6 +396,23 @@ fn build_mob(
             }
         }
     }
+    // a giant kind has its giant's numbers, and only a giant kind
+    match (kind.is_giant(), def.giant) {
+        (true, None) => return Err("giant: a giant kind has one".to_string()),
+        (false, Some(_)) => return Err("giant: only a giant kind has one".to_string()),
+        (_, Some(giant)) => {
+            if let Some((field, value)) = [
+                ("giant.native", giant.native),
+                ("giant.stride", giant.stride),
+            ]
+            .into_iter()
+            .find(|(_, value)| value.is_nan() || *value <= 0.0)
+            {
+                return Err(format!("{field} {value}: a number above 0"));
+            }
+        }
+        (false, None) => {}
+    }
     // a mount of a pack flies: the walking mounts are the engine's steeds
     if def.mount && def.body != Some(Body::Flyer) {
         return Err("mount: only a kind of a pack of body Flyer is one".to_owned());
@@ -399,6 +459,7 @@ fn build_mob(
         flies: def.body == Some(Body::Flyer),
         mount: def.mount,
         display: def.name.map(DisplayName::from),
+        giant: def.giant,
     })
 }
 

@@ -20,6 +20,7 @@ pub mod explosion;
 pub mod fire;
 pub mod fishing;
 pub mod furnace;
+pub mod giants;
 pub mod growth;
 pub mod hostiles;
 pub mod item_names;

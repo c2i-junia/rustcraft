@@ -1,0 +1,1 @@
+The giants (`MobKind::Titan`, `EmberWyrm`, `Behemoth`, and the `Boulder` a titan throws), their state on a mob (`ServerMob::giant`: size, pose and aim), their numbers in the content (`MobProps::giant`, `ItemProps::spawned_size`, the clips of their poses), the rule `giant_breaking` (`WorldRules::giant_breaking`), and the quakes of their steps (`giants::Quake`, a feature message).
