@@ -61,6 +61,7 @@ VPS_PATHS=(
     assets/content games tools/dev/build-mods.sh deploy/docker
     # the workspace's manifests, the lock, the toolchain and cargo's configuration
     Cargo.toml Cargo.lock client/Cargo.toml crates/game/Cargo.toml crates/codex/Cargo.toml
+    crates/rc_audio/Cargo.toml crates/rc_perf/Cargo.toml
     .cargo rust-toolchain.toml
     # the hub, the realm agent and the web admin (hub/Dockerfile, which copies the perf viewer),
     # Compose, the migrations, the catalogue of the network, and the updaters themselves

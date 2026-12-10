@@ -52,7 +52,7 @@ profile := "dev"
 # arguments go to the client. RUST_LOG replaces the debug logs of our crates.
 client n="1" *args="": create-game-folders build-mods
     mkdir -p {{justfile_directory()}}/.run/client-{{n}}/saves
-    RUST_LOG="${RUST_LOG:-client=debug,server=debug,shared=debug,warn}" \
+    RUST_LOG="${RUST_LOG:-client=debug,server=debug,shared=debug,rc_audio=debug,rc_core=debug,rc_perf=debug,warn}" \
     cargo run --profile {{profile}} --package rustcraft-game --bin client -- \
         --game-folder-path {{justfile_directory()}}/.run/client-{{n}} \
         --assets-folder-path {{justfile_directory()}}/assets \
@@ -61,7 +61,7 @@ client n="1" *args="": create-game-folders build-mods
 # Runs a dedicated server on port 8000, with its game folder in .run/server. Extra arguments
 # go to the server. RUST_LOG replaces the debug logs of our crates.
 server *args: create-game-folders build-mods
-    RUST_LOG="${RUST_LOG:-server=debug,shared=debug,warn}" \
+    RUST_LOG="${RUST_LOG:-server=debug,shared=debug,rc_core=debug,warn}" \
     cargo run --profile {{profile}} --package server --bin server -- \
         --port 8000 --game-folder-path {{justfile_directory()}}/.run/server {{args}}
 
