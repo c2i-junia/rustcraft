@@ -275,6 +275,91 @@ mod tests {
         assert!(!shown(&wearer(0.0), false).0);
     }
 
+    /// The part of the gauge filled, in percent.
+    fn filled(app: &mut App) -> f32 {
+        let world = app.world_mut();
+        let mut fill = world.query_filtered::<&Node, With<JetpackFuelFill>>();
+        match fill.single(world).unwrap().height {
+            Val::Percent(percent) => percent,
+            height => panic!("{height:?}"),
+        }
+    }
+
+    #[test]
+    fn the_gauge_follows_the_fuel_the_jetpack_spends_pushing_a_drifter() {
+        use shared::players::accessories::{BACK_SLOT, BUCKLES};
+        use shared::players::movement::simulate_player_movement;
+        use shared::world::{ChunkMap, ItemId, ItemStack, Zone, ZoneGravity, Zones};
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, update_jetpack_fuel_gauge);
+        crate::i18n::on_the_test_thread(&mut app);
+        app.world_mut()
+            .spawn((JetpackFuelGauge, Node::default(), Visibility::Hidden))
+            .with_child((JetpackFuelFill, Node::default(), BackgroundColor::default()));
+        // a drifter in a weightless room, a jetpack on its back
+        let mut space = ChunkMap::with_loaded_region(IVec3::splat(-32), IVec3::splat(31));
+        space.set_zones(Zones::new(vec![Zone {
+            centre: IVec2::ZERO,
+            radius: 64,
+            bottom: -64,
+            top: 64,
+            gravity: Some(ZoneGravity::Weightless),
+            reach: false,
+            look: None,
+        }]));
+        let mut drifter = Player::new(1, "tester".into(), Vec3::ZERO, Transform::default());
+        drifter.inventory.buckles = BUCKLES.to_vec();
+        let jetpack = ItemId::from_name("jetpack").unwrap();
+        drifter.inventory.inner.insert(
+            BACK_SLOT,
+            ItemStack {
+                item_id: jetpack,
+                item_type: jetpack.get_default_type(),
+                nb: 1,
+            },
+        );
+        let input = |key| shared::messages::PlayerFrameInput {
+            delta_ms: 16,
+            inputs: [key].into_iter().collect(),
+            ..default()
+        };
+        // to and fro, so that it stays in the room
+        let inputs = [
+            input(shared::messages::NetworkAction::MoveForward),
+            input(shared::messages::NetworkAction::MoveBackward),
+        ];
+        simulate_player_movement(&mut drifter, &space, &inputs[0]);
+        let player = app
+            .world_mut()
+            .spawn((drifter, CurrentPlayerMarker {}))
+            .id();
+        app.update();
+        let mut last = filled(&mut app);
+        // each push burns fuel, which the gauge shows as the simulation spends it
+        for _ in 0..5 {
+            for input in inputs.iter().cycle().take(60) {
+                let mut drifter = app.world_mut().get_mut::<Player>(player).unwrap();
+                simulate_player_movement(&mut drifter, &space, input);
+            }
+            app.update();
+            let now = filled(&mut app);
+            let footwork = app.world().get::<Player>(player).unwrap().footwork;
+            assert_ne!(footwork.jet_thrust, Vec3::ZERO);
+            assert_eq!(
+                now,
+                (jet_fuel_left(footwork.jet_spent_ms) * 100.0).round(),
+                "the gauge reads the fuel left"
+            );
+            assert!(now < last, "{now} after {last}");
+            last = now;
+        }
+        let world = app.world_mut();
+        let mut gauge = world.query_filtered::<&Visibility, With<JetpackFuelGauge>>();
+        assert_eq!(*gauge.single(world).unwrap(), Visibility::Inherited);
+    }
+
     #[test]
     fn the_dampeners_name_their_key_and_read_otherwise_off() {
         let (on, off) = (dampeners_text(false, "F13"), dampeners_text(true, "F13"));
