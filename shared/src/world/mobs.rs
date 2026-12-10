@@ -134,7 +134,7 @@ pub enum MobKind {
     /// The orb of ether of The Orb (`is_orb`): a ball with no will, which the spells and the
     /// bodies push, bouncing off the blocks (`server::mob::orb`). Nothing hurts it.
     EtherOrb,
-    /// The giants (`is_giant`, `crate::world::giants`, `docs/design/giants.md`), each at any
+    /// The giants (`is_giant`, `crate::world::giants`, `docs/rfcs/giants.md`), each at any
     /// size (`ServerMob::giant`): the Cairn Titan, a biped of stone and moss; the Ember Wyrm, a
     /// winged dragon that breathes fire; the Stone Behemoth, a charging quadruped.
     Titan,

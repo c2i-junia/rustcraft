@@ -1,4 +1,4 @@
-//! What the giants break as they go (`docs/design/giants.md`, Crush): the blocks a foot comes
+//! What the giants break as they go (`docs/rfcs/giants.md`, Crush): the blocks a foot comes
 //! down on and its leg goes through (`footfall`), the plants, leaves and wood its body walks
 //! into (`body`). What a giant may break grows with its size (`crushed_from`); nothing drops.
 //! The cells are queued (`Backlog`) and at most `CRUSH_CELLS_PER_TICK` of them change in a tick

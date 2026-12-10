@@ -1,4 +1,4 @@
-"""Builds the giants of `docs/design/giants.md`, data/models/animated/<Name>.glb, voxel by voxel in
+"""Builds the giants of `docs/rfcs/giants.md`, assets/models/animated/<Name>.glb, voxel by voxel in
 Blender: the Cairn Titan (CairnTitan, `giants/titan.py`), the Ember Wyrm (EmberWyrm,
 `giants/wyrm.py`) and the Stone Behemoth (StoneBehemoth, `giants/behemoth.py`). All are our own
 designs.
@@ -24,10 +24,10 @@ quarters on a plain light ground, 1600x1000, with Cycles on the GPU. Both print,
 where the feet, hands and mouth are at the frames that matter.
 
 Usage:
-  blender -b --factory-startup -t 2 --python scripts/generate_giants.py -- [Name ...]
-  blender -b --factory-startup -t 2 --python scripts/generate_giants.py -- --render DIR [--clips Walk,Fall] [Name ...]
+  blender -b --factory-startup -t 2 --python tools/assetgen/generate_giants.py -- [Name ...]
+  blender -b --factory-startup -t 2 --python tools/assetgen/generate_giants.py -- --render DIR [--clips Walk,Fall] [Name ...]
     (`--clips -`: the views alone)
-  blender -b --factory-startup -t 2 --python scripts/generate_giants.py -- --hero DIR [Name ...]
+  blender -b --factory-startup -t 2 --python tools/assetgen/generate_giants.py -- --hero DIR [Name ...]
 """
 
 import math
@@ -746,7 +746,7 @@ def main():
                 run(out, name)
             return
     for name in args or GIANTS:
-        export(name, h.ROOT / "data" / "models" / "animated" / f"{name}.glb")
+        export(name, h.ROOT / "assets" / "models" / "animated" / f"{name}.glb")
 
 
 if __name__ == "__main__":

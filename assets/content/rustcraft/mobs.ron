@@ -66,7 +66,7 @@
         "training_dummy_spawn_egg": (spawned_mob: TrainingDummy, category: Mobs),
         // the orb of ether of The Orb, to kick about anywhere
         "ether_orb_spawn_egg": (spawned_mob: EtherOrb, category: Mobs),
-        // the giants (`docs/design/giants.md`), each at four sizes in blocks: a titan's and a
+        // the giants (`docs/rfcs/giants.md`), each at four sizes in blocks: a titan's and a
         // behemoth's height, a wyrm's wingspan; the first is the size of its model as built. The
         // names of the sizes are words, not numbers: two names a typo apart are told as one
         // mistyped (`just check-content`)
@@ -909,7 +909,7 @@
         // built (`giant.native`, in blocks); a giant of another size is drawn and boxed at
         // `size / native`, its health times that to the power 1.5, its speed growing slower than
         // its size. `giant.stride` is how far one cycle of its walk clip carries it at its
-        // native size. Their models: `scripts/generate_giants.py`.
+        // native size. Their models: `tools/assetgen/generate_giants.py`.
         "titan": (
             health: 120,
             // its body without its arms: 16 tall, its feet at 2.4 either side

@@ -1,4 +1,4 @@
-//! The giants as the client draws and hears them (`docs/design/giants.md`, Client): their walk
+//! The giants as the client draws and hears them (`docs/rfcs/giants.md`, Client): their walk
 //! at the pace that keeps their feet planted, their voices heard from afar, and the quakes the
 //! server tells of (`Quake`): the camera shakes, a boom comes once the sound did, and a ring of
 //! dust rises where the ground was struck. The blocks a quake's giant crushes are not heard

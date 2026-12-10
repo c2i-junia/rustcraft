@@ -64,7 +64,7 @@ EGGS = {
     "TrainingDummy": ("#d9b45a", "#c33a2c"),
     "EtherOrb": ("#1f9aa3", "#f2c14e"),
 }
-# The giants (`docs/design/giants.md`): an egg of each size, its tier's word before the name
+# The giants (`docs/rfcs/giants.md`): an egg of each size, its tier's word before the name
 GIANTS = {
     "Titan": ("#7a806b", "#e3a231"),
     "EmberWyrm": ("#2b2725", "#ff7b1c"),

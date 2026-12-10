@@ -1,4 +1,4 @@
-//! The giants (`docs/design/giants.md`): very large creatures of three families, one kind each
+//! The giants (`docs/rfcs/giants.md`): very large creatures of three families, one kind each
 //! (`MobKind::is_giant`), every one at any size. What a giant is rides on its `ServerMob`
 //! (`ServerMob::giant`), saved and sent: its size and what it does (`GiantPose`). The server
 //! moves it (`server::mob::giants`); the clients draw its model scaled, play the clip of its
@@ -175,7 +175,7 @@ pub struct GiantMind {
     pub stuck: u32,
 }
 
-/// A blow the ground takes that the players feel (`docs/design/giants.md`, Quake): the step of
+/// A blow the ground takes that the players feel (`docs/rfcs/giants.md`, Quake): the step of
 /// a giant, a slam, a landing, a fall. Sent to the players within `power * QUAKE_REACH` blocks
 /// of `at` in the envelope of the features (`FeatureCodec`): the client shakes its camera, plays
 /// a boom once the sound came, and raises a ring of dust.

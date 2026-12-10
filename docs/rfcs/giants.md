@@ -6,7 +6,7 @@ road through it. This document is the design of the proof of concept on `feat/gi
 families, each at any size, so that the owner can judge in game which sizes read best.
 
 The vision (fifteen giants, how they live, the lots after this one) is the study's artifact; the
-concept models are drawn by `scripts/giants/`.
+concept models are drawn by `tools/assetgen/giants/`.
 
 ## Intent
 

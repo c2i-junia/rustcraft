@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders the model sheet of each named giant and a contact sheet of them:
-#   scripts/giants/sheets.sh OUTDIR NAME...
+#   tools/assetgen/giants/sheets.sh OUTDIR NAME...
 set -euo pipefail
 out=$1; shift
 mkdir -p "$out"

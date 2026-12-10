@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Procedurally generates the sounds of the giants (`docs/design/giants.md`) into data/sounds/:
+"""Procedurally generates the sounds of the giants (`docs/rfcs/giants.md`) into assets/sounds/:
 
 - `giant/`: the footfalls of a giant (`step_1` to `step_3`: a deep thud and a long rumbling tail,
   low-passed, felt more than heard), a slam of a foot or a fist (`slam`, bigger, with debris
@@ -18,7 +18,7 @@ slowed and deepened as far as it goes: a buzz of 30 to 90 Hz through the formant
 horn or a furnace's throat, with the body's own noises (stone on stone, fire) layered in.
 
 Requirements: numpy, scipy, and ffmpeg built with libvorbis.
-Usage: python3 scripts/generate_giant_sounds.py [output_dir] [--only PREFIX]
+Usage: python3 tools/assetgen/generate_giant_sounds.py [output_dir] [--only PREFIX]
 """
 
 import sys

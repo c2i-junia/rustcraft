@@ -1,9 +1,9 @@
 """Renders the giants' concept art: a model sheet of one giant, or a named shot.
 
-    blender -b --factory-startup -t 2 -P scripts/giants/shots.py -- sheet NAME OUT.png W H SAMPLES
-    blender -b --factory-startup -t 2 -P scripts/giants/shots.py -- shot NAME OUT.png W H SAMPLES
+    blender -b --factory-startup -t 2 -P tools/assetgen/giants/shots.py -- sheet NAME OUT.png W H SAMPLES
+    blender -b --factory-startup -t 2 -P tools/assetgen/giants/shots.py -- shot NAME OUT.png W H SAMPLES
 
-The giants are voxel models (`beasts/`), the in-game ones (`data/models/animated/*.glb`) are
+The giants are voxel models (`beasts/`), the in-game ones (`assets/models/animated/*.glb`) are
 imported posed at a frame of a clip. Units are blocks.
 """
 import os
@@ -13,7 +13,7 @@ import bpy
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 for p in (HERE, os.path.join(HERE, "beasts"), os.path.join(HERE, "..", "abyss_life")):
     sys.path.insert(0, p)
 import stage  # noqa: E402

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders the named shots and a contact sheet of them:
-#   scripts/giants/render_shots.sh OUTDIR W H SAMPLES NAME...
+#   tools/assetgen/giants/render_shots.sh OUTDIR W H SAMPLES NAME...
 set -uo pipefail
 out=$1 w=$2 h=$3 samples=$4; shift 4
 mkdir -p "$out"

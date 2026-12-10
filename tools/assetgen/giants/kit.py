@@ -8,7 +8,7 @@ import sys
 import bpy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 for p in (HERE, os.path.join(HERE, "beasts"), os.path.join(HERE, "..", "abyss_life")):
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -42,9 +42,9 @@ def beast(name, **kw):
 
 
 def game_model(name, clip=None, frame=None, scale=1.0, loc=(0, 0, 0), yaw=0.0):
-    """Imports data/models/animated/NAME.glb, posed at `frame` of `clip` (game models face +Z
+    """Imports assets/models/animated/NAME.glb, posed at `frame` of `clip` (game models face +Z
     in glTF, -Y in Blender: yaw 0 faces -Y; we turn them to face +X like the voxel models)."""
-    path = os.path.join(ROOT, "data", "models", "animated", name + ".glb")
+    path = os.path.join(ROOT, "assets", "models", "animated", name + ".glb")
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=path)
     new = [o for o in bpy.data.objects if o not in before]

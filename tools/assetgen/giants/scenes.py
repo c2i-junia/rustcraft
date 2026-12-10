@@ -538,7 +538,7 @@ SCENES["keyart"] = keyart
 
 
 # ------------------------------------------------------------------ the proof of concept's giants
-# These use the game's own models (data/models/animated/*.glb), posed at a frame of a clip and
+# These use the game's own models (assets/models/animated/*.glb), posed at a frame of a clip and
 # scaled from their native size to the size of one of their eggs.
 
 def fallen_logs(land, x0, y0, x1, y1, n, seed=0, trunk=(106, 80, 52), leaves=(64, 116, 44)):

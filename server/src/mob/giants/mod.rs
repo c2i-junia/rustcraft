@@ -1,4 +1,4 @@
-//! The giants (`docs/design/giants.md`): the Cairn Titan, the Ember Wyrm and the Stone Behemoth,
+//! The giants (`docs/rfcs/giants.md`): the Cairn Titan, the Ember Wyrm and the Stone Behemoth,
 //! mobs of 8 to 128 blocks (`shared::world::giants::Giant`). None of the mobs' physics moves
 //! them (`behavior::step_mobs`, `push_mobs`, `fit_boxes_system` skip them): their own system
 //! walks them on the ground, or flies them, kinematically (`giants_system`).

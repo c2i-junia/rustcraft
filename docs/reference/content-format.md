@@ -377,7 +377,7 @@ An engine kind takes the same fields but `name` and `body`, and three more: `hun
 `tameable` (false; tamed by feeding it `eats`) and `eats: ["berries"]`. Its entry cannot be an
 example here: a kind is defined in one file only, and `mobs.ron` defines them all.
 
-A giant (the titan, the ember wyrm, the behemoth: `docs/design/giants.md`) has one more,
+A giant (the titan, the ember wyrm, the behemoth: `docs/rfcs/giants.md`) has one more,
 required, and no other kind may: `giant: (native: 16.0, stride: 8.0)`. `native` is the size in
 blocks of its model as built (a titan's height, a wyrm's wingspan); its `health`, `size` and
 `walk_speed` are those of a giant of that size, and a giant of another size is drawn and boxed
