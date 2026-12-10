@@ -11,7 +11,7 @@ use shared::MAX_INVENTORY_SLOTS;
 use super::game::enter_world;
 use super::harness::{Harness, SCREEN, SERVER};
 use super::seed::GameFolder;
-use crate::photo::{Prints, Viewfinder};
+use crate::photo::{Part, Prints, Viewfinder};
 use crate::player::CurrentPlayerMarker;
 use crate::ui::hud::hotbar::Hotbar;
 
@@ -37,6 +37,27 @@ fn click(h: &mut Harness, button: MouseButton) {
     h.frames(1);
     h.button_up(button);
     h.frames(1);
+}
+
+/// The nodes of the UI drawn this frame outside the viewfinder: the HUD that would be in a shot.
+fn hud_drawn_outside_the_viewfinder(w: &mut World) -> usize {
+    let nodes: Vec<Entity> = w
+        .query_filtered::<(Entity, &InheritedVisibility), With<Node>>()
+        .iter(w)
+        .filter(|(_, visibility)| visibility.get())
+        .map(|(entity, _)| entity)
+        .collect();
+    nodes
+        .into_iter()
+        .filter(|&node| {
+            let mut root = node;
+            while let Some(parent) = w.get::<ChildOf>(root) {
+                root = parent.parent();
+            }
+            w.get::<Part>(root) != Some(&Part::Root)
+                && w.get::<bevy::ui::UiTargetCamera>(root).is_none()
+        })
+        .count()
 }
 
 /// The slot and the print of the first photo of the local inventory.
@@ -75,6 +96,11 @@ fn a_raised_camera_shoots_a_print_that_comes_back_as_a_photo() {
         "the right button raises the camera"
     );
     h.snapshot("raised");
+    assert_eq!(
+        hud_drawn_outside_the_viewfinder(h.world_mut()),
+        0,
+        "the HUD hides under the viewfinder, so that a shot has none"
+    );
 
     // The wheel zooms and the number keys load a film: the hotbar stays on the camera
     h.scroll(1.0);

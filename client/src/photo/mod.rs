@@ -22,6 +22,8 @@ use crate::state::{GameSet, GameState};
 #[cfg(test)]
 pub(crate) use prints::HeldPrint;
 pub use prints::{photo_of, print_lines, Prints};
+#[cfg(test)]
+pub(crate) use viewfinder::Part;
 pub use viewfinder::Viewfinder;
 
 pub fn photo_plugin(app: &mut App) {
@@ -65,7 +67,7 @@ pub fn photo_plugin(app: &mut App) {
         .add_systems(
             PostUpdate,
             viewfinder::hide_the_hud
-                .before(VisibilitySystems::VisibilityPropagate)
+                .after(VisibilitySystems::VisibilityPropagate)
                 .run_if(in_state(GameState::Game)),
         )
         .add_systems(First, viewfinder::show_the_hud_again);

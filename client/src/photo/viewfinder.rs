@@ -234,7 +234,7 @@ pub fn turn_the_rings(
 
 /// A part of the viewfinder that `draw_viewfinder` places.
 #[derive(Component, Clone, Copy, PartialEq)]
-pub(super) enum Part {
+pub(crate) enum Part {
     Root,
     Mask(Side),
     Frame,
@@ -242,7 +242,7 @@ pub(super) enum Part {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Side {
+pub(crate) enum Side {
     Top,
     Bottom,
     Left,
@@ -270,9 +270,9 @@ pub(super) struct Blind;
 #[derive(Component)]
 pub(super) struct PreviewPicture;
 
-/// What the viewfinder hid of the HUD for the drawing of a frame, and how it was.
+/// The nodes of the HUD the viewfinder hid from the drawing of a frame.
 #[derive(Resource, Default)]
-pub struct HiddenHud(Vec<(Entity, Visibility)>);
+pub struct HiddenHud(Vec<Entity>);
 
 fn absolute() -> Node {
     Node {
@@ -716,39 +716,48 @@ pub fn draw_viewfinder(
     }
 }
 
-/// While the camera is raised, hides the HUD for the drawing of the frame, and the viewfinder
-/// too while a shot is taken: the screen shows what the shot will.
+/// While the camera is raised, hides the HUD from the drawing of the frame, and the viewfinder
+/// too while a shot is taken: the screen shows what the shot will. It runs once the visibility
+/// of the frame is known, so that no system that shows or hides a part of the HUD later in the
+/// frame (the menus', the reticle's, the chat's) shows it again.
 #[allow(clippy::type_complexity)]
 pub fn hide_the_hud(
     viewfinder: Res<Viewfinder>,
     mut hidden: ResMut<HiddenHud>,
-    mut roots: Query<
-        (Entity, &mut Visibility, Option<&Part>),
-        (With<Node>, Without<ChildOf>, Without<UiTargetCamera>),
-    >,
+    roots: Query<(Entity, Option<&Part>), (With<Node>, Without<ChildOf>, Without<UiTargetCamera>)>,
+    children: Query<&Children>,
+    mut drawn: Query<&mut InheritedVisibility, With<Node>>,
 ) {
     if !viewfinder.raised {
         return;
     }
-    for (entity, mut visibility, part) in &mut roots {
+    for (root, part) in &roots {
         if part == Some(&Part::Root) && viewfinder.exposing.is_none() {
             continue;
         }
-        if *visibility != Visibility::Hidden {
-            hidden.0.push((entity, *visibility));
-            *visibility = Visibility::Hidden;
+        for node in std::iter::once(root).chain(children.iter_descendants(root)) {
+            if let Ok(mut visibility) = drawn.get_mut(node) {
+                if visibility.get() {
+                    *visibility = InheritedVisibility::HIDDEN;
+                    hidden.0.push(node);
+                }
+            }
         }
     }
 }
 
-/// Gives the HUD back what `hide_the_hud` hid, before the frame's systems.
-pub fn show_the_hud_again(hidden: Option<ResMut<HiddenHud>>, mut roots: Query<&mut Visibility>) {
+/// Gives the HUD back what `hide_the_hud` hid, before the frame's systems: the visibility of a
+/// node is worked out again only when it changes.
+pub fn show_the_hud_again(
+    hidden: Option<ResMut<HiddenHud>>,
+    mut drawn: Query<&mut InheritedVisibility>,
+) {
     let Some(mut hidden) = hidden.filter(|hidden| !hidden.0.is_empty()) else {
         return;
     };
-    for (entity, visibility) in hidden.0.drain(..) {
-        if let Ok(mut shown) = roots.get_mut(entity) {
-            *shown = visibility;
+    for node in hidden.0.drain(..) {
+        if let Ok(mut visibility) = drawn.get_mut(node) {
+            *visibility = InheritedVisibility::VISIBLE;
         }
     }
 }
