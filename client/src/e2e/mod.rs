@@ -28,6 +28,7 @@ mod game;
 mod game_night;
 mod gestures;
 mod ghosts;
+mod giants;
 mod grapple;
 mod gravity;
 mod hand;
