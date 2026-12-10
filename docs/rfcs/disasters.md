@@ -380,3 +380,31 @@ it with `just play` in the worktree.
 Exact numbers (all "start" values above), the noise functions of the volumes, the LOD scheme of the
 wave mesh, the format of keyframes and bed patches, the instancing layout of flying blocks, how
 the volumes pass shares code with the Veil, how held-light slots are extended.
+
+## As built (where the PoC parts from the above)
+
+- The command takes a fourth argument, `seconds`: the disaster starts that many seconds in, to
+  see or test a late moment at once. `DisasterSpec::start_tick` is therefore an `i64` (a start
+  before the server's first tick).
+- `/disaster stop` settles every active disaster, not the nearest one; there is no `stop all`.
+- The new blocks live in `assets/content/rustcraft/disasters.ron` (base content, not a pack).
+  Pixel Perfection has no ash, cinder or charred log, so their textures are drawn by
+  `tools/assetgen/generate_volcanic.py`.
+- The tsunami looks for open sea along the facing first, then every 22.5° around, up to behind
+  the issuer, so a player who faces inland still gets one when the sea is near.
+- The tsunami's water is a shared heightfield (cells of 2 blocks, 192², 384 blocks across) that
+  floods only from the open sea (a flood fill from the domain's edges under the sea level):
+  lakes and caves inland stay dry. Inside the domain the voxel water does not flow while the
+  tsunami lasts (`ActiveDisasters::holds_water`); the server drains the exposed seabed and
+  refills it, with lagoons, at the scar. The crest is forced whole in the middle of the sea edge
+  and fades toward its sides, so no wall of water stands along the sides of the domain. A cell
+  of the sea is laid bare (its voxel water drained) once its surface fell a block under the calm
+  sea and less than 1.5 blocks of water are left: the sheet draws that water over the seabed.
+  The client draws the wave as one grid mesh with a transparent `StandardMaterial`, hidden over
+  the calm voxel sea and fading at the edges of the domain; swimming and the eyes under water
+  read the heightfield too.
+- The ash never falls on the cone (it striped its steps pale).
+- An engine fix came with the eruption: a meshing task re-requested before it finished never
+  showed its meshes, so a group of chunks under constant edits (a growing cone) stayed invisible.
+  A mesh more than 250 ms old is now shown even when a newer one is on its way
+  (`client/src/world/rendering/render.rs`).
