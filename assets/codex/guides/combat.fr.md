@@ -75,7 +75,7 @@ Un joueur frappé par un autre n’a plus de moment intouchable : il est **étou
 
 - Un coup **ajoute** sa poussée à ton élan au lieu de le remplacer : courir vers ton adversaire en reprend une part, un coup en l’air par-dessus un autre envoie plus loin. Un coup simple projette à un bloc et quart environ, un coup final à neuf. S’accroupir ne le divise plus par deux.
 - Projeté, tiens une direction pour infléchir le vol : dans son sens tu voles un cinquième plus loin, à contresens un cinquième moins loin, en travers un peu de ce côté.
-- **Réception** : projeté, appuie sur la touche de glissade et de roulade moins de 0,22 s avant de toucher le sol et tu te relèves aussitôt d’une roulade, du côté que tu tiens, sans plus d’étourdissement, l’enchaînement de coups terminé et intouchable 0,22 s. Pas besoin de genouillères.
+- **Réception** : projeté, appuie sur la touche de glissade et de roulade moins de 0,22 s avant de toucher le sol et tu te relèves aussitôt d’une roulade, du côté que tu tiens, sans plus d’étourdissement, l’enchaînement de coups terminé et intouchable 0,22 s. Pas besoin de genouillères. Elle réduit aussi la chute de moitié, sauf dans La Passe, où rien ne l’amortit.
 - **Écrasé contre un mur** : projeté dans un mur à plus de 6,5 blocs par seconde (un coup final, un coup tenu, la masse), tu t’y écrases dans la poussière et les éclats : à terre 0,65 s, sans pouvoir bouger ni frapper, et le prochain coup que tu prends dans les 1,1 s est une riposte. Les créatures que tes coups projettent dans un mur s’y écrasent aussi : elles restent sonnées un moment et prennent x1,5 de ton coup suivant.
 
 ### Coups d’élan

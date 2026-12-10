@@ -796,7 +796,16 @@ pub(super) fn move_in_frame(
         && player.fencing.tech();
     let landed = if teched {
         let heading = Vec3::new(player.steer.x, 0.0, player.steer.y);
-        landed.map(|fallen| roll(player, fallen, heading))
+        // Where a game lends the accessories, a landing is softened only by a roll it lends
+        let softens = player.may(AccessoryMove::Roll) || !player.inventory.accessories_locked();
+        landed.map(|fallen| {
+            let softened = roll(player, fallen, heading);
+            if softens {
+                softened
+            } else {
+                fallen
+            }
+        })
     } else {
         settle_landing(player, landed, slide_pressed, forward, delta_ms as u32)
     };
@@ -2418,6 +2427,41 @@ mod tests {
         assert!(!teched, "224 ms before");
         assert_eq!(player.footwork.roll_ms, 0);
         assert_eq!(player.fencing.untouchable_ms, 0);
+    }
+
+    #[test]
+    fn a_tech_softens_no_fall_where_a_game_lends_no_roll() {
+        let world = flat_world();
+        // The blocks that hurt of a fall of 15, teched
+        let teched = |loadout: Option<&[ItemId]>| {
+            let mut player = bare_player();
+            if let Some(loadout) = loadout {
+                player.inventory.lock_accessories(loadout).unwrap();
+            }
+            player.position.y += 15.0;
+            player.on_ground = false;
+            player.fencing.thrown = true;
+            for _ in 0..200 {
+                // Pressed again and again: one press is always just before the landing
+                let pressed = !player.footwork.slide_key_held;
+                let keys: &[NetworkAction] = if pressed {
+                    &[NetworkAction::SlideOrRoll]
+                } else {
+                    &[]
+                };
+                let outcome = simulate_player_movement(&mut player, &world, &frame(keys));
+                if let Some(fallen) = outcome.fallen {
+                    assert!(outcome.teched);
+                    assert!(player.footwork.roll_ms > 0, "up in a roll all the same");
+                    return fallen;
+                }
+            }
+            panic!("never landed");
+        };
+        let whole = teched(Some(&[ItemId::SlideGreaves]));
+        assert!((whole - 15.0).abs() < 0.1, "{whole}");
+        assert!(teched(Some(&[ItemId::KneePads])) < whole);
+        assert!(teched(None) < whole, "its own accessories: as ever");
     }
 
     #[test]

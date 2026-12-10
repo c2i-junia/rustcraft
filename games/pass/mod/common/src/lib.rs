@@ -96,6 +96,8 @@ pub const WOOL_COUNT: u32 = 64;
 pub const SWORD_ITEM: &str = "iron_sword";
 pub const BOW_ITEM: &str = "bow";
 pub const ARROW_ITEM: &str = "arrow";
+/// The accessory each player is lent: the slide.
+pub const GREAVES_ITEM: &str = "slide_greaves";
 pub const ARROWS: u32 = 3;
 
 /// The colour tags of the sides in the side panel, and their names.

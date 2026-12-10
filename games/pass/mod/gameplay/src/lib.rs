@@ -15,7 +15,7 @@ mod bots;
 use common::{Check, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    loadouts, rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
+    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{CameraShot, CameraSubject, HudEntry, RoundHud};
 use rustcraft_modapi::ghosts::{GhostId, PlaybackId};
@@ -362,8 +362,9 @@ impl Game for Passes {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("pass.name", 2, 2, vec3(common::WAITING_SPAWN));
-        // The roll and the slide, lent and locked (`docs/rfcs/accessories.md`)
-        settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
+        // The slide, lent and locked (`docs/rfcs/accessories.md`), without the knee pads of the
+        // other fights: nothing softens a fall here, so that a tower is as high as it looks
+        settings.loadout = Some(vec![item(common::GREAVES_ITEM)]);
         settings.stage = MIDDLE;
         settings.stage_radius = (common::BASE_FAR + 2) as f32;
         settings.teams = common::SIDE_NAMES.map(String::from).to_vec();

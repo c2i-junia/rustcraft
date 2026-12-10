@@ -14,8 +14,10 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
-use shared::messages::{GhostStyle, ServerToClientMessage};
-use shared::players::game_mode::{DamageSource, GameMode};
+use shared::messages::{GhostStyle, NetworkAction, PlayerFrameInput, ServerToClientMessage};
+use shared::players::blocks::CallerType;
+use shared::players::game_mode::{landing_damage, DamageSource, GameMode, MAX_HEALTH};
+use shared::players::simulation::simulate_player_actions;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{
     Biomes, BlockData, BlockDirection, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset,
@@ -531,4 +533,84 @@ fn a_duel_ended_by_the_clock_then_played_again_on_a_clear_corridor() {
         assert_eq!(feet(&game.world_map, id), GALLERY, "{id} waits");
     }
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
+}
+
+/// The points of health `player`, as the game equipped it, loses to a drop of `height` blocks
+/// onto the wool at `floor`, pressing the slide and roll key `press` inputs after it starts to
+/// fall, `thrown` there by a blow or not.
+fn dropped(
+    game: &mut Game,
+    player: u64,
+    floor: IVec3,
+    height: f32,
+    press: Option<u32>,
+    thrown: bool,
+) -> u32 {
+    let mut faller = game.world_map.players[&player].clone();
+    let mut rules = WorldRules::default();
+    game.mods.sync_rules(&mut rules);
+    faller.forbidden_moves = rules.forbidden_moves();
+    let top = floor.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+    faller.position = top + Vec3::Y * (height + PLAYER_HEIGHT / 2.0);
+    faller.on_ground = false;
+    faller.velocity = Vec3::ZERO;
+    faller.fall_distance = 0.0;
+    faller.fencing.thrown = thrown;
+    for tick in 0..400 {
+        let mut input = PlayerFrameInput {
+            time_ms: u64::from(tick) * 16,
+            delta_ms: 16,
+            ..Default::default()
+        };
+        if press == Some(tick) {
+            input.inputs.insert(NetworkAction::SlideOrRoll);
+        }
+        let outcome = simulate_player_actions(
+            &mut faller,
+            &mut game.world_map.chunks,
+            &input,
+            CallerType::Server,
+        );
+        if let Some(fallen) = outcome.fallen {
+            return faller
+                .inventory
+                .cushioned_fall(landing_damage(fallen, faller.jump_boost));
+        }
+    }
+    panic!("never landed");
+}
+
+#[test]
+fn nothing_softens_a_fall_in_the_pass_and_one_of_23_blocks_kills() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+    game.ready(&[1, 2]);
+    let wool = BlockId::from_name("orange_wool").unwrap();
+    for x in -10..=-4 {
+        for z in -3..=3 {
+            game.put(1, IVec3::new(x, 64, z), wool);
+        }
+    }
+    let floor = IVec3::new(-7, 64, 0);
+    let mut softened = Vec::new();
+    for height in [10.0, 15.0, 23.0] {
+        for thrown in [false, true] {
+            let whole = dropped(&mut game, 1, floor, height, None, thrown);
+            assert_eq!(whole, landing_damage(height, 0), "{height}, {thrown}");
+            // the key pressed at any time of the fall
+            let least = (0..150)
+                .map(|press| dropped(&mut game, 1, floor, height, Some(press), thrown))
+                .min()
+                .unwrap();
+            if least < whole {
+                softened.push((height, thrown, whole, least));
+            }
+        }
+    }
+    assert!(
+        softened.is_empty(),
+        "(blocks, thrown, whole, softened): {softened:?}"
+    );
+    assert!(dropped(&mut game, 1, floor, 23.0, None, false) >= MAX_HEALTH);
 }

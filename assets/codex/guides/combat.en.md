@@ -75,7 +75,7 @@ A player hit by another one has no moment untouchable: it is **stunned** instead
 
 - A blow **adds** its push to how you were already moving instead of replacing it: running at your foe takes some of it away, a blow in the air on top of another throws farther. A plain blow throws about a block and a quarter, a finisher about nine. Sneaking no longer halves it.
 - Thrown, hold a direction to bend the throw: along it you fly a fifth farther, against it a fifth shorter, across it a little to that side.
-- **Tech**: thrown, press the slide and roll key less than 0.22 s before you land and you are up at once in a roll, the way you hold, out of the stun, with the chain of hits over and 0.22 s untouchable. No knee pads needed.
+- **Tech**: thrown, press the slide and roll key less than 0.22 s before you land and you are up at once in a roll, the way you hold, out of the stun, with the chain of hits over and 0.22 s untouchable. No knee pads needed. It also halves the fall, but not in The Pass, where nothing softens one.
 - **Wall splat**: thrown into a wall faster than 6.5 blocks a second (a finisher, a held blow, the mace), you splat against it in dust and shards: down for 0.65 s, unable to move or strike, and the next blow you take within 1.1 s is a riposte. Creatures thrown into a wall by your blows splat too: they lie still a moment and take x1.5 from your next blow.
 
 ### Momentum strikes

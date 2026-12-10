@@ -423,7 +423,8 @@ WIT doc. The kits of Le Brasier (`games/*/mod/gameplay`, `Game::setup`) set thei
 
 | Kit | Loadout lent, locked | sliding | mantling | wall_kicking | gliding | flapping | grappling | ziplining | bouncing | blinking | climbing |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| The Cage (`arena`), The Pass (`pass`), Bed Wars | knee pads, slide greaves | on | off | off | off | off | off | off | off | off | off |
+| The Cage (`arena`), Bed Wars | knee pads, slide greaves | on | off | off | off | off | off | off | off | off | off |
+| The Pass (`pass`) | slide greaves | on | off | off | off | off | off | off | off | off | off |
 | The Maze (`course`) | none | off | off | off | off | off | off | off | on | off | off |
 | The Wall, Collapse (`floor`) | knee pads, slide greaves | on | off | off | off | off | off | off | on | off | off |
 | The Descent, Replica, the lobby | the player's own, unlocked (the lobby's École lends its own) | on | on | on | on | on | on | on | on | on | on |

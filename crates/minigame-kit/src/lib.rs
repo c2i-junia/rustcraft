@@ -78,7 +78,7 @@ pub use options::{GameOption, Series};
 /// of their items in the content: `Some(loadouts::RUNNER.map(item).to_vec())`.
 pub mod loadouts {
     /// The knee pads and the slide greaves: the roll, the slide and its long jump. The Cage,
-    /// The Pass, Bed Wars, The Wall and Collapse.
+    /// Bed Wars, The Wall, Collapse and the orb's game.
     pub const RUNNER: [&str; 2] = ["knee_pads", "slide_greaves"];
     /// The four accessories of the body: the roll, the slide, the mantle and the wall-kick.
     /// The courses of the École and of The Skyway.

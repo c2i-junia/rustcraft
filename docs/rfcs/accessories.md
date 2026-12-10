@@ -118,7 +118,8 @@ out or putting in) until the player leaves; what the player wore is given back a
 
 | Kit | Loadout |
 |---|---|
-| The Cage, The Pass, Bed Wars | knee pads, slide greaves |
+| The Cage, Bed Wars | knee pads, slide greaves |
+| The Pass | slide greaves: a fall hurts whole |
 | The Maze | none |
 | The Wall, Collapse | knee pads, slide greaves |
 | The Descent, Replica, the lobby | the player's own, unlocked |
