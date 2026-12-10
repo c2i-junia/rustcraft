@@ -151,6 +151,9 @@ pub struct ServerWorldMap {
     /// The joins, leaves, deaths and respawns of the players, and the blocks they broke and
     /// placed, until the mods get them (`mods::events_system`).
     pub mod_events: crate::mods::ModEvents,
+    /// The players the movers squeezed lately, until the mods read them (`movers.squeezed`).
+    /// Not saved.
+    pub squeezes: Vec<super::movers::Squeeze>,
     /// Where the mods asked each player to respawn, its feet there (`players.set-spawn`), in
     /// place of its bedroll and of `spawn`. Not saved.
     pub mod_spawns: HashMap<PlayerId, Vec3>,

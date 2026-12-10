@@ -230,6 +230,7 @@ impl ClientInputQueue {
             input.delta_ms = fixed_step_ms(u64::from(expected));
             input.time_ms = last.time_ms + u64::from(self.coasted) * input.delta_ms;
             input.remote_tick = last.remote_tick.map(|tick| tick + f64::from(self.coasted));
+            input.sim_tick = last.sim_tick.map(|tick| tick + u64::from(self.coasted));
             self.last_taken = Some(expected);
             self.made_up.insert(expected);
             while self.made_up.len() > MADE_UP_KEPT {
@@ -511,6 +512,22 @@ mod tests {
         let input = &next[0].input;
         assert!(input.is_pressed(NetworkAction::LeftClick));
         assert_eq!((input.remote_tick, input.subtick_frac), (Some(40.5), 128));
+    }
+
+    /// An input made up for one missing is simulated at the tick its client would have
+    /// simulated it at: the movers push the player there as the client predicted.
+    #[test]
+    fn an_input_made_up_is_simulated_at_the_tick_after_the_last_ones() {
+        let mut queue = ClientInputQueue::default();
+        queue.push(PlayerFrameInput {
+            sim_tick: Some(500),
+            ..numbered(1)
+        });
+        queue.take();
+        let made_up: Vec<_> = (0..3).flat_map(|_| queue.take()).collect();
+        assert!(made_up.iter().all(|t| t.made_up));
+        let ticks: Vec<_> = made_up.iter().map(|t| t.input.sim_tick).collect();
+        assert_eq!(ticks, [Some(501), Some(502), Some(503)]);
     }
 
     #[test]

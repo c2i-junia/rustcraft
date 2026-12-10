@@ -492,6 +492,9 @@ pub(super) fn auth_register_request(
         client_id,
         crate::world::ether::all_columns(&world_map.chunks),
     );
+    if let Some(movers) = crate::world::movers::all_movers(&world_map.chunks) {
+        server.send_game_message(client_id, movers);
+    }
     let scenery = mods.scenery();
     if !scenery.is_empty() {
         server.send_game_message(client_id, ServerToClientMessage::Scenery(scenery));

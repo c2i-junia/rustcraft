@@ -66,6 +66,8 @@ pub struct ActionsOutcome {
     pub splatted: bool,
     /// The blocks a plunge that landed fell (`MovementOutcome::plunged`).
     pub plunged: Option<f32>,
+    /// The mover that squeezed the player (`MovementOutcome::squeezed`).
+    pub squeezed: Option<crate::world::MoverId>,
     /// Where the player looked when it blew the Gust Bellows (`MovementOutcome::gusted`).
     pub gusted: Option<bevy::math::Vec3>,
     /// The shots of the portal gun.
@@ -234,6 +236,7 @@ impl ActionsStarted {
             crashed: movement.crashed,
             cast: movement.cast,
             slammed: movement.slammed,
+            squeezed: movement.squeezed,
             teched: movement.teched,
             splatted: movement.splatted,
             plunged: movement.plunged,

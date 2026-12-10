@@ -586,6 +586,17 @@ pub fn handle_player_inputs_system(
         };
         (input, false)
     }));
+    // Each input is simulated at the real-time tick its client predicted it at, within a few
+    // ticks of the server's, which the movers stand at for it (`pushing`)
+    let now = realtime.as_deref().map(|tick| tick.0);
+    if let Some(now) = now {
+        for (ev, _) in &mut tick_inputs {
+            ev.input.sim_tick = Some(shared::world::movers::resolve_sim_tick(
+                ev.input.sim_tick,
+                now,
+            ));
+        }
+    }
     let world_tick = realtime.is_none_or(|tick| tick.is_world_tick());
     let rules = super::rules::rules_of(rules.as_deref());
     // without magic, no spell is queued: `spells_system`, which takes them, does not run
@@ -1019,6 +1030,13 @@ pub fn handle_player_inputs_system(
         }
         if let Some(look) = outcome.gusted {
             gusts.push((player.id, player.eye_position(), look));
+        }
+        if let (Some(mover), Some(tick)) = (outcome.squeezed, ev.input.sim_tick) {
+            world_map.squeezes.push(super::movers::Squeeze {
+                tick,
+                player: player.id,
+                mover,
+            });
         }
         if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);

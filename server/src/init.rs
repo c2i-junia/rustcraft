@@ -815,6 +815,7 @@ fn load_world(
         mod_cooldowns: HashMap::new(),
         mod_ticks: Vec::new(),
         mod_events: Default::default(),
+        squeezes: Vec::new(),
         mod_spawns: HashMap::new(),
         duels: Default::default(),
         ender_chests: Default::default(),
