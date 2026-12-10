@@ -60,11 +60,12 @@ runs:
     shell: bash
     run: rustup toolchain install
 
-  # Both caches are content-addressed (the code under the hash of the `.wasm` and of wasmtime's
-  # configuration, a shader under its own hash and Mesa's build): an entry restored from an older
-  # key is reused only where it still matches, never wrong. Saved on main only (and for wasm, only
-  # by the job with `save-cache: true`) so PR runs and parallel jobs never race or evict main's
-  # Rust build cache from the 10 GB repo quota.
+  # The code of the mods is content-addressed (the hash of the `.wasm` and of wasmtime's
+  # configuration) and wasmtime refuses the code made for another processor: an entry restored
+  # from an older key is reused only where it still matches, never wrong. The shaders are not as
+  # safe: see below. Both are saved on main only (and for wasm, only by the job with
+  # `save-cache: true`) so PR runs and parallel jobs never race or evict main's Rust build cache
+  # from the 10 GB repo quota.
   - name: Cache the mods' compiled code
     if: inputs.wasm-cache == 'true' && inputs.save-cache == 'true' && github.ref == 'refs/heads/main'
     uses: actions/cache@v4
@@ -85,11 +86,24 @@ runs:
         'crates/modapi/**', 'crates/minigame-kit/**', 'Cargo.lock') }}
       restore-keys: wasm-${{ runner.os }}-
 
-  - name: Read the version of Mesa
+  # lavapipe's cache holds machine code, compiled for the exact model of the processor
+  # (`getHostCPUName` in Mesa's lp_bld_misc.cpp), but filed under its family and a few of its
+  # features only (`update_cache_blake3_cpu` in lp_screen.c): a Sapphire Rapids and an older Xeon
+  # with AVX-512 share their entries, and the second dies of SIGILL on the AVX-VNNI of the first,
+  # at every try (`vpdpwssd`, in the sampling of the portals' view). The runners are of several
+  # models: each model and set of features has its own cache. The log names the processor: a
+  # SIGILL that comes back on a cache of its own would have another cause.
+  - name: Read the version of Mesa and the processor
     id: mesa
     if: inputs.shader-cache != ''
     shell: bash
-    run: echo "version=$(dpkg-query -W -f='${Version}' mesa-vulkan-drivers)" >> "$GITHUB_OUTPUT"
+    run: |
+      grep -m1 '^model name' /proc/cpuinfo
+      grep -m1 '^flags' /proc/cpuinfo | grep -owE 'avx2|avx_vnni|avx512\w+' | xargs echo 'vectors:' || true
+      cpu=$(awk -F '\t*: ' '/^$/ { exit } /^(vendor_id|cpu family|model|flags)\t/ { print $1 "=" $2 }' /proc/cpuinfo)
+      [ "$(wc -l <<< "$cpu")" = 4 ] || { echo "::error::/proc/cpuinfo: not the 4 fields expected"; exit 1; }
+      echo "version=$(dpkg-query -W -f='${Version}' mesa-vulkan-drivers)" >> "$GITHUB_OUTPUT"
+      echo "cpu=$(sha256sum <<< "$cpu" | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
   - name: Cache the shaders compiled by lavapipe
     if: inputs.shader-cache != '' && github.ref == 'refs/heads/main'
@@ -99,9 +113,9 @@ runs:
         ~/.cache/mesa_shader_cache
         ~/.cache/mesa_shader_cache_db
       key: >-
-        mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ inputs.shader-cache }}-${{
-        hashFiles('Cargo.lock', '**/*.wgsl') }}
-      restore-keys: mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ inputs.shader-cache }}-
+        mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ steps.mesa.outputs.cpu }}-${{
+        inputs.shader-cache }}-${{ hashFiles('Cargo.lock', '**/*.wgsl') }}
+      restore-keys: mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ steps.mesa.outputs.cpu }}-${{ inputs.shader-cache }}-
 
   - name: Restore the shaders compiled by lavapipe
     if: inputs.shader-cache != '' && github.ref != 'refs/heads/main'
@@ -111,9 +125,9 @@ runs:
         ~/.cache/mesa_shader_cache
         ~/.cache/mesa_shader_cache_db
       key: >-
-        mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ inputs.shader-cache }}-${{
-        hashFiles('Cargo.lock', '**/*.wgsl') }}
-      restore-keys: mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ inputs.shader-cache }}-
+        mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ steps.mesa.outputs.cpu }}-${{
+        inputs.shader-cache }}-${{ hashFiles('Cargo.lock', '**/*.wgsl') }}
+      restore-keys: mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ steps.mesa.outputs.cpu }}-${{ inputs.shader-cache }}-
 
   # Saved on main only (a pull request reads main's), and even when a test failed: with main red
   # for days, the cache was never saved again and the tests rebuilt Bevy at each run
