@@ -20,7 +20,8 @@ Where the assets of the game are, and where they come from.
 
 A release puts `assets/` in `data/` beside `bin/`, and the packs of the official network
 (`games/`) in `data/network/`. The scripts that draw some of the assets are in
-`tools/assetgen/`; how to take or draw the texture of a new block: [TEXTURES.md](../how-to/add-a-block.md).
+`tools/assetgen/` (`just assetgen list`, `run`, `check`); how to take or draw the texture of a new
+block, and how to run them: [add-a-block.md](../how-to/add-a-block.md).
 
 ## Where they come from
 

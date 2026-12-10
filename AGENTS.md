@@ -22,7 +22,9 @@ files above the root of the repository reads it before anything else, if it exis
   and the mods of the packs (`assets/content/*/mod`, `games/*/mod`).
 - Assets are in `assets/`, the packs of the official network in `games/` (a release puts them
   in `data/` and `data/network/` beside `bin/`), the generators of the assets in
-  `tools/assetgen/`, the development scripts in `tools/dev/`, recipes in `Justfile`, and the
+  `tools/assetgen/` (a uv project: `just assetgen list`, `run <target>`, `check`; what each one
+  writes is in `tools/assetgen/assetgen/manifest.toml`, see `docs/how-to/add-a-block.md`), the
+  development scripts in `tools/dev/`, recipes in `Justfile`, and the
   map of the architecture in `ARCHITECTURE.md` (details in `docs/reference/architecture/`).
   Never `find /`.
 - UI goldens: `client/tests/golden/`. `UPDATE_GOLDEN=1` rewrites the ones a test run touches.

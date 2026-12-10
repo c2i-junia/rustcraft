@@ -89,3 +89,34 @@ pack (XSSheep's, kept up by Nova_Wostra): https://github.com/NovaWostra/Pixel-Pe
 - The repository has no license file, only the credits in its `pack.txt`. Say which textures
   came from it in the commit message, and credit the pack in `docs/ressources.txt`.
 - Draw a texture only when the pack has none for it.
+
+## Draw it with a generator
+
+The textures, sounds, music, models and fonts we draw ourselves are made by the scripts of
+`tools/assetgen/`, one `generate_<target>.py` each, never by hand: a texture touched by hand is
+lost the next time its script runs. They form a [uv](https://docs.astral.sh/uv/) project
+(`tools/assetgen/pyproject.toml`, `uv.lock`: numpy, scipy, Pillow and fontTools, pinned) with
+one command line, `assetgen`, which `just assetgen` runs:
+
+```sh
+just assetgen list                  # the targets and the files each one writes
+just assetgen list --kind texture   # texture, sound, music, model, font or icon
+just assetgen run spawn_eggs        # runs tools/assetgen/generate_spawn_eggs.py from the root
+just assetgen run beds -- PATH      # what follows `--` goes to the script (here a pack folder)
+just assetgen check                 # what assets/ and the manifest disagree on, running nothing
+```
+
+`tools/assetgen/assetgen/manifest.toml` says what each target writes under `assets/`, whether it
+runs in Python or in Blender (the models: `blender` on `PATH`, or `BLENDER=...`), and what it
+needs (a folder of the pack fetched by hand, for the textures taken from Pixel Perfection).
+A new generator, or a new file of one, gets its line there. `assetgen check` reads only the
+files, never runs a generator (some are slow, some fetch from the network): it lists a file
+listed but gone, a file of a folder the generators own (`[covered]`) that no target writes, a
+file two targets write, and a target whose files are all gone.
+
+Most generators draw again the very bytes committed. Not the sounds and the music (the Vorbis
+encoder never gives the same bytes twice: `generate_sounds.py --only PREFIX` rewrites only some),
+the accent font (fontTools stamps the date), the sheep, nor a few textures: the `note` of a
+target in the manifest says so, and `assetgen list` shows it. The scripts also run on their own, as their
+docstrings say (`python3 tools/assetgen/generate_<target>.py`), with a Python that has what they
+import (`uv run --project tools/assetgen python ...`).

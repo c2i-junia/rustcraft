@@ -48,7 +48,7 @@ for the engine.
 |------|------------|
 | `assets/` | What the game reads at run time: `content/` (the `.ron` content of the base game and of each pack), `lang/`, `codex/`, `graphics/`, `sounds/`, `music/`, `fonts/`, `ui/`. A release puts it in `data/` beside `bin/`. |
 | `games/` | The packs of the official network (lobby, bedwars, skyblock...), each a folder with its content and its mod. A release puts them in `data/network/`. |
-| `tools/dev/` | Development scripts (`headless.sh`, `build-mods.sh`, `prepush.sh`, `test-hygiene.sh`...). `tools/assetgen/` draws assets; `tools/bench-rim/` and `tools/perf-viewer/` measure. |
+| `tools/dev/` | Development scripts (`headless.sh`, `build-mods.sh`, `prepush.sh`, `test-hygiene.sh`...). `tools/assetgen/` draws assets (a uv project, `just assetgen`); `tools/bench-rim/` and `tools/perf-viewer/` measure. |
 | `web/` | `site/` (rustcraft.dev), `wiki/`, `admin/` (the hub's web admin). |
 | `deploy/` | Docker images, systemd units, the AUR package, Linux desktop files. |
 | `docs/` | The documentation; `docs/reference/` is exact and partly generated (`cargo xtask docs`). |
