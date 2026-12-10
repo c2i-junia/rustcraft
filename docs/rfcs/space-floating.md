@@ -437,3 +437,67 @@ catch. The boots draw on the legs; the jetpack is not drawn on the model.
 the islets too, never in the world (a test ties `STRENGTH` < `JETPACK_MAX_WEIGHT` < 1). The
 jetpack refills only where the world weighs (standing at 0.6 or more). The jetpack refills while held to a wall (held, the body weighs 1 and stands).
 An edge walked off leaves at the walking pace.
+
+## As built — lot 4 (The Room Without Up)
+
+Built on `feat/space`, 2026-12-10. The pack `games/weightless` (id `weightless`), on the kit;
+its pieces are described in `docs/MINIGAMES.md`, "The Room Without Up".
+
+**The map** (`common`, drawn by `worldgen`). A hollow cube of 40 inner cells (x and z −20..19, y
+81..120) in a void world: walls one block thick of `light_gray_concrete` panels cut by
+`gray_concrete` seams, the west wall `orange_concrete` (Braise) and the east one
+`light_blue_concrete` (Givre), a `polished_basalt` frame on the twelve edges, `glowcrystal`
+lamps at the crossings of the seams (every wall lit alike), and a `glass` window in the middle
+of the bottom wall. Cover floats at least two cells clear of every wall, mirrored across x =
+−0.5: two basalt plates before each side wall (out of the line of every start), six copper
+crates a side, two basalt bars across the room (y 90 and 112) and a glowcrystal core at the
+centre. The waiting gallery stands under the room (floor y 64), out of the zone, so that the
+waiting players walk and the spectators look up through the window.
+
+**The zone.** One `Weightless` zone (`worldgen::zones`): centre (0, 0), radius 38, y 72..129,
+which holds every cell of the room 8 blocks past its walls, edges and corners (the margin is
+Euclidean: the cube's corners are √2 × 20 from the axis), and leaves the gallery out. Its look:
+a cool light (`0xD8E4FF`, brightness 10) and a dark blue haze above and below.
+
+**The match.** 2 to 8 players, two teams (the kit's), a locked loadout of `jetpack` and
+`magnetic_boots` lent at each arrival and start, a bow, a dagger and 64 arrows (given again
+under 16). Each side starts on up to 8 places of its own wall, the feet 0.01 block off it (inside
+`MAGNET_REACH`), facing the other wall: the boots catch on the first tick of movement. First side
+to 10 hits, or the side ahead after 5 minutes, a tie a draw; the kit's option Match plays series.
+Rules on: `pvp`, `jetpacking`, `magnetising`; off: hunger, mobs, drops, fall damage, day cycle,
+weather and every other move. Bots are turrets on their wall (bow at range, dagger within 3).
+
+**The freeze.** The engine gives a mod no hit event, so the match reads each fighter's health
+every tick (as The Cage does); a loss of 1 or more is a hit. The struck player is frozen for 3 s:
+its accessories are locked empty (`lock_accessories(player, &[])`: the jetpack does not push and
+`keep_hold` lets the boots go), its inventory is cleared (no shot, no blow), blows are refused
+(`set_damage_immune`), its health is held at 20 each tick (arrows hurt through immunity), and it
+is launched 4 blocks/s away from the striker. It drifts until the freeze ends, then gets its
+loadout and its arms back where it floats. A death (a hit that kills before the next tick) is
+counted the same, and the player respawns on its wall.
+
+**Tests.** Native (`games/weightless/mod/common/src/tests.rs`, in `tools/dev/check.sh`): the
+room is closed (a flood fill from the centre stays inside), its walls whole and lit, the colours
+only on the side walls, the map mirrored, the cover clear of the walls, the zone over the room
+and not the gallery, the waiting spawn on the gallery floor, the spawns on opposite walls within
+the boots' reach without overlap and each with a clear view across the room, the score, the
+throw and the side panel's widths. `server/tests/weightless_pack.rs`: a joined player starts in
+the room on its wall, weightless, with the bow, the arrows, the dagger and the locked jetpack
+and boots, is held by the boots after a few ticks and drifts off with a jump; a hit freezes (no
+accessories, no bow, whole health, a second hit not counted), thaws with the kit back, and hits
+play a match to its results.
+
+**Listing.** `hub/network.example.toml` and migration `0041_weightless.sql`, the hub's catalogue
+test lists, `NETWORK_MAX_RUNNING` 13 (a lobby and one of each of 12 games); the lobby's
+`common::OFF_RING` (no islet yet: `/play weightless` queues for it, the bench opens it); 23
+`weightless.*` lang keys in `en` and `fr`; a Codex guide `room-without-up` and its wiki nav entry.
+No protocol change.
+
+**Deviations**:
+
+- "Eliminations" are hits: nobody leaves the room, a frozen player is out of the fight for 3 s.
+- The striker of a hit is the nearest foe not frozen, since the health tells no killer; two
+  shooters at once may be credited the wrong way round.
+- A frozen player keeps the base push-off of weightlessness (Jump against a block, along the
+  look): the engine has no rule that forbids it alone.
+- Bots do not fly: they keep their wall and shoot.
