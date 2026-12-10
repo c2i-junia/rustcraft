@@ -66,6 +66,20 @@ export const NAV: NavSection[] = [
 		]
 	},
 	{
+		title: 'Player guide',
+		links: [
+			{ href: '/play/install', title: 'Install the game', icon: 'Chest', blurb: 'The archives for Windows and Linux, and the AUR.' },
+			{ href: '/play/features', title: 'What is in the game', icon: 'Grass', blurb: 'Every part of the game, in a few lines each.' },
+			{ href: '/play/controls', title: 'Every key', icon: 'Compass', blurb: 'The default keys, screen by screen.' },
+			{ href: '/play/multiplayer', title: 'Ways to play together', icon: 'Bedroll', blurb: 'Servers, realms, inviting friends, the official server.' },
+			{ href: '/play/accounts', title: 'Accounts', icon: 'Book', blurb: 'Create one, log in, recover it.' },
+			{ href: '/play/realms', title: 'Realms', icon: 'Bedroll', blurb: 'Worlds that run for you and your friends.' },
+			{ href: '/play/saves', title: 'Saves and settings', icon: 'Chest', blurb: 'Where the worlds and the settings are kept.' },
+			{ href: '/play/command-line', title: 'Command-line options', icon: 'Book', blurb: 'The options of the game.' },
+			{ href: '/play/run-a-server', title: 'Run a server', icon: 'CraftingTable', blurb: 'Ports, options, Docker, operators and bans.' }
+		]
+	},
+	{
 		title: 'Playing together',
 		links: [
 			{ href: '/guides/multiplayer', title: 'Multiplayer', icon: 'Bedroll', blurb: 'Join or run a server.' },

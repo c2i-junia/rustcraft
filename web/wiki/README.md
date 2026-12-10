@@ -28,6 +28,12 @@ bun run data       # reads the game's tables again into src/lib/data/game.json (
   worked out; `src/routes/guides/[slug]` draws them. Numbers written in their prose are kept
   with the game by hand.
 
+- The player guide, `/play/<page>`, is `docs/play/<page>.md` of the repository, in Markdown, the
+  pages the README links to: `src/lib/server/docs.ts` reads them at the build and renders them
+  with `marked`. A link to another page of `docs/play/` becomes a link of the wiki, any other
+  link of the repository one to GitHub. Edit them there; a new page needs its link in
+  `src/lib/nav.ts`.
+
 ## Writing a page
 
 - A page is `src/routes/<path>/+page.svelte`, wrapped in `<Page title description>` with an
