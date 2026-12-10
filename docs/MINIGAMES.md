@@ -5,7 +5,7 @@ step; this page is the reference: the round, the trait, the context, the bots, a
 each game of the network.
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
-`bedwars`, `skyway`, `skyblock`, `bombercraft`) is a network pack: a
+`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`) is a network pack: a
 folder of `games/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -304,7 +304,7 @@ or when it respawns if it is dead. `tell_all` and `title_all` reach every connec
 (or returns false or 0) on a host that does not have it: `launch`, `add_effect`,
 `clear_effects`, `set_cooldown`, `set_build_zones`, `teleport_facing`, `set_slot`,
 `select_slot`, `count_item`, `take_item`, `look`, `play_sound_for`, `fill`, `copy`,
-`string_zipline`, and the texts of the language files `tell_lang`, `show_title_lang`,
+`string_zipline`, `portals` and `clear_portals` (the portals of a player's portal gun), and the texts of the language files `tell_lang`, `show_title_lang`,
 `action_bar_lang`. A game that hands out items of its own
 registers them in its `Gameplay::init` (`reg.on_use_item`) and gets their clicks in `use_item`:
 the kit does not pass them to `Game`.
@@ -1496,6 +1496,58 @@ results, everyone brought back under them), an arcade alone (the waves, their ki
 picked up, the clock), a sudden death that crushes a sapper, a bomb laid where its sapper aims, and
 the game on the bench's server, where a client's right click drops a bomb that blows and loses the
 arcade, a defeat. No bots yet, and no entry of the hub's catalogue yet: the bench opens it.
+
+## The Chambers
+
+The Chambers (`games/chambers/`, Les Chambres in French, 1 to 8 players) is a race of
+the portal gun: five test chambers crossed with portals, fast, and the fewer shots the better.
+Its walls are `portal_proof_plating` (the content flag `portal_proof`, `docs/reference/content-format.md`): a
+portal opens on the white panels (`white_concrete`) alone, so the map says where the shots go.
+
+| Item of `common` | What it is |
+|---|---|
+| `Cell`, `Chamber`, `Build` | a chamber as a grid of cells: plating (the walls, dark, no portal), panels (white), glass (the roofs, the windows, the walls seen through), the airlock (`light_blue_stained_glass`), gold (the start's airlock and the finish) and the mark of the expert line (`purple_concrete`); its panels with the way they face, its moves, where each panel is shot from, its stuck zones (the bottom of each chute), its fall line. `Build::chute` digs a well a portal wide (2 by 3, its long side along z, as `fit_portal` lays a floor portal shot along z) with a panel at its bottom; `Build::shell` the walls, the glass roof and the airlock with its doors |
+| the five chambers | Traversée (`crossing`: a pit and a glass wall past it, a panel on the wall at hand and one across seen through a window, walked through), Premier fling (`fling`: down a chute onto its panel and out of a panel high on the entry wall, over a gap no jump crosses, onto a lower floor), Cascade (`cascade`: a well with a door at its floor and a ledge at its top; a first fling from the door lands on the ledge, short of the far floor, and a second from the ledge, down the same well, flies twice as far), Couloir vertical (`vertical`: a ceiling panel seen through a window of a partition, a chute under it, and a column whose floor panel shows through a slot at its foot, open at the top onto the exit floor) and La Finale (`finale`: the normal line flings onto an island whose chute throws the player up over the wall onto the gold; the expert line, marked in purple before its deeper chute, flings out of a panel very high on the entry wall straight to the gold) |
+| `Move`, `fall_speed`, `Chamber::line_secs` | the moves of a line (walk across, drop, fling out of a wall, rise out of a ceiling) and the time of a line: each fling's speed is that of its fall, `sqrt(2 g h)`, turned by the pair of portals |
+| `Course`, `LANES`, `Course::lane_x` | the five chambers in a row along z, each a little higher or lower than the last, joined by their airlocks, repeated in eight lanes 16 blocks apart along x, and the glass box at the spawn where everyone waits |
+| `Course::medals`, `ideal_ms` | from the ideal lines: ember halfway between the normal and the expert line, gold 1.3 times the normal one, silver 1.8 times, bronze 2.6 times, each rounded up to half a second |
+| `impl Track for Course` | the kit's race (`race`, The Maze): the checkpoints are the airlocks of the chambers 2 to 5 and the gold of the finish, a fall under the fall line of a chamber takes back to its airlock in the player's lane (`Track::lane_respawn`), and only a race of one has ghosts (`Track::has_ghosts`): a run recorded in one lane would play in another |
+
+Each player runs in a lane of its own, so that no portal of another blocks it: the course is laid
+eight times, the race puts each in its lane (`Race::lane`, the rank of its start), and its
+falls take it back to its lane's airlock. A race of three or more has the gates of the kit; the
+spectators and the podium are the kit's. Everyone plays in Survival with an empty build zone
+(`Host::set_build_zones(Some(&[]))`): the portal gun fires only in a game mode that may build,
+and nothing can be broken nor placed. The rules are off (fights, hunger, fall damage, mobs,
+drops, and the moves of the engine: slide, mantle, wall kick, wings, grapple, zipline, blink,
+climb).
+
+The gameplay:
+
+- each player gets a `portal_gun` in its first slot, back if it drops it;
+- reaching an airlock, falling, or leaving clears its portals (`Host::clear_portals`, the
+  emancipation grid), and a title names the next chamber with a hint;
+- it counts the shots that open a portal, from `Host::portals` read each tick: the count is on
+  the action bar beside the clock (`chambers.bar`), on the side panel, in the chat at the
+  finish, on the result line and in the round's stats (`portals`);
+- a player stuck at the bottom of a chute 2 s (no way out but a portal it cannot aim) goes back
+  to its airlock;
+- a player alone who beats its best sees its run played back at half speed from the finish
+  (`Race::best_ghost`, `Host::play_replay`), and races the ghost of its best (course
+  `chambers-1`). The kit's replay of the round (`Settings::replay_secs`) stays off: it records
+  the last seconds after `on_start`, over the race's recording of the ghost.
+
+Its native tests (`common/src/tests.rs`) fly every move of every chamber with the player's
+physics (gravity, jump, air control, terminal velocity, ground friction) from every point of
+the portal's exit, keys held or not, and check that it lands on its floor; that no gap a move
+crosses can be jumped instead; that each panel is seen from where it is shot and that a portal
+opens on the panels only; the falls, the doors, the lanes, the medals, and that the expert line
+is the faster. `server/tests/chambers_pack.rs` shoots and flies through every chamber in the
+server, both lines of the finale; plays a round alone (the rules, the gun, the portals cleared
+at an airlock, at a fall and when stuck, the count in the results' stats, the ghost kept); and a
+race of three in three lanes whose last is shut out at the first gate. No bots (aiming a portal
+is no order of the bots), no islet in the lobby and no entry in the hub's catalogue yet: the
+bench opens it (`just bench chambers`).
 
 ## The hub: Le Brasier
 

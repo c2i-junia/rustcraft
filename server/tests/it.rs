@@ -32,6 +32,8 @@ mod bombercraft_pack;
 mod bossroom_pack;
 #[path = "bots_pack.rs"]
 mod bots_pack;
+#[path = "chambers_pack.rs"]
+mod chambers_pack;
 #[path = "chunk_cache.rs"]
 mod chunk_cache;
 #[path = "content_reload.rs"]

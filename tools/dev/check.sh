@@ -93,6 +93,8 @@ native=(
     "target/mods/network-floor games/floor/mod/Cargo.toml -p common"
     # The layouts of The Maze, their jumps checked against the player's physics
     "target/mods/network-course games/course/mod/Cargo.toml -p common"
+    # The chambers of The Chambers, each move flown with the player's physics
+    "target/mods/network-chambers games/chambers/mod/Cargo.toml -p common"
     # The map of the network's lobby
     "target/mods/network-lobby games/lobby/mod/Cargo.toml -p common"
     # The map, the kits, the knock back and the rules of play of The Cage
