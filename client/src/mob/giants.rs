@@ -176,19 +176,41 @@ fn ring_of_dust(
     let power = quake.power.clamp(1.0, 128.0);
     let count = (12.0 + power / 2.0).min(48.0) as usize;
     let radius = power * 0.15;
+    let rise = dust_rise(quake.kind, power);
     for i in 0..count {
         let angle = i as f32 / count as f32 * std::f32::consts::TAU + rng.gen_range(-0.2..0.2);
         let out = Vec3::new(angle.cos(), 0.0, angle.sin());
+        // one puff in three of a blow thrown up high, over the trees about it, and bigger
+        let (up, grown) = if i % 3 == 0 && rise > 0.0 {
+            (rise * rng.gen_range(0.6..1.0), 2.0)
+        } else {
+            (rng.gen_range(0.5..1.5), 1.0)
+        };
         commands.queue(spawn_particle(
             mesh.clone(),
             material.clone(),
             quake.at + out * radius + Vec3::Y * 0.3,
             rng.gen_range(0.8..1.6),
-            (power * 0.04).clamp(0.3, 2.5) * rng.gen_range(0.7..1.3),
-            out * power * 0.25 * rng.gen_range(0.6..1.0) + Vec3::Y * rng.gen_range(0.5..1.5),
+            (power * 0.04).clamp(0.3, 2.5) * grown * rng.gen_range(0.7..1.3),
+            out * power * 0.25 * rng.gen_range(0.6..1.0) + Vec3::Y * up,
         ));
     }
 }
+
+/// How fast the dust of a quake of `kind` and `power` (its giant's size) is thrown up, in blocks
+/// a second: a footfall's stays low, a blow's flies over the trees about it, higher the bigger
+/// the giant (a particle goes about a quarter of its speed before it stops).
+fn dust_rise(kind: QuakeKind, power: f32) -> f32 {
+    match kind {
+        QuakeKind::Step => 0.0,
+        QuakeKind::Slam | QuakeKind::Land | QuakeKind::Impact | QuakeKind::Crash => {
+            DUST_OVER_TREES + power * 1.2
+        }
+    }
+}
+
+/// The speed that throws a puff of dust over a forest's trees, in blocks a second.
+const DUST_OVER_TREES: f32 = 40.0;
 
 /// Plays each boom once its sound reached the ears, and lets the hushes run out.
 pub fn sound_booms(
@@ -683,6 +705,12 @@ mod tests {
         assert!(quake_shake(&quake(QuakeKind::Slam), 10.0) > quake_shake(&step, 10.0));
         assert!(quake_shake(&step, 0.0) > 0.0);
         assert_eq!(quake_shake(&step, 10_000.0), 0.0);
+    }
+
+    #[test]
+    fn the_dust_of_a_blow_flies_higher_than_a_step_and_the_higher_the_bigger_the_giant() {
+        assert!(dust_rise(QuakeKind::Slam, 32.0) > dust_rise(QuakeKind::Step, 32.0));
+        assert!(dust_rise(QuakeKind::Impact, 64.0) > dust_rise(QuakeKind::Impact, 16.0));
     }
 
     #[test]
