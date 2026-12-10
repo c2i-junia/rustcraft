@@ -107,7 +107,11 @@ pub fn touch_plugin(app: &mut App) {
         )
         .add_systems(
             PostUpdate,
-            hide_key_hints.before(VisibilitySystems::VisibilityPropagate),
+            hide_key_hints
+                // the dialogs show the bars of the screens again when they close: the fingers
+                // hide them after
+                .after(crate::ui::widgets::dialog::ScreenHintsSystems)
+                .before(VisibilitySystems::VisibilityPropagate),
         );
     overlay::plugin(app);
 }
@@ -158,12 +162,13 @@ fn switch_active_input(
 
 /// Hides the hints that name keys while the fingers play: the bars of key hints at the foot of
 /// the screens, the digits of the hotbar, the key of the active accessory and the clicks of the
-/// item browser.
+/// item browser. While the keyboard plays, the hint bars are the dialogs' to show or hide
+/// (`dialog::ScreenHintsSystems`, before): the others show again.
 #[allow(clippy::type_complexity)]
 fn hide_key_hints(
     active: Res<ActiveInput>,
     mut hints: Query<
-        &mut Visibility,
+        (&mut Visibility, Has<HintBar>),
         Or<(
             With<HintBar>,
             With<SlotNumber>,
@@ -172,13 +177,13 @@ fn hide_key_hints(
         )>,
     >,
 ) {
-    let shown = if active.is_touch() {
-        Visibility::Hidden
-    } else {
-        Visibility::Inherited
-    };
-    for mut visibility in &mut hints {
-        visibility.set_if_neq(shown);
+    let touch = active.is_touch();
+    for (mut visibility, hint_bar) in &mut hints {
+        if touch {
+            visibility.set_if_neq(Visibility::Hidden);
+        } else if !hint_bar {
+            visibility.set_if_neq(Visibility::Inherited);
+        }
     }
 }
 

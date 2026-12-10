@@ -153,11 +153,16 @@ impl CloseRequest {
     }
 }
 
+/// Where the hint bars of the screens are shown again once the last dialog has closed: what hides
+/// them for other reasons (`input::touch`, while the fingers play) comes after.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ScreenHintsSystems;
+
 pub(super) fn plugin(app: &mut App) {
     // after the fields: Escape in a field of a form closes it in the update of the key
     app.add_systems(
         PostUpdate,
-        (close_dialogs, hide_screen_hints)
+        (close_dialogs, hide_screen_hints.in_set(ScreenHintsSystems))
             .chain()
             .after(TextFieldSystems),
     )
@@ -596,18 +601,23 @@ fn shown(entity: Entity, nodes: &Query<(&Node, Option<&ChildOf>)>) -> bool {
 }
 
 /// Hides the hint bars of the screens while a dialog shows its own, and shows them again when
-/// the last dialog has closed.
+/// the last dialog has closed; the bars of the dialogs show. It decides of every hint bar, until
+/// `input::touch` hides them all while the fingers play.
 fn hide_screen_hints(
     dialogs: Query<(), With<DialogRoot>>,
-    mut bars: Query<&mut Visibility, (With<HintBar>, Without<DialogHints>)>,
+    mut bars: Query<(&mut Visibility, Has<DialogHints>), With<HintBar>>,
 ) {
-    let visibility = if dialogs.is_empty() {
+    let screens = if dialogs.is_empty() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
     };
-    for mut bar in &mut bars {
-        bar.set_if_neq(visibility);
+    for (mut bar, of_dialog) in &mut bars {
+        bar.set_if_neq(if of_dialog {
+            Visibility::Inherited
+        } else {
+            screens
+        });
     }
 }
 
