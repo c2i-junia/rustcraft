@@ -16,7 +16,7 @@ How to write one: [MODS.md](../MODS.md). The Rust side of a mod uses the binding
 | [`terrain`](#interface-terrain) | 6 | The ground of the world: pure functions of its seed. |
 | [`registry`](#interface-registry) | 14 | What the mod handles; callable during `init` only. |
 | [`world`](#interface-world) | 23 | The blocks of the world. |
-| [`players`](#interface-players) | 52 | The players of the server. |
+| [`players`](#interface-players) | 56 | The players of the server. |
 | [`bots`](#interface-bots) | 15 | The bots: players with no connection, which the mod adds to fill a game. |
 | [`mobs`](#interface-mobs) | 17 | The mobs of the world. |
 | [`client`](#interface-client) | 40 | What the players see and hear. |
@@ -151,7 +151,7 @@ The blocks of the world. (`world` is a keyword of WIT: `%world` names the interf
 
 The players of the server. What a mod changes of a player is sent to its client with the next update of the player, at the end of the tick.
 
-- `use types.{player-id, item-id, mob-id, vec3, game-mode, region, lang-text};`
+- `use types.{player-id, item-id, mob-id, vec3, block-pos, game-mode, region, lang-text};`
 - `all: func() -> list<player-id>;` — The players connected, in the order of their ids.
 - `name: func(player: player-id) -> option<string>;` — The name of `player`, if they are connected.
 - `position: func(player: player-id) -> option<vec3>;` — The position of `player`, if they are connected: the centre of their body, the engine's position of a player; its floor is the block the player is in.
@@ -169,6 +169,18 @@ The players of the server. What a mod changes of a player is sent to its client 
 - `set-hunger: func(player: player-id, food: u32);` — Sets the food of `player`, at most 20; its saturation is never above it.
 - `clear-inventory: func(player: player-id);` — Empties the inventory of `player`, its armour and its off hand included, never its accessory slots: those are the accessory functions' (`set-accessory`, `lock-accessories`).
 - `clear-ender-chest: func(player: player-id);` — Empties the ender chest of `player`, its own chest that every ender chest opens: a game gives a new one each round. Kept until the server stops, never saved.
+- **`placed-portal`** — A portal of a player's portal gun (`portals`): blue or orange, the lower-left of the six blocks it lies on (seen from in front of it, its up at the top), and the way it faces, a step of one block along an axis: `(0, 1, 0)` for a portal on a floor.
+
+  ```wit
+  record placed-portal {
+    orange: bool,
+    anchor: block-pos,
+    facing: block-pos,
+  }
+  ```
+
+- `portals: func(player: player-id) -> list<placed-portal>;` — The portals `player` placed with its portal gun, none, one or two, the blue first: a game sees where they are, and counts them as they come.
+- `clear-portals: func(player: player-id) -> bool;` — Closes both portals of `player`, as an emancipation grid does: they go at the end of the tick for every client. Whether it had one.
 - `mode: func(player: player-id) -> option<game-mode>;` — The game mode of `player`, if it is connected.
 - `set-game-mode: func(player: player-id, mode: game-mode);` — Sets the game mode of `player`; one that may not fly lands it.
 - `set-spawn: func(player: player-id, at: option<vec3>);` — Sets where `player` comes back to when it respawns, its feet at `at`, in place of its bedroll and of the spawn of the world; none gives them back. Kept until the player leaves, never saved.
@@ -180,6 +192,7 @@ The players of the server. What a mod changes of a player is sent to its client 
 - `set-glyphs: func(player: player-id, glyphs: list<string>) -> bool;` — Sets the glyphs of the wizards `player` knows, by their names (`fire`, `wall`, `frost`, `storm`, `blink`, `bloom`, `lift`, `gust`), in place of those it learned: a staff in its hand casts them, and its spell wheel shows them unlocked. The novice glyphs, fire and gust, are always known. Saved with the player, as a glyph learned from a tablet: a game gives its glyphs for a round, then an empty list takes back every glyph learned. False, and nothing changes, for a player not connected or a name that is no glyph.
 - `set-ether: func(player: player-id, ether: f32) -> bool;` — Sets the ether of `player`, from 0 to 150 (the most the Ember Sceptre holds; a plain staff fills it up to 100 only), its staff rested. False for a player not connected, or an ether that is not a number.
 - `launch: func(player: player-id, velocity: vec3);` — Adds `velocity`, in blocks per second, to that of `player`: a launch pad, a knock back. The server moves the players, and its client follows. The velocity it ends with is at most 50 blocks per second; its horizontal part is kept through the air and lost on landing, so that a launch on the ground needs a lift. Nothing for a velocity that is not finite, or for a player dead or flying.
+- `recharge-moves: func(player: player-id) -> bool;` — Gives back at once all that the moves of the air spend, in the air too: the fuel of the Rocket Boots, the charges of the Gust Bellows, the air jump of the Gust Anklet, the air dash of the Dash Bracer and its cooldown, the flaps of the wings and the wall-kicks (the energy crystals of Overload). A move under way goes on. False for a player not connected or dead.
 - **`effect`** — A status effect of the game.
 
   ```wit
