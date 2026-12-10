@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Rustcraft</title>
+  <meta name="description" content="Rustcraft in the browser: join the official servers with your hub account.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+  <!--
+    The page of the game in a browser (web/play/README.md). tools/dev/web-build.sh copies it into
+    the site and fills the build's files in where `null` stands after `rustcraftBuild =` below.
+    All its links are relative, so that the site works under any path (/play/).
+  -->
+  <style>
+    :root {
+      --bg: #0c0e12;
+      --panel: #111318;
+      --raise: #252a33;
+      --edge-hi: #48505f;
+      --edge-lo: #07080a;
+      --accent: #f0b54a;
+      --accent-lo: #8a6524;
+      --text: #efe9da;
+      --muted: #9aa2ae;
+      --danger: #e3593f;
+    }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
+    body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    /* Bevy sizes the canvas to its parent (`fit_canvas_to_parent`) */
+    #game { position: fixed; inset: 0; }
+    #rustcraft { display: block; width: 100%; height: 100%; outline: none; }
+
+    .screen {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      padding: 16px; box-sizing: border-box;
+      background: var(--bg) url("background.png") repeat;
+      background-size: 320px 192px; image-rendering: pixelated;
+      transition: opacity 400ms ease;
+    }
+    .screen[hidden] { display: none; }
+    .screen.gone { opacity: 0; pointer-events: none; }
+    .card {
+      width: min(560px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box;
+      padding: 28px 32px; background: var(--panel);
+      border: 2px solid; border-color: var(--edge-hi) var(--edge-lo) var(--edge-lo) var(--edge-hi);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
+    }
+    .title { display: block; width: 100%; max-width: 380px; margin: 0 auto 24px; image-rendering: pixelated; }
+    h1 { margin: 0 0 12px; font-size: 20px; color: var(--accent); }
+    p { margin: 0 0 12px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    ul { margin: 0 0 12px; padding-left: 20px; }
+    li { margin: 2px 0; }
+    code { font: 13px ui-monospace, "Fira Mono", monospace; color: var(--accent); }
+
+    #bar {
+      height: 14px; margin: 4px 0 10px; background: var(--edge-lo);
+      border: 2px solid; border-color: var(--edge-lo) var(--edge-hi) var(--edge-hi) var(--edge-lo);
+    }
+    #fill { width: 0; height: 100%; background: var(--accent); box-shadow: inset 0 -3px 0 var(--accent-lo); transition: width 120ms linear; }
+    #status { display: flex; justify-content: space-between; gap: 12px; }
+
+    #error h1 { color: var(--danger); }
+    #error-text {
+      max-height: 40vh; overflow: auto; margin: 0 0 16px; padding: 12px; white-space: pre-wrap;
+      word-break: break-word; background: var(--edge-lo); font: 12px/1.45 ui-monospace, "Fira Mono", monospace;
+    }
+    .buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+    button {
+      font: inherit; color: var(--text); background: var(--raise); padding: 8px 18px; cursor: pointer;
+      border: 2px solid; border-color: var(--edge-hi) var(--edge-lo) var(--edge-lo) var(--edge-hi);
+    }
+    button:hover { background: #2e3440; }
+    button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    button.primary { color: #1b1408; background: var(--accent); border-color: #f6cf86 var(--accent-lo) var(--accent-lo) #f6cf86; }
+  </style>
+</head>
+<body>
+  <div id="game"><canvas id="rustcraft" tabindex="0"></canvas></div>
+
+  <div class="screen" id="loading">
+    <div class="card">
+      <img class="title" src="title.png" alt="Rustcraft" width="190" height="31">
+      <div id="bar"><div id="fill"></div></div>
+      <div id="status"><span id="step">Loading the game…</span><span id="amount" class="muted"></span></div>
+    </div>
+  </div>
+
+  <div class="screen" id="no-webgpu" hidden>
+    <div class="card">
+      <img class="title" src="title.png" alt="Rustcraft" width="190" height="31">
+      <h1>This browser cannot run Rustcraft</h1>
+      <p>Rustcraft draws its world with <strong>WebGPU</strong>, which <span id="no-webgpu-why">this browser does not offer</span>.</p>
+      <p>It runs in a recent desktop browser with WebGPU:</p>
+      <ul>
+        <li>Chrome or Edge 113 or later, on Windows, macOS or ChromeOS;</li>
+        <li>Firefox 141 or later, on Windows;</li>
+        <li>Safari 26 or later, on macOS.</li>
+      </ul>
+      <p class="muted">On Linux, Chrome offers WebGPU on some graphics cards only: turn on
+        <code>chrome://flags/#enable-unsafe-webgpu</code>, or play the desktop game. Turning
+        hardware acceleration off in the browser's settings turns WebGPU off too.</p>
+      <div class="buttons">
+        <button class="primary" onclick="location.reload()">Try again</button>
+        <button onclick="location.href='https://rustcraft.dev/'">Get the desktop game</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen" id="error" hidden>
+    <div class="card">
+      <h1>Rustcraft stopped</h1>
+      <p>Something went wrong and the game cannot go on. Reloading the page starts it again.</p>
+      <pre id="error-text"></pre>
+      <div class="buttons">
+        <button class="primary" onclick="location.reload()">Reload</button>
+        <button id="error-copy">Copy the details</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    // The files of this build, filled in by tools/dev/web-build.sh:
+    // { js, wasm, wasmSize, pack, packSize, commit }
+    const rustcraftBuild = null;
+
+    const $ = (id) => document.getElementById(id);
+    const canvas = $("rustcraft");
+    let fatal = false;
+
+    // --- The error card: a panic of the game (`crates/web`), or an error of the page ---------
+    function showFatal(message) {
+      if (fatal) return;
+      fatal = true;
+      console.error("Rustcraft stopped:", message);
+      $("error-text").textContent = String(message);
+      $("loading").hidden = true;
+      $("no-webgpu").hidden = true;
+      $("error").hidden = false;
+      $("error-copy").onclick = () => navigator.clipboard?.writeText(
+        `${message}\n\nbuild ${rustcraftBuild?.commit ?? "?"}\n${navigator.userAgent}`);
+    }
+    // called by the game's panic hook, with the panic's message
+    window.rustcraftFatal = showFatal;
+    // winit leaves the start of the module with an exception it uses as control flow
+    const isControlFlow = (err) => String(err?.message ?? err).includes("Using exceptions for control flow");
+    window.addEventListener("error", (event) => {
+      if (!isControlFlow(event.error ?? event.message)) showFatal(event.error?.stack ?? event.message);
+    });
+    window.addEventListener("unhandledrejection", (event) => {
+      if (!isControlFlow(event.reason)) showFatal(event.reason?.stack ?? event.reason);
+    });
+
+    // --- The canvas: keys and clicks go to the game, not to the browser's menus --------------
+    canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+    canvas.addEventListener("pointerdown", () => canvas.focus());
+
+    // --- WGSL: the browser only says a pipeline is invalid; log each module it refused with ---
+    // --- the lines around the error, as one error that a test or a person cannot miss -------
+    if (window.GPUDevice) {
+      const create = GPUDevice.prototype.createShaderModule;
+      GPUDevice.prototype.createShaderModule = function (descriptor) {
+        const module = create.call(this, descriptor);
+        module.getCompilationInfo().then((info) => {
+          for (const m of info.messages) {
+            if (m.type !== "error") continue;
+            const lines = String(descriptor.code).split("\n");
+            const around = lines.slice(Math.max(0, m.lineNum - 4), m.lineNum + 2).join("\n");
+            console.error(`WGSL error ${descriptor.label ?? ""} ${m.lineNum}:${m.linePos} ${m.message}\n${around}`);
+          }
+        });
+        return module;
+      };
+    }
+
+    // --- Loading -------------------------------------------------------------------------------
+    const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
+    const progress = { wasm: 0, pack: 0 };
+    function showProgress() {
+      const total = rustcraftBuild.wasmSize + rustcraftBuild.packSize;
+      const done = Math.min(progress.wasm, rustcraftBuild.wasmSize) + Math.min(progress.pack, rustcraftBuild.packSize);
+      $("fill").style.width = `${(100 * done / total).toFixed(1)}%`;
+      $("amount").textContent = `${megabytes(done)} / ${megabytes(total)} MB`;
+    }
+
+    // The body of `response`, counted into `progress[part]` as it arrives
+    function counted(response, part) {
+      if (!response.ok) throw new Error(`${response.url}: HTTP ${response.status}`);
+      const counter = new TransformStream({
+        transform(chunk, controller) {
+          progress[part] += chunk.byteLength;
+          showProgress();
+          controller.enqueue(chunk);
+        },
+      });
+      return response.body.pipeThrough(counter);
+    }
+
+    // The module of the game, compiled while it downloads
+    async function loadWasm(signal) {
+      const response = await fetch(rustcraftBuild.wasm, { signal });
+      const body = new Response(counted(response, "wasm"), { headers: { "Content-Type": "application/wasm" } });
+      return WebAssembly.compileStreaming(body);
+    }
+
+    // The asset pack, whole, in one array
+    async function loadPack(signal) {
+      const response = await fetch(rustcraftBuild.pack, { signal });
+      let bytes = new Uint8Array(rustcraftBuild.packSize);
+      let at = 0;
+      const reader = counted(response, "pack").getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (at + value.byteLength > bytes.length) {
+          const larger = new Uint8Array(Math.max(bytes.length * 2, at + value.byteLength));
+          larger.set(bytes.subarray(0, at));
+          bytes = larger;
+        }
+        bytes.set(value, at);
+        at += value.byteLength;
+      }
+      if (at !== rustcraftBuild.packSize) {
+        throw new Error(`${rustcraftBuild.pack}: ${at} bytes received, ${rustcraftBuild.packSize} expected`);
+      }
+      return bytes;
+    }
+
+    // Why WebGPU cannot be used here, or null when it can
+    async function webgpuMissing() {
+      if (!window.isSecureContext) return "this page, not served over HTTPS, is not allowed";
+      if (!navigator.gpu) return "this browser does not offer";
+      try {
+        if (await navigator.gpu.requestAdapter()) return null;
+      } catch (err) {
+        console.warn("requestAdapter:", err);
+      }
+      return "this browser offers, but not for this computer's graphics card";
+    }
+
+    // The game signals its first frames: the loading screen goes
+    window.rustcraftReady = () => {
+      $("loading").classList.add("gone");
+      setTimeout(() => { $("loading").hidden = true; }, 450);
+      canvas.focus();
+    };
+
+    async function start() {
+      if (!rustcraftBuild) {
+        throw new Error("This page was not built: run tools/dev/web-build.sh and open target/web-site/index.html.");
+      }
+      const abort = new AbortController();
+      showProgress();
+      const wasm = loadWasm(abort.signal);
+      const pack = loadPack(abort.signal);
+      const missing = await webgpuMissing();
+      if (missing) {
+        abort.abort();
+        wasm.catch(() => {});
+        pack.catch(() => {});
+        $("no-webgpu-why").textContent = missing;
+        $("loading").hidden = true;
+        $("no-webgpu").hidden = false;
+        return;
+      }
+      const glue = import(`./${rustcraftBuild.js}`);
+      const [module, bytes, { default: init }] = await Promise.all([wasm, pack, glue]);
+      $("step").textContent = "Starting…";
+      $("amount").textContent = "";
+      // a frame to show it before the game takes the thread for its start
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      // the game takes the pack at its start (`crates/web`)
+      window.rustcraftPack = bytes;
+      try {
+        await init({ module_or_path: module });
+      } catch (err) {
+        if (!isControlFlow(err)) throw err;
+      }
+    }
+
+    start().catch((err) => showFatal(err?.stack ?? err));
+  </script>
+</body>
+</html>

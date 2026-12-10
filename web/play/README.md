@@ -1,0 +1,77 @@
+# Rustcraft in a browser
+
+The game's client built for `wasm32-unknown-unknown` and drawn with WebGPU in a page, to be
+served at <https://rustcraft.dev/play>. It is the multiplayer client only: it joins servers and
+logs in with a hub account. No solo world: a page cannot run the server.
+
+## Architecture
+
+- `crates/web`: the binary of the page. On wasm32 it takes the asset pack the page fetched,
+  installs it (`shared::web_files::install`), sets a panic hook that shows the panic over the
+  page, then runs `client::run()`. Built for the desktop, it only says to build it with
+  `tools/dev/web-build.sh`.
+- The same crates as the desktop game, with `cfg(target_arch = "wasm32")` where a page differs.
+  `client::web::IS_WEB` (`cfg!(target_arch = "wasm32")`) is the one flag the rest of the code
+  reads, for instance to leave out of the menus what a page cannot do.
+- `web_time` stands for `std::time` in `client` and `shared` (`Instant::now` panics in a page):
+  the same types on the desktop. The times of files stay `std::time::SystemTime`.
+- **The asset pack.** Every data file the client reads, through Bevy's asset server (textures,
+  sounds, music, models, fonts) or itself (content, languages, Codex, theme, experiences, the
+  listings of the textures, the packs' `pack.toml`), is in one file, `assets-<hash>.pack`, which
+  `tools/dev/web-pack.py` writes from `assets/` and whose format `shared/src/web_files/pack.rs`
+  describes (an index, then the bytes). Its paths are those under `assets/`. Left out: the mods'
+  sources and builds, the packs of the official network (`games/`, beside `assets/`: their mods
+  run on the servers, and the client reads them only for the bench), the icons and the credits
+  (in the binary).
+- In the page, `shared::web_files` (`read`, `read_to_string`, `read_dir`, `is_file`, `is_dir`)
+  reads the pack instead of the file system, and `client::web::PackAssetReader` is Bevy's
+  default asset source. The game's assets folder there is the pack's root, the empty path: the
+  paths the game builds from it are those of the pack (`graphics/title.png`). On the desktop
+  nothing changes.
+- **The page** (`web/play/index.html`, no dependency): a full-page canvas `#rustcraft`; a
+  loading screen that fetches the module and the pack side by side, with their progress,
+  compiles the module while it downloads, then hands the pack over in `globalThis.rustcraftPack`
+  and starts the game; the game calls `rustcraftReady()` after its first frames, and the screen
+  goes. Before anything, it checks WebGPU (`navigator.gpu`, `requestAdapter`) and says which
+  browsers work when it is missing. A panic calls `rustcraftFatal(message)`, which shows an
+  error card. It logs each WGSL module the browser refuses, with the lines around the error, as
+  `WGSL error`.
+- **Shaders.** WebGPU (Tint in Chrome) refuses derivatives (`fwidth`, `dpdx`, `dpdy`) and
+  implicit-derivative sampling (`textureSample`, `textureSampleBias`) in non-uniform control
+  flow, which naga lets pass on the desktop: take them at the top of the fragment shader, before
+  any branch or early return that depends on a varying, a storage buffer or a texture. In a
+  page, a pipeline the browser refuses is logged and left out (`RenderErrorPolicy::Ignore`),
+  not the end of the game.
+- The build: `CARGO_RESOLVER_FEATURE_UNIFICATION=selected` (the server's features do not build
+  for a browser), `--cfg getrandom_backend="wasm_js"`, the `webgpu` feature of Bevy, and the
+  wasm-bindgen CLI of the version of the `wasm-bindgen` crate in `Cargo.lock`
+  (`cargo install wasm-bindgen-cli --version <it> --locked`).
+
+## Build, run, test
+
+    rustup target add wasm32-unknown-unknown       # once
+    just web                 # tools/dev/web-build.sh, then serves target/web-site on 127.0.0.1
+    just web --release       # a release build
+    just web-check           # cargo check for wasm32: what `just prepush` and the CI run
+
+`tools/dev/web-build.sh [--release] [--out DIR]` writes a site folder (default
+`target/web-site/`): `index.html`, the module `rustcraft-<hash>.wasm` with its glue
+`rustcraft-<hash>.js`, the pack `assets-<hash>.pack`, and the icon and pictures of the page. Its
+links are relative: serve the folder under any path (`/play/`). The hashed files can be cached
+for good; `index.html` must not be.
+
+`tools/dev/web-serve.py [SITE]` serves a site on 127.0.0.1 (a secure context, as WebGPU needs).
+Open it in Chrome; on Linux with NVIDIA, start Chrome with
+`--enable-unsafe-webgpu --enable-features=Vulkan`. The game's arguments go after the `#` of the
+address: `http://127.0.0.1:PORT/#--hub http://127.0.0.1:8080`.
+
+## Not in the browser
+
+- Solo worlds, the bench, and anything that runs a server on this computer: the menus leave
+  them out (`IS_WEB`), with Quit (a page cannot quit) and the settings a page cannot honour
+  (vertical sync, the performance report, which writes a file).
+- WebGL2: WebGPU only (the chunks read storage buffers in their vertex shader).
+- Not yet, left to the next lots: the network (a page has no UDP: a WebSocket transport), the
+  hub's calls (ureq has no socket in a page, and threads do not exist there), the storage of the
+  settings, the account and the servers (a page has no files), audio quirks, `wasm-opt` and
+  compression, and the deploy to rustcraft.dev/play.

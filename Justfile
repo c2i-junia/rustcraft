@@ -228,6 +228,17 @@ bench-build OUT:
 bench-rim *args:
     tools/bench-rim/bench.sh {{args}}
 
+# The game in a browser page (web/play/README.md): builds the site into target/web-site (the
+# `play` profile; `--release` for a release), then serves it on a free port of 127.0.0.1 until
+# Ctrl+C. Open the address it prints in Chrome (WebGPU).
+web *args:
+    tools/dev/web-build.sh {{args}}
+    python3 tools/dev/web-serve.py
+
+# `cargo check` of the page's crates for wasm32-unknown-unknown, as `just prepush` and the CI run it.
+web-check:
+    tools/dev/web-build.sh --check
+
 # The perf viewer (tools/perf-viewer/): the performance reports of .run/*/perf-reports, and of
 # the FOLDERS given (game folders or their perf-reports), drawn in the browser from the .json the
 # game writes beside each report. Served on http://127.0.0.1:8765 until Ctrl+C.
