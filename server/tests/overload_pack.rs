@@ -28,7 +28,7 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const SEED: u32 = 11;
 const TICKS_PER_SECOND: u64 = 20;
 /// The clock of a player at the start, and what a cyan crystal gives back (`common`).
-const START_SECS: u64 = 10;
+const START_SECS: u64 = 12;
 const STANDARD_BONUS_SECS: u64 = 2;
 
 /// Where the box has the players wait, and those out watch (`common::WAITING_SPAWN`).

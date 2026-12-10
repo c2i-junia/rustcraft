@@ -695,16 +695,16 @@ impl Rng {
 // The clock and the overload
 
 /// The clock of a player at the start of the round.
-pub const START_MS: u64 = 10_000;
+pub const START_MS: u64 = 12_000;
 /// The most a clock holds.
-pub const CAP_MS: u64 = 15_000;
+pub const CAP_MS: u64 = 18_000;
 /// Under this time left, the clock is red and beeps each second.
 pub const WARN_MS: u64 = 3_000;
 /// A level of the overload every so many seconds of the round.
-pub const LEVEL_SECS: u64 = 20;
+pub const LEVEL_SECS: u64 = 24;
 pub const MAX_LEVEL: u32 = 10;
 /// How much faster a clock drains at each level, in percent of the first's.
-pub const DRAIN_STEP_PERCENT: u64 = 12;
+pub const DRAIN_STEP_PERCENT: u64 = 10;
 /// A crystal grabbed within this time of the one before goes on the chain.
 pub const CHAIN_WINDOW_TICKS: u64 = 4 * TICKS_PER_SECOND;
 /// The chain adds a tenth of the points per crystal on it, up to this many tenths.
