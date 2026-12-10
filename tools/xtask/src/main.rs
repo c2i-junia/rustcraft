@@ -47,9 +47,11 @@ Tasks:
       It creates no commit, no tag and no pull request: look at the diff, commit it as
       `release: <version>`, then tag. <version> is x.y or x.y.z; x.y.0 is written x.y.
 
-  protocol [--check]
+  protocol [--check | --print]
       Regenerates docs/reference/protocol.md from crates/protocol/changes/. --check fails
-      when the page is not up to date, and writes nothing.
+      when the page is not up to date, and writes nothing. --print writes nothing and prints
+      the PROTOCOL_ID and the PROTOCOL_HASH the build counts from that folder (`151
+      0x0123456789abcdef`): what the browser game's version.json tells (.github/workflows/web.yml).
 
   version [--nightly [--date YYYYMMDD]]
       Prints the version of a channel, from the version of the game's crates: x.y.z for a
@@ -135,10 +137,17 @@ fn run(root: &Path, args: &[String]) -> Result<(), String> {
             println!("{done}");
             Ok(())
         }
-        "protocol" => {
-            let check = only_flag(rest, "--check")?;
-            protocol::write_page(root, check).map(|message| println!("{message}"))
-        }
+        "protocol" => match rest {
+            [flag] if flag == "--print" => {
+                let version = protocol::version(root)?;
+                println!("{} {:#018x}", version.id, version.hash);
+                Ok(())
+            }
+            _ => {
+                let check = only_flag(rest, "--check")?;
+                protocol::write_page(root, check).map(|message| println!("{message}"))
+            }
+        },
         "version" => {
             let options = version::Options::parse(rest)?;
             println!("{}", version::version(root, &options)?);
