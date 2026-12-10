@@ -5,6 +5,7 @@ mod aur;
 mod cli;
 mod docs;
 mod fragments;
+mod notes;
 mod protocol;
 mod release;
 mod size;
@@ -58,6 +59,10 @@ Tasks:
       stable release, x.(y+1).0-nightly.YYYYMMDD for the nightly of that day (today, UTC,
       without --date). A build given it in RUSTCRAFT_VERSION shows it (crates/game/build.rs).
       --tag fails unless <tag> names this version (v0.27, v0.27.1) and it has its page.
+
+  notes [<version>]
+      Prints the notes of a GitHub release, cut to what GitHub takes: the page of a version
+      released, or, without a version, the newest fragments of changelog.d/ (the nightly).
 
   aur <version> [--sums <SHA256SUMS.txt>] [--source <tag.tar.gz>] [--pkgrel <n>]
       Sets the version, the tag and the checksums of the AUR packages (deploy/aur/) and
@@ -154,6 +159,7 @@ fn run(root: &Path, args: &[String]) -> Result<(), String> {
             println!("{}", version::version(root, &options)?);
             Ok(())
         }
+        "notes" => notes::notes(root, rest).map(|notes| print!("{notes}")),
         "aur" => {
             let options = aur::Options::parse(rest)?;
             println!("{}", aur::update(root, &options)?);
