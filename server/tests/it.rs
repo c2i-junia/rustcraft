@@ -106,6 +106,8 @@ mod skyway_runs;
 mod transfer;
 #[path = "wall_pack.rs"]
 mod wall_pack;
+#[path = "weightless_pack.rs"]
+mod weightless_pack;
 #[path = "world_rules.rs"]
 mod world_rules;
 
