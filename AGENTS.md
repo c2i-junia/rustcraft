@@ -16,7 +16,8 @@ files above the root of the repository reads it before anything else, if it exis
 - The root cargo workspace: `shared` (the game's logic and worldgen), `server`, `client` (Bevy, a
   library that does not depend on `server`), `crates/game` (the game's binary, `client`, which
   hands the client the server it embeds for Singleplayer), `crates/codex` (the Codex and the
-  texts it reads) and `crates/protocol`. Run the game with `cargo run -p rustcraft-game`.
+  texts it reads), `crates/protocol` and `crates/rc_modhost` (the bindings of the mods' API that
+  the server implements). Run the game with `cargo run -p rustcraft-game`.
 - Workspaces of their own, outside the root one: `hub/`, `crates/modapi`, `crates/minigame-kit`
   and the mods of the packs (`assets/content/*/mod`, `games/*/mod`).
 - Assets are in `assets/`, the packs of the official network in `games/` (a release puts them

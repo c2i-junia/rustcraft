@@ -8,6 +8,7 @@ members = [
     "crates/protocol",
     "crates/codex",
     "crates/game",
+    "crates/rc_modhost",
     "tools/xtask",
 ]
 

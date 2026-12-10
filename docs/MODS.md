@@ -497,7 +497,8 @@ liquids a worldgen's `generate` gives, then `players.accessories`, `set-accessor
 the orders `slide`, `use-item`, `use-accessory`, `slot` and `facing`, `bots.say`, `registry.on-chat` with the export `chat`, and `bots.spawn-habitant`, then `players.set-glyphs`, `players.set-ether` and `mobs.touched-by`, then `world.set-chest-team` and `players.clear-ender-chest`) add to it without
 changing the version, while nothing of
 it is released. An import is a function of an interface (or a new interface, imported by the
-world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` and re-exported by a
+world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` (its trait generated from the WIT in
+`crates/rc_modhost`) and re-exported by a
 module of the SDK (`crates/modapi/src/lib.rs`). An export is a function of the world
 `gameplay`: it needs a default method of `Gameplay`, its glue in `crates/modapi/src/gameplay.rs`
 and its line in `gameplay!`, and the host calls it only for what the mod registered (a function

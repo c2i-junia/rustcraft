@@ -6013,6 +6013,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rc_modhost"
+version = "0.0.0"
+dependencies = [
+ "wasmtime",
+]
+
+[[package]]
 name = "read-fonts"
 version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6457,6 +6464,7 @@ dependencies = [
  "noise",
  "notify",
  "rand 0.8.6",
+ "rc_modhost",
  "ron 0.6.6",
  "rustcraft-protocol",
  "rustix 1.1.6",

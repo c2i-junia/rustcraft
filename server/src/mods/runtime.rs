@@ -32,11 +32,8 @@ use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGenerator;
 use crate::world::saved_map::SavedMap;
 
-wasmtime::component::bindgen!({
-    path: "../crates/modapi/wit",
-    world: "gameplay",
-    imports: { "rustcraft:modapi/registry": trappable },
-});
+// The bindings of the world `gameplay`, generated once in their own crate
+pub(crate) use rc_modhost::gameplay::*;
 
 /// How often the epoch of the engine moves on.
 const EPOCH_TICK: Duration = Duration::from_millis(1);

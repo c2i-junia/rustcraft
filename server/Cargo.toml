@@ -24,6 +24,8 @@ ctrlc = { workspace = true, features = ["termination"] }
 # The mods of the packs: wasm components, compiled by Cranelift (`src/mods/`)
 wasmtime = { workspace = true, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
 wasmtime-wasi = { workspace = true, features = ["p2"] }
+# The bindings of the mods' API, generated from its WIT (`crates/rc_modhost`)
+rc_modhost = { path = "../crates/rc_modhost" }
 # netcode: the hub's connect tokens, which the tests issue. On in every build, so that builds and
 # tests share one variant of the crate (and so of `server`).
 rustcraft-protocol = { path = "../crates/protocol", features = ["netcode"] }

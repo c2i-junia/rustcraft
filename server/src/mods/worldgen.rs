@@ -38,19 +38,8 @@ use super::runtime::{
 };
 use super::{ModLimits, Notice};
 
-mod bindings {
-    wasmtime::component::bindgen!({
-        path: "../crates/modapi/wit",
-        world: "worldgen",
-        with: {
-            "rustcraft:modapi/types": crate::mods::runtime::rustcraft::modapi::types,
-            "rustcraft:modapi/log": crate::mods::runtime::rustcraft::modapi::log,
-            "rustcraft:modapi/content": crate::mods::runtime::rustcraft::modapi::content,
-            "rustcraft:modapi/terrain": crate::mods::runtime::rustcraft::modapi::terrain,
-        },
-    });
-}
-use bindings::{
+// The bindings of the world `worldgen`, generated once in their own crate
+use rc_modhost::worldgen::{
     CellFacing, LiquidLevel, Way, Worldgen, WorldgenPre, ZoneGravity as WorldgenZoneGravity,
 };
 
