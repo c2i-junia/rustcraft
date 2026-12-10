@@ -266,7 +266,7 @@ pub fn follow_bench_place(
 }
 
 /// A server to join as soon as the menus first open, given on the command line (`--join`): the
-/// bench's dedicated server, for each client of `just bench GAME N`.
+/// bench's dedicated server, for each client of `just bench GAME N`; in a page, any server.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinAtStart(pub std::net::SocketAddr);
 
@@ -289,8 +289,14 @@ pub fn autostart(
 ) {
     if let Some(join) = join {
         commands.remove_resource::<JoinAtStart>();
+        // in a page, `--join` is a help for development to any server: named by its address
+        let name = if crate::web::IS_WEB {
+            join.0.to_string()
+        } else {
+            tr("bench.title").to_string()
+        };
         let server = ServerItem {
-            name: tr("bench.title").to_string(),
+            name,
             ip: join.0.to_string(),
         };
         join_server(
