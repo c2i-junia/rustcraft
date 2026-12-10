@@ -25,7 +25,8 @@ files above the root of the repository reads it before anything else, if it exis
   map of the architecture in `ARCHITECTURE.md` (details in `docs/reference/architecture/`).
   Never `find /`.
 - UI goldens: `client/tests/golden/`. `UPDATE_GOLDEN=1` rewrites the ones a test run touches.
-  Writing and updating the UI tests (goldens, end-to-end): `docs/TESTING.md`.
+  Running the tests: `docs/how-to/run-the-tests.md`; writing an end-to-end test and updating a
+  golden: `docs/how-to/write-an-e2e-test.md`, `docs/how-to/update-goldens.md`.
 - Benchmarks: `client/src/world/rendering/bench.rs`, `client/src/e2e/bench.rs` and
   `server/src/world/bench.rs`, run in release with `--ignored`. The rim bench (A/B of client
   binaries): `just bench-build PATH`, then `just bench-rim`; see `tools/bench-rim/run.sh`.
@@ -124,7 +125,7 @@ Worktrees:
   `cargo test -p shared --lib <filter>`.
 - Goldens only report: by default (`GOLDEN` unset) a golden that differs writes its `.actual.png`
   and `.diff.png` and warns, without failing; `GOLDEN=strict` fails on it, `UPDATE_GOLDEN=1`
-  rewrites it. Add none ("Writing tests"); see `docs/TESTING.md`.
+  rewrites it. Add none ("Writing tests"); see `docs/how-to/update-goldens.md`.
 - `just prepush` checks what the CI refuses first in a minute or two: the tests the diff adds
   (`tools/dev/test-hygiene.sh`, see "Writing tests"), the formatting of the root and of `hub/`, and
   clippy on what changed since `origin/main`. `just install-hooks` runs it before each push.
@@ -176,7 +177,8 @@ Never:
 - an exact text a player reads ("[G] Respawn", the words of a toast);
 - a test that passes with a known defect: write the intended behaviour and mark it
   `#[ignore = "defect: ..."]`;
-- a sleep or a time measured on the machine: count ticks and frames (`docs/TESTING.md`).
+- a sleep or a time measured on the machine: count ticks and frames
+  (`docs/how-to/run-the-tests.md`).
 
 When your change turns someone else's test red:
 
@@ -199,7 +201,7 @@ In a running game or server, `/reload` reads them again. Schema and examples:
 `docs/reference/content-format.md`.
 
 For the texture of a new block or item, take it from the Pixel Perfection pack and draw one only
-when the pack has none: `docs/TEXTURES.md`.
+when the pack has none: `docs/how-to/add-a-block.md`.
 
 ## Mods
 
@@ -232,6 +234,6 @@ the release's LTO (`docs/MODS.md`, Native tests).
 - Measure the GPU (benches, A/B runs) only when it is idle: first make sure no other client is
   running (the owner's `just play`). A busy GPU makes the numbers worthless.
 - `just brp [SECONDS]` (in the background) runs the client headless with the Bevy Remote
-  Protocol, to read the UI, send clicks and keys, and take screenshots: `docs/BRP.md`.
-- `just hot` (hot patching, `docs/HOT_RELOAD.md`) is for a person at the desktop; agents run it
-  only as `tools/dev/headless.sh 240 just hot --interactive=false`.
+  Protocol, to read the UI, send clicks and keys, and take screenshots: `docs/how-to/brp.md`.
+- `just hot` (hot patching, `docs/how-to/hot-reload.md`) is for a person at the desktop; agents
+  run it only as `tools/dev/headless.sh 240 just hot --interactive=false`.

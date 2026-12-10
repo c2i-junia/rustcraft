@@ -17,7 +17,8 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+/// What a wait gives up after: a hang, never a loaded machine, is that slow
+/// (`docs/how-to/run-the-tests.md`, "A loaded machine").
 const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const PUMP_INTERVAL: Duration = Duration::from_millis(5);
 

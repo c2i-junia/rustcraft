@@ -1,7 +1,7 @@
 //! The Bevy Remote Protocol, compiled with the `brp` feature (`just brp`): a JSON-RPC server on
 //! http://127.0.0.1:15702, or on the port in `RUSTCRAFT_BRP_PORT`, through which an agent reads
 //! and changes the world of the running game, writes input messages to it, and saves
-//! screenshots of it. `docs/BRP.md` lists the calls.
+//! screenshots of it. `docs/how-to/brp.md` lists the calls.
 //!
 //! Beside the methods Bevy provides (`world.query`, `world.get_components`,
 //! `world.write_message`, ...), it adds `rustcraft/screenshot`.

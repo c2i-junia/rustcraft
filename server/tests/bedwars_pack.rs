@@ -28,7 +28,8 @@ use shared::world::{
     MobIntent, MobKind, WorldGenSettings, WorldPreset,
 };
 
-/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+/// What a wait gives up after: a hang, never a loaded machine, is that slow
+/// (`docs/how-to/run-the-tests.md`, "A loaded machine").
 const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const SEED: u32 = 11;
 

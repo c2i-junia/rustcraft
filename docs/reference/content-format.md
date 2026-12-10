@@ -3,6 +3,9 @@
 The reference of the content files: every key, its type and what it does. To add a block step
 by step, see [Add a block](../how-to/add-a-block.md).
 
+Adding a block step by step, with its texture and its recipe: [Add a block](./how-to/add-a-block.md).
+This page is the reference of every field.
+
 The blocks, items, recipes, smelting, fuel, tags, families and mobs of the base game are
 data, in `assets/content/rustcraft/*.ron`. Adding a block, a recipe or a wood is an edit to those
 files plus its textures: no Rust, no protocol bump, no rebuild.

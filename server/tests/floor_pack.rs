@@ -23,7 +23,8 @@ use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
 
-/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+/// What a wait gives up after: a hang, never a loaded machine, is that slow
+/// (`docs/how-to/run-the-tests.md`, "A loaded machine").
 const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const SEED: u32 = 7;
 

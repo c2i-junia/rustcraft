@@ -21,7 +21,8 @@ use shared::{
     ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, PROTOCOL_HASH,
 };
 
-/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+/// What a wait gives up after: a hang, never a loaded machine, is that slow
+/// (`docs/how-to/run-the-tests.md`, "A loaded machine").
 const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Held by each test while its server runs: the servers install into the content of the process,

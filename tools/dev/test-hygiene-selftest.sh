@@ -49,7 +49,7 @@ case_ screenshot_of_staged refuse stage client/src/ui/a.rs '    h.assert_screens
 case_ screenshot_unstaged refuse edit client/src/ui/a.rs '    h.assert_screenshot("a");' 'fn a() {}'
 case_ screenshot_definition pass commit client/src/e2e/golden.rs '    pub fn assert_screenshot(&mut self, name: &str) {'
 case_ screenshot_comment pass commit client/src/ui/a.rs '    /// Calls h.assert_screenshot("menu_main").'
-case_ screenshot_in_markdown pass commit docs/TESTING.md '`h.assert_screenshot("menu_main")`'
+case_ screenshot_in_markdown pass commit docs/how-to/update-goldens.md '`h.assert_screenshot("menu_main")`'
 case_ screenshot_excused refuse commit client/src/ui/a.rs '    h.assert_screenshot("a"); // hygiene:'
 case_ screenshot_excused_reason pass commit client/src/ui/a.rs '    h.assert_screenshot("a"); // hygiene: the logo is the point of the test'
 case_ screenshot_moved pass commit client/src/ui/a.rs $'fn b() {}\n    h.assert_screenshot("a");' $'    h.assert_screenshot("a");\nfn b() {}'

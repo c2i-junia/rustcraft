@@ -15,7 +15,7 @@ minigames.ron), 16x16 each:
 
 Usage: python3 tools/assetgen/generate_bedwars_items.py DIR
 where DIR holds Pixel Perfection's assets/minecraft/textures/item/{golden_apple,fire_charge,
-feather,egg}.png (docs/TEXTURES.md says where to fetch them). `--drawn` alone, with no DIR, makes
+feather,egg}.png (docs/how-to/add-a-block.md says where to fetch them). `--drawn` alone, with no DIR, makes
 only the icons that need none of them (the towers, the Dream Defender, the bed bug, the magic
 milk).
 """

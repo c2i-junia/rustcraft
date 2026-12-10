@@ -28,7 +28,8 @@ use shared::{
     NewWorldSettings, PROTOCOL_HASH,
 };
 
-/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+/// What a wait gives up after: a hang, never a loaded machine, is that slow
+/// (`docs/how-to/run-the-tests.md`, "A loaded machine").
 pub const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// The id the server gives the client of the tests, and so the stem of its player's file.
 pub const CLIENT_ID: u64 = 7;

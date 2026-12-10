@@ -77,7 +77,7 @@ default = ["dev"]
 # language files when their files are saved while the game runs. Release builds disable it with
 # `--no-default-features`.
 dev = ["bevy/dynamic_linking", "bevy/file_watcher", "bevy/embedded_watcher", "dep:notify"]
-# Hot patching of the systems under `dx serve --hot-patch` (`just hot`, docs/HOT_RELOAD.md). Off by
+# Hot patching of the systems under `dx serve --hot-patch` (`just hot`, docs/how-to/hot-reload.md). Off by
 # default: normal builds are unchanged.
 hot = ["bevy/hotpatching"]
 # The Bevy Remote Protocol, through which agents drive the game and take screenshots of it (`just

@@ -149,7 +149,7 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
 
 # Runs the client headless under gamescope for SECONDS with the Bevy Remote Protocol on
 # http://127.0.0.1:15702 (the `brp` feature), for an agent to drive it and take screenshots of it.
-# Run it in the background; docs/BRP.md lists the calls. Extra arguments go to the client.
+# Run it in the background; docs/how-to/brp.md lists the calls. Extra arguments go to the client.
 brp seconds="240" *args="": create-game-folders build-mods
     tools/dev/headless.sh {{seconds}} cargo run --package rustcraft-game --bin client --features brp -- \
         --game-folder-path {{justfile_directory()}}/.run/client-1 \
@@ -324,7 +324,7 @@ install-hooks:
 # the pause menu). Needs dioxus-cli 0.7.10 (`cargo install dioxus-cli --version 0.7.10 --locked`).
 # Extra arguments go to dx: `--interactive=false` prints a plain log. A tool for the owner, who
 # runs it on the desktop; agents run it headless only, as
-# `tools/dev/headless.sh 240 just hot --interactive=false`. See docs/HOT_RELOAD.md.
+# `tools/dev/headless.sh 240 just hot --interactive=false`. See docs/how-to/hot-reload.md.
 hot *dx_args: create-game-folders
     # dx needs the linker arguments of a fresh build of the client: without this, a client left
     # unchanged since the last `just hot` fails to start ("Missing linker args for fat link")

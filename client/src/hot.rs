@@ -1,5 +1,5 @@
 //! Dev-only support of hot patching, compiled with the `hot` feature (`just hot`, see
-//! docs/HOT_RELOAD.md):
+//! docs/how-to/hot-reload.md):
 //! - a patch rebuilds the screens shown (`RebuildScreens`), so that a change to their setup
 //!   function is seen without leaving them: the menu screen, or in game the HUD and the pause
 //!   menu;
