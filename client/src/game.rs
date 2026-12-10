@@ -36,6 +36,7 @@ pub fn game_plugin(app: &mut App) {
         dropped_items_plugin,
         hud_plugin,
         input_plugin,
+        crate::lifecycle::lifecycle_plugin,
         mob_plugin,
         network_plugin,
         player_plugin,

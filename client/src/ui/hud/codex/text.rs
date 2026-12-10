@@ -316,11 +316,58 @@ pub fn open_on_the_web(url: &str) {
                 .map_err(|e| format!("{e:?}"))
         })
         .map(drop);
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "android")]
+    let opened = open_on_android(url);
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     let opened = opener::open(url);
     if let Err(e) = opened {
         warn!("cannot open {url}: {e}");
     }
+}
+
+/// Opens `url` with the app Android chooses for it (the browser), by an intent to view it: the
+/// opener crate knows no Android.
+#[cfg(target_os = "android")]
+fn open_on_android(url: &str) -> Result<(), String> {
+    use jni::objects::{JObject, JValue};
+
+    let app = bevy::android::ANDROID_APP
+        .get()
+        .ok_or_else(|| "no Android app".to_string())?;
+    // SAFETY: the pointers of the running app, valid for its whole life
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(|e| e.to_string())?;
+    let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
+    let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+    let mut view = || -> jni::errors::Result<()> {
+        let url = env.new_string(url)?;
+        let uri = env
+            .call_static_method(
+                "android/net/Uri",
+                "parse",
+                "(Ljava/lang/String;)Landroid/net/Uri;",
+                &[JValue::Object(&url)],
+            )?
+            .l()?;
+        let action = env.new_string("android.intent.action.VIEW")?;
+        let intent = env.new_object(
+            "android/content/Intent",
+            "(Ljava/lang/String;Landroid/net/Uri;)V",
+            &[JValue::Object(&action), JValue::Object(&uri)],
+        )?;
+        env.call_method(
+            &activity,
+            "startActivity",
+            "(Landroid/content/Intent;)V",
+            &[JValue::Object(&intent)],
+        )?;
+        Ok(())
+    };
+    let opened = view();
+    // no app to view it: Java's exception would otherwise stay pending on this thread
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    opened.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

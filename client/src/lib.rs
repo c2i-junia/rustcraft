@@ -25,6 +25,7 @@ mod game;
 mod hot;
 mod i18n;
 mod input;
+mod lifecycle;
 pub mod local_server;
 mod mob;
 mod network;
@@ -139,12 +140,11 @@ pub fn run() {
     // a page has no command line: its arguments come after the `#` of its address
     #[cfg(target_arch = "wasm32")]
     let args = Args::parse_from(web::args());
-    // (study/android probe) An app has no command line: its arguments come from `args.txt`
+    // An app has no command line: those of a development launch come in `RUSTCRAFT_ARGS`
+    // (`crates/android`)
     #[cfg(target_os = "android")]
     let args = {
-        let line = std::env::var_os("HOME")
-            .and_then(|home| std::fs::read_to_string(Path::new(&home).join("args.txt")).ok())
-            .unwrap_or_default();
+        let line = std::env::var("RUSTCRAFT_ARGS").unwrap_or_default();
         Args::parse_from(std::iter::once("rustcraft").chain(line.split_whitespace()))
     };
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
@@ -205,8 +205,8 @@ pub fn run() {
         // before the `AssetPlugin`
         web::register_pack_source(&mut app);
     }
-    // Android (study/android probe): the assets come from the data folder, as on the desktop,
-    // not from the APK's assets, which Bevy reads there by default
+    // Android: the assets come from the data folder, as on the desktop (`crates/android` writes
+    // it out of the APK), not from the APK's assets, which Bevy reads there by default
     #[cfg(target_os = "android")]
     app.register_asset_source(
         bevy::asset::io::AssetSourceId::Default,
@@ -343,8 +343,8 @@ fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
             render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
                 // Drawing wireframes, for the block debug mode. Native only: it does not
                 // exist in WebGL or WebGPU.
-                // (study/android probe) Many phone GPUs lack it: asked for, the game
-                // would not start there
+                // Many phone GPUs (Mali, PowerVR) lack it: asked for, the game would not start
+                // there. Bevy still turns it on where the adapter has it.
                 features: if cfg!(target_os = "android") {
                     WgpuFeatures::empty()
                 } else {

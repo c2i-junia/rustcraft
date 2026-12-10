@@ -149,6 +149,11 @@ rustls-pki-types = { workspace = true, features = ["web"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 bevy = { workspace = true, default-features = true, features = ["system_clipboard"] }
 
+# Android: the links open by an intent to view them (`ui/hud/codex/text.rs`), through Java; the
+# version android-activity brings
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
 [lints]
 workspace = true
 

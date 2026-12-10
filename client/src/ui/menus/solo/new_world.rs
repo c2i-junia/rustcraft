@@ -41,7 +41,9 @@ use crate::ui::assets::FONT_PATH;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
 use crate::ui::widgets::hints::HINT_BAR_HEIGHT;
-use crate::ui::widgets::list::{spawn_list_card, spawn_scroll_list, CardSelected, WheelStep};
+use crate::ui::widgets::list::{
+    spawn_list_card, spawn_scroll_list, spawn_scroll_page, CardSelected, WheelStep,
+};
 use crate::ui::widgets::tabs::Tabs;
 use crate::ui::widgets::text_field::{
     set_text, spawn_text_field, text_field_focused, value_of, Cancel, FieldError, TextField,
@@ -267,6 +269,9 @@ fn spawn_general(
     others: &[String],
     font: &Handle<Font>,
 ) -> (Entity, Entity) {
+    // it scrolls where the screen is short (a phone in landscape), above the buttons
+    let (frame, column) = spawn_scroll_page(commands, theme::space_m());
+    commands.entity(frame).insert(ChildOf(page));
     let form = commands
         .spawn((
             Node {
@@ -275,7 +280,7 @@ fn spawn_general(
                 max_width: px(560.0),
                 ..default()
             },
-            ChildOf(page),
+            ChildOf(column),
         ))
         .id();
     let field = |commands: &mut Commands, caption: &str, placeholder: &str, max: usize| {
@@ -374,7 +379,7 @@ fn spawn_general(
     commands.spawn((
         DraftSummary,
         text("", theme::font_s(), theme::accent(), font),
-        ChildOf(page),
+        ChildOf(column),
     ));
     (name, seed)
 }

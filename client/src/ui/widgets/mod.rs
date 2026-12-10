@@ -19,6 +19,7 @@ pub mod scroll;
 pub mod segmented;
 pub mod slider;
 pub mod slot;
+pub mod soft_keyboard;
 pub mod switch;
 pub mod tabs;
 pub mod text_field;
@@ -60,6 +61,7 @@ pub fn widgets_plugin(app: &mut App) {
     segmented::plugin(app);
     slider::plugin(app);
     slot::plugin(app);
+    soft_keyboard::plugin(app);
     switch::plugin(app);
     tabs::plugin(app);
     text_field::plugin(app);

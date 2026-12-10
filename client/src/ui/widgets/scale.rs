@@ -30,8 +30,40 @@ pub fn ui_scale_for(choice: UiScaleChoice, window_height: f32) -> f32 {
         .unwrap_or(1.)
 }
 
+/// The scale factor of the window of a phone or a tablet, from the one Android gives it (its
+/// density: 2.625 on a phone of 420 dpi) and its height in pixels. Android's leaves a phone in
+/// landscape about 410 logical px of height, where the screens of the game, laid out for
+/// `MIN_LOGICAL_HEIGHT` and more, overflow: it is lowered to keep that height, never raised.
+pub fn touch_scale_factor(physical_height: u32, native: f32) -> f32 {
+    let fitting = physical_height as f32 / MIN_LOGICAL_HEIGHT;
+    if fitting > 0.0 {
+        native.min(fitting)
+    } else {
+        native
+    }
+}
+
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Update, update_ui_scale);
+    if crate::platform::IS_ANDROID {
+        app.add_systems(Update, fit_touch_scale_factor.before(update_ui_scale));
+    }
+}
+
+/// Gives the window of a phone or a tablet its `touch_scale_factor`. Written only when it
+/// changes: a write of the window is a round trip to winit.
+fn fit_touch_scale_factor(mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    let Ok(mut window) = windows.single_mut() else {
+        return;
+    };
+    let physical = window.resolution.physical_height();
+    if physical == 0 {
+        return;
+    }
+    let wanted = touch_scale_factor(physical, window.resolution.base_scale_factor());
+    if window.resolution.scale_factor_override() != Some(wanted) {
+        window.resolution.set_scale_factor_override(Some(wanted));
+    }
 }
 
 /// Sets the `UiScale` from the logical height of the window and the player's choice, because
@@ -51,6 +83,29 @@ fn update_ui_scale(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phone_keeps_the_logical_height_the_screens_are_laid_out_for() {
+        // a phone in landscape, at its density, and a tablet whose own factor leaves room
+        for (height, native) in [
+            (1080, 2.625),
+            (1440, 3.5),
+            (720, 2.0),
+            (1600, 2.0),
+            (1200, 1.5),
+        ] {
+            let factor = touch_scale_factor(height, native);
+            assert!(
+                height as f32 / factor >= MIN_LOGICAL_HEIGHT - 0.01,
+                "{height} {native}"
+            );
+            assert!(
+                factor <= native,
+                "never larger than Android's: {height} {native}"
+            );
+        }
+        assert_eq!(touch_scale_factor(1600, 2.0), 2.0, "a tablet keeps its own");
+    }
 
     #[test]
     fn auto_scale_follows_the_window_height() {

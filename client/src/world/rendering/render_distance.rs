@@ -94,10 +94,13 @@ pub struct VideoSettings {
 }
 
 impl Default for VideoSettings {
-    /// The settings of a first start: the game's defaults, or in a page those of the web.
+    /// The settings of a first start: the game's defaults, in a page those of the web, on a
+    /// phone or a tablet those of mobiles.
     fn default() -> Self {
         if crate::web::IS_WEB {
             Self::web()
+        } else if crate::platform::IS_ANDROID {
+            Self::mobile()
         } else {
             Self::desktop()
         }
@@ -121,6 +124,26 @@ impl VideoSettings {
             shadows: false,
             shaders: ShaderQuality::Low,
             ..Self::desktop()
+        }
+    }
+
+    /// The render distance a phone or a tablet starts with.
+    pub const MOBILE_RENDER_DISTANCE: u32 = 6;
+
+    /// The settings a phone or a tablet starts with: the web's light ones (no shadows, low
+    /// shaders, flat clouds) at a shorter distance, as a phone's GPU, which shares the memory of
+    /// its processor, pays for each chunk drawn, and heats up then slows down under a lasting
+    /// load. No MSAA, which stores four samples of each pixel in that memory, and three quarters
+    /// of the screen's pixels drawn: a phone has more of them than its GPU fills at speed. The
+    /// adaptive quality holds 30 frames a second by lowering what it may. The player may raise
+    /// any of them on the Video tab.
+    pub fn mobile() -> Self {
+        Self {
+            render_distance: Self::MOBILE_RENDER_DISTANCE,
+            msaa: Multisampling::Off,
+            render_scale: 75,
+            target_fps: TargetFps::Fps30,
+            ..Self::web()
         }
     }
 
@@ -385,6 +408,28 @@ mod tests {
         let rank = |quality| ShaderQuality::ALL.iter().position(|q| *q == quality);
         assert!(rank(web.shaders) <= rank(desktop.shaders));
         assert!(!web.shadows || desktop.shadows);
+    }
+
+    /// A phone starts no heavier than a page, its distance and render scale within the bounds
+    /// the player may choose.
+    #[test]
+    fn the_mobile_preset_is_no_heavier_than_the_web_one_and_within_the_bounds() {
+        let (mobile, web) = (VideoSettings::mobile(), VideoSettings::web());
+        let mut distance = RenderDistance::default();
+        distance.set(mobile.render_distance);
+        assert_eq!(distance.distance, mobile.render_distance);
+        assert!(mobile.render_distance <= web.render_distance);
+        let mut graphics = GraphicsSettings::default();
+        graphics.set_render_scale(mobile.render_scale);
+        assert_eq!(graphics.render_scale, mobile.render_scale);
+        assert!(mobile.render_scale <= web.render_scale);
+        let rank = |quality| ShaderQuality::ALL.iter().position(|q| *q == quality);
+        assert!(rank(mobile.shaders) <= rank(web.shaders));
+        assert!(!mobile.shadows || web.shadows);
+        assert!(
+            mobile.target_fps.fps().is_some(),
+            "the adaptive quality holds a rate"
+        );
     }
 
     #[test]
