@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use serde::Serialize;
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Serialize)]
-pub(crate) struct MinimapWork {
+pub struct MinimapWork {
     pub frames: u32,
     pub loads: u32,
     pub unloads: u32,

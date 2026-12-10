@@ -33,7 +33,7 @@ files above the root of the repository reads it before anything else, if it exis
 - Benchmarks: `client/src/world/rendering/bench.rs`, `client/src/e2e/bench.rs` and
   `server/src/world/bench.rs`, run in release with `--ignored`. The rim bench (A/B of client
   binaries): `just bench-build PATH`, then `just bench-rim`; see `tools/bench-rim/run.sh`.
-- Performance reports: `<game folder>/perf-reports/<date>.txt` (`client/src/perf_report/`), drawn
+- Performance reports: `<game folder>/perf-reports/<date>.txt` (`crates/rc_perf/`, fed by `client/src/perf_report/`), drawn
   by `just perf-viewer`. A report given to you says how to read it. Time a span of code for it
   with `shared::perf_scope!("client.name")`.
 - Telemetry (Video → "Send performance data"): the game sends each minute of a stay in a world

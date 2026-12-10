@@ -94,7 +94,7 @@ pub fn world_plugin(app: &mut App) {
             decor::decor_plugin,
             sign_text::sign_text_plugin,
             chest_lids::chest_lids_plugin,
-            surface_modes::surface_modes_plugin,
+            rc_perf::surface_modes::surface_modes_plugin,
             flock::flock_plugin,
             crystals::crystals_plugin,
         ))

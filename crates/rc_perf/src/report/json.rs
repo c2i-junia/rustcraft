@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use super::{
     in_game, is_wrapper, suspects, worst_hitches, Event, EventKind, Place, Recording, Second, Stats,
 };
-use crate::perf_report::recorder::{FrameSystem, WINDOW_SECS};
+use crate::recorder::{FrameSystem, WINDOW_SECS};
 
 pub const FORMAT: &str = "rustcraft-perf-report";
 pub const VERSION: u32 = 1;
@@ -220,12 +220,12 @@ pub fn json(rec: &Recording) -> Value {
             "preceding_render_id": f.preceding_render_id,
             "minimap": (f.minimap.frames > 0).then_some(f.minimap),
         })).collect::<Value>(),
-        "render_call_columns": super::super::render_trace::STAGES,
+        "render_call_columns": crate::render_trace::STAGES,
         "slow_render_frames": rec.render_traces.iter().map(|trace| json!({
             "t": since(trace.at),
             "sample": trace,
         })).collect::<Value>(),
-        "server_tick_work_columns": shared::perf::server::WORK_NAMES,
+        "server_tick_work_columns": rc_core::perf::server::WORK_NAMES,
         "slow_server_ticks": rec.slow_ticks().map(|s| json!({
             "t": since(s.start),
             "sample": s,

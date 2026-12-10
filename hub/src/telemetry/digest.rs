@@ -623,10 +623,10 @@ fn game_code(by: &str, name: Option<&str>) -> String {
         ("system", Some(name)) => system_file(name),
         ("zone", Some(name)) => format!(
             "a span timed by perf_scope!(\"{name}\") (crates/rc_core/src/perf.rs): \
-             grep -rn 'perf_scope!(\"{name}\"' client server shared"
+             grep -rn 'perf_scope!(\"{name}\"' client server shared crates"
         ),
         ("render", _) => "main waited for the render thread (\"wait render\", measured in \
-             client/src/perf_report/timing.rs): its passes and the GPU's time are in a full \
+             crates/rc_perf/src/timing.rs): its passes and the GPU's time are in a full \
              report"
             .to_owned(),
         _ => "nothing stood out in the frame's systems and zones: open a full report near one, \
@@ -653,7 +653,14 @@ fn system_file(name: &str) -> String {
         .filter(|part| !part.is_empty() && !part.starts_with('{'))
         .collect();
     match parts.as_slice() {
-        [krate, modules @ .., function] if ["client", "server", "shared"].contains(krate) => {
+        [krate, modules @ .., function]
+            if ["client", "server", "shared"].contains(krate) || krate.starts_with("rc_") =>
+        {
+            let krate = if krate.starts_with("rc_") {
+                format!("crates/{krate}")
+            } else {
+                krate.to_string()
+            };
             if modules.is_empty() {
                 return format!("{krate}/src/lib.rs or main.rs (the system {function})");
             }
@@ -669,7 +676,7 @@ fn system_file(name: &str) -> String {
              nodes) rather than at Bevy"
         ),
         _ => format!(
-            "grep -rn 'fn {}' client server shared",
+            "grep -rn 'fn {}' client server shared crates",
             parts.last().unwrap_or(&name)
         ),
     }
@@ -869,13 +876,13 @@ How to read this digest:
 
 const GLOSSARY: &str = "
 Where the measures are taken:
-- frame, main, hitches and their culprit: client/src/perf_report/timing.rs and
+- frame, main, hitches and their culprit: crates/rc_perf/src/timing.rs and
   client/src/perf_report/mod.rs; the telemetry's seconds and events are cut from the same
   recorder (client/src/perf_report/).
-- systems: client/src/perf_report/systems.rs (Bevy's system spans); a system's name is its
+- systems: crates/rc_perf/src/systems.rs (Bevy's system spans); a system's name is its
   Rust path, crate::module::function.
 - timed zones: crates/rc_core/src/perf.rs (perf_scope!); grep the zone's name to find its code.
-- gpu and render passes: client/src/perf_report/timing.rs (GpuRing) and Bevy's
+- gpu and render passes: crates/rc_perf/src/timing.rs (GpuRing) and Bevy's
   RenderDiagnosticsPlugin.
 - server ticks, slow ticks and their work: server/src/perf.rs and server/src/perf/tick.rs
   (WORK_NAMES); the chunk loader's work in server/src/world/simulation.rs, the sending of

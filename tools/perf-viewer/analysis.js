@@ -1,5 +1,5 @@
 // The sums of a performance report's data (`<report>.json`, written by the game beside its
-// text: client/src/perf_report/report/json.rs). No DOM here: the page (app.js) draws what these
+// text: crates/rc_perf/src/report/json.rs). No DOM here: the page (app.js) draws what these
 // return, and analysis.test.js checks them under node.
 (function (root) {
   'use strict';
@@ -108,7 +108,7 @@
   }
 
   /// The systems that only run others (a schedule's runner), as the game's report names them
-  /// (client/src/perf_report/systems.rs, WRAPPERS): their time is their systems'.
+  /// (crates/rc_perf/src/systems.rs, WRAPPERS): their time is their systems'.
   const WRAPPERS = ['run_fixed_main_schedule', 'run_render_schedule', 'StateTransition', 'run_enter_schedule',
     'transitions::run_enter', 'transitions::run_exit', 'FixedMain::run_fixed_main', 'Main::run_main'];
   function isWrapper(name) {

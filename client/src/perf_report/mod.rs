@@ -3,6 +3,9 @@
 //! person or an agent who will make it faster (`report`): when the player leaves a world, quits,
 //! or asks from the pause menu. F9 (`GameAction::MarkLag`) marks the moment the player felt a lag.
 //!
+//! What records, times and words it is `crates/rc_perf`, which knows nothing of the client; here is
+//! what reads the game for it, and the toasts.
+//!
 //! With "Send performance data" on, the recorder runs too, and `telemetry` sends what it holds
 //! to the hub; the report is written only when the report is on.
 //!
@@ -11,18 +14,14 @@
 //! report and telemetry stay off while it runs.
 
 pub mod info;
-pub mod log;
-pub(crate) mod minimap;
-pub mod recorder;
-mod render_trace;
-pub mod report;
-pub mod systems;
 pub mod telemetry;
-pub mod timing;
+
+pub use rc_perf::{log, minimap, recorder, systems, timing};
+use rc_perf::{render_trace, report, report_file::write_file};
 
 use std::any::TypeId;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
@@ -66,9 +65,8 @@ use recorder::{
 };
 use timing::{FrameEnd, FrameStamps, FrameStart};
 
-/// The folder of the reports, in the game folder, and how many are kept.
+/// The folder of the reports, in the game folder.
 pub const REPORTS_FOLDER: &str = "perf-reports";
-const REPORTS_KEPT: usize = 20;
 
 /// The messages received from the server since the last second, by kind, and the chunks they
 /// brought.
@@ -898,51 +896,6 @@ fn snapshot(
         names: recorder.names.list.clone(),
         places: recorder.places.clone(),
         log: log::snapshot(recorder.origin.max(from)),
-    }
-}
-
-/// Puts the recording in words into a new file of `folder`, and keeps the last
-/// `REPORTS_KEPT` reports there.
-fn write_file(folder: &Path, recording: &report::Recording) -> Result<PathBuf, String> {
-    let text = report::render(recording);
-    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    let name = recording.written_at.format("%Y-%m-%d_%H-%M-%S");
-    let mut path = folder.join(format!("{name}.txt"));
-    let mut n = 2;
-    while path.exists() {
-        path = folder.join(format!("{name}_{n}.txt"));
-        n += 1;
-    }
-    rc_core::atomic_write::write_atomically(&path, text.as_bytes(), false)
-        .map_err(|e| e.to_string())?;
-    // Its data, for the viewer (`just perf-viewer`); the text is the report, so a data file
-    // that fails is only logged
-    let data = report::json(recording).to_string();
-    if let Err(error) =
-        rc_core::atomic_write::write_atomically(&path.with_extension("json"), data.as_bytes(), false)
-    {
-        warn!("performance report: its data for the viewer was not written: {error}");
-    }
-    prune(folder);
-    Ok(path)
-}
-
-/// Removes the oldest reports beyond `REPORTS_KEPT`.
-fn prune(folder: &Path) {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return;
-    };
-    let mut reports: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "txt"))
-        .collect();
-    // named by their date: the oldest first
-    reports.sort();
-    let extra = reports.len().saturating_sub(REPORTS_KEPT);
-    for old in &reports[..extra] {
-        let _ = std::fs::remove_file(old);
-        let _ = std::fs::remove_file(old.with_extension("json"));
     }
 }
 

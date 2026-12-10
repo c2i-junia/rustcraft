@@ -1,5 +1,5 @@
 // The sums of the perf viewer, on a report made here in the shape the game writes
-// (client/src/perf_report/report/json.rs). Run with `node --test tools/perf-viewer/`.
+// (crates/rc_perf/src/report/json.rs). Run with `node --test tools/perf-viewer/`.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');

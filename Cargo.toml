@@ -10,6 +10,7 @@ members = [
     "crates/game",
     "crates/rc_core",
     "crates/rc_modhost",
+    "crates/rc_perf",
     "crates/web",
     "tools/xtask",
 ]

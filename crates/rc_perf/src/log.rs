@@ -118,7 +118,7 @@ struct KeepLines;
 impl<S: Subscriber> Layer<S> for KeepLines {
     fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
         let level = *event.metadata().level();
-        if !shared::perf::enabled() || level > Level::INFO {
+        if !rc_core::perf::enabled() || level > Level::INFO {
             return;
         }
         struct Message(String);

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use web_time::Instant;
 
-use super::super::recorder::{Event, Frame, Place, Recorder, Second};
+use crate::recorder::{Event, Frame, Place, Recorder, Second};
 
 /// What the recorder added since the last feed.
 pub struct Feed {
@@ -136,8 +136,8 @@ pub fn apply(mirror: &mut Option<Recorder>, feed: Feed) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::recorder::EventKind;
     use super::*;
+    use crate::recorder::EventKind;
 
     fn frame(t: f32) -> Frame {
         Frame {

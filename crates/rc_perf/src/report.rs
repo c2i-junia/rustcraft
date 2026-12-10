@@ -41,9 +41,9 @@ pub struct Recording {
     pub gpu_timing: bool,
     pub debug_build: bool,
     pub frames: Vec<Frame>,
-    pub(super) render_traces: Vec<super::render_trace::RenderTrace>,
-    pub pending_ticks: Vec<shared::perf::server::SlowTick>,
-    pub pending_loops: Vec<shared::perf::server::SlowLoop>,
+    pub render_traces: Vec<super::render_trace::RenderTrace>,
+    pub pending_ticks: Vec<rc_core::perf::server::SlowTick>,
+    pub pending_loops: Vec<rc_core::perf::server::SlowLoop>,
     pub seconds: Vec<Second>,
     pub events: Vec<Event>,
     pub names: Vec<String>,
@@ -61,7 +61,7 @@ impl Recording {
         at >= self.origin && self.t(at) >= (self.now - WINDOW_SECS).max(0.)
     }
 
-    fn slow_ticks(&self) -> impl Iterator<Item = &shared::perf::server::SlowTick> {
+    fn slow_ticks(&self) -> impl Iterator<Item = &rc_core::perf::server::SlowTick> {
         self.seconds
             .iter()
             .flat_map(|s| &s.slow_ticks)
@@ -69,7 +69,7 @@ impl Recording {
             .filter(|s| self.includes(s.start))
     }
 
-    fn slow_loops(&self) -> impl Iterator<Item = &shared::perf::server::SlowLoop> {
+    fn slow_loops(&self) -> impl Iterator<Item = &rc_core::perf::server::SlowLoop> {
         self.seconds
             .iter()
             .flat_map(|s| &s.slow_loops)
@@ -929,7 +929,7 @@ fn server_diagnostics(out: &mut String, rec: &Recording, game: &[&Second]) {
         "{slow} of {measured} fixed ticks exceeded 50 ms in sampled play intervals."
     );
     for s in ticks.into_iter().take(10) {
-        let work = shared::perf::server::WORK_NAMES
+        let work = rc_core::perf::server::WORK_NAMES
             .iter()
             .zip(s.work_ms)
             .map(|(name, ms)| format!("{name} {ms:.2}"))
@@ -1770,21 +1770,21 @@ How to read this report:
 const GLOSSARY: &str = "
 ## Glossary: where each measure is taken
 
-- frame, main, steps (first..last): client/src/perf_report/timing.rs (FrameStart, PhaseMark,
+- frame, main, steps (first..last): crates/rc_perf/src/timing.rs (FrameStart, PhaseMark,
   FrameEnd schedules around Bevy's main schedule), recorded by client/src/perf_report/mod.rs.
-- wait render / extract / other: client/src/perf_report/timing.rs (FrameStamps::end, and
+- wait render / extract / other: crates/rc_perf/src/timing.rs (FrameStamps::end, and
   stamp_extract around the render app's extract function).
-- render prepare / graph / rndmx: client/src/perf_report/timing.rs (systems of the render
+- render prepare / graph / rndmx: crates/rc_perf/src/timing.rs (systems of the render
   sub-app; rndmx is the longest render frame of the second).
-- systems: client/src/perf_report/systems.rs (a layer of the log timing Bevy's system spans);
+- systems: crates/rc_perf/src/systems.rs (a layer of the log timing Bevy's system spans);
   where each runs (its step, the render world): read from both worlds' schedules at the extract
-  (client/src/perf_report/timing.rs, stamp_extract). Zones run by the main schedule's systems:
+  (crates/rc_perf/src/timing.rs, stamp_extract). Zones run by the main schedule's systems:
   crates/rc_core/src/perf.rs (enter_system, told by that layer).
 - render load: client/src/perf_report/mod.rs (render_load: the VisibleEntities of Mesh3d of the
   player's camera, MeshTriangles of the chunk entities); meshes sent: MESH_UPLOADS in
   client/src/world/rendering/render.rs (counted when a chunk mesh is added to Assets<Mesh>, which
   the render world uploads in its next frame); ents: every entity of the main world.
-- gpu: client/src/perf_report/timing.rs (GpuRing: timestamp queries around the render graph).
+- gpu: crates/rc_perf/src/timing.rs (GpuRing: timestamp queries around the render graph).
 - render passes: Bevy's RenderDiagnosticsPlugin (paths render/<pass>/elapsed_gpu|elapsed_cpu).
 - timed zones: crates/rc_core/src/perf.rs (perf_scope!); grep the zone's name to find its code.
   report.*: the recording of this report itself (client/src/perf_report/mod.rs).
@@ -1797,7 +1797,7 @@ const GLOSSARY: &str = "
   server/src/perf/tick.rs. Background chunk counts describe completions during the tick.
 - minimap: client/src/ui/hud/minimap/mod.rs (events, counters) and surface.rs (column work).
 - render cycle ID: assigned at extract, carried to the GPU query slot, and linked from the
-  next client's wait. CPU calls are wgpu profiling spans (client/src/perf_report/render_trace.rs).
+  next client's wait. CPU calls are wgpu profiling spans (crates/rc_perf/src/render_trace.rs).
 - server chunks (sLoadK, unsav, genQ, gen, drop, sent, sKiB): server/src/perf.rs, counted by
   the loader (server/src/world/simulation.rs: ChunkLoader::ask, insert_wanted) and the
   broadcast (server/src/world/broadcast_world.rs); the queue's limit is chunks_in_flight.
@@ -1809,7 +1809,7 @@ const GLOSSARY: &str = "
   client/src/perf_report/info.rs, UsageSampler).
 - cpu / game: the machine's CPU busy and the game's share, in percents of all its cores, over
   the second (sysinfo; client/src/perf_report/info.rs, UsageSampler).
-- log: client/src/perf_report/log.rs (a layer on Bevy's LogPlugin).
+- log: crates/rc_perf/src/log.rs (a layer on Bevy's LogPlugin).
 - The bench probe (client/src/perf_probe.rs, RUSTCRAFT_PERF) and the rim bench
   (tools/bench-rim/) measure the same clocks in a reproducible run: use them to compare a fix.
 ";
@@ -1817,7 +1817,7 @@ const GLOSSARY: &str = "
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::perf_report::recorder::{PlayerSecond, ServerSecond};
+    use crate::recorder::{PlayerSecond, ServerSecond};
     use bevy::math::Vec3;
 
     fn recording() -> Recording {
@@ -2243,17 +2243,16 @@ mod tests {
         sample.minimap.loads = 100;
         sample.minimap.chunk_events_ms = 80.;
         let start = rec.origin + web_time::Duration::from_secs(11);
-        rec.render_traces
-            .push(super::super::render_trace::RenderTrace {
-                at: start,
-                id: 42,
-                window_mode: Some(bevy::window::PresentMode::AutoVsync),
-                resolved_mode: Some(bevy::window::PresentMode::Fifo),
-                cpu_ms: 60.,
-                cpu_calls_ms: [55., 0., 1., 0., 50., 0., 0.],
-                gpu_ms: Some(4.),
-            });
-        rec.pending_ticks.push(shared::perf::server::SlowTick {
+        rec.render_traces.push(crate::render_trace::RenderTrace {
+            at: start,
+            id: 42,
+            window_mode: Some(bevy::window::PresentMode::AutoVsync),
+            resolved_mode: Some(bevy::window::PresentMode::Fifo),
+            cpu_ms: 60.,
+            cpu_calls_ms: [55., 0., 1., 0., 50., 0., 0.],
+            gpu_ms: Some(4.),
+        });
+        rec.pending_ticks.push(rc_core::perf::server::SlowTick {
             start,
             total_ms: 61.,
             receive_ms: 1.,
@@ -2291,17 +2290,17 @@ mod tests {
     #[test]
     fn a_report_is_written_with_its_data_and_both_go_when_it_is_too_old() {
         let dir = tempfile::tempdir().unwrap();
-        let path = super::super::write_file(dir.path(), &recording()).unwrap();
+        let path = crate::report_file::write_file(dir.path(), &recording()).unwrap();
         let data: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path.with_extension("json")).unwrap()).unwrap();
         assert_eq!(data["format"], json::FORMAT);
         // the oldest beyond those kept go, with their data
-        for n in 0..super::super::REPORTS_KEPT {
+        for n in 0..crate::report_file::REPORTS_KEPT {
             let old = dir.path().join(format!("2000-01-01_00-00-{n:02}.txt"));
             std::fs::write(&old, "").unwrap();
             std::fs::write(old.with_extension("json"), "{}").unwrap();
         }
-        super::super::prune(dir.path());
+        crate::report_file::prune(dir.path());
         assert!(!dir.path().join("2000-01-01_00-00-00.json").exists());
         assert!(dir.path().join("2000-01-01_00-00-01.json").exists());
         assert!(path.with_extension("json").exists());

@@ -1,5 +1,5 @@
 //! The present modes the surface of the window supports, from which the performance report
-//! tells the one Bevy took (`perf_report/render_trace.rs`). wgpu tells them only for a surface,
+//! tells the one Bevy took (`render_trace.rs`). wgpu tells them only for a surface,
 //! and the one Bevy draws on is private to it (bevy_render `view/window/mod.rs`, `WindowSurfaces`). So once per primary
 //! window, during the extraction, the render world makes a surface of its own on that window,
 //! asks it, drops it, and leaves the list in the main world. A new primary window is asked again;

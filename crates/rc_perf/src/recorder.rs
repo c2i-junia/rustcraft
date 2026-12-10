@@ -1,6 +1,6 @@
 //! What the performance report keeps of the last minutes: a ring of frames, one of seconds and
 //! one of events, each forgetting what is older than `WINDOW_SECS`. Plain data, filled by the
-//! systems of `perf_report` and read by `report` when a report is written.
+//! systems of the client's `perf_report` and read by `report` when a report is written.
 
 use std::collections::{HashMap, VecDeque};
 use web_time::Instant;
@@ -195,8 +195,8 @@ pub struct Second {
     pub weather: Option<&'static str>,
     pub render_distance: u32,
     pub server: Option<ServerSecond>,
-    pub slow_ticks: Vec<shared::perf::server::SlowTick>,
-    pub slow_loops: Vec<shared::perf::server::SlowLoop>,
+    pub slow_ticks: Vec<rc_core::perf::server::SlowTick>,
+    pub slow_loops: Vec<rc_core::perf::server::SlowLoop>,
     pub net: Option<NetSecond>,
     /// The messages received from the server, by kind.
     pub messages: Vec<(u16, u32)>,

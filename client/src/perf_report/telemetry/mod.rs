@@ -15,11 +15,10 @@
 //! whole report of the moment goes too, as a snapshot (`snapshot`), a few a session at most; a
 //! panic spools the session's last batch before the game dies (`install_panic_hook`).
 
-pub mod batch;
-pub mod mirror;
 pub mod send;
-pub mod snapshot;
-pub mod spool;
+
+pub use rc_perf::telemetry::{batch, snapshot};
+use rc_perf::telemetry::{mirror, spool};
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -819,8 +818,16 @@ mod tests {
         use rustcraft_protocol::telemetry::gunzip_limited;
         let folder = tempfile::tempdir().unwrap();
         let recorder = Recorder::new();
-        let session =
-            batch::Session::new(Uuid::from_u128(9), &recorder, 0., 0, batch::tests::header());
+        let header = SessionHeader {
+            build: info::build_info(),
+            machine: info::machine(None, None, None),
+            kind: SessionKind::Solo,
+            realm: None,
+            game: None,
+            port: None,
+            settings: Default::default(),
+        };
+        let session = batch::Session::new(Uuid::from_u128(9), &recorder, 0., 0, header);
         let live: Shared = Arc::new(Mutex::new(Some(Live {
             session,
             last_batch: Instant::now(),

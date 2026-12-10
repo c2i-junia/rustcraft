@@ -1,7 +1,7 @@
 //! The time of each system, from the spans Bevy opens around every run of a system (its `trace`
 //! feature), and of the spans our own crates open (`info_span!` in `client`, `server`,
 //! `shared`). A layer of the log adds each run's time to the span's name while the measures are
-//! on (`shared::perf`); the report drains the totals once a second and at each frame's end.
+//! on (`rc_core::perf`); the report drains the totals once a second and at each frame's end.
 //!
 //! Every other span is refused when its call site registers: Bevy's spans of schedules, of
 //! conditions cost nothing then. A system's span is made once, when the system is added, and
@@ -16,7 +16,7 @@
 //! Where each system runs (`Place`): the step of the main schedule whose schedule holds it, the
 //! render world, or elsewhere (the integrated server, our spans outside systems). Read from the
 //! schedules of both worlds once they run (`learn_places`), so that the systems of a slow frame
-//! are told by step. A system of the main schedule tells `shared::perf` while it runs, so that
+//! are told by step. A system of the main schedule tells `rc_core::perf` while it runs, so that
 //! the zones it runs count as the main schedule's.
 
 use std::cell::{Cell, RefCell};
@@ -216,14 +216,18 @@ pub struct SystemSecond {
 /// A name's time in a frame (ms).
 pub type FrameSystem = (String, f32, Place);
 
+/// Whether `target`, the module of a call site, is of a crate of the game.
+fn is_ours(target: &str) -> bool {
+    let krate = target.split("::").next().unwrap_or(target);
+    ["client", "server", "shared"].contains(&krate) || krate.starts_with("rc_")
+}
+
 /// Whether the spans of this call site are timed.
 fn timed(meta: &Metadata<'_>) -> bool {
     let target = meta.target();
     super::render_trace::stage(target, meta.name()).is_some()
         || (matches!(meta.name(), "system" | "system_commands") && target.starts_with("bevy_ecs"))
-        || ["client", "server", "shared"]
-            .iter()
-            .any(|own| target == *own || target.starts_with(&format!("{own}::")))
+        || is_ours(target)
 }
 
 /// The place of the system named `name` (`<system> [commands]` is its system's) in `places`.
@@ -377,7 +381,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimes {
     }
 
     fn on_enter(&self, id: &span::Id, ctx: Context<'_, S>) {
-        if !shared::perf::enabled() {
+        if !rc_core::perf::enabled() {
             return;
         }
         let main = ctx.span(id).is_some_and(|span| {
@@ -387,7 +391,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimes {
                     Place::from_u8(timing.place.load(Ordering::Relaxed)).is_main()
                 })
         });
-        shared::perf::enter_system(main);
+        rc_core::perf::enter_system(main);
         ENTERED.with(|entered| {
             entered.borrow_mut().push(Entered {
                 id: id.into_u64(),
@@ -419,7 +423,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SystemTimes {
         let Some(ns) = ns else {
             return;
         };
-        shared::perf::leave_system();
+        rc_core::perf::leave_system();
         if let Some(span) = ctx.span(id) {
             if let Some(timing) = span.extensions().get::<Arc<Timing>>() {
                 if let Some(stage) = timing.render_stage {
@@ -532,7 +536,7 @@ mod tests {
         let subscriber = Registry::default().with(SystemTimes);
         tracing::subscriber::with_default(subscriber, || {
             want_spans(true);
-            shared::perf::set_enabled(true);
+            rc_core::perf::set_enabled(true);
             take_seconds();
             for _ in 0..3 {
                 let _ours = tracing::info_span!(target: "client::test", "timed").entered();
@@ -556,7 +560,7 @@ mod tests {
         let subscriber = Registry::default().with(SystemTimes);
         tracing::subscriber::with_default(subscriber, || {
             want_spans(true);
-            shared::perf::set_enabled(true);
+            rc_core::perf::set_enabled(true);
             take_seconds();
             let system = |name: &str| tracing::info_span!(target: "bevy_ecs::system::function_system", "system", name = name);
             {
@@ -636,22 +640,22 @@ mod tests {
         let subscriber = Registry::default().with(SystemTimes);
         tracing::subscriber::with_default(subscriber, || {
             want_spans(true);
-            shared::perf::set_enabled(true);
+            rc_core::perf::set_enabled(true);
             learn_places(HashMap::from([
                 ("main_system".to_string(), Place::Update),
                 ("render_system".to_string(), Place::Render),
             ]));
-            shared::perf::take_frame_main_scopes(100);
+            rc_core::perf::take_frame_main_scopes(100);
             let system = |name: &str| tracing::info_span!(target: "bevy_ecs::system::function_system", "system", name = name);
             {
                 let _main = system("main_system").entered();
-                shared::perf::record("test.main_zone", 2.);
+                rc_core::perf::record("test.main_zone", 2.);
             }
             {
                 let _render = system("render_system").entered();
-                shared::perf::record("test.render_zone", 3.);
+                rc_core::perf::record("test.render_zone", 3.);
             }
-            let main = shared::perf::take_frame_main_scopes(100);
+            let main = rc_core::perf::take_frame_main_scopes(100);
             assert!(main.contains(&("test.main_zone", 2.)), "{main:?}");
             assert!(!main.iter().any(|(name, _)| *name == "test.render_zone"));
             let frame = take_frame(5);
@@ -668,7 +672,7 @@ mod tests {
     fn span_cost() {
         use bevy::log::tracing_subscriber::{fmt, EnvFilter, Layer as _};
         let subscriber = Registry::default()
-            .with(Some(crate::perf_report::log::layer().and_then(SystemTimes)))
+            .with(Some(crate::log::layer().and_then(SystemTimes)))
             .with(EnvFilter::new("info,wgpu=error"))
             .with(fmt::layer().with_writer(std::io::sink));
         tracing::subscriber::with_default(subscriber, || {
@@ -688,7 +692,7 @@ mod tests {
             assert!(refused.is_disabled());
             const RUNS: u32 = 2_000_000;
             for on in [false, true] {
-                shared::perf::set_enabled(on);
+                rc_core::perf::set_enabled(on);
                 let start = Instant::now();
                 for _ in 0..RUNS {
                     let _entered = span.enter();
@@ -699,7 +703,7 @@ mod tests {
                     if on { "on" } else { "off" }
                 );
             }
-            shared::perf::set_enabled(false);
+            rc_core::perf::set_enabled(false);
         });
     }
 }

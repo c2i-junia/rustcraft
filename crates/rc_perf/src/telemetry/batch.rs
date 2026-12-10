@@ -12,10 +12,10 @@ use rustcraft_protocol::telemetry::{
 };
 use uuid::Uuid;
 
-use crate::perf_report::recorder::{
+use crate::recorder::{
     EventKind as Recorded, FrameSystem, Place, Recorder, Second, ServerSecond, OUTSIDE,
 };
-use crate::perf_report::systems::is_wrapper;
+use crate::systems::is_wrapper;
 
 /// The most systems and zones a minute keeps, the longest in all first: a batch stays far under
 /// the hub's 512 KiB.
@@ -326,8 +326,7 @@ fn measures<K>(
 
 /// A second of the recorder in its short form, at `t` of the session.
 pub fn second_sample(s: &Second, t: f32) -> SecondSample {
-    let stat = |stats: Option<crate::perf_report::recorder::Stats>,
-                pick: fn(&crate::perf_report::recorder::Stats) -> f32| {
+    let stat = |stats: Option<crate::recorder::Stats>, pick: fn(&crate::recorder::Stats) -> f32| {
         stats.as_ref().map_or(0., pick)
     };
     SecondSample {
@@ -473,13 +472,13 @@ fn top(main_zones: &[(&'static str, f32)], systems: &[FrameSystem]) -> Vec<(Stri
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
-    use crate::perf_report::recorder::{EventKind as Rec, Frame, Stats, PHASES};
+    use crate::recorder::{EventKind as Rec, Frame, Stats, PHASES};
     use rustcraft_protocol::telemetry::{Build, Machine, SessionKind};
     use std::collections::BTreeMap;
 
-    pub fn header() -> SessionHeader {
+    fn header() -> SessionHeader {
         SessionHeader {
             build: Build {
                 version: "0.26.0".into(),

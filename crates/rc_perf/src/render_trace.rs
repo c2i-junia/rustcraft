@@ -9,12 +9,12 @@ use bevy::prelude::*;
 use bevy::window::{PresentMode, PrimaryWindow};
 use serde::Serialize;
 
-use crate::world::rendering::surface_modes::SupportedPresentModes;
+use crate::surface_modes::SupportedPresentModes;
 
 const MAX_SLOW_FRAMES: usize = 8192;
 const SLOW_RENDER_MS: f32 = 1000. / 60.;
 
-pub(super) const STAGES: [&str; 7] = [
+pub const STAGES: [&str; 7] = [
     "acquire",
     "configure",
     "submit",
@@ -28,14 +28,14 @@ static CPU_NS: [AtomicU64; STAGES.len()] = [const { AtomicU64::new(0) }; STAGES.
 static SLOW_FRAMES: Mutex<BTreeMap<u64, RenderTrace>> = Mutex::new(BTreeMap::new());
 
 #[derive(Resource, Clone, Copy, Default)]
-pub(super) struct RenderFrame {
+pub(crate) struct RenderFrame {
     pub id: u64,
     pub window_mode: Option<PresentMode>,
     pub resolved_mode: Option<PresentMode>,
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub(super) struct RenderTrace {
+pub struct RenderTrace {
     #[serde(skip)]
     pub at: Instant,
     pub id: u64,
@@ -48,7 +48,7 @@ pub(super) struct RenderTrace {
 
 /// Only admit these callsites from wgpu's profiling backend. The Vulkan calls are nested
 /// inside the wgpu calls and show how much of their time was spent in the driver.
-pub(super) fn stage(target: &str, name: &str) -> Option<usize> {
+pub(crate) fn stage(target: &str, name: &str) -> Option<usize> {
     Some(match (target, name) {
         ("wgpu_core::present", "Surface::get_current_texture") => 0,
         ("wgpu_core::device::resource", "surface_configure") => 1,
@@ -61,13 +61,13 @@ pub(super) fn stage(target: &str, name: &str) -> Option<usize> {
     })
 }
 
-pub(super) fn add_call(stage: usize, ns: u64) {
+pub(crate) fn add_call(stage: usize, ns: u64) {
     CPU_NS[stage].fetch_add(ns, Ordering::Relaxed);
 }
 
 type PrimaryWindowQuery = QueryState<&'static Window, With<PrimaryWindow>>;
 
-pub(super) fn begin(
+pub(crate) fn begin(
     main: &mut World,
     primary_window: &mut Option<PrimaryWindowQuery>,
     id: u64,
@@ -104,7 +104,7 @@ fn resolve(mode: PresentMode, supported: &[PresentMode]) -> Option<PresentMode> 
         .find(|mode| supported.contains(mode))
 }
 
-pub(super) fn end(frame: RenderFrame, at: Instant, cpu_ms: f32) {
+pub(crate) fn end(frame: RenderFrame, at: Instant, cpu_ms: f32) {
     if frame.id == 0 || cpu_ms < SLOW_RENDER_MS {
         return;
     }
@@ -126,13 +126,13 @@ pub(super) fn end(frame: RenderFrame, at: Instant, cpu_ms: f32) {
     }
 }
 
-pub(super) fn finish_gpu(id: u64, ms: f32) {
+pub(crate) fn finish_gpu(id: u64, ms: f32) {
     if let Some(sample) = SLOW_FRAMES.lock().unwrap().get_mut(&id) {
         sample.gpu_ms = Some(ms);
     }
 }
 
-pub(super) fn snapshot(origin: Instant, from: Instant) -> Vec<RenderTrace> {
+pub fn snapshot(origin: Instant, from: Instant) -> Vec<RenderTrace> {
     SLOW_FRAMES
         .lock()
         .unwrap()

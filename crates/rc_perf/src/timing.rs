@@ -1,5 +1,5 @@
 //! The clocks of a frame, shared by the performance report and the bench probe
-//! (`perf_probe.rs`), all idle while `shared::perf` is off:
+//! (`perf_probe.rs`), all idle while `rc_core::perf` is off:
 //!
 //! - the steps of the main schedule, stamped by schedules of one system put between Bevy's;
 //! - the end of the main schedule and the extract to the render world, which waits for the
@@ -58,7 +58,7 @@ pub fn gpu_timing() -> bool {
 }
 
 fn measuring() -> bool {
-    shared::perf::enabled()
+    rc_core::perf::enabled()
 }
 
 /// The schedules that stamp the steps of a frame: `FrameStart` before `First`, one mark before

@@ -2455,6 +2455,7 @@ dependencies = [
  "profiling",
  "rand 0.8.6",
  "rc_core",
+ "rc_perf",
  "renetcode",
  "ring",
  "ron 0.6.6",
@@ -6052,6 +6053,23 @@ name = "rc_modhost"
 version = "0.0.0"
 dependencies = [
  "wasmtime",
+]
+
+[[package]]
+name = "rc_perf"
+version = "0.0.0"
+dependencies = [
+ "bevy",
+ "chrono",
+ "rc_core",
+ "ron 0.6.6",
+ "rustcraft-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+ "web-time",
+ "wgpu",
 ]
 
 [[package]]

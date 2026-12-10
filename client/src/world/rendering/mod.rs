@@ -17,7 +17,6 @@ pub mod render;
 pub mod render_distance;
 pub mod render_scale;
 pub mod shaders;
-pub mod surface_modes;
 pub mod volumetric_fog;
 pub mod voxel;
 
