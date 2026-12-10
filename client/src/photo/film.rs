@@ -324,6 +324,6 @@ mod tests {
         assert_eq!((crop.width, crop.height), (2, 2));
         // (3, 2) of the picture is (1, 1) of the crop
         assert_eq!(crop.pixels[(2 + 1) * 4], 99);
-        assert_eq!(crop.rgb().len(), 12);
+        assert_eq!(crop.rgb().len(), (crop.width * crop.height * 3) as usize);
     }
 }
