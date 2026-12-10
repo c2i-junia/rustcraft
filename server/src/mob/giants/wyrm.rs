@@ -27,7 +27,7 @@ use shared::world::{
 };
 
 use super::fight::{self, Act, Around, Fight, LINGER_SECONDS};
-use super::{crush, ground, speed, wrap, yaw_of, Ground};
+use super::{crush, flies_through, ground, speed, wrap, yaw_of, Ground};
 use crate::world::explosion::MOST_POWER;
 
 /// The radius of its circle, in blocks: this, and its size.
@@ -122,11 +122,11 @@ const FALL_PULL: (f32, f32) = (8.0, 120.0);
 const CRASH_POWER: f32 = 3.0;
 /// The longest it falls into a chasm with no bottom before it is gone, in seconds.
 const FALL_MOST_SECONDS: f32 = 10.0;
-/// Where it lies once fallen, at its native size (sideways, up, forward from its feet): a box
-/// about this centre, of this half size, from its tail to its nose, its wings on the ground beside
-/// it, and as high as its fall sweeps through above it.
-const LYING_CENTRE: Vec3 = Vec3::new(0.0, 4.0, -0.5);
-const LYING_HALF: Vec3 = Vec3::new(8.0, 4.0, 9.5);
+/// The room it takes on the ground, landed or fallen, at its native size (sideways, up, forward
+/// from its feet): a box about this centre, of this half size, from its tail to its nose, its
+/// wings spread beside it, and up through the crowns of the trees it comes down through.
+const ROOM_CENTRE: Vec3 = Vec3::new(0.0, 6.0, -0.5);
+const ROOM_HALF: Vec3 = Vec3::new(8.0, 6.0, 9.5);
 
 /// One tick of a wyrm: dead, it falls; hunting, it runs at its prey, lands and bites; else it
 /// circles its home.
@@ -345,8 +345,9 @@ fn cruise_height(mob: &ServerMob, giant: &Giant, chunks: &ChunkMap) -> Option<f3
 
 /// One tick of flight toward `to` at `speed` blocks a second: it turns at `turn` radians a
 /// second at its native size (slower the bigger), flies on along its way, climbs or sinks toward
-/// `to` at `CLIMB` of its speed, and keeps its body `CLEARANCE` over the ground. Over chunks not
-/// loaded it waits.
+/// `to` at `CLIMB` of its speed, and keeps its body `CLEARANCE` over the ground. It flies on
+/// through the sky the server does not load over the world (`flies_through`); over the columns
+/// not loaded it waits.
 fn fly_to(
     mob: &mut ServerMob,
     giant: &mut Giant,
@@ -366,7 +367,7 @@ fn fly_to(
     let yaw = yaw + off.clamp(-most, most);
     let forward = Vec3::new(yaw.sin(), 0.0, yaw.cos());
     let mut next = centre + forward * (speed * delta).min(way.length().max(speed * delta * 0.25));
-    if !chunks.is_chunk_loaded(world_position_to_chunk_position(next)) {
+    if !flies_through(chunks, world_position_to_chunk_position(next)) {
         hover(mob, giant);
         return;
     }
@@ -512,6 +513,9 @@ fn land(mob: &mut ServerMob, giant: &mut Giant, fight: &mut Fight, around: &mut 
     if fight.clock + 1 == touch {
         fight.grounded = true;
         around.quake(spot, size * 0.8, QuakeKind::Land);
+        // it comes down on the trees where it lands
+        let room = room(spot, mob.rotation, scale);
+        around.crush(|chunks, backlog| crush::boxed(chunks, backlog, &room, 0.0));
         let reach = GUST * size;
         for player in around.players.values_mut() {
             if is_prey(player) && fight::across(player, spot) <= reach {
@@ -601,17 +605,22 @@ fn crash(mob: &ServerMob, giant: &Giant, fight: &mut Fight, around: &mut Around,
     around.quake(feet, giant.size, QuakeKind::Crash);
     let power = (CRASH_POWER * scale.sqrt()).min(MOST_POWER);
     around.deeds.blasts.push((feet, power));
-    let body = crush::Region {
-        centre: model_point(feet, mob.rotation, scale, LYING_CENTRE),
-        rotation: mob.rotation,
-        half: LYING_HALF * scale,
-    };
-    around.crush(|chunks, backlog| crush::boxed(chunks, backlog, &body, 0.0));
+    let room = room(feet, mob.rotation, scale);
+    around.crush(|chunks, backlog| crush::boxed(chunks, backlog, &room, 0.0));
+}
+
+/// The room it takes on the ground (`ROOM_HALF`), its feet at `feet`, facing as `rotation`.
+fn room(feet: Vec3, rotation: Quat, scale: f32) -> crush::Region {
+    crush::Region {
+        centre: model_point(feet, rotation, scale, ROOM_CENTRE),
+        rotation,
+        half: ROOM_HALF * scale,
+    }
 }
 
 /// One tick of a wyrm at peace: it flies on its circle about its home, at its height over the
-/// ground; over a chasm deeper than it looks it keeps its height, and where its chunk is not
-/// loaded it hovers.
+/// ground; over a chasm deeper than it looks it keeps its height, and over the columns not loaded
+/// (`flies_through`) it hovers.
 fn circle(mob: &mut ServerMob, giant: &mut Giant, chunks: &ChunkMap, delta: f32) {
     giant.take_pose(GiantPose::Fly);
     giant.aim = Vec3::ZERO;
@@ -637,7 +646,7 @@ fn circle(mob: &mut ServerMob, giant: &mut Giant, chunks: &ChunkMap, delta: f32)
             floor as f32 + HEIGHT + giant.size * HEIGHT_PER_SIZE + mob.height / 2.0
         }
         // over a chasm deeper than it looks, it keeps its height
-        _ if chunks.is_chunk_loaded(world_position_to_chunk_position(next)) => centre.y,
+        _ if flies_through(chunks, world_position_to_chunk_position(next)) => centre.y,
         // over chunks not loaded: it waits there
         _ => {
             mob.velocity = Vec3::ZERO;

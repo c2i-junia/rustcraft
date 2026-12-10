@@ -130,6 +130,15 @@ pub(super) fn turn_step(kind: MobKind, giant: &Giant, delta: f32) -> f32 {
     TURN_RATE / giant.scale(kind).max(0.01).sqrt() * delta
 }
 
+/// How many chunks under a chunk not loaded `flies_through` looks for one that is.
+const SKY_CHUNKS: i32 = 24;
+
+/// Whether a giant or a boulder flies through `chunk`: one loaded, or the sky over the world,
+/// which a server never loads high over its players (a chunk under it is loaded).
+pub(super) fn flies_through(chunks: &ChunkMap, chunk: IVec3) -> bool {
+    (0..=SKY_CHUNKS).any(|down| chunks.is_chunk_loaded(chunk - IVec3::Y * down))
+}
+
 /// What lies under a column (`ground`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ground {
@@ -1482,13 +1491,76 @@ mod tests {
     }
 
     #[test]
-    fn a_wyrm_hunting_a_player_on_open_ground_lands_after_its_runs_whatever_its_size() {
+    fn a_wyrm_that_lands_in_a_forest_flattens_the_trees_where_it_stands() {
+        let (size, wide) = (20.0, 160);
+        let mut map = world(size, BlockId::Stone, None);
+        map.chunks = ChunkMap::with_loaded_region(
+            IVec3::new(-wide, -32, -wide),
+            IVec3::new(wide - 1, 127, wide - 1),
+        );
+        let leaves = FLOOR + 2..=FLOOR + 5;
+        for x in -wide..wide {
+            for z in -wide..wide {
+                map.chunks
+                    .set_block(IVec3::new(x, FLOOR, z), block(BlockId::Stone));
+                if x.abs() < 100 && z.abs() < 100 {
+                    for y in leaves.clone() {
+                        map.chunks
+                            .set_block(IVec3::new(x, y, z), block(BlockId::OakLeaves));
+                    }
+                }
+            }
+        }
+        let home = Vec3::new(0.5, (FLOOR + 1) as f32, 0.5);
+        map.mobs = [(1, ServerMob::new_giant(MobKind::EmberWyrm, home, size))].into();
+        map.players = [(1, player_at(1, Vec3::new(30.5, (FLOOR + 1) as f32, 0.5)))].into();
+        let mut world = World::new();
+        world.insert_resource(map);
+        world.insert_resource(WorldRules::default());
+        let (mut landing, mut stood) = (false, None);
+        for _ in 0..4000 {
+            world.run_system_once(giants_system).unwrap();
+            let mut map = world.resource_mut::<ServerWorldMap>();
+            let player = map.players.get_mut(&1).unwrap();
+            player.health = MAX_HEALTH;
+            player.velocity = Vec3::ZERO;
+            let wyrm = &map.mobs[&1];
+            let pose = wyrm.giant.as_ref().unwrap().pose;
+            landing |= pose == GiantPose::Land;
+            // its landing played out, and what it crushed
+            if landing && pose != GiantPose::Land && map.giants.crush.is_empty() {
+                stood = Some(fight::feet(wyrm).floor().as_ivec3());
+                break;
+            }
+        }
+        let feet = stood.expect("it landed");
+        let map = world.remove_resource::<ServerWorldMap>().unwrap();
+        let leaf = |x: i32, z: i32| {
+            leaves
+                .clone()
+                .any(|y| block_at(&map, IVec3::new(x, y, z)) == Some(BlockId::OakLeaves))
+        };
+        let around = (-3..=3).flat_map(|dx| (-3..=3).map(move |dz| (dx, dz)));
+        assert!(
+            around
+                .clone()
+                .all(|(dx, dz)| !leaf(feet.x + dx, feet.z + dz)),
+            "no leaves where it stands, at {feet}"
+        );
+        let far = IVec3::new(feet.x.signum() * -60, 0, 90);
+        assert!(leaf(far.x, far.z), "the trees far from it stand");
+    }
+
+    #[test]
+    fn a_wyrm_hunting_a_player_lands_after_its_runs_whatever_its_size_through_the_sky_not_loaded() {
         for size in [40.0, 110.0] {
             let wide = 384;
             let mut map = world(20.0, BlockId::Stone, None);
+            // as a server holds no chunk high over its players, nor one as high as a big wyrm
+            // flies over the hills about them
             map.chunks = ChunkMap::with_loaded_region(
                 IVec3::new(-wide, -32, -wide),
-                IVec3::new(wide - 1, 223, wide - 1),
+                IVec3::new(wide - 1, 63, wide - 1),
             );
             for x in -wide..wide {
                 for z in -wide..wide {

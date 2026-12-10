@@ -23,7 +23,9 @@ use shared::world::{
 
 use super::crush::{self, Backlog, SOIL_SIZE};
 use super::fight::{self, Act, Around, Dying, FallClip, Fight};
-use super::{ground_near, speed, stand, stride, wander, Footfall, Ground, Stride, Walker};
+use super::{
+    flies_through, ground_near, speed, stand, stride, wander, Footfall, Ground, Stride, Walker,
+};
 use crate::world::explosion::MOST_POWER;
 
 /// Its feet, beside its centre, and how it wanders.
@@ -400,7 +402,7 @@ pub(super) fn fly_boulder(boulder: &mut ServerMob, around: &mut Around) -> bool 
             let next = boulder.position + boulder.velocity * dt;
             let cell = (next - Vec3::Y * radius * 0.5).floor().as_ivec3();
             let chunk = shared::world::global_block_to_chunk_pos(&cell);
-            if !around.chunks.is_chunk_loaded(chunk) && !over_the_world(around.chunks, chunk) {
+            if !flies_through(around.chunks, chunk) {
                 // gone where the world is not
                 return false;
             }
@@ -431,15 +433,6 @@ pub(super) fn fly_boulder(boulder: &mut ServerMob, around: &mut Around) -> bool 
     let titan = MobKind::Titan.native_size().unwrap_or(16.0);
     around.quake(boulder.position, titan * scale, QuakeKind::Impact);
     false
-}
-
-/// How many chunks under a chunk not loaded `over_the_world` looks for one that is.
-const SKY_CHUNKS: i32 = 24;
-
-/// Whether the chunk not loaded `chunk` is sky over the world, as the chunks high over the
-/// players are never loaded: one is, below it. A boulder flies through it.
-fn over_the_world(chunks: &ChunkMap, chunk: IVec3) -> bool {
-    (1..=SKY_CHUNKS).any(|down| chunks.is_chunk_loaded(chunk - IVec3::Y * down))
 }
 
 /// The cairn of a titan of `size` that fell from `feet`, facing `rotation`: a long mound of
