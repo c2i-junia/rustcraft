@@ -276,7 +276,7 @@ pub fn portal(game: &str) -> Option<&'static Islet> {
 
 /// The games without an islet of the ring, which a player joins only with `/play`: their ids
 /// and English names.
-pub const OFF_RING: [(&str, &str); 1] = [("orb", "The Orb")];
+pub const OFF_RING: [(&str, &str); 2] = [("orb", "The Orb"), ("weightless", "The Room Without Up")];
 
 /// The English name of `game`, if the lobby has a portal to it or queues it by `/play`.
 pub fn game_name(game: &str) -> Option<&'static str> {
@@ -3921,11 +3921,11 @@ mod tests {
     }
 
     #[test]
-    fn the_orb_is_queued_by_play_without_an_islet() {
-        assert_eq!(portal("orb"), None);
-        assert_eq!(game_name("orb"), Some("The Orb"));
-        assert_eq!(game_key("orb").as_deref(), Some("orb.name"));
-        for (game, _) in OFF_RING {
+    fn the_games_off_the_ring_are_queued_by_play_without_an_islet() {
+        for (game, name) in OFF_RING {
+            assert_eq!(portal(game), None, "{game}");
+            assert_eq!(game_name(game), Some(name));
+            assert_eq!(game_key(game), Some(format!("{game}.name")));
             assert!(ISLETS.iter().all(|islet| islet.game != game), "{game}");
         }
     }

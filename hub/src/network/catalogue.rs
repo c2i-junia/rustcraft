@@ -380,8 +380,18 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "floor", "course", "arena", "replica", "wall", "pass", "descent", "bedwars",
-                "skyway", "skyblock", "orb"
+                "floor",
+                "course",
+                "arena",
+                "replica",
+                "wall",
+                "pass",
+                "descent",
+                "bedwars",
+                "skyway",
+                "skyblock",
+                "orb",
+                "weightless"
             ]
         );
         // the default budget of the network runs a lobby and one of each game
@@ -427,6 +437,9 @@ mod tests {
         // The Orb pays as the other matches of sides
         let orb = catalogue.game("orb").unwrap();
         assert_eq!(orb.rewards, catalogue.game("pass").unwrap().rewards);
+        // The Room Without Up too
+        let weightless = catalogue.game("weightless").unwrap();
+        assert_eq!(weightless.rewards, catalogue.game("pass").unwrap().rewards);
         // the loot brought up from The Descent, up to its cap; none for a run lost
         let descent = catalogue.game("descent").unwrap();
         assert_eq!(

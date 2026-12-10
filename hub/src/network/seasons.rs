@@ -281,13 +281,18 @@ mod tests {
         assert!(on(&catalogue, day(Month::December, 16))
             .unwrap()
             .features("course"));
-        // the next season the next six, then round the catalogue
-        assert_eq!(featured(&catalogue, 2, 1).as_deref(), Some("descent"));
-        assert_eq!(featured(&catalogue, 2, 3).as_deref(), Some("skyway"));
-        assert_eq!(featured(&catalogue, 2, 4).as_deref(), Some("skyblock"));
-        assert_eq!(featured(&catalogue, 2, 5).as_deref(), Some("orb"));
-        assert_eq!(featured(&catalogue, 2, 6).as_deref(), Some("floor"));
-        assert_eq!(featured(&catalogue, 3, 1).as_deref(), Some("course"));
+        // the next seasons the next games, a week each in the catalogue's order, then round it:
+        // every game has its week
+        let ids: Vec<&str> = catalogue.games.iter().map(|g| g.id.as_str()).collect();
+        let turns = (1..=3).flat_map(|number| (1..=WEEKS).map(move |week| (number, week)));
+        for (turn, (number, week)) in turns.enumerate() {
+            assert_eq!(
+                featured(&catalogue, number, week).as_deref(),
+                Some(ids[turn % ids.len()]),
+                "season {number}, week {week}"
+            );
+        }
+        assert!(ids.len() <= 3 * WEEKS as usize, "three seasons go round");
         let mut small = Catalogue::default();
         small.games.truncate(4);
         assert_eq!(featured(&small, 1, 5).as_deref(), Some("floor"));
