@@ -123,6 +123,9 @@ pub enum Command {
         kind: shared::world::MobKind,
         size: Option<f32>,
     },
+    /// `/giant kill`: the giant nearest to the author falls dead (`mob::giants::fell`), as one
+    /// slain does, so that its fall and what it leaves are seen without its fight.
+    KillGiant,
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -247,6 +250,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             Ok(Command::Give { item, count })
         }
         ["give", ..] => Err(usage("give")),
+        ["giant", "kill"] => Ok(Command::KillGiant),
         ["giant", family] | ["giant", family, _] => {
             let kind = shared::world::giants::family(family).ok_or_else(|| usage("giant"))?;
             let size = match words.get(2) {
@@ -553,6 +557,7 @@ pub fn run_command(
         | Command::Profile
         | Command::SaveMap { .. }
         | Command::Giant { .. }
+        | Command::KillGiant
         | Command::TeleportToPlayer(_)
         | Command::Workshop(_) => String::new(),
     }
@@ -779,7 +784,8 @@ mod tests {
             assert_eq!(sized(most * 10.0), giant(Some(most)));
             assert_eq!(sized(least / 2.0), giant(Some(least)));
         }
-        for wrong in ["giant", "giant sheep", "giant titan 16 2"] {
+        assert_eq!(parse_command("giant kill"), Ok(Command::KillGiant));
+        for wrong in ["giant", "giant sheep", "giant titan 16 2", "giant kill 16"] {
             assert_eq!(parse_command(wrong), Err(usage("giant")), "{wrong}");
         }
         for size in ["0", "-4", "big", "NaN", "inf"] {

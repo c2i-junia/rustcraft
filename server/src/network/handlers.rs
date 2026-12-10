@@ -911,6 +911,7 @@ pub(super) fn chat_message(
             Ok(Command::Giant { kind, size }) => {
                 crate::mob::giants::summon(world_map, client_id, kind, size)
             }
+            Ok(Command::KillGiant) => crate::mob::giants::fell(world_map, client_id),
             Ok(Command::SaveMap { name, corners }) => crate::world::saved_map::save_map_command(
                 world_map,
                 client_id,

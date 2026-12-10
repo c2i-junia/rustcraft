@@ -705,6 +705,30 @@ pub fn summon(
     )
 }
 
+/// The giant nearest to `player` that still stands, within `GIANT_VIEW_MAX` chunks, is dealt its
+/// death (`/giant kill`): it falls, lies and leaves what it leaves as one slain does
+/// (`giants_system`). Returns the answer to the command.
+pub fn fell(map: &mut ServerWorldMap, player: PlayerId) -> String {
+    let Some(at) = map.players.get(&player).map(|player| player.position) else {
+        return String::new();
+    };
+    let most = (GIANT_VIEW_MAX * CHUNK_SIZE) as f32;
+    let nearest = map
+        .mobs
+        .iter_mut()
+        .filter(|(_, mob)| mob.kind.is_giant() && mob.damage < mob.max_health())
+        .map(|(&id, mob)| (mob.position.distance(at), id, mob))
+        .filter(|(distance, ..)| *distance <= most)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((_, id, mob)) = nearest else {
+        return "No giant stands near".to_string();
+    };
+    mob.damage = mob.max_health();
+    let name = mob.kind.display_name();
+    map.changed_mobs.insert(id);
+    format!("The {name} falls")
+}
+
 /// Tells each player what its bar shows, when that changed: the nearest giant that fights
 /// (it has a prey, or is falling dead) within twice its size and `BAR_MARGIN`, with its size.
 fn tell(map: &mut ServerWorldMap) -> Vec<(PlayerId, ServerToClientMessage)> {
@@ -1338,6 +1362,27 @@ mod tests {
             .filter(|off| block_at(&map, at.floor().as_ivec3().with_y(FLOOR) + *off).is_none())
             .count();
         assert!(crater > 0, "a crater where it struck");
+    }
+
+    #[test]
+    fn giant_kill_fells_the_nearest_giant_standing_which_then_falls_as_one_slain() {
+        let mut map = world(16.0, BlockId::Stone, None);
+        let far = ServerMob::new_giant(MobKind::Behemoth, Vec3::new(120.5, 1.0, 0.5), 12.0);
+        map.mobs.insert(2, far);
+        map.players = [(1, player_at(1, Vec3::new(10.0, 2.0, 0.0)))].into();
+        assert!(!fell(&mut map, 1).is_empty(), "answered");
+        let dead = |map: &ServerWorldMap, id| {
+            map.mobs
+                .get(&id)
+                .is_some_and(|mob| mob.damage >= mob.max_health())
+        };
+        assert!(dead(&map, 1), "the nearest falls");
+        assert!(!dead(&map, 2), "the farther one stands");
+        // the next nearest standing is the next one felled
+        fell(&mut map, 1);
+        assert!(dead(&map, 2));
+        let map = run_until(map, WorldRules::default(), 4000, |map| map.mobs.is_empty());
+        assert!(map.slain_mobs.contains(&1) && map.slain_mobs.contains(&2));
     }
 
     #[test]

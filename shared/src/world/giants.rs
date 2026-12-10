@@ -23,8 +23,9 @@ pub const FAMILIES: [(&str, MobKind); 3] = [
     ("behemoth", MobKind::Behemoth),
 ];
 
-/// The names of `FAMILIES`, for the usage of `/giant`.
-pub const FAMILY_NAMES: [&str; 3] = [FAMILIES[0].0, FAMILIES[1].0, FAMILIES[2].0];
+/// The words `/giant` takes first, for its usage: the names of `FAMILIES`, which summon one, and
+/// `kill`, which fells the giant nearest to its author.
+pub const GIANT_WORDS: [&str; 4] = [FAMILIES[0].0, FAMILIES[1].0, FAMILIES[2].0, "kill"];
 
 /// The giant kind of the family `name` (`FAMILIES`).
 pub fn family(name: &str) -> Option<MobKind> {

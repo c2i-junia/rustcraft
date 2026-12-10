@@ -256,7 +256,7 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "giant",
-        args: &[Arg::Word(&crate::world::giants::FAMILY_NAMES), Arg::Size],
+        args: &[Arg::Word(&crate::world::giants::GIANT_WORDS), Arg::Size],
     },
     CommandSyntax {
         name: "give",
