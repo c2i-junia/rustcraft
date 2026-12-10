@@ -1,14 +1,15 @@
 //! The giants as the client draws and hears them (`docs/rfcs/giants.md`, Client): their walk
-//! at the pace that keeps their feet planted, their voices heard from afar, and the quakes the
-//! server tells of (`Quake`): the camera shakes, a boom comes once the sound did, and a ring of
-//! dust rises where the ground was struck. The blocks a quake's giant crushes are not heard
-//! one by one (`BreakHush`).
+//! at the pace that keeps their feet planted, their attacks played as slowly as the server
+//! times them (`Giant::tempo`), their voices heard from afar, a wyrm's breath of fire
+//! (`breathe_fire`), and the quakes the server tells of (`Quake`): the camera shakes, a boom
+//! comes once the sound did, and a ring of dust rises where the ground was struck. The blocks a
+//! quake's giant crushes are not heard one by one (`BreakHush`).
 
 use bevy::prelude::*;
 use rand::seq::SliceRandom;
 use rand::Rng;
 use shared::features::FeatureCodec;
-use shared::world::giants::{GiantPose, Quake, QuakeKind};
+use shared::world::giants::{model_point, GiantPose, Quake, QuakeKind, WYRM_MOUTH};
 use shared::world::MobKind;
 
 use super::models::MobClip;
@@ -17,6 +18,7 @@ use crate::audio::PlayNamedSound;
 use crate::network::IncomingFeatureMessage;
 use crate::portal::particles::spawn_particle;
 use crate::portal::PortalCamera;
+use crate::state::GameState;
 use crate::world::tnt::{shake_of, CameraShake};
 
 /// The speed of sound, in blocks a second: a quake is heard that long after it is felt.
@@ -241,6 +243,10 @@ pub struct GiantPace {
 /// How fast the pace follows the giant's ground speed, a second.
 const PACE_EASE: f32 = 4.0;
 
+/// How far a cycle of the behemoth's gallop (its `Charge` clip) carries it at its native size,
+/// in blocks (`StoneBehemoth.glb`): its charge plays at the pace that keeps its hooves planted.
+const GALLOP: f32 = 8.0;
+
 /// The speed a walk cycle of `stride` blocks lasting `clip_seconds` plays at for a giant going
 /// `ground_speed` blocks a second: its feet stay where they land.
 pub fn planted_speed(ground_speed: f32, stride: f32, clip_seconds: f32) -> f32 {
@@ -250,8 +256,10 @@ pub fn planted_speed(ground_speed: f32, stride: f32, clip_seconds: f32) -> f32 {
     (ground_speed / stride * clip_seconds).clamp(0.1, 4.0)
 }
 
-/// Plays the walk, the charge and the flight of each giant at its pace: a walk at the speed
-/// that keeps its feet planted at its size (`planted_speed`), a bigger one's wing beats slower.
+/// Plays the clips of each giant at its pace: a walk or a charge at the speed that keeps its
+/// feet planted at its size (`planted_speed`), a bigger one's wing beats slower, and the rest
+/// (its attacks, its roar, its fall) as many times slower as the server times them
+/// (`Giant::tempo`).
 #[allow(clippy::type_complexity)]
 pub fn pace_giant_clips(
     mut commands: Commands,
@@ -292,7 +300,11 @@ pub fn pace_giant_clips(
         let scale = giant.scale(mob.kind);
         let speed = match animator.playing {
             MobClip::Walk | MobClip::Charge => {
-                let stride = mob.kind.props().giant.map_or(1.0, |props| props.stride) * scale;
+                let stride = if animator.playing == MobClip::Charge {
+                    GALLOP
+                } else {
+                    mob.kind.props().giant.map_or(1.0, |props| props.stride)
+                };
                 let clip_seconds = graphs
                     .get(&animator.graph)
                     .and_then(|graph| graph.get(node))
@@ -301,10 +313,10 @@ pub fn pace_giant_clips(
                         _ => None,
                     })
                     .map_or(1.0, AnimationClip::duration);
-                planted_speed(pace.speed, stride, clip_seconds)
+                planted_speed(pace.speed, stride * scale, clip_seconds)
             }
             MobClip::Fly => scale.max(0.01).powf(-0.5).clamp(0.25, 2.0),
-            _ => 1.0,
+            _ => 1.0 / giant.tempo(mob.kind),
         };
         if let Some(active) = player.animation_mut(node) {
             if (active.speed() - speed).abs() > 0.01 {
@@ -371,9 +383,11 @@ pub fn giant_voices(
         let mut call = None;
         if voice.poses != giant.poses {
             voice.poses = giant.poses;
-            if giant.pose == GiantPose::Roar {
-                call = Some(CreatureCall::Roar);
-            }
+            call = match giant.pose {
+                GiantPose::Roar => Some(CreatureCall::Roar),
+                pose if is_attack(pose) => Some(CreatureCall::Attack),
+                _ => None,
+            };
         }
         voice.next_cry -= time.delta_secs();
         if voice.next_cry <= 0.0 {
@@ -396,6 +410,19 @@ pub fn giant_voices(
     }
 }
 
+/// Whether a giant cries out as it takes `pose`: one of its attacks.
+fn is_attack(pose: GiantPose) -> bool {
+    matches!(
+        pose,
+        GiantPose::Stomp
+            | GiantPose::Sweep
+            | GiantPose::Throw
+            | GiantPose::Breath
+            | GiantPose::Charge
+            | GiantPose::Bite
+    )
+}
+
 /// The name a voice's file is played by (`PlayNamedSound`): `mob/cairn_titan/roar` for
 /// `sounds/mob/cairn_titan/roar.ogg`.
 fn voice_name(file: &str) -> Option<String> {
@@ -408,6 +435,208 @@ fn voice_name(file: &str) -> Option<String> {
 fn voice_pitch(kind: MobKind, size: f32) -> f32 {
     let native = kind.native_size().unwrap_or(size).max(1.0);
     (native / size.max(1.0)).powf(0.25).clamp(0.6, 1.25)
+}
+
+/// How far a wyrm's breath goes at its native size, in blocks (as the server's): its flames are
+/// thrown that far.
+const BREATH_REACH: f32 = 26.0;
+/// The flames and the puffs of smoke of a breath, a second, at its native size.
+const FLAMES_PER_SECOND: f32 = 90.0;
+const SMOKE_PER_SECOND: f32 = 24.0;
+/// The seconds between two plays of the breath's loop (`sounds/giant/breath.ogg`, 3 s long):
+/// a little less, so that they join.
+const BREATH_LOOP: f32 = 2.8;
+/// How bright the light of a breath is at its native size, and how far it lights.
+const BREATH_LIGHT: f32 = 6.0e6;
+const BREATH_LIGHT_RANGE: f32 = 24.0;
+
+/// The look of a breath, made once: a cube, a flame, an ember and a smoke.
+#[derive(Resource, Default)]
+pub struct BreathLook(Option<BreathAssets>);
+
+#[derive(Clone)]
+struct BreathAssets {
+    cube: Handle<Mesh>,
+    flame: Handle<StandardMaterial>,
+    ember: Handle<StandardMaterial>,
+    smoke: Handle<StandardMaterial>,
+}
+
+/// A wyrm that breathes fire: the light of its breath, the flames and the smoke it owes since
+/// the last frame, and when its breath is heard again.
+#[derive(Component)]
+pub struct Breathing {
+    light: Entity,
+    owed: (f32, f32),
+    next_sound: f32,
+}
+
+/// The light of a breath, flickering, and the wyrm that breathes it.
+#[derive(Component)]
+pub struct BreathLight(Entity);
+
+/// The breath of each wyrm whose pose is `Breath`: a stream of flames and smoke from its mouth
+/// along its aim (`Giant::aim`), a flickering orange light, and the roar of the fire
+/// (`sounds/giant/breath.ogg`) heard as far as its voice.
+#[allow(clippy::too_many_arguments)]
+pub fn breathe_fire(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut mobs: Query<(Entity, &Mob, &Transform, Option<&mut Breathing>)>,
+    mut lights: Query<(Entity, &BreathLight, &mut PointLight, &mut Transform), Without<Mob>>,
+    cameras: Ears,
+    mut look: ResMut<BreathLook>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut sounds: MessageWriter<PlayNamedSound>,
+) {
+    let dt = time.delta_secs();
+    let ears = cameras.iter().next().map(GlobalTransform::translation);
+    let mut rng = rand::thread_rng();
+    // a wyrm gone out of sight as it breathed leaves no light behind
+    for (light, BreathLight(wyrm), ..) in &lights {
+        if !mobs.contains(*wyrm) {
+            commands.entity(light).despawn();
+        }
+    }
+    for (entity, mob, transform, breathing) in &mut mobs {
+        let Some(giant) = &mob.giant else {
+            continue;
+        };
+        let breathes = giant.pose == GiantPose::Breath && giant.aim.length_squared() > 0.25;
+        let Some(mut breathing) = breathing else {
+            if breathes {
+                let light = commands
+                    .spawn((
+                        BreathLight(entity),
+                        PointLight {
+                            color: Color::srgb(1.0, 0.55, 0.2),
+                            intensity: 0.0,
+                            range: BREATH_LIGHT_RANGE,
+                            shadow_maps_enabled: false,
+                            ..default()
+                        },
+                        Transform::from_translation(transform.translation),
+                        DespawnOnExit(GameState::Game),
+                    ))
+                    .id();
+                commands.entity(entity).insert(Breathing {
+                    light,
+                    owed: (0.0, 0.0),
+                    next_sound: 0.0,
+                });
+            }
+            continue;
+        };
+        if !breathes {
+            commands.entity(breathing.light).despawn();
+            commands.entity(entity).remove::<Breathing>();
+            continue;
+        }
+        let scale = giant.scale(mob.kind);
+        let feet = transform.translation - Vec3::Y * mob.kind.size().y * mob.scale / 2.0;
+        let mouth = model_point(feet, transform.rotation, scale, WYRM_MOUTH);
+        let aim = giant.aim.normalize_or(transform.rotation * Vec3::Z);
+        let reach = BREATH_REACH * scale;
+        // the light, at the heart of the flames, flickering
+        if let Ok((_, _, mut light, mut placed)) = lights.get_mut(breathing.light) {
+            placed.translation = mouth + aim * reach * 0.3;
+            light.intensity = BREATH_LIGHT * scale * rng.gen_range(0.7..1.1);
+            light.range = BREATH_LIGHT_RANGE * scale;
+        }
+        // its roar, heard as far as its voice
+        breathing.next_sound -= dt;
+        if breathing.next_sound <= 0.0 {
+            breathing.next_sound = BREATH_LOOP;
+            let heard = ears.and_then(|ears| far_sound(ears, mouth, giant.size * VOICE_REACH));
+            if let Some((at, volume)) = heard {
+                sounds.write(PlayNamedSound {
+                    name: "giant/breath".to_string(),
+                    at: Some(at),
+                    volume,
+                    pitch: Some(voice_pitch(mob.kind, giant.size)),
+                });
+            }
+        }
+        // the flames and the smoke: thrown along its aim, they slow down within its reach
+        let assets = look
+            .0
+            .get_or_insert_with(|| breath_assets(&mut meshes, &mut materials))
+            .clone();
+        let grown = scale.max(0.1).sqrt();
+        breathing.owed.0 += FLAMES_PER_SECOND * grown * dt;
+        breathing.owed.1 += SMOKE_PER_SECOND * grown * dt;
+        let spread = 0.3;
+        let throw = |rng: &mut rand::rngs::ThreadRng, speed: f32| {
+            let jitter = Vec3::new(
+                rng.gen_range(-1.0..1.0),
+                rng.gen_range(-1.0..1.0),
+                rng.gen_range(-1.0..1.0),
+            ) * spread;
+            (aim + jitter).normalize_or(aim) * speed
+        };
+        // a particle slows down four times its speed a second: thrown at four times the reach,
+        // it comes to rest at the end of it
+        while breathing.owed.0 >= 1.0 {
+            breathing.owed.0 -= 1.0;
+            let ember = rng.gen_bool(0.3);
+            let speed = 4.0 * reach * rng.gen_range(0.6..1.0);
+            commands.queue(spawn_particle(
+                assets.cube.clone(),
+                if ember {
+                    assets.ember.clone()
+                } else {
+                    assets.flame.clone()
+                },
+                mouth + aim * rng.gen_range(0.0..1.0) * scale,
+                rng.gen_range(0.4..0.8),
+                rng.gen_range(0.4..0.9) * grown,
+                throw(&mut rng, speed),
+            ));
+        }
+        while breathing.owed.1 >= 1.0 {
+            breathing.owed.1 -= 1.0;
+            let along = rng.gen_range(0.2..0.9);
+            commands.queue(spawn_particle(
+                assets.cube.clone(),
+                assets.smoke.clone(),
+                mouth + aim * reach * along,
+                rng.gen_range(1.0..1.8),
+                rng.gen_range(0.8..1.6) * grown,
+                throw(&mut rng, reach * 0.5) + Vec3::Y * 3.0 * grown,
+            ));
+        }
+    }
+}
+
+/// The cube, the flame, the ember and the smoke of the breaths.
+fn breath_assets(
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> BreathAssets {
+    let glowing = |colour: Color, glow: LinearRgba| StandardMaterial {
+        base_color: colour,
+        emissive: glow,
+        unlit: true,
+        ..default()
+    };
+    BreathAssets {
+        cube: meshes.add(Cuboid::from_length(1.0)),
+        flame: materials.add(glowing(
+            Color::srgb(1.0, 0.62, 0.15),
+            LinearRgba::rgb(6.0, 2.4, 0.4),
+        )),
+        ember: materials.add(glowing(
+            Color::srgb(1.0, 0.3, 0.05),
+            LinearRgba::rgb(5.0, 1.0, 0.1),
+        )),
+        smoke: materials.add(StandardMaterial {
+            base_color: Color::srgba(0.22, 0.2, 0.19, 0.6),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -454,6 +683,16 @@ mod tests {
         assert!(quake_shake(&quake(QuakeKind::Slam), 10.0) > quake_shake(&step, 10.0));
         assert!(quake_shake(&step, 0.0) > 0.0);
         assert_eq!(quake_shake(&step, 10_000.0), 0.0);
+    }
+
+    #[test]
+    fn a_giant_cries_out_at_its_attacks_and_not_as_it_walks_or_idles() {
+        assert!(is_attack(GiantPose::Stomp) && is_attack(GiantPose::Breath));
+        assert!(!is_attack(GiantPose::Walk) && !is_attack(GiantPose::Idle));
+        assert!(
+            !is_attack(GiantPose::Fall),
+            "its fall is heard as its crash"
+        );
     }
 
     #[test]

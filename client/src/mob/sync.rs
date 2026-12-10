@@ -213,11 +213,11 @@ pub struct MobModel;
 pub struct PendingModel(Handle<WorldAsset>);
 
 /// How big a mob of `server` is drawn, against an adult of its kind: a giant at its size
-/// against its model's (`Giant::scale`).
+/// against its model's (`Giant::scale`), a boulder as big as its titan threw it.
 fn scale_of(server: &ServerMob) -> f32 {
     if let Some(giant) = &server.giant {
         giant.scale(server.kind)
-    } else if server.is_young() {
+    } else if server.is_young() || server.kind == MobKind::Boulder {
         server.height / server.kind.size().y
     } else {
         1.0

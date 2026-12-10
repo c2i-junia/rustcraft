@@ -2,7 +2,9 @@
 //! handed to a corpse, which tips over onto its side, red, and vanishes in a puff of smoke a
 //! moment later. The corpse is only drawn: it has no `Mob`, so nothing aims at it, hears it or
 //! shows it on the maps, and the server let the mob go at once, its loot and its experience
-//! with it.
+//! with it. A giant fell already, as its `Fall` clip played to its end while the server kept it
+//! (`server::mob::giants`): its corpse lies as it fell, its clip held on its last frame, and
+//! goes at once in a cloud of dust.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -19,6 +21,8 @@ use crate::state::GameState;
 
 /// How long a corpse is drawn, in seconds.
 pub const DEATH_SECONDS: f32 = 1.0;
+/// How long the corpse of a giant that fell is drawn, in seconds.
+pub const LYING_SECONDS: f32 = 0.4;
 /// How long a corpse takes to lie on its side, in seconds.
 pub const FALL_SECONDS: f32 = 0.625;
 
@@ -34,18 +38,34 @@ pub struct Corpse {
     half_height: f32,
     half_width: f32,
     seconds: f32,
+    /// Whether it lies already, as a giant that played its fall: it neither tips nor reddens.
+    lying: bool,
 }
 
 impl Corpse {
     /// The corpse of `mob`, drawn at `transform`, just killed.
     fn of(mob: &Mob, transform: &Transform) -> Self {
         let size = mob.kind.size() * mob.scale;
+        let lying = mob
+            .giant
+            .as_ref()
+            .is_some_and(|giant| giant.pose == shared::world::giants::GiantPose::Fall);
         Self {
             centre: transform.translation,
             rotation: transform.rotation,
             half_height: size.y / 2.0,
             half_width: size.x / 2.0,
             seconds: 0.0,
+            lying,
+        }
+    }
+
+    /// How long it is drawn, in seconds.
+    fn lasts(&self) -> f32 {
+        if self.lying {
+            LYING_SECONDS
+        } else {
+            DEATH_SECONDS
         }
     }
 
@@ -59,6 +79,9 @@ impl Corpse {
     /// faced along (its model faces -Z), pivoting on its feet, and raised as it tips so that its
     /// side lies on the ground rather than in it.
     pub fn transform_at(&self, seconds: f32) -> Transform {
+        if self.lying {
+            return Transform::from_translation(self.centre).with_rotation(self.rotation);
+        }
         let angle = Self::tilt(seconds);
         let feet = self.centre - Vec3::Y * self.half_height;
         let rotation = self.rotation * Quat::from_rotation_z(angle);
@@ -121,7 +144,7 @@ pub fn fall_corpses(
     let mut mesh_assets = mesh_assets;
     for (entity, mut corpse, mut transform) in &mut corpses {
         corpse.seconds += time.delta_secs();
-        if corpse.seconds >= DEATH_SECONDS {
+        if corpse.seconds >= corpse.lasts() {
             if let Some(meshes) = mesh_assets.as_deref_mut() {
                 let at = corpse.transform_at(corpse.seconds).translation;
                 puff(
@@ -137,6 +160,10 @@ pub fn fall_corpses(
             continue;
         }
         *transform = corpse.transform_at(corpse.seconds);
+        if corpse.lying {
+            // its fall is over: its clip holds its last frame
+            continue;
+        }
         dress(
             &mut commands,
             entity,
@@ -155,7 +182,8 @@ pub fn fall_corpses(
     }
 }
 
-/// A puff of smoke at `at`, as wide as a corpse of half width `half_width`.
+/// A puff of smoke at `at`, as wide as a corpse of half width `half_width`: the bigger, the
+/// more and the bigger its puffs (a giant's cloud of dust).
 fn puff(
     commands: &mut Commands,
     at: Vec3,
@@ -179,7 +207,10 @@ fn puff(
         })
         .clone();
     let mut rng = rand::thread_rng();
-    for _ in 0..PUFFS {
+    // as a mob's for a mob's width, more and bigger for a giant's
+    let grown = half_width.max(1.0).powf(0.8);
+    let puffs = (PUFFS as f32 * grown.sqrt()).min(64.0) as usize;
+    for _ in 0..puffs {
         let out = Vec3::new(
             rng.gen_range(-1.0..1.0),
             rng.gen_range(-0.3..1.0),
@@ -189,9 +220,9 @@ fn puff(
             mesh.clone(),
             material.clone(),
             at + out * half_width.max(0.3),
-            rng.gen_range(0.5..0.9),
-            rng.gen_range(0.1..0.2),
-            out * 0.8 + Vec3::Y * 0.6,
+            rng.gen_range(0.5..0.9) * grown.sqrt(),
+            rng.gen_range(0.1..0.2) * grown,
+            (out * 0.8 + Vec3::Y * 0.6) * grown.sqrt(),
         ));
     }
 }
@@ -210,6 +241,7 @@ mod tests {
             half_height: 0.45,
             half_width: 0.45,
             seconds: 0.0,
+            lying: false,
         }
     }
 
@@ -235,6 +267,20 @@ mod tests {
         assert!(up.dot(corpse.rotation * Vec3::Z).abs() < 1e-5);
         let ground = corpse.centre.y - corpse.half_height;
         assert!((lying.translation.y - (ground + corpse.half_width)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_giant_that_played_its_fall_stays_lying_as_its_clip_left_it() {
+        let giant = Corpse {
+            lying: true,
+            ..corpse()
+        };
+        for seconds in [0.0, FALL_SECONDS, giant.lasts()] {
+            let drawn = giant.transform_at(seconds);
+            assert!(drawn.translation.distance(giant.centre) < 1e-5);
+            assert!(drawn.rotation.angle_between(giant.rotation) < 1e-5);
+        }
+        assert!(giant.lasts() < corpse().lasts(), "it goes as soon as it lies");
     }
 
     #[test]
