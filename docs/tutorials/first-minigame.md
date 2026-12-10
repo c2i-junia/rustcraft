@@ -97,7 +97,7 @@ impl Game for Floor {
     }
 
     fn settings(&self) -> Settings {
-        Settings::new("Collapse", 2, 6, SPAWN)
+        Settings::new("Drop", 2, 6, SPAWN)
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
