@@ -969,6 +969,10 @@ pub(super) struct BlockDef {
     /// default.
     #[serde(default, deserialize_with = "present")]
     pub bounce: Option<bool>,
+    /// `portal_proof`: no portal opens on the block, though it is solid and full. False by
+    /// default.
+    #[serde(default, deserialize_with = "present")]
+    pub portal_proof: Option<bool>,
     /// `behaviour`: `None` (the default) or `Furnace(lit: false)`.
     #[serde(default, deserialize_with = "present")]
     pub behaviour: Option<Behaviour>,
@@ -1132,6 +1136,7 @@ impl BlockDef {
             cushion,
             climb,
             bounce,
+            portal_proof,
             behaviour,
             sapling,
             soil,
@@ -1199,6 +1204,7 @@ impl BlockDef {
                 (BlockFlags::CUSHION, cushion),
                 (BlockFlags::CLIMB, climb),
                 (BlockFlags::BOUNCE, bounce),
+                (BlockFlags::PORTAL_PROOF, portal_proof),
             ]
             .into_iter()
             .fold(BlockFlags::default(), |mut flags, (flag, on)| {
@@ -1257,6 +1263,7 @@ impl Texts for BlockDef {
             cushion: _,
             climb: _,
             bounce: _,
+            portal_proof: _,
             behaviour: _,
             sapling,
             soil,
@@ -1334,6 +1341,7 @@ impl BlockDef {
             cushion,
             climb,
             bounce,
+            portal_proof,
             behaviour,
             sapling,
             soil,
@@ -1372,6 +1380,7 @@ impl BlockDef {
             cushion: cushion.or(base.cushion),
             climb: climb.or(base.climb),
             bounce: bounce.or(base.bounce),
+            portal_proof: portal_proof.or(base.portal_proof),
             behaviour: behaviour.or(base.behaviour),
             sapling: sapling.or_else(|| base.sapling.clone()),
             soil: soil.or_else(|| base.soil.clone()),

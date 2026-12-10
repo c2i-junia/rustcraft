@@ -1176,6 +1176,12 @@ impl BlockId {
         self.has(BlockFlags::BOUNCE)
     }
 
+    /// Whether no portal opens on this block, though it is solid and full (`Portal::fits`).
+    #[inline]
+    pub fn is_portal_proof(&self) -> bool {
+        self.has(BlockFlags::PORTAL_PROOF)
+    }
+
     /// Whether this block is climbed as a ladder.
     #[inline]
     pub fn is_climbable(&self) -> bool {

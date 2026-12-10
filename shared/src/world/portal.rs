@@ -99,12 +99,14 @@ impl Portal {
 
     /// Whether the portal may stand where it is in `world`: its wall cells hold solid blocks
     /// with a full hitbox (not glass or leaves, which the box of the portal, inside the wall,
-    /// would show through), and nothing collides in front of them (plants and liquids do not).
+    /// would show through) that are not portal-proof (`BlockId::is_portal_proof`, a content
+    /// flag), and nothing collides in front of them (plants and liquids do not).
     pub fn fits(&self, world: &ChunkMap) -> bool {
         let wall = self.cells().all(|cell| {
             world.get_block(cell).is_some_and(|block| {
                 matches!(block.id.get_hitbox(), BlockHitbox::FullBlock)
                     && block.id.get_visibility() == BlockTransparency::Solid
+                    && !block.id.is_portal_proof()
             })
         });
         wall && self.front_cells().all(|cell| {
@@ -1038,6 +1040,31 @@ mod tests {
                 fitted(&world, &none, aimed, 1.9, 11.9),
                 Some(IVec3::new(0, 10, 0)),
                 "{hole:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_portal_opens_on_a_portal_proof_block_however_solid() {
+        let none = Portals::default();
+        let aimed = IVec3::new(1, 11, 0);
+        let proof: Vec<BlockId> = BlockId::all().filter(|id| id.is_portal_proof()).collect();
+        assert!(!proof.is_empty(), "the content has a portal-proof block");
+        for id in proof {
+            assert_eq!(id.get_hitbox(), BlockHitbox::FullBlock, "{id:?}");
+            // A whole wall of it holds no portal
+            let mut world =
+                ChunkMap::with_loaded_region(IVec3::new(-4, 0, -4), IVec3::new(8, 20, 8));
+            world.fill_box(IVec3::new(0, 10, 0), IVec3::new(3, 13, 0), id);
+            assert_eq!(fitted(&world, &none, aimed, 1.9, 11.9), None, "{id:?}");
+            // One cell of it in a stone wall turns the placements that hold it away
+            let mut world = wall();
+            let cell = IVec3::new(2, 12, 0);
+            world.fill_box(cell, cell, id);
+            assert_eq!(
+                fitted(&world, &none, aimed, 1.9, 11.9),
+                Some(IVec3::new(0, 10, 0)),
+                "{id:?}"
             );
         }
     }

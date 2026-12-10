@@ -123,6 +123,9 @@ impl BlockFlags {
     pub const CLIMB: Self = Self(1 << 8);
     /// A player who lands on it is thrown back up, unless it sneaks (`players::movement`).
     pub const BOUNCE: Self = Self(1 << 9);
+    /// No portal opens on it (`world::portal`), however solid and full it is: the plating of
+    /// the walls a portal gun must not reach.
+    pub const PORTAL_PROOF: Self = Self(1 << 10);
 
     /// Whether every flag of `other` is set.
     #[inline]

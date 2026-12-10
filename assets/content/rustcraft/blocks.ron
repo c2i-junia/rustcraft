@@ -56,6 +56,9 @@
         "geodestone": (hardness: 1.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
         "basalt": (hardness: 1.25, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), faces: (top: "BasaltTop", bottom: "BasaltTop")),
         "polished_basalt": (hardness: 1.25, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), faces: (top: "PolishedBasaltTop", bottom: "PolishedBasaltTop")),
+        // no portal opens on it (`portal_proof`): the dark walls of The Chambers, between the
+        // white panels the portal gun reaches
+        "portal_proof_plating": (hardness: 5.0, blast: 6.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 1), portal_proof: true, faces: (all: "PolishedBasaltTop")),
         "magma": (light: 3, hardness: 0.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
         "oak_table": (look: Decoration, hardness: 2.5, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 1, 1)))),
         "spruce_table": (look: Decoration, hardness: 2.5, tools: [Axe], collision: Aabb((min: (0, 0, 0), max: (1, 1, 1)))),
