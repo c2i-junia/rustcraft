@@ -822,6 +822,25 @@ outputs = [
     "assets/graphics/base_textures/items/YellowCarpet.png",
 ]
 
+[targets.giant_sounds]
+kind = "sound"
+outputs = [
+    "assets/sounds/giant/*.ogg",
+    "assets/sounds/mob/cairn_titan/*.ogg",
+    "assets/sounds/mob/ember_wyrm/*.ogg",
+    "assets/sounds/mob/stone_behemoth/*.ogg",
+]
+
+[targets.giants]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Boulder.glb",
+    "assets/models/animated/CairnTitan.glb",
+    "assets/models/animated/EmberWyrm.glb",
+    "assets/models/animated/StoneBehemoth.glb",
+]
+
 [targets.gloomrock]
 kind = "texture"
 outputs = [
@@ -1158,18 +1177,23 @@ outputs = [
     "assets/graphics/base_textures/items/AbyssParasolSpawnEgg.png",
     "assets/graphics/base_textures/items/AbyssSwiftSpawnEgg.png",
     "assets/graphics/base_textures/items/AbyssWyvernSpawnEgg.png",
+    "assets/graphics/base_textures/items/BehemothSpawnEgg.png",
     "assets/graphics/base_textures/items/BrambleSpawnEgg.png",
     "assets/graphics/base_textures/items/BrinefangSpawnEgg.png",
     "assets/graphics/base_textures/items/CartographerSpawnEgg.png",
     "assets/graphics/base_textures/items/CatSpawnEgg.png",
     "assets/graphics/base_textures/items/ChickenSpawnEgg.png",
     "assets/graphics/base_textures/items/CinderlingSpawnEgg.png",
+    "assets/graphics/base_textures/items/ColossalBehemothSpawnEgg.png",
+    "assets/graphics/base_textures/items/ColossalEmberWyrmSpawnEgg.png",
+    "assets/graphics/base_textures/items/ColossalTitanSpawnEgg.png",
     "assets/graphics/base_textures/items/CowSpawnEgg.png",
     "assets/graphics/base_textures/items/DonkeySpawnEgg.png",
     "assets/graphics/base_textures/items/DrownerSpawnEgg.png",
     "assets/graphics/base_textures/items/DunecallerSpawnEgg.png",
     "assets/graphics/base_textures/items/DunelurkerSpawnEgg.png",
     "assets/graphics/base_textures/items/EmberMotherSpawnEgg.png",
+    "assets/graphics/base_textures/items/EmberWyrmSpawnEgg.png",
     "assets/graphics/base_textures/items/EtherOrbSpawnEgg.png",
     "assets/graphics/base_textures/items/FarmerSpawnEgg.png",
     "assets/graphics/base_textures/items/FisherSpawnEgg.png",
@@ -1178,10 +1202,16 @@ outputs = [
     "assets/graphics/base_textures/items/GloomborerSpawnEgg.png",
     "assets/graphics/base_textures/items/GnawerSpawnEgg.png",
     "assets/graphics/base_textures/items/GoatSpawnEgg.png",
+    "assets/graphics/base_textures/items/GreatBehemothSpawnEgg.png",
+    "assets/graphics/base_textures/items/GreatEmberWyrmSpawnEgg.png",
+    "assets/graphics/base_textures/items/GreatTitanSpawnEgg.png",
     "assets/graphics/base_textures/items/GustOwlSpawnEgg.png",
     "assets/graphics/base_textures/items/HealerSpawnEgg.png",
     "assets/graphics/base_textures/items/HollowKingSpawnEgg.png",
     "assets/graphics/base_textures/items/HorseSpawnEgg.png",
+    "assets/graphics/base_textures/items/HugeBehemothSpawnEgg.png",
+    "assets/graphics/base_textures/items/HugeEmberWyrmSpawnEgg.png",
+    "assets/graphics/base_textures/items/HugeTitanSpawnEgg.png",
     "assets/graphics/base_textures/items/HushstalkerSpawnEgg.png",
     "assets/graphics/base_textures/items/IronCastellanSpawnEgg.png",
     "assets/graphics/base_textures/items/LibrarianSpawnEgg.png",
@@ -1203,6 +1233,7 @@ outputs = [
     "assets/graphics/base_textures/items/StumplingSpawnEgg.png",
     "assets/graphics/base_textures/items/ThornwardenSpawnEgg.png",
     "assets/graphics/base_textures/items/TidecallerSpawnEgg.png",
+    "assets/graphics/base_textures/items/TitanSpawnEgg.png",
     "assets/graphics/base_textures/items/TrainingDummySpawnEgg.png",
     "assets/graphics/base_textures/items/WolfSpawnEgg.png",
 ]
