@@ -1024,6 +1024,9 @@ pub struct BossBar {
     pub kind: MobKind,
     pub health: u32,
     pub max_health: u32,
+    /// The size of a giant, in whole blocks (`world::giants::Giant::size`), shown beside its
+    /// name; none for the boss and the guardians.
+    pub size: Option<u16>,
 }
 
 #[cfg(test)]

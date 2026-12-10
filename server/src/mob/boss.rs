@@ -412,6 +412,7 @@ fn tell(
         kind: mother.kind,
         health: mother.max_health().saturating_sub(mother.damage),
         max_health: mother.max_health(),
+        size: None,
     });
     told.retain(|id, _| map.players.contains_key(id));
     for player in map.players.values() {

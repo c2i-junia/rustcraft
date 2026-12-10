@@ -438,6 +438,7 @@ fn tell(map: &mut ServerWorldMap) -> Vec<(PlayerId, ServerToClientMessage)> {
                 kind: guardian.kind,
                 health: guardian.max_health().saturating_sub(guardian.damage),
                 max_health: guardian.max_health(),
+                size: None,
             });
         if told.get(&player.id).copied() != shown {
             messages.push((player.id, ServerToClientMessage::BossBar(shown)));

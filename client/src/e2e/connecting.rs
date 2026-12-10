@@ -659,6 +659,7 @@ fn a_session_forgets_what_the_last_was_told_while_it_loaded() {
         kind: MobKind::EmberMother,
         health: 100,
         max_health: 200,
+        size: None,
     });
     h.world_mut().resource_mut::<CreditsDue>().0 = true;
     h.click(&L::lang("home.multiplayer"));

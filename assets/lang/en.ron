@@ -1555,6 +1555,7 @@
     "highlight.plunge": "plunged on",
     "highlight.ring_out": "rang out",
     "hud.boss_bar": "Boss bar",
+    "hud.boss_bar.giant": "{name} · {size} blocks",
     "hud.burning": "Burning flames",
     "hud.depth_reached": "Depth reached",
     "hud.effect.label": "{name}, {time} left",

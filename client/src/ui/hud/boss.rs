@@ -60,10 +60,19 @@ fn shown(near: &NearBoss, modded: &ModBossBar) -> Option<Shown> {
         });
     }
     near.0.map(|bar| Shown {
-        title: crate::i18n::mob_name(bar.kind).to_string(),
+        title: title(&bar),
         fraction: bar.health as f32 / bar.max_health.max(1) as f32,
         colour: BossBarColour::Braise,
     })
+}
+
+/// The title of the bar of a boss near: its name, and a giant's size.
+fn title(bar: &BossBar) -> String {
+    let name = crate::i18n::mob_name(bar.kind);
+    match bar.size {
+        Some(size) => crate::i18n::trf("hud.boss_bar.giant", &[("name", &name), ("size", &size)]),
+        None => name.to_string(),
+    }
 }
 
 /// The colour of a gauge, its light top and its dark bottom.
@@ -244,6 +253,7 @@ mod tests {
             kind: MobKind::Cinderling,
             health: 5,
             max_health: 20,
+            size: None,
         }));
         let boss = shown(&near, &ModBossBar(None)).unwrap();
         assert_eq!((boss.fraction, boss.colour), (0.25, BossBarColour::Braise));

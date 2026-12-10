@@ -6,7 +6,7 @@
 
 use std::ops::RangeInclusive;
 
-use bevy::math::Vec3;
+use bevy::math::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use super::MobKind;
@@ -40,6 +40,23 @@ pub fn clamp_size(size: f32) -> f32 {
         return *SIZE_RANGE.start();
     }
     size.clamp(*SIZE_RANGE.start(), *SIZE_RANGE.end())
+}
+
+/// How much slower than as built a giant plays its clips that play once (`Giant::tempo`): as
+/// the square root of its scale, within these bounds, so that a titan of a hundred blocks does
+/// not stomp in a second and a half, nor one of eight in half a second.
+pub const TEMPO_RANGE: RangeInclusive<f32> = 0.8..=2.5;
+
+/// Where a wyrm's mouth is as it breathes, in its model's axes at its native size (`left`, `up`,
+/// `forward`, in blocks from the bottom-centre of its box: `model_point`). Its breath comes out
+/// of there, on the server as on the clients.
+pub const WYRM_MOUTH: Vec3 = Vec3::new(0.0, 1.8, 8.3);
+
+/// Where a point of a giant's model is in the world: `local` in the model's axes at its native
+/// size (`x` its left, `y` up, `z` its front, from the bottom-centre of its box), for a giant
+/// whose feet are at `feet`, turned by `rotation` and drawn at `scale`.
+pub fn model_point(feet: Vec3, rotation: Quat, scale: f32, local: Vec3) -> Vec3 {
+    feet + rotation * local * scale
 }
 
 /// What a giant does, which the clients play as the clip of the same name
@@ -133,6 +150,15 @@ impl Giant {
             Some(native) if native > 0.0 && self.size.is_finite() => self.size / native,
             _ => 1.0,
         }
+    }
+
+    /// How many times slower than as built it plays its clips that play once, and the server
+    /// times what happens in them: the square root of its scale, within `TEMPO_RANGE`.
+    pub fn tempo(&self, kind: MobKind) -> f32 {
+        self.scale(kind)
+            .max(0.0)
+            .sqrt()
+            .clamp(*TEMPO_RANGE.start(), *TEMPO_RANGE.end())
     }
 
     /// Its points of health: those of its kind at its native size, times its scale to the power
@@ -251,6 +277,39 @@ mod tests {
             assert_eq!(small.health(kind), kind.health());
             assert!(big.health(kind) > small.health(kind) * 4, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_bigger_giant_plays_its_attacks_slower_within_bounds() {
+        for (_, kind) in FAMILIES {
+            let native = kind.native_size().unwrap();
+            let tempo = |size: f32| Giant::new(size).tempo(kind);
+            assert!(tempo(native * 4.0) > tempo(native), "{kind:?}");
+            assert!(tempo(native / 2.0) <= tempo(native), "{kind:?}");
+            for size in [*SIZE_RANGE.start(), *SIZE_RANGE.end(), f32::NAN] {
+                assert!(TEMPO_RANGE.contains(&tempo(size)), "{kind:?} {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_point_of_a_model_turns_and_grows_with_its_giant() {
+        let feet = Vec3::new(10.0, 5.0, -3.0);
+        let ahead = Vec3::new(0.0, 0.0, 2.0);
+        assert_eq!(
+            model_point(feet, Quat::IDENTITY, 3.0, ahead),
+            feet + ahead * 3.0
+        );
+        let turned = model_point(
+            feet,
+            Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            1.0,
+            ahead,
+        );
+        assert!(
+            turned.distance(feet + Vec3::X * 2.0) < 1e-4,
+            "facing +x: {turned}"
+        );
     }
 
     #[test]

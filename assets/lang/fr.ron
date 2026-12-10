@@ -1555,6 +1555,7 @@
     "highlight.plunge": "plonge sur",
     "highlight.ring_out": "éjecte",
     "hud.boss_bar": "Barre du boss",
+    "hud.boss_bar.giant": "{name} · {size} blocs",
     "hud.burning": "Flammes",
     "hud.depth_reached": "Profondeur atteinte",
     "hud.effect.label": "{name}, encore {time}",
