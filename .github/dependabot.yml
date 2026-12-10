@@ -1,26 +1,31 @@
 version: 2
 
-# Keeps the actions of the workflows up to date: one pull request a week, the updates grouped
+# One pull request a month for each of the groups below. For cargo and bun, never an update that
+# breaks (semver-major; for a crate in 0.x, Dependabot counts 0.1 to 0.2 as one): those need a
+# migration, done by hand when it is worth it. Ignored versions still come as security updates
+# when the repository has those on.
 updates:
+  # The actions of the workflows, the major versions too: their tags name nothing else
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       actions:
         patterns:
           - '*'
 
-  # The crates of the game's workspace: one pull request a week. Bevy and its crates are pinned
-  # (`=0.19.1` in Cargo.toml) and move together, by hand: an update of them rebuilds everything
-  # and needs the migration guide. Semver-major updates are left out of the group, one pull
-  # request each.
+  # The crates of the game's workspace. Bevy and its crates are pinned (`=0.19.1` in Cargo.toml)
+  # and move together, by hand: an update of them rebuilds everything and needs the migration
+  # guide.
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
     ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
       - dependency-name: 'bevy'
       - dependency-name: 'bevy_*'
       - dependency-name: 'bevy-inspector-egui'
@@ -30,31 +35,35 @@ updates:
       - dependency-name: 'accesskit'
     groups:
       cargo:
-        update-types:
-          - minor
-          - patch
+        patterns:
+          - '*'
 
   # The hub, a workspace of its own with its own lockfile
   - package-ecosystem: cargo
     directory: /hub
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
     groups:
       cargo-hub:
-        update-types:
-          - minor
-          - patch
+        patterns:
+          - '*'
 
-  # The three web apps (bun.lock), grouped into one pull request a week
+  # The three web apps (bun.lock)
   - package-ecosystem: bun
     directories:
       - /web/site
       - /web/wiki
       - /web/admin
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
     groups:
       web:
         patterns:
