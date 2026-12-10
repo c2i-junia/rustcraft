@@ -1,7 +1,7 @@
 """Builds the giants of `docs/rfcs/giants.md`, assets/models/animated/<Name>.glb, voxel by voxel in
 Blender: the Cairn Titan (CairnTitan, `giants/titan.py`), the Ember Wyrm (EmberWyrm,
-`giants/wyrm.py`) and the Stone Behemoth (StoneBehemoth, `giants/behemoth.py`). All are our own
-designs.
+`giants/wyrm.py`) and the Stone Behemoth (StoneBehemoth, `giants/behemoth.py`), and the boulder
+a titan throws (Boulder, `giants/boulder.py`). All are our own designs.
 
 They go through the rigid-part pipeline of `generate_abyss_creatures.py`: each module sculpts its
 creature with the vision's primitives (`abyss_life/vox.py`) in a `Sculpt`, cut into rigid parts
@@ -42,11 +42,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import generate_abyss_creatures as ac  # noqa: E402
 import generate_hostiles as h  # noqa: E402
-from giants import behemoth, titan, wyrm  # noqa: E402
+from giants import behemoth, boulder, titan, wyrm  # noqa: E402
 
 PI = math.pi
 FPS = h.FPS
-GIANTS = {"CairnTitan": titan, "EmberWyrm": wyrm, "StoneBehemoth": behemoth}
+GIANTS = {"CairnTitan": titan, "EmberWyrm": wyrm, "StoneBehemoth": behemoth, "Boulder": boulder}
 
 
 # ------------------------------------------------------------------ axes

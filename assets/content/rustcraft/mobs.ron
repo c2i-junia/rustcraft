@@ -950,10 +950,10 @@
         "boulder": (
             // Never struck: it bursts where it lands
             health: 1,
-            size: (1.5, 1.5, 1.5),
+            // the titan's boulder at its native size: scaled with the titan that throws it
+            size: (2.6, 2.6, 2.6),
             walk_speed: 0.0,
-            // the Roller's boulder, until it has a model of its own
-            model: "models/animated/Roller.glb",
+            model: "models/animated/Boulder.glb",
             clips: [Attack, Idle, Walk],
             // no voice: its impact is a quake's
             sounds: "boulder",
