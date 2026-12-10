@@ -32,6 +32,7 @@ export const NAV: NavSection[] = [
 			{ href: '/guides/accessories', title: 'Accessories', icon: 'KneePads', blurb: 'The moves you wear, their slots and the buckles.' },
 			{ href: '/guides/runes', title: 'Runes', icon: 'EtherStepRune', blurb: 'The ether runes and the light tether.' },
 			{ href: '/guides/ice-axes', title: 'Ice axes', icon: 'IceAxe', blurb: 'Climb any wall, and the stamina it takes.' },
+			{ href: '/guides/weightlessness', title: 'Weightlessness', icon: 'Jetpack', blurb: 'Drifting, the jetpack and the magnetic boots.' },
 			{ href: '/food', title: 'Food', icon: 'Apple', blurb: 'What each food restores.' }
 		]
 	},
