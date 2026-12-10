@@ -20,6 +20,10 @@ const ECHO_WINDOW_SECS: f32 = 1.0;
 /// play each one.
 const DIG_INTERVAL_SECS: f32 = 0.2;
 
+/// The most sounds of blocks changed by others heard in one frame: a disaster or a blast changes
+/// hundreds at once, and only the nearest of them are heard.
+const MOST_HEARD_PER_FRAME: usize = 4;
+
 /// The sound of a block going from `before` to `after`.
 fn block_sound(
     before: Option<BlockData>,
@@ -122,6 +126,7 @@ pub fn block_sounds(
     mut sounds: MessageWriter<PlaySound>,
     time: Res<Time>,
     hush: Option<Res<crate::mob::BreakHush>>,
+    ears: Query<&GlobalTransform, With<SpatialListener>>,
     // When the local player last changed each block
     mut local_changes: Local<HashMap<IVec3, f32>>,
     mut last_dig: Local<Option<f32>>,
@@ -129,6 +134,7 @@ pub fn block_sounds(
     let now = time.elapsed_secs();
     local_changes.retain(|_, at| now - *at < ECHO_WINDOW_SECS);
 
+    let mut others = Vec::new();
     for change in changes.read() {
         if change.by_local_player {
             local_changes.insert(change.position, now);
@@ -150,6 +156,22 @@ pub fn block_sounds(
         if crushed && hush.as_deref().is_some_and(|hush| hush.hushes(at)) {
             continue;
         }
+        if change.by_local_player {
+            sounds.write(PlaySound::at(sound, at));
+        } else {
+            others.push((sound, at));
+        }
+    }
+    if others.len() > MOST_HEARD_PER_FRAME {
+        if let Some(ears) = ears.iter().next().map(GlobalTransform::translation) {
+            others.sort_by(|a, b| {
+                a.1.distance_squared(ears)
+                    .total_cmp(&b.1.distance_squared(ears))
+            });
+        }
+        others.truncate(MOST_HEARD_PER_FRAME);
+    }
+    for (sound, at) in others {
         sounds.write(PlaySound::at(sound, at));
     }
 }
@@ -272,6 +294,29 @@ mod tests {
         app.world_mut().write_message(change(sand, None, false));
         app.update();
         assert!(heard(&mut app).is_empty());
+    }
+
+    /// A tornado breaks hundreds of blocks a second: the client plays a few each frame, the
+    /// nearest to the ears, and not hundreds of breaks at once.
+    #[test]
+    fn a_burst_of_blocks_broken_by_others_is_heard_nearest_first_and_capped() {
+        let mut app = app();
+        app.world_mut()
+            .spawn((SpatialListener::default(), GlobalTransform::default()));
+        let stone = block(BlockId::Stone, 0);
+        let burst = MOST_HEARD_PER_FRAME * 10;
+        for i in 0..burst {
+            let mut far = change(stone, None, false);
+            far.position = IVec3::new(20 + i as i32, 0, 0);
+            app.world_mut().write_message(far);
+        }
+        let mut near = change(block(BlockId::Sand, 0), None, false);
+        near.position = IVec3::ZERO;
+        app.world_mut().write_message(near);
+        app.update();
+        let heard = heard(&mut app);
+        assert!(!heard.is_empty() && heard.len() <= MOST_HEARD_PER_FRAME);
+        assert_eq!(heard[0], Sound::Break(SoundMaterial::Sand));
     }
 
     #[test]

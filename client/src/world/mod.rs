@@ -18,6 +18,7 @@ pub mod content;
 pub mod crystals;
 pub mod data;
 pub mod decor;
+pub mod disasters;
 pub mod flock;
 pub mod lightning;
 pub mod movers;
@@ -108,6 +109,7 @@ pub fn world_plugin(app: &mut App) {
             warm_up::warm_up_plugin,
             tnt::tnt_plugin,
             movers::movers_plugin,
+            disasters::disasters_plugin,
         ))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()

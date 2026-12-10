@@ -100,6 +100,12 @@ LOOPS = {
     "player/rocket_roar",
     "vehicle/engine",
     "vehicle/propeller",
+    "disaster/tornado_roar",
+    "disaster/tornado_debris",
+    "disaster/eruption_rumble",
+    "disaster/lava_hiss",
+    "disaster/tsunami_roar",
+    "disaster/rushing_water",
 }
 
 

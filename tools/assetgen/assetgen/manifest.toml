@@ -495,6 +495,23 @@ outputs = [
     "assets/graphics/custom_textures/items/_Default.png",
 ]
 
+[targets.disaster_sounds]
+kind = "sound"
+outputs = [
+    "assets/sounds/disaster/debris_crash1.ogg",
+    "assets/sounds/disaster/debris_crash2.ogg",
+    "assets/sounds/disaster/debris_crash3.ogg",
+    "assets/sounds/disaster/eruption_blast1.ogg",
+    "assets/sounds/disaster/eruption_blast2.ogg",
+    "assets/sounds/disaster/eruption_rumble.ogg",
+    "assets/sounds/disaster/lava_hiss.ogg",
+    "assets/sounds/disaster/rushing_water.ogg",
+    "assets/sounds/disaster/tornado_debris.ogg",
+    "assets/sounds/disaster/tornado_roar.ogg",
+    "assets/sounds/disaster/tsunami_roar.ogg",
+    "assets/sounds/disaster/wave_crash.ogg",
+]
+
 [targets.ember_wings]
 kind = "texture"
 outputs = [

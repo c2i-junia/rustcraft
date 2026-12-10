@@ -16,6 +16,7 @@ mod cocoa;
 mod codex;
 mod connecting;
 mod death;
+mod disasters;
 mod doors;
 mod drop;
 mod duels;

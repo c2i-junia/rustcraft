@@ -48,8 +48,10 @@ pub fn pack_bed(bed: &[f32]) -> Vec<u8> {
 pub fn unpack_bed(packed: &[u8]) -> Option<Vec<f32>> {
     let raw = lz4::block::decompress(packed, None).ok()?;
     (raw.len() == GRID * GRID * 2).then(|| {
-        raw.chunks_exact(2)
-            .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])))
+        raw.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| f32::from(i16::from_le_bytes(*pair)))
             .collect()
     })
 }

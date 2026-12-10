@@ -352,7 +352,7 @@ pub fn count_views_drawn(views: Query<(), With<PrecipitationBindGroup>>) {
 }
 
 /// Draws the rain, the snow and the splashes over the frame, after the TAA.
-fn draw_precipitation(
+pub(crate) fn draw_precipitation(
     view: ViewQuery<(
         &ExtractedCamera,
         &ViewTarget,

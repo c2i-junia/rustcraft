@@ -70,6 +70,9 @@ pub struct Options {
     /// Whether the render world counts the views the pass of the bolts draws, into
     /// `LIGHTNING_VIEWS_DRAWN`: for a single test, which reads it alone.
     pub count_bolt_views: bool,
+    /// Whether the render world counts the views the pass of the disasters' volumes draws with
+    /// its pipeline made, into `VOLUME_VIEWS_DRAWN`: for a single test, which reads it alone.
+    pub count_volume_views: bool,
     /// The hub of accounts, the `--hub` flag; `None` keeps the default one, which a test must
     /// not reach.
     pub hub: Option<String>,
@@ -95,6 +98,7 @@ impl Default for Options {
             player_name: Some("Tester".to_string()),
             shaders: Some(ShaderQuality::Off),
             count_bolt_views: false,
+            count_volume_views: false,
             hub: None,
             preload: Some(false),
             real_panorama: false,
@@ -261,6 +265,7 @@ impl Harness {
             player_name,
             shaders,
             count_bolt_views,
+            count_volume_views,
             hub,
             preload,
             real_panorama,
@@ -448,6 +453,13 @@ impl Harness {
             app.sub_app_mut(bevy::render::RenderApp).add_systems(
                 bevy::render::Render,
                 crate::world::lightning::render::count_lightning_views_drawn
+                    .after(bevy::render::RenderSystems::PrepareBindGroups),
+            );
+        }
+        if count_volume_views {
+            app.sub_app_mut(bevy::render::RenderApp).add_systems(
+                bevy::render::Render,
+                crate::world::disasters::volumes::count_volume_views_drawn
                     .after(bevy::render::RenderSystems::PrepareBindGroups),
             );
         }

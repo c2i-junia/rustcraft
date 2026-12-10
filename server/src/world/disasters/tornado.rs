@@ -8,6 +8,7 @@ use bevy::math::{IVec2, IVec3, Vec3};
 use bevy::platform::collections::HashMap;
 use rand::Rng;
 use shared::world::disasters::debris::{DebrisLaunch, DebrisMode};
+pub use shared::world::disasters::ground_height;
 use shared::world::disasters::{tearing_speed, tornado, DisasterSpec};
 use shared::world::{BlockId, BlockTransparency, ChunkMap};
 
@@ -61,16 +62,6 @@ pub fn top_block(world: &ChunkMap, x: i32, z: i32, low: i32, high: i32) -> Optio
         world
             .get_block(IVec3::new(x, y, z))
             .map(|block| (y, block.id))
-    })
-}
-
-/// The ground of the column (x, z) near `around`: the highest solid block within 48 blocks
-/// above and below it.
-pub fn ground_height(world: &ChunkMap, x: i32, z: i32, around: i32) -> Option<i32> {
-    ((around - 48)..=(around + 48)).rev().find(|&y| {
-        world
-            .get_block(IVec3::new(x, y, z))
-            .is_some_and(|block| block.id.get_visibility() == BlockTransparency::Solid)
     })
 }
 

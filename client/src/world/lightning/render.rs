@@ -398,7 +398,7 @@ pub fn count_lightning_views_drawn(views: Query<(), With<LightningBindGroup>>) {
 }
 
 /// Adds the bolts to the frame, after the TAA.
-fn draw_lightning(
+pub(crate) fn draw_lightning(
     view: ViewQuery<(
         &ExtractedCamera,
         &ViewTarget,

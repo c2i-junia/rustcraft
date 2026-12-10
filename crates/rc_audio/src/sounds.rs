@@ -575,6 +575,65 @@ pub enum Sound {
     PearlThrow,
     /// A rift pearl landing, its thrower taken there: a glassy snap of air, as the ether step.
     PearlLand,
+    /// A sound of a natural disaster (`world::disasters::sound`).
+    Disaster(DisasterSound),
+}
+
+/// The sounds of the natural disasters (`tools/assetgen/generate_disaster_sounds.py`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DisasterSound {
+    /// The roar of a tornado's funnel: a loop.
+    TornadoRoar,
+    /// The clatter of what a tornado tears and carries: a loop.
+    TornadoDebris,
+    /// The rumble of an erupting volcano: a loop.
+    EruptionRumble,
+    /// A blast of the vent.
+    EruptionBlast,
+    /// The hiss of lava meeting the air and the water: a loop.
+    LavaHiss,
+    /// The roar of a coming wave: a loop.
+    TsunamiRoar,
+    /// A wave breaking.
+    WaveCrash,
+    /// Water rushing inland: a loop.
+    RushingWater,
+    /// A block thrown by a disaster crashing down.
+    DebrisCrash,
+}
+
+impl DisasterSound {
+    pub const ALL: [DisasterSound; 9] = [
+        DisasterSound::TornadoRoar,
+        DisasterSound::TornadoDebris,
+        DisasterSound::EruptionRumble,
+        DisasterSound::EruptionBlast,
+        DisasterSound::LavaHiss,
+        DisasterSound::TsunamiRoar,
+        DisasterSound::WaveCrash,
+        DisasterSound::RushingWater,
+        DisasterSound::DebrisCrash,
+    ];
+
+    fn files(self) -> Vec<String> {
+        let one = |name: &str| vec![format!("sounds/disaster/{name}.ogg")];
+        let variants = |name: &str, count: u32| -> Vec<String> {
+            (1..=count)
+                .map(|i| format!("sounds/disaster/{name}{i}.ogg"))
+                .collect()
+        };
+        match self {
+            DisasterSound::TornadoRoar => one("tornado_roar"),
+            DisasterSound::TornadoDebris => one("tornado_debris"),
+            DisasterSound::EruptionRumble => one("eruption_rumble"),
+            DisasterSound::EruptionBlast => variants("eruption_blast", 2),
+            DisasterSound::LavaHiss => one("lava_hiss"),
+            DisasterSound::TsunamiRoar => one("tsunami_roar"),
+            DisasterSound::WaveCrash => one("wave_crash"),
+            DisasterSound::RushingWater => one("rushing_water"),
+            DisasterSound::DebrisCrash => variants("debris_crash", 3),
+        }
+    }
 }
 
 impl Sound {
@@ -643,6 +702,7 @@ impl Sound {
                     .flat_map(|material| [Sound::ArmourOn(material), Sound::ArmourOff(material)]),
             )
             .chain(Self::WEATHER)
+            .chain(DisasterSound::ALL.map(Sound::Disaster))
             .chain(MobKind::ALL.into_iter().flat_map(|kind| {
                 CreatureCall::of(kind)
                     .iter()
@@ -908,6 +968,7 @@ impl Sound {
             Sound::PearlLand => one("player/ether_step"),
             Sound::PortalPass => vec!["sounds/player/pickup.ogg".to_string()],
             Sound::Creature(kind, call) => creature_files(creature_folder(kind), kind, call),
+            Sound::Disaster(sound) => sound.files(),
         }
     }
 }

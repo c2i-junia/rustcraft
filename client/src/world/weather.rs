@@ -29,6 +29,12 @@ pub struct ClientWeather {
     /// weather comes through its clouds, so as much of it is kept out of what is seen and heard
     /// (`precipitation`, `open`); `rain`, `thunder` and `wetness` stay the sky's over it.
     pub under_veil: f32,
+    /// How much a disaster's own storm covers the camera, from 0 to 1 (`world::disasters`): the
+    /// rain and the thunder of a tornado's supercell, whatever the world's weather.
+    pub local: f32,
+    /// How much the ash of an eruption darkens the sky over the camera, from 0 to 1: a dark
+    /// overcast without rain (`Overcast::of`).
+    pub local_ash: f32,
     /// What `rain` and `thunder` follow, on a smoothstep: they move linearly, at
     /// 1 / `TRANSITION_SECS` a second, so that a change turned back midway does not jump.
     rain_ramp: f32,
@@ -94,8 +100,8 @@ impl ClientWeather {
         } else {
             (self.wetness - secs / DRY_SECS).max(0.0)
         };
-        self.rain = smoothstep(0.0, 1.0, self.rain_ramp);
-        self.thunder = smoothstep(0.0, 1.0, self.thunder_ramp);
+        self.rain = smoothstep(0.0, 1.0, self.rain_ramp).max(self.local);
+        self.thunder = smoothstep(0.0, 1.0, self.thunder_ramp).max(self.local);
     }
 }
 

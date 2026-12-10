@@ -754,7 +754,7 @@ fn sea_colors(tick: u64, overcast: Overcast, graphics: Option<&GraphicsSettings>
 /// much of the night it is, and the light of the sky on the tops and the undersides. By the
 /// height of the sun (`LIGHT_KEYS`), as bright as the sky clouds (`cloud_brightness`), and grey
 /// under the overcast.
-fn sea_light(
+pub(crate) fn sea_light(
     tick: u64,
     overcast: Overcast,
     graphics: Option<&GraphicsSettings>,

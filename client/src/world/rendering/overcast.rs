@@ -91,8 +91,8 @@ impl Overcast {
     /// clouds are the sky there (`ClientWeather::open`).
     pub fn of(weather: &ClientWeather) -> Self {
         Self {
-            level: smoothstep(0., 0.5, weather.rain) * weather.open(),
-            storm: smoothstep(0., 0.5, weather.thunder) * weather.open(),
+            level: smoothstep(0., 0.5, weather.rain.max(weather.local_ash)) * weather.open(),
+            storm: smoothstep(0., 0.5, weather.thunder.max(weather.local_ash)) * weather.open(),
         }
     }
 

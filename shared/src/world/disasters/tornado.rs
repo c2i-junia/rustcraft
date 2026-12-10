@@ -65,8 +65,8 @@ impl TornadoPath {
         // after: a wandering walk
         let mut position = origin;
         let dt = PATH_STEP / PATH_SUBSTEPS as f32;
-        for index in first..count {
-            points[index] = position;
+        for (index, point) in points.iter_mut().enumerate().take(count).skip(first) {
+            *point = position;
             for sub in 0..PATH_SUBSTEPS {
                 let t = (index - first) as f32 * PATH_STEP + sub as f32 * dt;
                 let angle = base_angle
