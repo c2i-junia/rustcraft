@@ -124,6 +124,10 @@ pub fn creature_calls(
     let ears = cameras.iter().next().map(GlobalTransform::translation);
     let mut rng = rand::thread_rng();
     for (entity, mob, transform, voice) in &mut mobs {
+        // A giant is heard from afar (`mob::giants::giant_voices`)
+        if mob.kind.is_giant() {
+            continue;
+        }
         // An arrow is heard as it is let fly and as it sticks in a block
         if mob.kind == MobKind::Arrow {
             let sound = match &voice {

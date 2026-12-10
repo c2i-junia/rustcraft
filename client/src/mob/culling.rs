@@ -3,7 +3,7 @@
 //! losing its graph (`MobAnimator::graph` keeps it): Bevy then neither advances them nor moves
 //! the bones, which would be laid out, extracted and drawn into the shadows again each frame
 //! for nothing. And a mob far from the cameras casts no shadow, as the far chunks do not
-//! (`SHADOW_CASTER_DISTANCE`).
+//! (`SHADOW_CASTER_DISTANCE`). A giant is neither: it is seen from afar.
 
 use bevy::camera::primitives::{Frustum, Sphere};
 use bevy::light::NotShadowCaster;
@@ -71,9 +71,13 @@ fn seen(cameras: &Cameras, at: Vec3, radius: f32, distance: f32) -> (f32, bool) 
     (nearest, seen)
 }
 
-/// The radius of the sphere `mob` is seen with.
+/// The radius of the sphere `mob` is seen with: a giant's covers its limbs and wings, as wide as
+/// its size.
 fn radius(mob: &Mob) -> f32 {
-    (mob.kind.size().max_element() * mob.scale).max(MIN_RADIUS)
+    let size = mob.giant.as_ref().map_or(0.0, |giant| giant.size);
+    (mob.kind.size().max_element() * mob.scale)
+        .max(size)
+        .max(MIN_RADIUS)
 }
 
 /// Freezes the clips of the mobs no camera sees within `ANIMATION_DISTANCE`, and lets those
@@ -90,6 +94,8 @@ pub fn freeze_unseen_mobs(
     }
     for (entity, animator, playing) in &animators {
         let wanted = match mobs.get(animator.mob) {
+            // a giant is seen from afar, and always moves (`super::giants`)
+            Ok((mob, _)) if mob.kind.is_giant() => true,
             Ok((mob, transform)) => {
                 let distance = if playing {
                     ANIMATION_DISTANCE + HYSTERESIS
@@ -138,7 +144,8 @@ pub fn shade_distant_mobs(
             SHADOW_DISTANCE
         };
         let (nearest, _) = seen(&cameras, transform.translation(), radius(mob), 0.0);
-        let far = nearest > limit;
+        // a giant's shadow falls across the land from afar
+        let far = nearest > limit && !mob.kind.is_giant();
         let changed = far != casts_none;
         if changed {
             if far {

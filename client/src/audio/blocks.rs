@@ -115,10 +115,13 @@ fn signal_sound(before: Option<BlockData>, after: Option<BlockData>) -> Option<O
     })
 }
 
+/// Plays the sounds of the blocks changed, but of those broken where a giant's quake came a
+/// moment ago, whose boom stands for them (`mob::giants::BreakHush`).
 pub fn block_sounds(
     mut changes: MessageReader<BlockChanged>,
     mut sounds: MessageWriter<PlaySound>,
     time: Res<Time>,
+    hush: Option<Res<crate::mob::BreakHush>>,
     // When the local player last changed each block
     mut local_changes: Local<HashMap<IVec3, f32>>,
     mut last_dig: Local<Option<f32>>,
@@ -142,7 +145,12 @@ pub fn block_sounds(
             }
             *last_dig = Some(now);
         }
-        sounds.write(PlaySound::at(sound, change.position.as_vec3() + HALF_BLOCK));
+        let at = change.position.as_vec3() + HALF_BLOCK;
+        let crushed = matches!(sound, Sound::Break(_)) && !change.by_local_player;
+        if crushed && hush.as_deref().is_some_and(|hush| hush.hushes(at)) {
+            continue;
+        }
+        sounds.write(PlaySound::at(sound, at));
     }
 }
 

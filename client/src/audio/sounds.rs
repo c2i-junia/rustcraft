@@ -209,6 +209,8 @@ pub enum CreatureCall {
     Attack,
     /// The creature is hurt.
     Hurt,
+    /// A giant roars (`mob::giants`).
+    Roar,
 }
 
 impl CreatureCall {
@@ -218,13 +220,14 @@ impl CreatureCall {
             CreatureCall::Approach => "approach",
             CreatureCall::Attack => "attack",
             CreatureCall::Hurt => "hurt",
+            CreatureCall::Roar => "roar",
         }
     }
 
     /// What creatures of `kind` say: every one cries and is hurt, a hostile approaches and
-    /// attacks too, and a projectile, never struck, only flies, and a
-    /// villager speaks and is hurt as an animal is. A training dummy, of straw, and an orb of
-    /// ether say nothing.
+    /// attacks too, a giant roars, and a projectile, never struck, only flies, and a
+    /// villager speaks and is hurt as an animal is. A training dummy, of straw, an orb of
+    /// ether and a giant's boulder say nothing.
     pub fn of(kind: MobKind) -> &'static [CreatureCall] {
         if matches!(
             kind,
@@ -233,6 +236,7 @@ impl CreatureCall {
                 | MobKind::ThrownPotion
                 | MobKind::ThrownPearl
                 | MobKind::Fireball
+                | MobKind::Boulder
         ) || kind.is_vehicle()
             || kind.is_dummy()
             || kind.is_orb()
@@ -241,6 +245,8 @@ impl CreatureCall {
             // its own, and the mod that launches a fireball plays its roar; a boat and a dummy
             // have no voice
             &[]
+        } else if kind.is_giant() {
+            &[CreatureCall::Cry, CreatureCall::Roar, CreatureCall::Hurt]
         } else if kind.is_villager() {
             &[CreatureCall::Cry, CreatureCall::Hurt]
         } else if kind.is_projectile() {
@@ -1123,10 +1129,16 @@ mod tests {
                             | MobKind::ThrownPotion
                             | MobKind::ThrownPearl
                             | MobKind::Fireball
+                            | MobKind::Boulder
                     )
                     || kind.is_vehicle()
                     || kind.is_dummy()
                     || kind.is_orb(),
+                "{kind:?}"
+            );
+            assert_eq!(
+                calls.contains(&CreatureCall::Roar),
+                kind.is_giant(),
                 "{kind:?}"
             );
             assert_eq!(
@@ -1236,9 +1248,11 @@ mod tests {
     fn the_creature_sounds_are_neither_clipped_nor_silent() {
         for kind in MobKind::ALL {
             for &call in CreatureCall::of(kind) {
+                // a giant's roar rolls on longer
+                let most = if kind.is_giant() { 6 } else { 3 };
                 for file in Sound::Creature(kind, call).files() {
                     let (length, peak) = length_and_peak(&file);
-                    assert!(length < web_time::Duration::from_secs(3), "{file}");
+                    assert!(length < web_time::Duration::from_secs(most), "{file}");
                     assert!(audible_with_headroom(peak), "{file}: peak {peak}");
                 }
             }

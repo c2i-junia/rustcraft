@@ -7,6 +7,7 @@ mod culling;
 mod dying;
 mod fireball;
 mod fishing;
+mod giants;
 mod hearts;
 mod hurt;
 mod leads;
@@ -15,6 +16,7 @@ mod potions;
 pub(crate) mod strikes;
 mod sync;
 
+pub use giants::BreakHush;
 pub use hurt::MobHurt;
 pub use sync::*;
 
@@ -39,6 +41,9 @@ pub fn mob_plugin(app: &mut App) {
         .init_resource::<dying::Smoke>()
         .init_resource::<hearts::Hearts>()
         .init_resource::<strikes::StrikeSparks>()
+        .init_resource::<giants::Booms>()
+        .init_resource::<giants::BreakHush>()
+        .init_resource::<giants::Dust>()
         .add_message::<strikes::PlayerStruckSeen>()
         .add_observer(culling::mark_ready_models)
         .add_systems(
@@ -57,13 +62,21 @@ pub fn mob_plugin(app: &mut App) {
                 place_ridden_mount,
                 show_saddles,
                 setup_mob_animators,
-                play_mob_clips,
+                (play_mob_clips, giants::pace_giant_clips).chain(),
                 hold_struck_mobs,
                 (culling::freeze_unseen_mobs, culling::shade_distant_mobs),
                 fishing::show_bites,
                 (potions::show_bursts, fireball::trail_fireballs),
                 fishing::draw_lines,
-                leads::draw_leads,
+                (
+                    leads::draw_leads,
+                    (
+                        giants::feel_quakes,
+                        giants::sound_booms,
+                        giants::giant_voices,
+                    )
+                        .chain(),
+                ),
             )
                 .chain()
                 .run_if(in_state(GameState::Game)),

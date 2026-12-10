@@ -199,6 +199,8 @@ pub struct Mob {
     pub potion: Option<ItemId>,
     /// The hex a spell holds the mob in, frozen or burning (`crate::spells::hexes`).
     pub hex: shared::world::mobs::Hex,
+    /// What a giant is and does (`super::giants`): its size, its pose.
+    pub giant: Option<shared::world::giants::Giant>,
 }
 
 /// The model of a mob, a child of its entity, scaled with the mob.
@@ -210,9 +212,12 @@ pub struct MobModel;
 #[derive(Component)]
 pub struct PendingModel(Handle<WorldAsset>);
 
-/// How big a mob of `server` is drawn, against an adult of its kind.
+/// How big a mob of `server` is drawn, against an adult of its kind: a giant at its size
+/// against its model's (`Giant::scale`).
 fn scale_of(server: &ServerMob) -> f32 {
-    if server.is_young() {
+    if let Some(giant) = &server.giant {
+        giant.scale(server.kind)
+    } else if server.is_young() {
         server.height / server.kind.size().y
     } else {
         1.0
@@ -288,6 +293,7 @@ impl Mob {
             leash: server.leash.clone(),
             potion: server.potion,
             hex: server.hex,
+            giant: server.giant.clone(),
         }
     }
 
@@ -334,8 +340,11 @@ impl Mob {
 #[derive(Component)]
 pub struct MobAnimator {
     pub(super) mob: Entity,
-    playing: MobClip,
-    nodes: HashMap<MobClip, AnimationNodeIndex>,
+    pub(super) playing: MobClip,
+    /// The poses a giant had started when its clip was last started (`Giant::poses`): a new
+    /// one starts its clip again, a second roar too.
+    poses: u8,
+    pub(super) nodes: HashMap<MobClip, AnimationNodeIndex>,
     /// The graph of the clips, kept while the player is frozen without it (`culling`).
     pub(super) graph: Handle<AnimationGraph>,
 }
@@ -347,6 +356,7 @@ impl MobAnimator {
         Self {
             mob,
             playing: MobClip::Idle,
+            poses: 0,
             nodes: HashMap::new(),
             graph,
         }
@@ -516,6 +526,7 @@ fn take_update(mob: &mut Mob, tick: u64, server: &ServerMob) -> bool {
     mob.chested = server.pack.is_some();
     mob.leash.clone_from(&server.leash);
     mob.max_health = server.max_health();
+    mob.giant.clone_from(&server.giant);
     mob.passes = server.passes;
     mob.track.push(Placement {
         tick,
@@ -663,7 +674,7 @@ pub fn setup_mob_animators(
         let graph = kind_animations.graph.clone();
         // the graph and the clip read the content apart: should a reload come between them,
         // the graph's Idle, which every model has (`shared::content::mobs`)
-        let wanted = clip_for(mob.kind, mob.action);
+        let wanted = clip_of(mob);
         let Some((clip, &node)) = [wanted, MobClip::Idle]
             .into_iter()
             .find_map(|clip| Some((clip, kind_animations.nodes.get(&clip)?)))
@@ -684,6 +695,7 @@ pub fn setup_mob_animators(
             MobAnimator {
                 mob: mob_entity,
                 playing: clip,
+                poses: poses_of(mob),
                 nodes: kind_animations.nodes.clone(),
                 graph,
             },
@@ -691,7 +703,22 @@ pub fn setup_mob_animators(
     }
 }
 
-/// Plays the clip of what each mob does now.
+/// The clip `mob` plays: a giant's, that of its pose (`GiantPose::clip`); any other's, that of
+/// what it does (`clip_for`).
+pub(super) fn clip_of(mob: &Mob) -> MobClip {
+    match &mob.giant {
+        Some(giant) => giant.pose.clip(),
+        None => clip_for(mob.kind, mob.action),
+    }
+}
+
+/// How many poses a giant started (`Giant::poses`); 0 for any other mob.
+fn poses_of(mob: &Mob) -> u8 {
+    mob.giant.as_ref().map_or(0, |giant| giant.poses)
+}
+
+/// Plays the clip of what each mob does now; a giant's again at each pose it starts, so that a
+/// second roar is seen as the first.
 pub fn play_mob_clips(
     mut animators: Query<(
         &mut MobAnimator,
@@ -705,10 +732,12 @@ pub fn play_mob_clips(
         let Ok(mob) = mobs.get(animator.mob) else {
             continue;
         };
-        let clip = clip_for(mob.kind, mob.action);
-        if clip == animator.playing {
+        let clip = clip_of(mob);
+        let poses = poses_of(mob);
+        if clip == animator.playing && poses == animator.poses {
             continue;
         }
+        animator.poses = poses;
         // a clip its model lacked before a reload stays unplayed until the model is drawn anew
         let Some(&node) = animator.nodes.get(&clip) else {
             continue;
