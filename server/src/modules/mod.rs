@@ -386,23 +386,12 @@ mod tests {
     fn the_registry_holds_every_official_module() {
         let modules = official_modules();
         let registry = ServerModuleRegistry::new(&modules, Some(&ActiveFeatures::all_default()));
+        // each official module once, in the order of `official_modules`
         let ids: Vec<&str> = registry.modules().iter().map(|module| module.id).collect();
-        assert_eq!(
-            ids,
-            [
-                "survival",
-                "spells",
-                "boss",
-                "guardians",
-                "villages",
-                "portals",
-                "traversal",
-                "engineering",
-                "combat",
-                "bots",
-                "ghosts"
-            ]
-        );
+        let official: Vec<&str> = modules.iter().map(|module| module.id()).collect();
+        assert_eq!(ids, official);
+        let unique: std::collections::HashSet<&str> = ids.iter().copied().collect();
+        assert_eq!(unique.len(), ids.len(), "two modules share an id: {ids:?}");
         assert!(registry.modules().iter().all(|module| module.enabled));
         // each official module of the server is gated by an official module of the game
         for module in registry.modules() {

@@ -14,7 +14,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/deop` | `/deop <player>` | operators |
 | `/difficulty` | `/difficulty <peaceful\|easy\|normal\|hard>` | operators |
 | `/gamemode` | `/gamemode <survival\|creative\|adventure>` | operators |
-| `/gamerule` | `/gamerule <pvp\|hunger\|mob_spawning\|natural_regen\|fall_damage\|item_drops\|keep_inventory\|daylight_cycle\|weather\|sliding\|mantling\|wall_kicking\|gliding\|flapping\|grappling\|ziplining\|bouncing\|blinking\|climbing\|blast_breaking\|rift_pearls\|air_jumping\|rocketing\|slow_falling\|charged_jumping\|slamming\|gusting\|dashing\|combat> <true\|false\|classic\|crossed>` | operators |
+| `/gamerule` | `/gamerule <pvp\|hunger\|mob_spawning\|natural_regen\|fall_damage\|item_drops\|keep_inventory\|daylight_cycle\|weather\|sliding\|mantling\|wall_kicking\|gliding\|flapping\|grappling\|ziplining\|bouncing\|blinking\|climbing\|blast_breaking\|rift_pearls\|air_jumping\|rocketing\|slow_falling\|charged_jumping\|slamming\|gusting\|dashing\|photography\|combat> <true\|false\|classic\|crossed>` | operators |
 | `/give` | `/give <item> <count>` | operators |
 | `/kick` | `/kick <player> [reason]` | operators |
 | `/list` | `/list` | every player |

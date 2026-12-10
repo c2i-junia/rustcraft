@@ -1466,7 +1466,20 @@ mod tests {
         for item in &wizardry {
             assert_eq!(item.get_max_stack(), 1, "{item:?}");
         }
-        let buckets = [buckets.as_slice(), &vials, &scrolls, &buckles, &wizardry].concat();
+        // a camera and each of its prints are one each
+        let photography = [ItemId::Camera, ItemId::Photo];
+        for item in &photography {
+            assert_eq!(item.get_max_stack(), 1, "{item:?}");
+        }
+        let buckets = [
+            buckets.as_slice(),
+            &vials,
+            &scrolls,
+            &buckles,
+            &wizardry,
+            &photography,
+        ]
+        .concat();
         let others = ItemId::ENGINE
             .iter()
             .filter(|item| !tools.iter().any(|(t, ..)| t == *item) && !buckets.contains(item))
@@ -1691,6 +1704,8 @@ mod tests {
                     | ItemId::BlinkTablet
                     | ItemId::BloomTablet
                     | ItemId::LiftTablet
+                    | ItemId::Camera
+                    | ItemId::Photo
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,
