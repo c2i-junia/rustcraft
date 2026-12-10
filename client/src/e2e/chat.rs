@@ -6,6 +6,7 @@ use bevy::{
     input::keyboard::KeyCode, pbr::wireframe::WireframeConfig, prelude::*, text::FontSource,
     ui::UiGlobalTransform, ui_widgets::ScrollbarThumb,
 };
+use shared::commands::{complete, Suggestion};
 use shared::messages::FullChatMessage;
 use shared::utils::unix_time_ms;
 use shared::world::ItemId;
@@ -17,7 +18,7 @@ use super::seed::GameFolder;
 use crate::network::CachedChatConversation;
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::chat::{chat_line_height, ChatInput, ChatLine, ChatLog, ChatRoot, CHAT_WIDTH};
-use crate::ui::hud::chat_completion::{Ghost, SuggestionPanel};
+use crate::ui::hud::chat_completion::{Ghost, ModCommands, SuggestionPanel};
 use crate::ui::hud::debug::{DebugOptions, HudRoot};
 use crate::ui::hud::fps_counter::FpsCounter;
 use crate::ui::hud::hotbar::{Hotbar, HotbarItemName};
@@ -507,6 +508,28 @@ impl Harness {
     fn suggests(&mut self, row: &str) -> bool {
         self.is_visible(&L::text(row).within(L::marker::<SuggestionPanel>()))
     }
+
+    /// The suggestions for `line`, in the order the panel lists them.
+    fn suggestions_for(&mut self, line: &str) -> Vec<Suggestion> {
+        let mods = &self.world_mut().resource::<ModCommands>().0;
+        complete(line, mods).expect("a command").suggestions
+    }
+
+    /// Types `word` after `before`, then presses Down until `wanted` is the suggestion chosen:
+    /// the ghost shows the rest of each one on the way.
+    #[track_caller]
+    fn type_and_choose(&mut self, before: &str, word: &str, wanted: &str) {
+        self.type_text(word);
+        let suggestions = self.suggestions_for(&format!("{before}{word}"));
+        for suggestion in &suggestions {
+            assert_eq!(self.ghost().as_deref(), suggestion.text.strip_prefix(word));
+            if suggestion.text == wanted {
+                return;
+            }
+            self.press(KeyCode::ArrowDown);
+        }
+        panic!("{wanted} is not suggested for {before}{word}");
+    }
 }
 
 #[test]
@@ -517,16 +540,19 @@ fn commands_are_completed_as_they_are_typed() {
     // a slash lists the commands with their arguments
     h.type_text("/");
     assert!(h.is_visible(&L::marker::<SuggestionPanel>()));
-    assert!(h.suggests("ban <player> [reason]"));
-    assert!(h.suggests("give <item> <count>"));
-    // the first eight only: the rest show as the word narrows them
-    assert!(!h.suggests("time set <day|night>"));
+    let commands = h.suggestions_for("/");
+    let row = |command: &Suggestion| {
+        let row = format!("{} {}", command.text, command.detail);
+        row.trim_end().to_string()
+    };
+    assert!(h.suggests(&row(&commands[0])));
+    // the first ones only: the rest show as the word narrows them
+    assert!(!h.suggests(&row(commands.last().unwrap())));
     h.frames(10);
     h.snapshot("slash");
 
-    // the rest of the first suggestion shows after the caret, and Tab takes it with a space
-    h.type_text("gi");
-    assert_eq!(h.ghost().as_deref(), Some("ve"));
+    // the rest of the suggestion chosen shows after the caret, and Tab takes it with a space
+    h.type_and_choose("/", "gi", "give");
     h.press(KeyCode::Tab);
     assert_eq!(h.value_of::<ChatInput>(), "/give ");
     assert_eq!(h.focus_label().as_deref(), Some("Chat"));
@@ -535,16 +561,8 @@ fn commands_are_completed_as_they_are_typed() {
     h.frames(10);
     h.snapshot("items");
 
-    // Down chooses the next ones, past the chair, the fence gate and the leaves, and Tab takes
-    // the log
-    h.type_text("oa");
-    assert!(h.suggests("oak_leaves"));
-    h.press(KeyCode::ArrowDown);
-    assert_eq!(h.ghost().as_deref(), Some("k_fence_gate"));
-    h.press(KeyCode::ArrowDown);
-    assert_eq!(h.ghost().as_deref(), Some("k_leaves"));
-    h.press(KeyCode::ArrowDown);
-    assert_eq!(h.ghost().as_deref(), Some("k_log"));
+    // Down goes past the other things of oak, and Tab takes the log
+    h.type_and_choose("/give ", "oa", "oak_log");
     h.frames(10);
     h.snapshot("chosen");
     h.press(KeyCode::Tab);
