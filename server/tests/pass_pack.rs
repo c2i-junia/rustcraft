@@ -10,18 +10,19 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::math::{IVec3, Vec3};
+use bevy::prelude::Transform;
 use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{GhostStyle, NetworkAction, PlayerFrameInput, ServerToClientMessage};
-use shared::players::blocks::CallerType;
+use shared::players::blocks::{CallerType, UsedItem};
 use shared::players::game_mode::{landing_damage, DamageSource, GameMode, MAX_HEALTH};
 use shared::players::simulation::simulate_player_actions;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{
-    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset,
-    WorldRules,
+    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, ItemId, MobKind, WorldGenSettings,
+    WorldPreset, WorldRules,
 };
 
 /// What a wait gives up after: a hang, never a loaded machine, is that slow
@@ -298,6 +299,52 @@ impl Game {
     fn drop_into(&mut self, player: u64, at: Vec3) {
         stand(&mut self.world_map, player, at);
         self.tick(1);
+    }
+
+    /// `player` sets an option of the waiting room: `/option <id> <choice>`.
+    fn option(&mut self, player: u64, option: &str) {
+        let answer =
+            self.mods
+                .run_command(&format!("option {option}"), player, &mut self.world_map);
+        assert!(answer.is_some(), "/option is the kit's");
+        self.tick(1);
+    }
+
+    /// `player`, its feet at `feet`, right clicks holding `item`, looking at `target`.
+    fn use_at(&mut self, player: u64, feet: Vec3, target: Vec3, item: ItemId) {
+        stand(&mut self.world_map, player, feet);
+        let eyes = self.world_map.players[&player].position + Vec3::Y * 0.8;
+        self.world_map
+            .players
+            .get_mut(&player)
+            .unwrap()
+            .camera_transform = Transform::default().looking_to(target - eyes, Vec3::Y);
+        let used = UsedItem {
+            item,
+            target: None,
+            against: None,
+        };
+        self.mods.use_item(player, used, &mut self.world_map);
+    }
+
+    /// The fireballs in flight.
+    fn fireballs(&self) -> usize {
+        self.world_map
+            .mobs
+            .values()
+            .filter(|mob| mob.kind == MobKind::Fireball)
+            .count()
+    }
+
+    /// `ticks` ticks of the world, the fireballs flying at each real-time tick of them, after
+    /// the mods' tick, as on a server.
+    fn fly(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            self.tick(1);
+            for k in 0..3 {
+                server::fireball::tick_fireballs(&mut self.world_map, self.now * 3 + k);
+            }
+        }
     }
 
     /// Ticks until `player` stands at `feet`, within `seconds`.
@@ -627,6 +674,104 @@ fn nothing_softens_a_fall_in_the_pass_and_one_of_23_blocks_kills() {
         "(blocks, thrown, whole, softened): {softened:?}"
     );
     assert!(dropped(&mut game, 1, floor, 23.0, None, false) >= MAX_HEALTH);
+}
+
+/// Breach, the variant of the waiting room: the bow traded for fireballs, given once a point,
+/// which blow up the wool and never the keystone, wider there.
+#[test]
+fn in_breach_the_fireballs_of_a_point_blow_up_the_wool_never_the_keystone_nor_come_back_after_a_fall(
+) {
+    let content = content();
+    let hub = hub();
+    let named = |name| BlockId::from_name(name);
+    let gold = named("gold_block");
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+    game.option(1, "variant breach");
+    game.ready(&[1, 2]);
+    let fireball = ItemId::from_name("fireball").unwrap();
+    let orange = ItemId::from_name("orange_wool").unwrap();
+    let blue = named("light_blue_wool").unwrap();
+    // each armed with a sword, wool and fireballs, no bow
+    let stock = game.count(2, fireball);
+    assert!(stock > 0, "fireballs");
+    for id in 1..=2 {
+        assert_eq!(game.count(id, fireball), stock, "{id}");
+        assert_eq!(game.count(id, ItemId::Bow), 0, "{id}");
+        assert_eq!(game.count(id, ItemId::Arrow), 0, "{id}");
+        assert_eq!(game.count(id, ItemId::IronSword), 1, "{id}");
+    }
+    assert!(game.count(1, orange) > 0);
+    // the keystone is wider than one block, and nobody's
+    let keystone = [
+        IVec3::new(0, 64, 0),
+        IVec3::new(1, 64, 1),
+        IVec3::new(-1, 64, -1),
+    ];
+    for cell in keystone {
+        assert_eq!(game.block(cell.x, cell.y, cell.z), gold, "{cell}");
+        assert!(!game.world_map.players[&1].may_build_at(cell), "{cell}");
+    }
+    assert!(game.world_map.players[&2].may_build_at(IVec3::new(2, 64, 2)));
+
+    // Bob throws one at the keystone, his wool laid beside it: the wool goes, the keystone stays
+    game.put(2, IVec3::new(2, 64, 2), blue);
+    game.use_at(
+        2,
+        Vec3::new(1.5, 65.0, 4.5),
+        Vec3::new(1.5, 64.5, 1.5),
+        fireball,
+    );
+    assert_eq!(game.fireballs(), 1, "thrown");
+    game.fly(20);
+    assert_eq!(game.fireballs(), 0, "burst");
+    assert_eq!(game.block(2, 64, 2), None, "the wool blown up");
+    for x in -1..=1 {
+        for z in -1..=1 {
+            assert_eq!(game.block(x, 64, z), gold, "the keystone ({x}, {z})");
+        }
+    }
+    assert_eq!(game.count(2, fireball), stock - 1);
+
+    // he falls: back at his start with the fireballs he held, not the one thrown
+    game.drop_into(2, Vec3::new(5.5, 40.0, 0.5));
+    assert_eq!(feet(&game.world_map, 2), BOB_PEN);
+    game.until_at(2, BOB_START, 5);
+    assert_eq!(game.count(2, fireball), stock - 1, "not given back");
+
+    // Ann's bridge: his others blow it up where they burst, not at the edge of her base
+    for x in -11..=-2 {
+        game.put(1, IVec3::new(x, 64, 0), named("orange_wool").unwrap());
+    }
+    for _ in 1..stock {
+        game.use_at(
+            2,
+            Vec3::new(-6.5, 65.0, 3.5),
+            Vec3::new(-6.5, 64.5, 0.5),
+            fireball,
+        );
+        game.fly(20);
+    }
+    assert_eq!(game.count(2, fireball), 0, "all thrown");
+    if stock > 1 {
+        assert_eq!(game.block(-7, 64, 0), None, "a hole in the bridge");
+    }
+    assert_eq!(game.block(-11, 64, 0), named("orange_wool"), "far from it");
+    assert_eq!(game.block(-12, 64, 0), named("orange_concrete"), "a base");
+    // none left: a click throws nothing
+    game.use_at(2, BOB_START, Vec3::new(-6.5, 64.5, 0.5), fireball);
+    assert_eq!(game.fireballs(), 0);
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
+
+    // a goal: the next point gives everyone the fireballs of a point again, and lays the
+    // keystone again
+    game.drop_into(1, IN_GIVRE_GOAL);
+    game.until_at(2, BOB_START, 10);
+    for id in 1..=2 {
+        assert_eq!(game.count(id, fireball), stock, "{id}");
+    }
+    for cell in keystone {
+        assert_eq!(game.block(cell.x, cell.y, cell.z), gold, "{cell}");
+    }
 }
 
 /// Both sides dropping into the other's goal in the same tick: the point is played again, and

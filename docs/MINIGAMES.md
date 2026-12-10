@@ -470,7 +470,7 @@ mood, an average player's otherwise), and the imperfections of a person's choice
 | The Wall | Walk to the hole of the next wall nearest across, down into its trench or up on its step. They read each wall late (2 to 14 ticks, the weaker the later, with a pause now and then), keeping on where they went meanwhile; when they err, they make first for a hole 2 blocks or more off, or for the false slot of a decoy, and turn to the true hole once the wall is as near as their sprint to it needs, plus 2 to 14 ticks as they are good: a weak one may be caught. |
 | The Pit | Steer their fall over a way down through the next stratum under them (a window of 2 by 2 cells of air or glass, never magma: glass first for a good one, for the combo, an open hole first for a weak one), and slam the glass they fall on, tapping sneak once they have room to (a weak one misses taps now and then). Stood on a floor of glass, they wait for it to crack; stood on a ledge, they walk off it at the opening nearest. |
 | The Maze | Run a line of each section, platform after platform, jumping at the edges; a fall brings them back to their checkpoint. A daring one (its leaning, confidence and skill, less its caution) takes the expert line of a section, letting go of the sprint over its short drops (`sprint_overshoots`), and keeps to the normal line of a section after two falls from its expert one; now and then a bot stops a moment before a jump, or jumps without its run-up. |
-| The Pass | Bridge the corridor with their wool in the lane of their start, then run over and drop into the other goal; strike a player of the other side at hand. A defender (from its id and caution) goes to meet a foe come over its half of the corridor, 10 blocks away; a crooked bridge turns a block aside once (`common::bridge`, a step laid to the side); now and then a bot walks to the edge without sneaking and may fall (a weak, tilted or tired one more), or stops a moment before its run. |
+| The Pass | Bridge the corridor with their wool in the lane of their start, then run over and drop into the other goal; strike a player of the other side at hand. A defender (from its id and caution) goes to meet a foe come over its half of the corridor, 10 blocks away; a crooked bridge turns a block aside once (`common::bridge`, a step laid to the side); now and then a bot walks to the edge without sneaking and may fall (a weak, tilted or tired one more), or stops a moment before its run. In Breach it throws a fireball at a foe out on the corridor 5 to 16 blocks away, one at a time, its last kept for a foe come over its half. |
 | Replica | Look at the model, then copy it a block at a time at a quick player's pace, layer after layer from the bottom up, with a wrong colour now and then, mostly put right at once. They lay their blocks through the game, not from an inventory. Each has its order within a layer (along x or z first, from either end), a pace and mistakes as good, tilted and tired as it is; a wrong block now and then goes unnoticed until the bot looks back at the model, every 6 to 18 blocks for 1 to 2.5 s, and always once the rest is done, so that it finishes. |
 | The Descent | Companions: keep by the nearest player, strike the mobs of the hall and the guardian in sight, and stand where their player stands at the camp. While their player has not chosen, they wait on the pad they would choose: the well for a bold one with little loot at stake, the rope for a careful one or with much carried (the choice stays the players'). A greedy one takes the relics and embers within 8 blocks of its player when no mob is in sight; a careful one at low health stops striking and keeps by its player. |
 | Bed Wars | Wait on their forge for iron, buy through the game's `/buy` (no shop on screen) wool, a stone sword and, one in two, bronze armour; cover their bed with wool (a ring and two blocks over it, `common::bots::bed_cover`); bridge from the middle of their base's front to the middle island, then on to the nearest enemy base (`common::bots::way`), and break its bed from before its foot, through the wool over it; then hunt its players. A foe within 6 blocks is struck; one on their base while their bed stands brings them home. The second bot of a team and those after it stay home while their bed stands; a roaming one sets out too after 1:30 to 3:00. Each has its style, from its id and caution: a rusher sets out at once with 16 wool and no armour, a steady one buys armour and keeps its bed 20 to 60 s first, a hunter goes after the players it sees 10 blocks away off its base. They do not always strike the nearest foe, stop a moment at the edge before bridging, and now and then buy wool they did not need. Every mode and map plays so: one per team (2 to 8 bases), two, three or four (the second bot and those after it defenders), teams a player short alike; the ways follow the map's slots (`common::bots` takes the `MapDef`). |
@@ -665,16 +665,21 @@ reported.
 
 The Pass (`games/pass/`, La Passe in French, 2 players) is the duel of the bridges:
 Braise and Givre each hold a base across a corridor of void, with its goal at its back, and a side
-scores by building to the other base and dropping into its goal.
+scores by building to the other base and dropping into its goal. Its waiting room chooses the
+variant (`common::Variant`, the option `variant` on the key U): Classic, the sword and the bow, or
+Breach (Brèche), the sword and two fireballs a point that blow the bridges up. The game never
+changes the variant itself.
 
 | Item of `common` | What it is |
 |---|---|
 | `cell`, `region()`, `toward`, `u_of`, `x_of` | two bases of 11 by 9 (`BASE_NEAR` 12 to `BASE_FAR` 22 from the middle, 4 layers deep, the floor `orange_concrete` for Braise west, `light_blue_concrete` for Givre east, `polished_basalt` under it), their goal a hole of 3 by 3 at the back (`in_goal`) through every layer down to the void, ringed with `gold_block`; the gold keystone at the middle of the corridor; over each base the glass pen its players wait in; south of the corridor the glass gallery where the players wait and the spectators watch, near the origin. The map mirrors itself across `x = 0.5`: a base is laid in `u`, the distance from the keystone toward it. The worldgen lays all of it; the game never changes it but the corridor |
-| `corridor`, `build_zones`, `can_build` | the corridor, `-11..=11` on x, 11 wide, 4 under the floor and 24 over it (`CORRIDOR_UP`: the towers go high, under the floors of the pens and of the gallery, raised over its top, so that no tower reaches over their walls nor a fall from one into them), where the players build: `players::set_build_zones` with six boxes, the keystone's cell left out. The bases, their goals and the pens take no block |
+| `corridor`, `keystone`, `build_zones`, `can_build` | the corridor, `-11..=11` on x, 11 wide, 4 under the floor and 24 over it (`CORRIDOR_UP`: the towers go high, under the floors of the pens and of the gallery, raised over its top, so that no tower reaches over their walls nor a fall from one into them), where the players build: `players::set_build_zones` with six boxes, the keystone of the variant left out (Classic's one block, which the worldgen lays; Breach's 3 by 3 around it, which the game lays). The bases, their goals and the pens take no block |
 | `start`, `pen` | the starts of a point at the front of a base (four places 2 apart, facing the corridor), and the places over them in the pen |
 | `check` | what the feet of a player mean: a block down into a goal's hole (which only its opening leads to, the shaft walled by the base) scores for its side when it is the other side's goal (`Scored`), and nothing when it is its own (`OwnGoal`); under `FALL_Y` it fell (`Fell`) |
 | `scoring` | who scores in a tick, from the sides of all the players who dropped into the other goal in it: one side, or both, when the point is played again |
-| `decided`, `placements`, `won`, `replay_from`, `sidebar` | the first side to `GOALS_TO_WIN` (5) wins, or the side with more after `TIME_LIMIT_SECS` (10 minutes), a tie being a draw; the replay plays the last `REPLAY_SECS` (3) of the point; the side panel with the goals of each side, the time left and each player's goals and kills |
+| `decided`, `placements`, `won`, `replay_from`, `sidebar` | the first side to `GOALS_TO_WIN` (5) wins, or the side with more after `TIME_LIMIT_SECS` (10 minutes), a tie being a draw; the replay plays the last `REPLAY_SECS` (3) of the point; the side panel with the goals of each side, the time left and each player's goals and kills, and its fireballs left in Breach |
+| `Variant`, `blast_damage` | the variants and what each gives a point (`wool`, `fireballs`); the damage of a fireball's blast, as Bed Wars's: 4 at most to a player near it, the farther the less, 1 to its thrower |
+| `Point` | the measures of a point for the tuning of the variants: its start, the ticks of its fireballs thrown, its last blast; `line` is the line the game writes to the server's log when it ends (`point: variant breach end goal Givre seconds 14.2 fireballs [1.5 6.0] blast_before_goal true`): how it ended (a goal of a side, `replayed`, `unfinished` when the time ran out), its seconds, the second of each fireball, and whether a blast came `BLAST_BEFORE_GOAL_SECS` (5) or less before its goal |
 
 A point puts each player at its start in survival with an `iron_sword` (slot 0), a stack of its
 side's wool (`orange_wool`, `light_blue_wool`, slot 1, selected), a `bow` (slot 2) and 3 `arrow`s
@@ -701,14 +706,35 @@ Then the replay goes, the corridor goes to air and its keystone is laid again (o
 ceremony: the card's goal and rules (`pass.intro.*`: the wool in the corridor, the goals and the
 first to 5, the pen), a bar of the time left (red in the last minute) and of the goals of Braise
 and Givre (`pass.hud.objective`), and in the results the goals of the player's side
-(`pass.results.goals`). `Game::reset` clears the corridor. Its 9 native tests check the map and
-its symmetry, the goals and the falls, the corridor and its zones, the starts and the pens, the
-scoring (two sides in one tick included) and the side panel; `server/tests/pass_pack.rs` plays a duel (an own goal and a fall that
-only pen, a goal that pens both and replays each player to each, the bridge cleared and the
-next point from the bases, five goals, the results and the way back to the lobby) and a duel
-ended by the clock (a kill and its pen, a deadly fall and its pen, the time limit and its draw,
-then played again on the corridor cleared), and a point where both sides score in the same tick
-(played again, no goal for either). A game of two teams was played up to 8 players; the
+(`pass.results.goals`). `Game::reset` clears the corridor. Each point ends with its measures in
+the server's log (`common::Point`), Classic's as Breach's, to compare their points.
+
+Breach (`pass.name.breach`, its rules on the card `pass.intro.fireballs` first, and
+`pass.chat.welcome.breach`) arms each player with the sword, half a stack of wool
+(`BREACH_WOOL_COUNT`) and `FIREBALLS` (2) `fireball`s in slot 2, without the bow: given at the
+start of a point and never again in it, a fall or a death giving back those the player held, not
+those it threw (`Fighter::fireballs`, shown in the side panel). The kit does not pass the right
+clicks on: the mod (`ThePass`) wraps the kit's, as Bed Wars and Collapse do, and a click holding
+one throws it as Bed Wars does (`mobs::launch_fireball` from the eyes, 18 blocks a second,
+`players::set_cooldown` of half a second). Where it bursts, a blast of power 2 (`world::explode`,
+`only` the wool of the corridor within 4 cells: never a base nor the keystone, laid 3 by 3 by
+`clear_corridor` from the intro on) breaks the wool about 2 blocks around and throws the players
+near it; the mod takes `blast_damage` from each in play. A point that ends takes its fireballs in
+flight away. Its bots throw one at a foe out on the corridor 5 to 16 blocks away while none of
+theirs flies, and keep their last for a foe come over their half; one out of wool steps off into
+the void to get its kit back.
+
+Its 12 native tests check the map and its symmetry, the goals and the falls, the corridor and its
+zones in both variants, the starts and the pens, the scoring (two sides in one tick included), the
+blast, the measures of a point and the side panel; `server/tests/pass_pack.rs` plays a duel (an
+own goal and a fall that only pen, a goal that pens both and replays each player to each, the
+bridge cleared and the next point from the bases, five goals, the results and the way back to the
+lobby), a duel ended by the clock (a kill and its pen, a deadly fall and its pen, the time limit
+and its draw, then played again on the corridor cleared), a point where both sides score in the
+same tick (played again, no goal for either), and Breach (the kit without the bow, the wider
+keystone, a fireball that breaks the wool beside the keystone and not the keystone, the fireballs
+not given back after a fall, a bridge blown up away from the base, a click with none left, and
+the fireballs of the next point). A game of two teams was played up to 8 players; the
 owner made it a duel only (`max_players` 2, in the game's `Settings` and the hub's catalogue).
 
 ## The Cage

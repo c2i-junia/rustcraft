@@ -18,7 +18,9 @@ use shared::content::{install, Content};
 use shared::messages::PlayerFrameInput;
 use shared::players::game_mode::GameMode;
 use shared::players::{Player, PLAYER_HEIGHT};
-use shared::world::{Biomes, ChunkMap, WorldGenSettings, WorldPreset};
+use shared::world::{
+    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset,
+};
 
 const SEED: u32 = 7;
 /// The id and the account of the player of the tests.
@@ -500,6 +502,75 @@ fn pass_alone_with_a_bot() {
     ann_lost(&hub);
     until(&mut app, 30 * 20, "the bot gone", |app| {
         bots(app).is_empty()
+    });
+}
+
+/// Breach, the variant of the waiting room: the bot crosses with half the wool, over the wider
+/// keystone, and scores as in Classic.
+#[test]
+fn pass_breach_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "pass",
+        content.path(),
+        &hub,
+        (IVec3::new(-2, 3, -1), IVec3::new(1, 5, 1)),
+        Vec3::new(0.5, 93.0, 16.5),
+    );
+    assert!(command(&mut app, "option variant breach").is_some());
+    fill_and_start(&mut app, "min", 1);
+    until(&mut app, 600 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+}
+
+/// Breach: a bot throws a fireball at a foe out on the corridor, rather than go to meet it.
+#[test]
+fn a_bot_of_breach_throws_a_fireball_at_a_foe_out_on_the_corridor() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "pass",
+        content.path(),
+        &hub,
+        (IVec3::new(-2, 3, -1), IVec3::new(1, 5, 1)),
+        Vec3::new(0.5, 93.0, 16.5),
+    );
+    assert!(command(&mut app, "option variant breach").is_some());
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    let fireball = ItemId::from_name("fireball").unwrap();
+    let held = |app: &App| -> u32 {
+        map(app).players[&bot]
+            .inventory
+            .inner
+            .values()
+            .filter(|stack| stack.item_id == fireball)
+            .map(|stack| stack.nb)
+            .sum()
+    };
+    until(&mut app, 20 * 20, "the bot armed", |app| held(app) > 0);
+    let stock = held(&app);
+    // Ann on a platform of wool on the bot's half of the corridor, beyond its sword's reach
+    let x = (feet(&app, bot).x.signum() * 8.0) as i32;
+    {
+        let wool = BlockId::from_name("orange_wool").unwrap();
+        let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let at = IVec3::new(x + dx, 64, dz);
+                world_map
+                    .chunks
+                    .set_block(at, BlockData::new(wool, BlockDirection::Front));
+            }
+        }
+        let ann = world_map.players.get_mut(&ANN).unwrap();
+        ann.position = Vec3::new(x as f32 + 0.5, 65.0 + PLAYER_HEIGHT / 2.0, 0.5);
+    }
+    until(&mut app, 10 * 20, "a fireball thrown", |app| {
+        held(app) < stock
     });
 }
 

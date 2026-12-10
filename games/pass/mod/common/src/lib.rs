@@ -9,8 +9,13 @@
 //! `(x, y, z)` of one base mirrors `(-x, y, z)` of the other. A base is laid in the coordinate
 //! `u`, the distance from the keystone toward the base (`u = x` for Givre, `-x` for Braise).
 //!
+//! The waiting room chooses the variant (`Variant`): Classic, the sword and the bow, or Breach,
+//! the sword and two fireballs a point that blow the bridges up, over a wider keystone.
+//!
 //! A plain library with no import of the game, tested natively: its tests check the map, the
 //! goals, the falls, the corridor and its zones, the starts and the scoring.
+
+use serde::{Deserialize, Serialize};
 
 /// The height of the bases' floor, the block the players stand on: the height a new player of a
 /// void world stands at (the server's `VOID_SPAWN_HEIGHT`).
@@ -99,6 +104,78 @@ pub const ARROW_ITEM: &str = "arrow";
 /// The accessory each player is lent: the slide.
 pub const GREAVES_ITEM: &str = "slide_greaves";
 pub const ARROWS: u32 = 3;
+
+/// Breach: the fireballs of each player a point, given once at its start and never again in it
+/// (a fall or a death gives back those it held, not those it threw), and the wool of a point,
+/// fewer than in Classic, as a bridge blown up costs blocks.
+pub const FIREBALL_ITEM: &str = "fireball";
+pub const FIREBALLS: u32 = 2;
+pub const BREACH_WOOL_COUNT: u32 = 32;
+/// The half side of Breach's keystone, wider than Classic's one block: the middle no fireball
+/// takes away.
+pub const BREACH_KEYSTONE_HALF: i32 = 1;
+/// A fireball, as Bed Wars's: its speed in blocks a tick, how long it flies at most, the ticks
+/// between two of a player, and its blast (`world::explode`), which breaks the wool within about
+/// 2 blocks and throws the players within `BLAST_REACH`, hurting them `BLAST_DAMAGE` at most,
+/// the farther the less, and its thrower `BLAST_SELF_DAMAGE`.
+pub const FIREBALL_SPEED: f32 = 0.9;
+pub const FIREBALL_TICKS: u32 = 60;
+pub const FIREBALL_COOLDOWN: u32 = 10;
+pub const FIREBALL_POWER: f32 = 2.0;
+pub const BLAST_REACH: f32 = 4.0;
+pub const BLAST_DAMAGE: u32 = 4;
+pub const BLAST_SELF_DAMAGE: u32 = 1;
+/// A blast this many seconds before a goal or less made the goal, for the measures of a point
+/// (`Point::line`).
+pub const BLAST_BEFORE_GOAL_SECS: u64 = 5;
+
+/// The variant of the game, an option of the waiting room; the game never changes it itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Variant {
+    /// The sword, the bow and its arrows, a stack of wool, the keystone one block.
+    #[default]
+    Classic,
+    /// The sword, two fireballs a point, half a stack of wool, the keystone 3 by 3.
+    Breach,
+}
+
+impl Variant {
+    pub const ALL: [Variant; 2] = [Variant::Classic, Variant::Breach];
+    /// The id of the option.
+    pub const OPTION: &'static str = "variant";
+
+    /// The id of its choice.
+    pub fn id(self) -> &'static str {
+        match self {
+            Variant::Classic => "classic",
+            Variant::Breach => "breach",
+        }
+    }
+
+    /// The variant of the choice `id`, Classic for any other.
+    pub fn of(id: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|variant| variant.id() == id)
+            .unwrap_or_default()
+    }
+
+    /// The wool each player has at each start.
+    pub fn wool(self) -> u32 {
+        match self {
+            Variant::Classic => WOOL_COUNT,
+            Variant::Breach => BREACH_WOOL_COUNT,
+        }
+    }
+
+    /// The fireballs of each player a point.
+    pub fn fireballs(self) -> u32 {
+        match self {
+            Variant::Classic => 0,
+            Variant::Breach => FIREBALLS,
+        }
+    }
+}
 
 /// The colour tags of the sides in the side panel, and their names.
 pub const SIDE_TAGS: [&str; 2] = ["{ember}", "{frost}"];
@@ -213,26 +290,60 @@ pub fn corridor() -> Zone {
     )
 }
 
-/// Where the players build (`players::set_build_zones`): the corridor but the keystone's cell,
-/// in six boxes.
-pub fn build_zones() -> Vec<Zone> {
+/// The keystone of `variant`, on the floor's height at the middle of the corridor: Classic's one
+/// block (`KEYSTONE`, which the worldgen lays), Breach's 3 by 3 around it (which the game lays).
+pub fn keystone(variant: Variant) -> Zone {
+    let [x, y, z] = KEYSTONE;
+    let half = match variant {
+        Variant::Classic => 0,
+        Variant::Breach => BREACH_KEYSTONE_HALF,
+    };
+    ([x - half, y, z - half], [x + half, y, z + half])
+}
+
+/// Whether `(x, y, z)` is in the box `zone`, its corners included.
+pub fn in_zone(([x0, y0, z0], [x1, y1, z1]): Zone, [x, y, z]: [i32; 3]) -> bool {
+    (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z)
+}
+
+/// Where the players build (`players::set_build_zones`): the corridor but the keystone of
+/// `variant`, in six boxes.
+pub fn build_zones(variant: Variant) -> Vec<Zone> {
     let ([x0, y0, z0], [x1, y1, z1]) = corridor();
-    let [kx, ky, kz] = KEYSTONE;
+    let ([a0, b0, c0], [a1, b1, c1]) = keystone(variant);
     vec![
-        ([x0, y0, z0], [kx - 1, y1, z1]),
-        ([kx + 1, y0, z0], [x1, y1, z1]),
-        ([kx, y0, z0], [kx, y1, kz - 1]),
-        ([kx, y0, kz + 1], [kx, y1, z1]),
-        ([kx, ky + 1, kz], [kx, y1, kz]),
-        ([kx, y0, kz], [kx, ky - 1, kz]),
+        ([x0, y0, z0], [a0 - 1, y1, z1]),
+        ([a1 + 1, y0, z0], [x1, y1, z1]),
+        ([a0, y0, z0], [a1, y1, c0 - 1]),
+        ([a0, y0, c1 + 1], [a1, y1, z1]),
+        ([a0, b1 + 1, c0], [a1, y1, c1]),
+        ([a0, y0, c0], [a1, b0 - 1, c1]),
     ]
 }
 
-/// Whether a player may build at `(x, y, z)`.
-pub fn can_build(x: i32, y: i32, z: i32) -> bool {
-    build_zones().iter().any(|&([x0, y0, z0], [x1, y1, z1])| {
-        (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z)
-    })
+/// Whether a player may build at `(x, y, z)` in `variant`.
+pub fn can_build(variant: Variant, x: i32, y: i32, z: i32) -> bool {
+    build_zones(variant)
+        .into_iter()
+        .any(|zone| in_zone(zone, [x, y, z]))
+}
+
+/// The damage of a fireball's blast at `centre` to a body whose centre is at `body`: none past
+/// `BLAST_REACH`, `BLAST_SELF_DAMAGE` to its thrower (`own`), else `BLAST_DAMAGE` the nearer,
+/// at least 1.
+pub fn blast_damage(centre: [f32; 3], body: [f32; 3], own: bool) -> Option<u32> {
+    let length = (0..3)
+        .map(|i| (body[i] - centre[i]).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    if length.is_nan() || length > BLAST_REACH {
+        return None;
+    }
+    if own {
+        return Some(BLAST_SELF_DAMAGE);
+    }
+    let near = 1.0 - length / BLAST_REACH;
+    Some(((BLAST_DAMAGE as f32 * (0.4 + 0.6 * near)).round() as u32).max(1))
 }
 
 /// Where player `index` of the `count` of `side` starts a point: its feet, at the front of its
@@ -317,6 +428,77 @@ pub fn scoring(sides: impl IntoIterator<Item = usize>) -> Scoring {
     }
 }
 
+/// How a point ended, for its measures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointEnd {
+    /// A goal of a side.
+    Goal(usize),
+    /// Both sides scored in the same tick: it is played again.
+    Replayed,
+    /// The time ran out during it.
+    Unfinished,
+}
+
+/// What a point did, measured for the tuning of the variants (`docs/MINIGAMES.md`, The Pass):
+/// how long it lasted, when its fireballs were thrown, and its last blast.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Point {
+    /// The tick it started at.
+    pub start: u64,
+    /// The ticks of its fireballs thrown, since its start.
+    pub fired: Vec<u64>,
+    /// The tick of its last blast, since its start.
+    pub last_blast: Option<u64>,
+}
+
+impl Point {
+    pub fn new(start: u64) -> Self {
+        Point {
+            start,
+            ..Default::default()
+        }
+    }
+
+    /// A fireball thrown at `now`.
+    pub fn fired(&mut self, now: u64) {
+        self.fired.push(now.saturating_sub(self.start));
+    }
+
+    /// A blast at `now`.
+    pub fn blast(&mut self, now: u64) {
+        self.last_blast = Some(now.saturating_sub(self.start));
+    }
+
+    /// Whether a blast came `BLAST_BEFORE_GOAL_SECS` or less before a goal at `now`.
+    pub fn blast_before_goal(&self, now: u64, end: PointEnd) -> bool {
+        let at = now.saturating_sub(self.start);
+        matches!(end, PointEnd::Goal(_))
+            && self.last_blast.is_some_and(|blast| {
+                at.saturating_sub(blast) <= BLAST_BEFORE_GOAL_SECS * TICKS_PER_SECOND
+            })
+    }
+
+    /// The line of the server's log of the point of `variant` ended at `now` by `end`: its
+    /// variant, how it ended, its seconds, the second of each fireball and whether a blast made
+    /// its goal.
+    pub fn line(&self, variant: Variant, now: u64, end: PointEnd) -> String {
+        let seconds = |ticks: u64| format!("{:.1}", ticks as f32 / TICKS_PER_SECOND as f32);
+        let how = match end {
+            PointEnd::Goal(side) => format!("goal {}", SIDE_NAMES[side % 2]),
+            PointEnd::Replayed => "replayed".to_string(),
+            PointEnd::Unfinished => "unfinished".to_string(),
+        };
+        let fired: Vec<String> = self.fired.iter().map(|&tick| seconds(tick)).collect();
+        format!(
+            "point: variant {} end {how} seconds {} fireballs [{}] blast_before_goal {}",
+            variant.id(),
+            seconds(now.saturating_sub(self.start)),
+            fired.join(" "),
+            self.blast_before_goal(now, end),
+        )
+    }
+}
+
 /// The ticks left of a game `elapsed` ticks in.
 pub fn left_ticks(elapsed: u64) -> u64 {
     (TIME_LIMIT_SECS * TICKS_PER_SECOND).saturating_sub(elapsed)
@@ -368,6 +550,8 @@ pub struct Row {
     /// Its goals, and the players of the other side it killed, in the game.
     pub goals: u32,
     pub kills: u32,
+    /// Its fireballs left in the point, in Breach.
+    pub fireballs: Option<u32>,
 }
 
 /// `ticks` as `m:ss`.
@@ -376,10 +560,16 @@ fn clock(ticks: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// The side panel: the goals of each side, the time left, then the players and the viewer's side
-/// (`None` for a spectator). The kit cuts a line at 40 characters, its colour tags not counted:
-/// each line fits.
+/// The side panel: the goals of each side, the time left, then the players (with their fireballs
+/// left, in Breach) and the viewer's side (`None` for a spectator). The kit cuts a line at 40
+/// characters, its colour tags not counted: each line fits.
 pub fn sidebar(goals: [u32; 2], left: u64, rows: &[Row], viewer: Option<usize>) -> Vec<String> {
+    let breach = rows.iter().any(|row| row.fireballs.is_some());
+    let header = if breach {
+        "pass.sidebar.header.breach"
+    } else {
+        "pass.sidebar.header"
+    };
     let mut lines = vec![
         lang("pass.sidebar.first_to", &[&GOALS_TO_WIN.to_string()]),
         format!(
@@ -388,13 +578,14 @@ pub fn sidebar(goals: [u32; 2], left: u64, rows: &[Row], viewer: Option<usize>) 
         ),
         lang("pass.sidebar.time_left", &[&clock(left)]),
         String::new(),
-        lang("pass.sidebar.header", &[]),
+        lang(header, &[]),
     ];
     for row in rows.iter().take(8) {
         let name: String = row.name.chars().take(15).collect();
         let tag = SIDE_TAGS[row.side % 2];
+        let fireballs = row.fireballs.map_or(String::new(), |n| format!("{n:>6}"));
         lines.push(format!(
-            "{tag}{name:<16}{{/}}{:>6}{:>6}",
+            "{tag}{name:<16}{{/}}{:>6}{:>6}{fireballs}",
             row.goals, row.kills
         ));
     }
@@ -557,43 +748,131 @@ mod tests {
 
     #[test]
     fn the_players_build_in_the_corridor_only_and_never_on_the_keystone() {
-        let zones = build_zones();
-        assert!(zones.len() <= 32, "the engine's limit");
         let ([x0, y0, z0], [x1, y1, z1]) = corridor();
         assert_eq!((x0, x1), (-11, 11));
         assert!(y1 < PEN_Y, "under the pens");
         assert!(y1 < GALLERY_Y, "under the gallery");
         assert_eq!(y1 - FLOOR_Y, 24, "the towers go high");
-        let mut cells = 0;
-        for x in x0 - 2..=x1 + 2 {
-            for y in y0 - 2..=y1 + 2 {
-                for z in z0 - 2..=z1 + 2 {
-                    let inside =
-                        (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z);
-                    let expected = inside && [x, y, z] != KEYSTONE;
-                    assert_eq!(can_build(x, y, z), expected, "({x}, {y}, {z})");
-                    if expected {
-                        cells += 1;
-                        assert_eq!(cell(x, y, z), Cell::Air, "the corridor is void");
+        for variant in Variant::ALL {
+            let zones = build_zones(variant);
+            assert!(zones.len() <= 32, "the engine's limit");
+            let stone = keystone(variant);
+            assert!(in_zone(corridor(), stone.0) && in_zone(corridor(), stone.1));
+            let mut cells = 0;
+            for x in x0 - 2..=x1 + 2 {
+                for y in y0 - 2..=y1 + 2 {
+                    for z in z0 - 2..=z1 + 2 {
+                        let inside = in_zone(corridor(), [x, y, z]);
+                        let expected = inside && !in_zone(stone, [x, y, z]);
+                        assert_eq!(
+                            can_build(variant, x, y, z),
+                            expected,
+                            "{variant:?} ({x}, {y}, {z})"
+                        );
+                        if expected {
+                            cells += 1;
+                            if !in_zone(keystone(Variant::Breach), [x, y, z]) {
+                                assert_eq!(cell(x, y, z), Cell::Air, "the corridor is void");
+                            }
+                        }
                     }
                 }
             }
+            // the zones do not overlap: each cell of the corridor is in one only
+            let total: i32 = zones
+                .iter()
+                .map(|([a, b, c], [d, e, f])| (d - a + 1) * (e - b + 1) * (f - c + 1))
+                .sum();
+            assert_eq!(total, cells, "{variant:?}");
+            // the bases, their floors, rims, pens: never
+            assert!(!can_build(variant, 12, FLOOR_Y + 1, 0));
+            assert!(!can_build(variant, -14, FLOOR_Y, 0));
+            assert!(!can_build(variant, 14, PEN_Y + 1, 0));
+            // the bridge reaches the edge of each base, and the keystone from either side
+            assert!(can_build(variant, 11, FLOOR_Y, 0) && can_build(variant, -11, FLOOR_Y, 0));
+            let ([a0, _, _], [a1, _, _]) = stone;
+            assert!(can_build(variant, a0 - 1, FLOOR_Y, 0));
+            assert!(can_build(variant, a1 + 1, FLOOR_Y, 0));
         }
-        // the zones do not overlap: each cell of the corridor is in one only
-        let total: i32 = zones
-            .iter()
-            .map(|([a, b, c], [d, e, f])| (d - a + 1) * (e - b + 1) * (f - c + 1))
-            .sum();
-        assert_eq!(total, cells);
-        // the bases, their floors, rims, pens: never
-        assert!(!can_build(12, FLOOR_Y + 1, 0));
-        assert!(!can_build(-14, FLOOR_Y, 0));
-        assert!(!can_build(14, PEN_Y + 1, 0));
-        // the bridge reaches the edge of each base
-        assert!(can_build(11, FLOOR_Y, 0) && can_build(-11, FLOOR_Y, 0));
+        // the keystone the worldgen lays is Classic's; Breach's is wider, around it
+        assert_eq!(keystone(Variant::Classic), (KEYSTONE, KEYSTONE));
+        assert!(in_zone(keystone(Variant::Breach), KEYSTONE));
+        let width = |([a, _, c], [d, _, f]): Zone| (d - a + 1) * (f - c + 1);
+        assert!(width(keystone(Variant::Breach)) > width(keystone(Variant::Classic)));
         // clearing the corridor stays well within what a fill takes in a call
         let volume = (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
         assert!(volume <= 32_768, "{volume}");
+    }
+
+    #[test]
+    fn the_variant_of_the_waiting_room_is_read_back_from_its_id() {
+        for variant in Variant::ALL {
+            assert_eq!(Variant::of(variant.id()), variant);
+        }
+        assert_eq!(
+            Variant::of(""),
+            Variant::Classic,
+            "a room without the option"
+        );
+        assert_eq!(Variant::of("nonsense"), Variant::Classic);
+        // Breach trades the bow for fireballs, and some of the wool
+        assert_eq!(Variant::Classic.fireballs(), 0);
+        assert!(Variant::Breach.fireballs() > 0);
+        assert!(Variant::Breach.wool() < Variant::Classic.wool());
+    }
+
+    #[test]
+    fn a_blast_hurts_the_nearer_more_its_thrower_a_little_and_nobody_out_of_reach() {
+        let centre = [0.0, 65.0, 0.0];
+        let at = |d: f32| [d, 65.0, 0.0];
+        let near = blast_damage(centre, at(0.5), false).unwrap();
+        let far = blast_damage(centre, at(BLAST_REACH - 0.1), false).unwrap();
+        assert!(near > far && far >= 1, "{near} {far}");
+        assert!(
+            blast_damage(centre, at(0.5), true).unwrap() < near,
+            "its thrower less"
+        );
+        assert_eq!(blast_damage(centre, at(BLAST_REACH + 0.1), false), None);
+        assert_eq!(blast_damage(centre, [f32::NAN; 3], false), None);
+        // never a kill from full health by itself
+        assert!(blast_damage(centre, centre, false).unwrap() < 20);
+    }
+
+    #[test]
+    fn a_goal_of_both_sides_in_one_tick_replays_the_point_rather_than_the_first_listed() {
+        assert_eq!(scoring([]), Scoring::Nobody);
+        assert_eq!(scoring([0]), Scoring::Side(0));
+        assert_eq!(scoring([1]), Scoring::Side(1));
+        assert_eq!(scoring([1, 1]), Scoring::Side(1), "two of a side: one goal");
+        assert_eq!(scoring([0, 1]), Scoring::Both);
+        assert_eq!(scoring([1, 0]), Scoring::Both, "whatever the order");
+    }
+
+    #[test]
+    fn a_point_measures_its_length_its_fireballs_and_a_blast_just_before_its_goal() {
+        let second = TICKS_PER_SECOND;
+        let mut point = Point::new(1000);
+        point.fired(1000 + second);
+        point.fired(1000 + 3 * second);
+        point.blast(1000 + 4 * second);
+        assert_eq!(point.fired, [second, 3 * second], "since its start");
+        let soon = 1000 + 4 * second + BLAST_BEFORE_GOAL_SECS * second;
+        assert!(point.blast_before_goal(soon, PointEnd::Goal(0)));
+        assert!(
+            !point.blast_before_goal(soon + 1, PointEnd::Goal(0)),
+            "too long before"
+        );
+        assert!(
+            !point.blast_before_goal(soon, PointEnd::Replayed),
+            "no goal"
+        );
+        assert!(
+            !Point::new(0).blast_before_goal(second, PointEnd::Goal(1)),
+            "no blast"
+        );
+        let line = point.line(Variant::Breach, soon, PointEnd::Goal(1));
+        assert!(line.contains(Variant::Breach.id()) && line.contains(SIDE_NAMES[1]));
+        assert!(!line.contains('\n'), "one line of the log");
     }
 
     #[test]
@@ -631,16 +910,6 @@ mod tests {
     }
 
     #[test]
-    fn a_goal_of_both_sides_in_one_tick_replays_the_point_rather_than_the_first_listed() {
-        assert_eq!(scoring([]), Scoring::Nobody);
-        assert_eq!(scoring([0]), Scoring::Side(0));
-        assert_eq!(scoring([1]), Scoring::Side(1));
-        assert_eq!(scoring([1, 1]), Scoring::Side(1), "two of a side: one goal");
-        assert_eq!(scoring([0, 1]), Scoring::Both);
-        assert_eq!(scoring([1, 0]), Scoring::Both, "whatever the order");
-    }
-
-    #[test]
     fn the_first_to_five_goals_wins_or_the_most_when_time_is_up() {
         let second = TICKS_PER_SECOND;
         assert!(!decided([4, 4], 0));
@@ -665,6 +934,7 @@ mod tests {
             side,
             goals,
             kills,
+            fireballs: None,
         };
         let rows = [row("Ann", 0, 3, 1), row("Bob", 1, 2, 0)];
         let lines = sidebar([3, 2], 125 * TICKS_PER_SECOND, &rows, Some(1));
@@ -682,19 +952,36 @@ mod tests {
                 lang("pass.sidebar.you", &["{frost}", "Givre"]),
             ]
         );
-        let many: Vec<Row> = (0..8)
-            .map(|i| row(&format!("a_very_long_player_name_{i}"), i % 2, 99, 99))
+        // in Breach, each player's fireballs left too, under a header that says so
+        let armed: Vec<Row> = rows
+            .iter()
+            .map(|r| Row {
+                fireballs: Some(FIREBALLS),
+                ..r.clone()
+            })
             .collect();
-        let lines = sidebar([0, 0], 0, &many, None);
-        assert!(lines.len() <= 15, "{lines:?}");
-        for line in lines.iter().filter(|line| !line.starts_with('\u{1F}')) {
-            let tags = ["{ember}", "{frost}", "{/}"]
-                .iter()
-                .map(|tag| line.matches(tag).count() * tag.len())
-                .sum::<usize>();
-            assert!(line.chars().count() - tags <= 40, "{line}");
+        let breach = sidebar([3, 2], 0, &armed, Some(1));
+        assert!(breach.contains(&lang("pass.sidebar.header.breach", &[])));
+        assert!(!breach.contains(&lang("pass.sidebar.header", &[])));
+        assert!(breach[5].ends_with(&FIREBALLS.to_string()), "{}", breach[5]);
+        for variant in [None, Some(99)] {
+            let many: Vec<Row> = (0..8)
+                .map(|i| Row {
+                    fireballs: variant,
+                    ..row(&format!("a_very_long_player_name_{i}"), i % 2, 99, 99)
+                })
+                .collect();
+            let lines = sidebar([0, 0], 0, &many, None);
+            assert!(lines.len() <= 15, "{lines:?}");
+            for line in lines.iter().filter(|line| !line.starts_with('\u{1F}')) {
+                let tags = ["{ember}", "{frost}", "{/}"]
+                    .iter()
+                    .map(|tag| line.matches(tag).count() * tag.len())
+                    .sum::<usize>();
+                assert!(line.chars().count() - tags <= 40, "{line}");
+            }
+            assert_eq!(lines.last().unwrap(), &lang("minigame.spectating", &[]));
         }
-        assert_eq!(lines.last().unwrap(), &lang("minigame.spectating", &[]));
     }
 
     #[test]

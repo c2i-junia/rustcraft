@@ -8,8 +8,14 @@
 //! aside once on the way (a step laid to the side), as a person's seldom run straight; and now
 //! and then a bot walks to the edge without sneaking and may fall, or stops a moment before it
 //! runs for the goal.
+//!
+//! In Breach, a bot throws a fireball at a foe out on the corridor within reach, beyond the
+//! sword's, one at a time, rather than go to meet it; it keeps its last for a foe come over its
+//! half.
 
-use common::{BASE_NEAR, CORRIDOR_HALF_Z, FLOOR_Y, GOAL_FAR, GOAL_NEAR, KEYSTONE};
+use common::{
+    Variant, BASE_NEAR, CORRIDOR_HALF_Z, CORRIDOR_U, FLOOR_Y, GOAL_FAR, GOAL_NEAR, KEYSTONE,
+};
 use rustcraft_minigame_kit::bot_ai::{self, BotMind};
 use rustcraft_minigame_kit::Ctx;
 use rustcraft_modapi::bots::{standing, Orders};
@@ -21,6 +27,12 @@ use crate::{Passes, Step};
 /// near a defender goes to meet one on its half of the corridor.
 const STRIKE_REACH: f32 = 2.8;
 const DEFEND_REACH: f32 = 10.0;
+/// How far a foe out on the corridor may be for a bot to throw a fireball at it, and how near:
+/// closer, the blast would throw the bot too, and the sword is at hand.
+const FIRE_REACH: f32 = 16.0;
+const FIRE_NEAREST: f32 = 5.0;
+/// The slot of the fireballs (`Passes::release`).
+const FIREBALL_SLOT: u8 = 2;
 /// What `BotMind::step` holds, for the block it lays (`BotMind::cell`): it sneaks to the edge,
 /// or walks there carelessly.
 const CAREFUL: u32 = 0;
@@ -48,25 +60,36 @@ impl Passes {
             return;
         };
         let other = 1 - side;
-        // a foe at hand: the sword
+        // a foe at hand: the sword; a defender meets a foe come over its half of the corridor
         let foes = self
             .fighters
             .iter()
             .filter(|f| f.side != side && f.penned.is_none() && ctx.is_alive(f.player))
             .map(|f| f.player)
             .collect::<Vec<_>>();
-        // a defender meets a foe come over its half of the corridor
         let defender = bot_ai::leaning(bot, DEFENDER) < 0.25 + 0.3 * ctx.temper(bot).caution;
         let on_my_half = |at: Vec3| common::u_of(side, at.x.floor() as i32) >= 0;
+        let nearest = bot_ai::nearest(ctx, feet, foes, bot);
+        let at_hand = nearest.is_some_and(|(_, far)| far <= STRIKE_REACH);
+        // Breach: a fireball at a foe out on the corridor, at its feet, rather than a walk to it
+        if let Some(target) = self.fireball_target(ctx, index, feet).filter(|_| !at_hand) {
+            ctx.host.select_slot(bot, FIREBALL_SLOT);
+            let orders = Orders {
+                look_at: Some(target),
+                use_item: true,
+                sneak: true,
+                ..standing()
+            };
+            ctx.host.order_bot(bot, &orders);
+            return;
+        }
         let reach = |foe: PlayerId, far: f32| {
             far <= STRIKE_REACH
                 || (defender
                     && far <= DEFEND_REACH
                     && ctx.host.position(foe).is_some_and(on_my_half))
         };
-        if let Some((foe, _)) =
-            bot_ai::nearest(ctx, feet, foes, bot).filter(|&(foe, far)| reach(foe, far))
-        {
+        if let Some((foe, _)) = nearest.filter(|&(foe, far)| reach(foe, far)) {
             ctx.host.select_slot(bot, 0);
             ctx.host.order_bot(bot, &bot_ai::hunt(foe));
             return;
@@ -82,7 +105,14 @@ impl Passes {
             .find(|&(x, z)| world::get_block(pos(x, z)) == AIR && [x, FLOOR_Y, z] != KEYSTONE);
         let now = ctx.elapsed_ticks();
         let mut mind: BotMind = ctx.mind(bot);
+        let out_of_wool = ctx.host.count_item(bot, self.items.wool[side]) == 0;
         let orders = match hole {
+            // no wool left for the rest (Breach's, its bridge blown up): it steps off into the
+            // void, which gives it back at its base
+            Some((x, z)) if out_of_wool => Orders {
+                direct: true,
+                ..bot_ai::go_to(bot_ai::on_top([x, FLOOR_Y - 1, z]), false)
+            },
             // the next block of the bridge, laid from the edge of the one before it: it walks
             // at the hole sneaking, which stops it at the edge, its eyes over the void, from
             // where it sees the face it lays the block against; now and then it forgets to
@@ -130,6 +160,36 @@ impl Passes {
         };
         ctx.set_mind(bot, mind);
         ctx.host.order_bot(bot, &orders);
+    }
+
+    /// Where the bot of the fighter `index`, its feet at `feet`, throws a fireball, in Breach: at
+    /// the feet of the nearest foe out on the corridor within `FIRE_REACH` and beyond
+    /// `FIRE_NEAREST`, while none of its fireballs flies; its last one only at a foe come over
+    /// its half.
+    fn fireball_target(&self, ctx: &Ctx, index: usize, feet: Vec3) -> Option<Vec3> {
+        let fighter = &self.fighters[index];
+        let (bot, side) = (fighter.player, fighter.side);
+        if self.variant != Variant::Breach
+            || fighter.fireballs == 0
+            || self.flying.iter().any(|f| f.owner == bot)
+        {
+            return None;
+        }
+        let far = |at: Vec3| {
+            ((at.x - feet.x).powi(2) + (at.y - feet.y).powi(2) + (at.z - feet.z).powi(2)).sqrt()
+        };
+        self.fighters
+            .iter()
+            .filter(|f| f.side != side && f.penned.is_none() && ctx.is_alive(f.player))
+            .filter_map(|f| bot_ai::feet(ctx, f.player))
+            .filter(|at| (at.x.floor() as i32).abs() <= CORRIDOR_U)
+            .filter(|&at| (FIRE_NEAREST..=FIRE_REACH).contains(&far(at)))
+            .filter(|at| fighter.fireballs > 1 || common::u_of(side, at.x.floor() as i32) > 0)
+            .min_by(|&a, &b| far(a).total_cmp(&far(b)))
+            .map(|at| Vec3 {
+                y: at.y + 0.3,
+                ..at
+            })
     }
 }
 

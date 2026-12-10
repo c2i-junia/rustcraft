@@ -10,16 +10,26 @@
 //! left out; a fall into the void, or a death, waits 2 s in the pen; one's own goal scores
 //! nothing; both sides scoring in the same tick play the point again. Each point gives the wool,
 //! the sword, the bow and the arrows again.
+//!
+//! The waiting room chooses the variant (`common::Variant`). Breach trades the bow for two
+//! fireballs a point, given at its start and never again in it, which blow up the wool around
+//! where they burst and throw the players near it; its keystone is 3 by 3, which no blast takes.
+//! The kit does not pass the right clicks on: the mod (`ThePass`) wraps it to throw them.
+//!
+//! Each point writes its measures to the server's log (`common::Point::line`): its length, the
+//! second of each fireball, and whether a blast made its goal.
 
 mod bots;
 
-use common::{Check, Row, Scoring, FLOOR_Y};
+use common::{Check, Point, PointEnd, Row, Scoring, Variant, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
+    options, rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings,
+    Standing, COLOURS, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{CameraShot, CameraSubject, HudEntry, RoundHud};
 use rustcraft_modapi::ghosts::{GhostId, PlaybackId};
+use rustcraft_modapi::network::{Credit, QueueOutcome};
 use rustcraft_modapi::prelude::*;
 
 /// Where the sounds of the whole map are played from: over the keystone, heard in the bases and
@@ -31,6 +41,8 @@ const MIDDLE: Vec3 = Vec3 {
 };
 /// The most players a ghost is played to (`ghosts::play`).
 const MAX_VIEWERS: usize = 16;
+/// The eyes of a player over the middle of its body, its position.
+const EYES: f32 = 0.8;
 /// The seconds everyone waits in its pen when both sides scored in the same tick, before the
 /// point is played again.
 const BOTH_SCORED_SECS: u64 = 3;
@@ -61,6 +73,8 @@ struct Fighter {
     penned: Option<u64>,
     /// The tick its way has been recorded from, for the replay of a goal.
     recorded: u64,
+    /// Its fireballs left in the point, in Breach.
+    fireballs: u32,
 }
 
 /// The items the game hands out.
@@ -70,6 +84,19 @@ struct Items {
     sword: ItemId,
     bow: ItemId,
     arrow: ItemId,
+    fireball: ItemId,
+}
+
+/// A fireball in flight: the projectile of the base game (`mobs::launch_fireball`), and its
+/// thrower, whose blast it is once it burst.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct Flying {
+    id: (u64, u64),
+    owner: PlayerId,
+}
+
+fn mob_id((hi, lo): (u64, u64)) -> MobId {
+    MobId { hi, lo }
 }
 
 /// The state of the game.
@@ -77,6 +104,10 @@ struct Items {
 struct Passes {
     items: Items,
     gold: BlockId,
+    /// The wool of each side: what a blast breaks.
+    wool: [BlockId; 2],
+    /// The variant of the round, chosen in the waiting room.
+    variant: Variant,
     step: Step,
     /// The goals of each side, and the tick the game started at.
     goals: [u32; 2],
@@ -85,10 +116,18 @@ struct Passes {
     /// The ghosts of the replay, and their playbacks.
     ghosts: Vec<GhostId>,
     playbacks: Vec<PlaybackId>,
+    /// The fireballs in flight.
+    flying: Vec<Flying>,
+    /// The measures of the point played.
+    point: Point,
 }
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
     Vec3 { x, y, z }
+}
+
+fn arr(v: Vec3) -> [f32; 3] {
+    [v.x, v.y, v.z]
 }
 
 fn region(([x0, y0, z0], [x1, y1, z1]): common::Zone) -> Region {
@@ -131,24 +170,25 @@ impl Passes {
         now.saturating_sub(self.start)
     }
 
-    /// Takes the bridges away: the corridor whole goes to air, and its keystone is laid again.
+    /// Takes the bridges away: the corridor whole goes to air, and the keystone of the variant
+    /// is laid again.
     fn clear_corridor(&self, ctx: &mut Ctx) {
         ctx.host.fill(region(common::corridor()), AIR);
-        let [x, y, z] = common::KEYSTONE;
-        ctx.host.fill(region(([x, y, z], [x, y, z])), self.gold);
+        ctx.host
+            .fill(region(common::keystone(self.variant)), self.gold);
     }
 
-    /// Puts the player `index` at its start, armed for a point: its sword, its bow and arrows, a
-    /// stack of its side's wool, in survival, building in the corridor only. Its way is recorded
-    /// from now, for the replay of a goal.
+    /// Puts the player `index` at its start, armed for a point: its sword, its side's wool, and
+    /// its bow and arrows, or in Breach its fireballs left; in survival, building in the corridor
+    /// only. Its way is recorded from now, for the replay of a goal.
     fn release(&mut self, ctx: &mut Ctx, index: usize) {
         let now = ctx.now();
         let fighter = &mut self.fighters[index];
         fighter.penned = None;
         fighter.recorded = now;
-        let (player, side) = (fighter.player, fighter.side);
+        let (player, side, fireballs) = (fighter.player, fighter.side, fighter.fireballs);
         let (feet, yaw) = common::start(side, fighter.index, fighter.of);
-        let items = self.items;
+        let (items, variant) = (self.items, self.variant);
         let host = &mut *ctx.host;
         host.teleport_facing(player, vec3(feet), yaw, 0.0);
         host.set_game_mode(player, GameMode::Survival);
@@ -157,11 +197,22 @@ impl Passes {
         host.set_health(player, 20);
         host.set_hunger(player, 20);
         host.set_slot(player, 0, items.sword, 1);
-        host.set_slot(player, 1, items.wool[side], common::WOOL_COUNT);
-        host.set_slot(player, 2, items.bow, 1);
-        host.set_slot(player, 8, items.arrow, common::ARROWS);
+        host.set_slot(player, 1, items.wool[side], variant.wool());
+        match variant {
+            Variant::Classic => {
+                host.set_slot(player, 2, items.bow, 1);
+                host.set_slot(player, 8, items.arrow, common::ARROWS);
+            }
+            Variant::Breach if fireballs > 0 => {
+                host.set_slot(player, 2, items.fireball, fireballs);
+            }
+            Variant::Breach => {}
+        }
         host.select_slot(player, 1);
-        let zones: Vec<Region> = common::build_zones().into_iter().map(region).collect();
+        let zones: Vec<Region> = common::build_zones(variant)
+            .into_iter()
+            .map(region)
+            .collect();
         host.set_build_zones(player, Some(&zones));
         host.record_start(player);
     }
@@ -182,9 +233,15 @@ impl Passes {
         host.set_build_zones(player, Some(&[]));
     }
 
-    /// A point starts: every player of the game leaves its pen for its start.
+    /// A point starts: every player of the game leaves its pen for its start, with the
+    /// fireballs of a point.
     fn start_point(&mut self, ctx: &mut Ctx) {
         self.step = Step::Running;
+        self.point = Point::new(ctx.now());
+        let fireballs = self.variant.fireballs();
+        for fighter in &mut self.fighters {
+            fighter.fireballs = fireballs;
+        }
         for index in 0..self.fighters.len() {
             if ctx.is_alive(self.fighters[index].player) {
                 self.release(ctx, index);
@@ -198,6 +255,7 @@ impl Passes {
     fn goal(&mut self, ctx: &mut Ctx, index: usize) {
         let now = ctx.now();
         let (scorer, side) = (self.fighters[index].player, self.fighters[index].side);
+        self.end_point(ctx, PointEnd::Goal(side));
         self.goals[side] += 1;
         self.fighters[index].goals += 1;
         // the replay: the way of each player, from a little before the goal, at half speed,
@@ -259,10 +317,26 @@ impl Passes {
         ));
     }
 
+    /// The point ends by `end`: its measures go to the server's log, and its fireballs in flight
+    /// go away.
+    fn end_point(&mut self, ctx: &mut Ctx, end: PointEnd) {
+        let line = self.point.line(self.variant, ctx.now(), end);
+        ctx.host.log(&line);
+        self.drop_fireballs(ctx.host);
+    }
+
+    /// Takes the fireballs in flight away.
+    fn drop_fireballs(&mut self, host: &mut dyn Host) {
+        for fireball in self.flying.drain(..) {
+            host.remove_mob(mob_id(fireball.id));
+        }
+    }
+
     /// Players of both sides dropped into the other goal in the same tick: no goal, everyone
     /// waits in its pen a moment, and the point is played again from the bases.
     fn both_scored(&mut self, ctx: &mut Ctx) {
         let now = ctx.now();
+        self.end_point(ctx, PointEnd::Replayed);
         for index in 0..self.fighters.len() {
             let player = self.fighters[index].player;
             if !ctx.is_alive(player) {
@@ -286,6 +360,110 @@ impl Passes {
             ctx.host.play_sound_for(player, "ui/click", 1.0, 0.8);
         }
         ctx.tell_all_lang(&again);
+    }
+
+    /// A right click of `player` holding `used`: in Breach, while it plays a point with a
+    /// fireball left, it throws one where it looks.
+    fn fire(&mut self, host: &mut dyn Host, now: u64, player: PlayerId, used: ItemId) {
+        if self.variant != Variant::Breach
+            || self.step != Step::Running
+            || used != self.items.fireball
+        {
+            return;
+        }
+        let Some(index) = self
+            .index_of(player)
+            .filter(|&i| self.fighters[i].penned.is_none() && self.fighters[i].fireballs > 0)
+        else {
+            return;
+        };
+        let (Some(body), Some(look)) = (host.position(player), host.look(player)) else {
+            return;
+        };
+        if host.take_item(player, used, 1) == 0 {
+            return;
+        }
+        self.fighters[index].fireballs -= 1;
+        let eyes = [body.x, body.y + EYES, body.z];
+        let look = arr(look);
+        let at = [0, 1, 2].map(|i| eyes[i] + look[i] * 0.8);
+        // in blocks per second, as the server flies it
+        let speed = common::FIREBALL_SPEED * TICKS_PER_SECOND as f32;
+        let velocity = look.map(|v| v * speed);
+        let launched =
+            host.launch_fireball(player, vec3(at), vec3(velocity), common::FIREBALL_TICKS);
+        if let Some(id) = launched {
+            self.flying.push(Flying {
+                id: (id.hi, id.lo),
+                owner: player,
+            });
+        }
+        host.set_cooldown(player, used, common::FIREBALL_COOLDOWN);
+        client::play_sound("mob/ember_mother/approach", vec3(eyes), 0.8);
+        self.point.fired(now);
+    }
+
+    /// The fireballs of the tick: one that burst, on a block, a player or at the end of its
+    /// time, blows up there; one lost (out of the world) is forgotten.
+    fn flights(&mut self, ctx: &mut Ctx) {
+        let mut burst = Vec::new();
+        self.flying
+            .retain(|fireball| match ctx.host.fireball(mob_id(fireball.id)) {
+                Some(flight) if flight.burst => {
+                    burst.push((arr(flight.at), fireball.owner));
+                    false
+                }
+                Some(_) => true,
+                None => false,
+            });
+        for (at, owner) in burst {
+            self.blast(ctx, at, owner);
+        }
+    }
+
+    /// A fireball bursts at `at`, as the base game's blast (`world::explode`): the wool around it
+    /// breaks, never a base nor the keystone, and the players near it are thrown away; each in
+    /// play is hurt, its thrower a little.
+    fn blast(&mut self, ctx: &mut Ctx, at: [f32; 3], owner: PlayerId) {
+        let reach = common::FIREBALL_POWER.ceil() as i32 + 2;
+        let centre = at.map(|v| v.floor() as i32);
+        let zones = common::build_zones(self.variant);
+        let mut only = Vec::new();
+        for x in centre[0] - reach..=centre[0] + reach {
+            for y in centre[1] - reach..=centre[1] + reach {
+                for z in centre[2] - reach..=centre[2] + reach {
+                    let cell = [x, y, z];
+                    if zones.iter().any(|&zone| common::in_zone(zone, cell))
+                        && self.wool.contains(&world::get_block(pos(cell)))
+                    {
+                        only.push(pos(cell));
+                    }
+                }
+            }
+        }
+        let result = ctx.host.explode(&world::Blast {
+            at: vec3(at),
+            power: common::FIREBALL_POWER,
+            breaks: true,
+            only: Some(only),
+            hurts: false,
+            stops: Vec::new(),
+        });
+        self.point.blast(ctx.now());
+        for hit in &result.hits {
+            let in_play = self
+                .index_of(hit.player)
+                .is_some_and(|i| self.fighters[i].penned.is_none());
+            let Some(body) = ctx.host.position(hit.player).filter(|_| in_play) else {
+                continue;
+            };
+            let Some(damage) = common::blast_damage(at, arr(body), hit.player == owner) else {
+                continue;
+            };
+            let health = players::health(hit.player).unwrap_or(0);
+            ctx.host
+                .set_health(hit.player, health.saturating_sub(damage));
+        }
     }
 
     /// The replay is over: its ghosts go, and the players have their eyes back.
@@ -344,6 +522,10 @@ impl Passes {
     }
 }
 
+fn pos([x, y, z]: [i32; 3]) -> BlockPos {
+    BlockPos { x, y, z }
+}
+
 impl Game for Passes {
     fn has_bots(&self) -> bool {
         true
@@ -386,14 +568,19 @@ impl Game for Passes {
                 sword: item(common::SWORD_ITEM),
                 bow: item(common::BOW_ITEM),
                 arrow: item(common::ARROW_ITEM),
+                fireball: item(common::FIREBALL_ITEM),
             },
             gold: block(common::GOLD_BLOCK),
+            wool: common::WOOL_ITEMS.map(block),
+            variant: Variant::Classic,
             step: Step::Over,
             goals: [0; 2],
             start: 0,
             fighters: Vec::new(),
             ghosts: Vec::new(),
             playbacks: Vec::new(),
+            flying: Vec::new(),
+            point: Point::default(),
         }
     }
 
@@ -414,10 +601,46 @@ impl Game for Passes {
         settings
     }
 
+    /// The variant: Classic, or Breach.
+    fn options(&self) -> Vec<GameOption> {
+        let keys: Vec<(&str, String)> = Variant::ALL
+            .iter()
+            .map(|variant| (variant.id(), format!("pass.variant.{}", variant.id())))
+            .collect();
+        let choices: Vec<(&str, &str)> = keys.iter().map(|(id, key)| (*id, key.as_str())).collect();
+        vec![GameOption::new(
+            Variant::OPTION,
+            "pass.option.variant",
+            &choices,
+        )]
+    }
+
+    /// Breach's name and rules on the intro card: its fireballs first.
+    fn settings_with(&self, mut settings: Settings, choices: &[(String, String)]) -> Settings {
+        if Variant::of(options::choice(choices, Variant::OPTION)) == Variant::Breach {
+            settings.display_name = "pass.name.breach".to_string();
+            settings.intro_rules = vec![
+                rule(common::FIREBALL_ITEM, "pass.intro.fireballs"),
+                rule(common::GOLD_BLOCK, "pass.intro.goal_hole"),
+                rule(common::SWORD_ITEM, "pass.intro.fight"),
+            ];
+        }
+        settings
+    }
+
+    /// The keystone of the variant chosen, for the intro's camera to show.
+    fn on_intro(&mut self, ctx: &mut Ctx) {
+        self.variant = Variant::of(ctx.option(Variant::OPTION));
+        self.clear_corridor(ctx);
+    }
+
     fn on_start(&mut self, ctx: &mut Ctx) {
         let players = ctx.alive();
         self.goals = [0; 2];
         self.start = ctx.now();
+        // the keystone of the variant chosen
+        self.variant = Variant::of(ctx.option(Variant::OPTION));
+        self.clear_corridor(ctx);
         let sides: Vec<usize> = players
             .iter()
             .enumerate()
@@ -435,6 +658,7 @@ impl Game for Passes {
                 kills: 0,
                 penned: None,
                 recorded: 0,
+                fireballs: 0,
             })
             .collect();
         for fighter in &self.fighters {
@@ -446,6 +670,9 @@ impl Game for Passes {
             ctx.host.action_bar_lang(fighter.player, &you);
         }
         ctx.tell_all_lang(&client::lang("pass.chat.welcome.duel", &[]));
+        if self.variant == Variant::Breach {
+            ctx.tell_all_lang(&client::lang("pass.chat.welcome.breach", &[]));
+        }
         self.start_point(ctx);
     }
 
@@ -453,8 +680,10 @@ impl Game for Passes {
         let now = ctx.now();
         match self.step {
             Step::Running => {
+                self.flights(ctx);
                 self.watch(ctx);
                 if self.step == Step::Running && common::left_ticks(self.elapsed(now)) == 0 {
+                    self.end_point(ctx, PointEnd::Unfinished);
                     self.step = Step::Over;
                 }
             }
@@ -530,6 +759,7 @@ impl Game for Passes {
     /// the game forgets its players; `on_start` sets the rest again.
     fn reset(&mut self, ctx: &mut Ctx) {
         self.end_replay(ctx);
+        self.drop_fireballs(ctx.host);
         self.clear_corridor(ctx);
         self.goals = [0; 2];
         self.fighters.clear();
@@ -585,6 +815,7 @@ impl Game for Passes {
                 side: fighter.side,
                 goals: fighter.goals,
                 kills: fighter.kills,
+                fireballs: (self.variant == Variant::Breach).then_some(fighter.fireballs),
             })
             .collect();
         let viewer = self.index_of(viewer).filter(|_| ctx.is_alive(viewer));
@@ -593,4 +824,92 @@ impl Game for Passes {
     }
 }
 
-rustcraft_modapi::gameplay!(MiniGame<Passes>);
+/// The mod: the kit's round of `Passes`, with the right clicks holding a fireball, which the kit
+/// does not pass on, handed to it.
+struct ThePass {
+    kit: MiniGame<Passes>,
+    fireball: ItemId,
+}
+
+impl Gameplay for ThePass {
+    fn init(reg: &mut Registry) -> Self {
+        let kit = <MiniGame<Passes> as Gameplay>::init(reg);
+        let fireball = item(common::FIREBALL_ITEM);
+        reg.on_use_item(fireball);
+        ThePass { kit, fireball }
+    }
+
+    fn use_item(&mut self, event: ItemUseEvent) {
+        if event.item != self.fireball {
+            Gameplay::use_item(&mut self.kit, event);
+            return;
+        }
+        let playing = self.kit.phase() == Phase::Playing
+            && self
+                .kit
+                .state()
+                .roster
+                .get(event.player)
+                .is_some_and(|member| member.alive());
+        if playing {
+            let now = self.kit.state().last_now.unwrap_or(0);
+            self.kit
+                .game_mut()
+                .fire(&mut ModHost, now, event.player, event.item);
+        }
+    }
+
+    fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+        Gameplay::command(&mut self.kit, name, args, player)
+    }
+
+    fn chat(&mut self, player: PlayerId, message: &str) {
+        Gameplay::chat(&mut self.kit, player, message);
+    }
+
+    fn tick(&mut self, now: u64) {
+        Gameplay::tick(&mut self.kit, now);
+    }
+
+    fn player_joined(&mut self, player: PlayerId) {
+        Gameplay::player_joined(&mut self.kit, player);
+    }
+
+    fn player_left(&mut self, player: PlayerId) {
+        Gameplay::player_left(&mut self.kit, player);
+    }
+
+    fn player_died(&mut self, player: PlayerId, killer: Option<PlayerId>) {
+        Gameplay::player_died(&mut self.kit, player, killer);
+    }
+
+    fn player_respawned(&mut self, player: PlayerId) {
+        Gameplay::player_respawned(&mut self.kit, player);
+    }
+
+    fn block_broken(&mut self, event: BlockEvent) {
+        Gameplay::block_broken(&mut self.kit, event);
+    }
+
+    fn block_placed(&mut self, event: BlockEvent) {
+        Gameplay::block_placed(&mut self.kit, event);
+    }
+
+    fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {
+        Gameplay::queue_result(&mut self.kit, player, outcome);
+    }
+
+    fn report_result(&mut self, credited: Result<Vec<Credit>, String>) {
+        Gameplay::report_result(&mut self.kit, credited);
+    }
+
+    fn save(&self) -> Vec<u8> {
+        Gameplay::save(&self.kit)
+    }
+
+    fn load(&mut self, state: &[u8]) {
+        Gameplay::load(&mut self.kit, state);
+    }
+}
+
+rustcraft_modapi::gameplay!(ThePass);
