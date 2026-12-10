@@ -41,10 +41,6 @@ pub const ROWS: usize = 4;
 /// (`PLAYER_HEIGHT`): sneaking does not make it lower.
 pub const PLAYER_HALF_WIDTH: f32 = 0.4;
 pub const PLAYER_HEIGHT: f32 = 1.8;
-/// How far into the edge of a hole a player's box may be and still pass: the wall slides it into
-/// the hole instead of pushing it (`Contact::Slide`), so that a hole one block wide does not ask
-/// a player to stand within a tenth of a block.
-pub const MARGIN: f32 = 0.15;
 
 /// The rounds of a game of two or more; a game alone is one endless round.
 pub const ROUNDS: u32 = 3;
@@ -63,9 +59,9 @@ pub const TWIN_GAP: i32 = 4;
 /// not made at once.
 const SPRINT_SPEED: f32 = 6.5;
 const SPRINT_SLACK: f32 = 0.8;
-/// The ticks of slowness a player a wall pushes gets, at each step: caught, it can no longer
-/// run along the wall to its hole as fast as it walks.
-pub const PUSH_SLOW_TICKS: u32 = 15;
+/// The real-time ticks the bars of the Portcullis take to drop from the top of its wall, where
+/// they ride, into its door: a fifth of a second.
+pub const BARS_DROP_TICKS: u64 = 12;
 /// The Portcullis closes once its wall is this far past the platform's middle, on its way (a
 /// negative one is before it).
 pub const PORTCULLIS_Z: i32 = -2;
@@ -318,6 +314,51 @@ impl Wall {
         self.steps += 1;
     }
 
+    /// The slice it set out from.
+    pub fn from_z(&self) -> i32 {
+        self.z - self.steps as i32 * self.dir
+    }
+
+    /// The steps it takes from where it is until it is gone.
+    pub fn steps_to_go(&self) -> u32 {
+        (HALF_LENGTH + 3 - self.z * self.dir).max(0) as u32
+    }
+
+    /// It `steps` blocks further on its way.
+    pub fn advanced(&self, steps: u32) -> Wall {
+        Wall {
+            z: self.z + steps as i32 * self.dir,
+            steps: self.steps + steps,
+            ..self.clone()
+        }
+    }
+
+    /// Its blocks `steps` blocks further on its way, in its slice, from the foot of its middle
+    /// column: their row over the floor for y, and 0 for z.
+    pub fn cells_in_slice(&self, half_width: i32, steps: u32) -> Vec<([i32; 3], Material)> {
+        let wall = self.advanced(steps);
+        wall.cells(half_width)
+            .into_iter()
+            .map(|([x, y, _], material)| ([x, y - (FLOOR_Y + 1), 0], material))
+            .collect()
+    }
+
+    /// The steps from where it is after which its blocks change: each slide of a moving door,
+    /// the close of a Portcullis, before it is gone.
+    pub fn changes(&self) -> Vec<u32> {
+        let to_go = self.steps_to_go();
+        match self.pattern {
+            Pattern::Moving { every, .. } => (1..to_go)
+                .filter(|steps| (self.steps + steps).is_multiple_of(every.max(1)))
+                .collect(),
+            Pattern::Portcullis { .. } => (0..to_go)
+                .find(|steps| self.advanced(*steps).closed())
+                .into_iter()
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether it went past the far end of the platform, and is taken away.
     pub fn gone(&self) -> bool {
         self.z * self.dir > HALF_LENGTH + 2
@@ -424,59 +465,6 @@ impl Wall {
     }
 }
 
-/// What the walls do to a player they meet.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Contact {
-    /// Nothing.
-    Clear,
-    /// Its box is in a hole but for its edge: it slides to this x, through.
-    Slide(f32),
-    /// Caught: pushed ahead of the wall, its feet to this z.
-    Push(f32),
-    /// Caught between two walls.
-    Crushed,
-}
-
-/// What `walls`, on a platform of half width `half_width`, do to a player with its feet at
-/// `feet`: a wall whose blocks meet its box (but for `MARGIN` on its sides and ends) pushes it
-/// ahead, unless another wall is there; one that meets only its edge slides it into the hole.
-pub fn contact(walls: &[Wall], half_width: i32, feet: [f32; 3]) -> Contact {
-    for wall in walls {
-        if !wall.hits(half_width, feet, MARGIN) {
-            continue;
-        }
-        let z = if wall.dir > 0 {
-            (wall.z + 1) as f32 + PLAYER_HALF_WIDTH + 0.01
-        } else {
-            wall.z as f32 - PLAYER_HALF_WIDTH - 0.01
-        };
-        let pushed = [feet[0], feet[1], z];
-        if walls
-            .iter()
-            .any(|other| other.hits(half_width, pushed, MARGIN))
-        {
-            return Contact::Crushed;
-        }
-        return Contact::Push(z);
-    }
-    if !walls.iter().any(|wall| wall.hits(half_width, feet, 0.0)) {
-        return Contact::Clear;
-    }
-    let mut d = 0.01;
-    while d <= MARGIN + 0.02 {
-        for x in [feet[0] - d, feet[0] + d] {
-            if !walls
-                .iter()
-                .any(|wall| wall.hits(half_width, [x, feet[1], feet[2]], 0.0))
-            {
-                return Contact::Slide(x);
-            }
-        }
-        d += 0.01;
-    }
-    Contact::Clear
-}
-
 /// A generator of numbers, for the holes and the traps of a game: the same seed, the same game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rng(pub u64);
@@ -545,16 +533,23 @@ pub fn level(index: u32, round: u32) -> u32 {
     index + 2 * round
 }
 
-/// The ticks between two steps of the walls at `level`: 5 (4 blocks a second), 4 from the
-/// fourth level, 3 from the seventh (6.7 blocks a second, more than a player walks), and 2 from
-/// the thirteenth (10 blocks a second, more than a player sprints).
-pub fn step_ticks(level: u32) -> u64 {
-    match level {
-        0..=2 => 5,
-        3..=5 => 4,
-        6..=11 => 3,
-        _ => 2,
+/// The speed of the walls at `level`, in blocks a second: 4 at first, faster at each level,
+/// past a walk from the fifth (5 blocks a second), past a sprint from the eleventh, and 10 at
+/// most from the thirteenth. It grows level by level, in the steps of old (5, 4, 3 and then 2
+/// ticks a block) on average.
+pub fn speed(level: u32) -> f32 {
+    const KNOTS: [(f32, f32); 4] = [(1.0, 4.0), (4.0, 5.0), (8.5, 20.0 / 3.0), (13.0, 10.0)];
+    let level = level as f32;
+    if level <= KNOTS[0].0 {
+        return KNOTS[0].1;
     }
+    for pair in KNOTS.windows(2) {
+        let ((l0, s0), (l1, s1)) = (pair[0], pair[1]);
+        if level <= l1 {
+            return s0 + (s1 - s0) * (level - l0) / (l1 - l0);
+        }
+    }
+    KNOTS[KNOTS.len() - 1].1
 }
 
 /// The ticks between the last wall of a wave and the first of the next.
@@ -571,14 +566,14 @@ pub fn gap_ticks(level: u32) -> u64 {
 /// through the first gets to the second at a sprint before it comes, from the edge of the first
 /// door nearest it.
 pub fn reachable_apart(gap: i32, level: u32, width: i32) -> i32 {
-    let secs = (gap as u64 * step_ticks(level)) as f32 / 20.0;
+    let secs = gap as f32 / speed(level);
     let run = SPRINT_SPEED * SPRINT_SLACK * secs;
     (run + width as f32 - 2.0 * PLAYER_HALF_WIDTH).floor() as i32
 }
 
 /// The speed of the walls at `level`, in tenths of a block a second.
 pub fn speed_tenths(level: u32) -> u64 {
-    200 / step_ticks(level)
+    (speed(level) * 10.0).round() as u64
 }
 
 /// The trap of wave `index` of a round, if it is one: the fourth wave, then every third, the
@@ -1114,7 +1109,7 @@ mod tests {
                             .fold(f32::MAX, f32::min);
                         let gap = (a.z - b.z) * a.dir;
                         let level = level(index, round);
-                        let secs = (gap as u64 * step_ticks(level)) as f32 / 20.0;
+                        let secs = gap as f32 / speed(level);
                         assert!(
                             run <= SPRINT_SPEED * SPRINT_SLACK * secs + 0.05,
                             "{players} players, seed {seed}, wave {index}: {run} in {secs} s"
@@ -1157,6 +1152,45 @@ mod tests {
         }
         let second = Wall::new(Pattern::Doors(vec![]), Material::Givre, 1, BLADE_GAP);
         assert_eq!(second.z, -(HALF_LENGTH + 4 + BLADE_GAP), "behind the first");
+    }
+
+    /// The blocks of a wall as a mover change exactly where its blocks of old did: at each slide
+    /// of a moving door and at the close of a Portcullis, and never otherwise; told ahead, they
+    /// are those the wall has at that step.
+    #[test]
+    fn a_wall_as_a_mover_changes_its_blocks_where_its_slices_did() {
+        let half = 4;
+        let walls = [
+            Pattern::Doors(vec![[2, 2, 2]]),
+            Pattern::Moving {
+                col: 1,
+                width: 2,
+                every: 2,
+            },
+            Pattern::Portcullis {
+                col: 2,
+                width: 4,
+                keep_east: false,
+            },
+        ]
+        .map(|pattern| Wall::new(pattern, Material::Braise, 1, 0));
+        for wall in walls {
+            let changes = wall.changes();
+            let mut stepped = wall.clone();
+            for steps in 1..wall.steps_to_go() {
+                let before = stepped.cells_in_slice(half, 0);
+                stepped.advance();
+                let after = stepped.cells_in_slice(half, 0);
+                assert_eq!(
+                    before != after,
+                    changes.contains(&steps),
+                    "{wall:?} at {steps}"
+                );
+                assert_eq!(after, wall.cells_in_slice(half, steps));
+            }
+            stepped.advance();
+            assert!(stepped.gone(), "{wall:?}");
+        }
     }
 
     /// The holes of each kind, on the platform of a duel (columns 0 to 8 are x -4 to 4).
@@ -1227,42 +1261,6 @@ mod tests {
         assert_eq!([0, 1, 2, 3, 4, 5].map(moving), [6, 6, 7, 7, 6, 6]);
     }
 
-    #[test]
-    fn a_wall_pushes_who_it_catches_and_slides_who_is_nearly_through() {
-        let half = 4;
-        let south = Wall {
-            pattern: Pattern::Doors(vec![[2, 2, 2]]),
-            material: Material::Braise,
-            dir: 1,
-            z: 0,
-            steps: 0,
-        };
-        let walls = [south.clone()];
-        // in the hole: nothing; beside it: pushed ahead of the wall's face
-        assert_eq!(contact(&walls, half, [-1.0, 65.0, 0.5]), Contact::Clear);
-        assert_eq!(
-            contact(&walls, half, [2.0, 65.0, 0.5]),
-            Contact::Push(1.0 + PLAYER_HALF_WIDTH + 0.01)
-        );
-        // the box over the edge of the door by a tenth: slid in
-        let Contact::Slide(x) = contact(&walls, half, [-2.0 + 0.3, 65.0, 0.5]) else {
-            panic!("slid");
-        };
-        assert!(x >= -2.0 + PLAYER_HALF_WIDTH && x < -1.5, "{x}");
-        // a wall going north pushes north
-        let north = Wall {
-            dir: -1,
-            ..south.clone()
-        };
-        assert_eq!(
-            contact(&[north.clone()], half, [2.0, 65.0, 0.5]),
-            Contact::Push(-PLAYER_HALF_WIDTH - 0.01)
-        );
-        // the Bellows: two walls a slice apart, nowhere to go
-        let bellows = [south, Wall { z: 1, ..north }];
-        assert_eq!(contact(&bellows, half, [2.0, 65.0, 0.5]), Contact::Crushed);
-    }
-
     /// A named trap every four waves from the fifth, in turn: at the speeds of a round, the
     /// first comes within a minute, and the next ones 30 to 60 s apart at the start.
     #[test]
@@ -1295,17 +1293,17 @@ mod tests {
                 .max()
                 .unwrap();
             let level = level(index, 0);
-            ticks += steps * step_ticks(level) + gap_ticks(level);
+            ticks += (steps as f32 * 20.0 / speed(level)) as u64 + gap_ticks(level);
         }
         assert!((10..=40).contains(&at[0]), "{at:?}");
         for pair in at.windows(2) {
             assert!((10..=40).contains(&(pair[1] - pair[0])), "{at:?}");
         }
-        // faster and faster, past a sprint
-        assert_eq!(speed_tenths(0), 40);
-        assert_eq!(speed_tenths(6), 66);
-        assert_eq!(speed_tenths(30), 100);
-        assert!((0..30).all(|level| step_ticks(level + 1) <= step_ticks(level)));
+        // faster and faster, from slower than a sprint to past it
+        assert!(speed(0) < SPRINT_SPEED);
+        assert!(speed(30) > SPRINT_SPEED);
+        assert!((0..30).all(|level| speed(level + 1) >= speed(level)));
+        assert!(speed(12) > speed(2), "no plateau of many levels");
         assert!(level(0, 1) > level(0, 0), "a later round starts harder");
     }
 
@@ -1412,11 +1410,16 @@ mod tests {
             },
         };
         let rows = [row("Bob", true, 0, 58), row("Ann", false, 1, 83)];
+        // the speed of the level, in blocks a second to a tenth
+        let speed = |level| {
+            let tenths = speed_tenths(level);
+            format!("{}.{}", tenths / 10, tenths % 10)
+        };
         assert_eq!(
             sidebar(Mode::Duel, 1, 6, 8, &rows, Some(0)),
             [
                 lang("wall.sidebar.round", &["2", "3", "7"]),
-                lang("wall.sidebar.speed", &["6.6"]),
+                lang("wall.sidebar.speed", &[&speed(8)]),
                 lang("wall.sidebar.standing", &["1", "2"]),
                 String::new(),
                 lang("wall.sidebar.header_duel", &[]),
@@ -1438,7 +1441,7 @@ mod tests {
             sidebar(Mode::Solo, 0, 11, 11, &solo, Some(0)),
             [
                 lang("wall.sidebar.endless", &["12"]),
-                lang("wall.sidebar.speed", &["6.6"]),
+                lang("wall.sidebar.speed", &[&speed(11)]),
                 String::new(),
                 lang("wall.sidebar.walls", &["11"]),
                 lang("wall.sidebar.time", &["1:01"]),

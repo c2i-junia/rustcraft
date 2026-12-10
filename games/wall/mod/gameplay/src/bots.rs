@@ -9,7 +9,7 @@
 
 use common::{Lane, Wall, FLOOR_Y, HALF_LENGTH};
 use rustcraft_minigame_kit::bot_ai::{self, BotMind};
-use rustcraft_minigame_kit::Ctx;
+use rustcraft_minigame_kit::{Ctx, TICKS_PER_SECOND};
 use rustcraft_modapi::bots::standing;
 use rustcraft_modapi::prelude::*;
 
@@ -104,7 +104,7 @@ impl TheWall {
         let skill = ctx.temper(bot).skill.clamp(0.0, 1.0);
         let mut mind: BotMind = ctx.mind(bot);
         // a wall is known by where it set out from
-        let key = [wall.z - wall.steps as i32 * wall.dir, wall.dir, 0];
+        let key = [wall.from_z(), wall.dir, 0];
         if mind.cell != Some(key) {
             mind.cell = Some(key);
             let (fast, slow) = READ_TICKS;
@@ -141,7 +141,7 @@ impl TheWall {
         // it turns to the true hole while it can still get there, with ticks to spare as it is
         // good
         let ahead = (feet.z - (wall.z as f32 + 0.5)) * wall.dir as f32;
-        let wall_ticks = ahead.max(0.0) * common::step_ticks(self.level()) as f32;
+        let wall_ticks = ahead.max(0.0) * TICKS_PER_SECOND as f32 / common::speed(self.level());
         let run_ticks = (nearest.0 - feet.x).abs() / SPRINT_PER_TICK;
         let (least, most) = SPARE_TICKS;
         if wall_ticks <= run_ticks + least + (most - least) * skill {

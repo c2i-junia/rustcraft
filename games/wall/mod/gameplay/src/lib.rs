@@ -5,19 +5,22 @@
 //! scored by the walls passed; two, three rounds, each won by the one left; more, three rounds
 //! scored by the time survived.
 //!
-//! The engine has no push of a player: the walls move a block at a step, and a player whose box a
-//! wall's new slice meets is teleported ahead of it (`common::contact`). The walls, the trench
-//! and the step of a lane are laid and taken away block by block.
+//! Each wall is a mover of the engine (`movers`): it glides at a steady speed along a path told
+//! ahead, and the engine pushes the players in its way, as each client predicts it. The door of
+//! a moving wall slides by changes of its cells told ahead, and the bars of the Portcullis are a
+//! mover of their own riding over it, which drops. A player a wall pushes into another, or the
+//! bars into the floor, is squeezed: crushed, out of the round. The trench and the step of a
+//! lane are laid and taken away block by block.
 
 mod bots;
 
-use common::{Contact, Lane, Material, Mode, Row, Score, Wall, Wave, FLOOR_Y, HALF_LENGTH};
+use common::{Lane, Material, Mode, Row, Score, Wall, Wave, FLOOR_Y, HALF_LENGTH};
 use rustcraft_minigame_kit::hud::{survival_line, MAX_ENTRIES};
 use rustcraft_minigame_kit::{
     loadouts, rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud};
-use rustcraft_modapi::players::Effect;
+use rustcraft_modapi::movers::{MoverCell, MoverId, MoverKey};
 use rustcraft_modapi::prelude::*;
 
 /// Where the sounds of the game are played from: over the platform, heard in the gallery too
@@ -50,6 +53,42 @@ struct Runner {
     /// Out of this round: fallen, crushed or gone.
     out: bool,
     score: Score,
+}
+
+/// A wall on its way, as a mover: the wall as it set out, the real-time tick it set out at and
+/// its speed, in blocks a real-time tick, the tick it is gone from, and its movers (the wall,
+/// and the bars of a Portcullis).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Sweep {
+    wall: Wall,
+    start: u64,
+    per_tick: f32,
+    end: u64,
+    movers: Vec<MoverId>,
+}
+
+impl Sweep {
+    /// The steps it has gone at the real-time tick `tick`, as its mover glides.
+    fn steps_at(&self, tick: u64) -> u32 {
+        let gone = (tick.saturating_sub(self.start) as f32 * self.per_tick).floor() as u32;
+        gone.min(self.wall.steps_to_go())
+    }
+
+    /// The real-time tick it has gone `steps` steps at.
+    fn tick_of(&self, steps: u32) -> u64 {
+        self.start + (steps as f32 / self.per_tick).ceil() as u64
+    }
+
+    /// Where its slice is at the real-time tick `tick`.
+    fn z_at(&self, tick: u64) -> f32 {
+        let gone = tick.saturating_sub(self.start) as f32 * self.per_tick;
+        self.wall.from_z() as f32 + self.wall.dir as f32 * gone.min(self.wall.steps_to_go() as f32)
+    }
+
+    /// The wall at the real-time tick `tick`: the slice it is over.
+    fn at(&self, tick: u64) -> Wall {
+        self.wall.advanced(self.steps_at(tick))
+    }
 }
 
 /// The blocks the game lays.
@@ -94,17 +133,18 @@ struct TheWall {
     round: u32,
     played: u32,
     round_start: u64,
-    /// The waves sent this round, the walls of the one on its way, and when they step next.
+    /// The waves sent this round, the walls of the one on its way as movers, and the walls as
+    /// they are now, which the bots read.
     waves: u32,
+    sweeps: Vec<Sweep>,
     walls: Vec<Wall>,
     /// The walls the wave started with, and its lane.
     wave_walls: u32,
     lane: Option<(Lane, i32, i32)>,
-    next_step: u64,
     /// When the next wave comes, once the last is gone.
     next_wave: u64,
-    /// The blocks of the walls laid now.
-    laid: Vec<([i32; 3], Material)>,
+    /// The real-time tick the squeezes were read up to.
+    squeezes_read: u64,
     runners: Vec<Runner>,
 }
 
@@ -136,28 +176,91 @@ impl TheWall {
             .collect()
     }
 
-    /// Lays the walls as they are now: their new blocks, and air where they were.
-    fn lay_walls(&mut self) {
-        let mut wanted: Vec<([i32; 3], Material)> = Vec::new();
-        for wall in &self.walls {
-            for (at, material) in wall.cells(self.half) {
-                match wanted.iter_mut().find(|(other, _)| *other == at) {
-                    Some(cell) => cell.1 = material,
-                    None => wanted.push((at, material)),
+    /// The cells of a mover from the blocks of a wall in its slice.
+    fn mover_cells(&self, cells: &[([i32; 3], Material)]) -> Vec<MoverCell> {
+        cells
+            .iter()
+            .map(|&(at, material)| MoverCell {
+                at: pos(at),
+                block: self.blocks.wall(material),
+            })
+            .collect()
+    }
+
+    /// Sends `wall` on its way as a mover from the real-time tick `start`, at `speed` blocks a
+    /// second: its path to where it is gone, the slides of its door and the bars of its
+    /// Portcullis told at once.
+    fn send_wall(&self, wall: Wall, start: u64, speed: f32) -> Option<Sweep> {
+        let per_tick = speed / 60.0;
+        let to_go = wall.steps_to_go();
+        let end = start + (to_go as f32 / per_tick).ceil() as u64;
+        let mut sweep = Sweep {
+            wall,
+            start,
+            per_tick,
+            end,
+            movers: Vec::new(),
+        };
+        let way = sweep.clone();
+        // its cells are from the foot of its middle column, over the floor
+        let along = |tick: u64, rows: f32| MoverKey {
+            tick,
+            origin: Vec3 {
+                x: 0.0,
+                y: (FLOOR_Y + 1) as f32 + rows,
+                z: way.z_at(tick),
+            },
+        };
+        let path = vec![along(start, 0.0), along(end, 0.0)];
+        // the wall of a Portcullis keeps its door open: its bars are a mover of their own
+        let open = sweep.wall.cells_in_slice(self.half, 0);
+        let changes = sweep.wall.changes();
+        let portcullis = matches!(sweep.wall.pattern, common::Pattern::Portcullis { .. });
+        let Some(wall_mover) = movers::spawn(&self.mover_cells(&open), &path) else {
+            log::warn("a wall could not be sent: no room for a mover");
+            return None;
+        };
+        sweep.movers.push(wall_mover);
+        if portcullis {
+            if let Some(&close) = changes.first() {
+                let shut = sweep.wall.cells_in_slice(self.half, close);
+                let bars: Vec<_> = shut
+                    .into_iter()
+                    .filter(|cell| !open.contains(cell))
+                    .collect();
+                let dropped = sweep.tick_of(close);
+                // on top of the wall until they drop
+                let raised = common::ROWS as f32;
+                let bars_path = vec![
+                    along(start, raised),
+                    along(dropped.saturating_sub(common::BARS_DROP_TICKS), raised),
+                    along(dropped, 0.0),
+                    along(end, 0.0),
+                ];
+                if let Some(id) = movers::spawn(&self.mover_cells(&bars), &bars_path) {
+                    movers::remove(id, end);
+                    sweep.movers.push(id);
                 }
             }
-        }
-        for (at, _) in &self.laid {
-            if !wanted.iter().any(|(other, _)| other == at) {
-                world::set_block(pos(*at), AIR);
+        } else {
+            for steps in changes {
+                let cells = sweep.wall.cells_in_slice(self.half, steps);
+                movers::set_cells(wall_mover, sweep.tick_of(steps), &self.mover_cells(&cells));
             }
         }
-        for &(at, material) in &wanted {
-            if !self.laid.contains(&(at, material)) {
-                world::set_block(pos(at), self.blocks.wall(material));
+        movers::remove(wall_mover, end);
+        Some(sweep)
+    }
+
+    /// Takes the walls of the wave away at once.
+    fn remove_walls(&mut self) {
+        let now = movers::clock();
+        for sweep in self.sweeps.drain(..) {
+            for id in sweep.movers {
+                movers::remove(id, now);
             }
         }
-        self.laid = wanted;
+        self.walls.clear();
     }
 
     /// Lays the lane of the wave, or takes it away (`laid` false), along the whole platform, and
@@ -213,8 +316,7 @@ impl TheWall {
 
     /// Takes the walls and the lane away.
     fn clear(&mut self, ctx: &mut Ctx) {
-        self.walls.clear();
-        self.lay_walls();
+        self.remove_walls();
         self.lay_lane(ctx, false);
     }
 
@@ -274,10 +376,15 @@ impl TheWall {
             .pattern
             .lane()
             .map(|(lane, cols)| (lane, cols.start - self.half, cols.end - self.half));
-        self.walls = walls;
         self.lay_lane(ctx, true);
-        self.lay_walls();
-        self.next_step = ctx.elapsed_ticks() + common::step_ticks(self.level());
+        // on their way as soon as every client knows of them
+        let start = movers::clock() + movers::lead() + 1;
+        let speed = common::speed(self.level());
+        self.sweeps = walls
+            .into_iter()
+            .filter_map(|wall| self.send_wall(wall, start, speed))
+            .collect();
+        self.walls = self.sweeps.iter().map(|sweep| sweep.at(start)).collect();
         for player in ctx.connected() {
             ctx.host.action_bar(player, &warning);
         }
@@ -288,35 +395,20 @@ impl TheWall {
         }
     }
 
-    /// One step of the walls: they move, push whoever they catch, and the wave ends once they
-    /// all went by.
-    fn step_walls(&mut self, ctx: &mut Ctx) {
-        for wall in &mut self.walls {
-            wall.advance();
-        }
-        for player in self.standing(ctx) {
-            let Some(feet) = Self::feet(ctx, player) else {
-                continue;
-            };
-            match common::contact(&self.walls, self.half, feet) {
-                Contact::Clear => {}
-                Contact::Slide(x) => {
-                    ctx.host.teleport(player, vec3([x, feet[1], feet[2]]));
-                }
-                Contact::Push(z) => {
-                    ctx.host.teleport(player, vec3([feet[0], feet[1], z]));
-                    // caught, it no longer runs along the wall to its hole
-                    ctx.host
-                        .add_effect(player, Effect::Slowness, 1, common::PUSH_SLOW_TICKS);
-                    client::play_sound("combat/sweep", vec3(feet), 0.8);
-                }
-                Contact::Crushed => self.knock_out(ctx, player, "wall.crushed"),
+    /// The walls where they are now: those gone are let go, a player squeezed by them is
+    /// crushed, and the wave ends once they all went by.
+    fn follow_walls(&mut self, ctx: &mut Ctx) {
+        let now = movers::clock();
+        self.sweeps.retain(|sweep| now < sweep.end);
+        self.walls = self.sweeps.iter().map(|sweep| sweep.at(now)).collect();
+        let squeezed = movers::squeezed(self.squeezes_read);
+        self.squeezes_read = now + 1;
+        for squeeze in squeezed {
+            if self.standing(ctx).contains(&squeeze.player) {
+                self.knock_out(ctx, squeeze.player, "wall.crushed");
             }
         }
-        self.walls.retain(|wall| !wall.gone());
-        self.lay_walls();
-        self.next_step = ctx.elapsed_ticks() + common::step_ticks(self.level());
-        if self.walls.is_empty() {
+        if self.sweeps.is_empty() {
             let passed = self.wave_walls;
             for player in self.standing(ctx) {
                 if let Some(runner) = self.runners.iter_mut().find(|r| r.player == player) {
@@ -459,12 +551,12 @@ impl Game for TheWall {
             played: 0,
             round_start: 0,
             waves: 0,
+            sweeps: Vec::new(),
             walls: Vec::new(),
             wave_walls: 0,
             lane: None,
-            next_step: 0,
             next_wave: 0,
-            laid: Vec::new(),
+            squeezes_read: 0,
             runners: Vec::new(),
         }
     }
@@ -492,7 +584,6 @@ impl Game for TheWall {
         self.half = common::half_width(players.len());
         self.rng = common::Rng(terrain::seed() ^ ctx.now());
         self.played = 0;
-        self.laid.clear();
         self.lay_platform();
         self.runners = players
             .into_iter()
@@ -550,12 +641,12 @@ impl Game for TheWall {
                 }
             }
             Step::Running => {
-                if self.walls.is_empty() {
+                if self.sweeps.is_empty() {
                     if now >= self.next_wave {
                         self.send_wave(ctx);
                     }
-                } else if now >= self.next_step {
-                    self.step_walls(ctx);
+                } else {
+                    self.follow_walls(ctx);
                 }
                 let left = self.standing(ctx).len();
                 let over = match self.mode {
@@ -612,7 +703,6 @@ impl Game for TheWall {
     /// lane go, and the platform is laid whole again, at its widest, as the worldgen laid it.
     fn reset(&mut self, ctx: &mut Ctx) {
         self.clear(ctx);
-        self.laid.clear();
         self.half = common::MAX_HALF_WIDTH;
         self.lay_platform();
         self.runners.clear();

@@ -2,7 +2,8 @@
 //! (`--network-pack wall --ephemeral --world-type void`): its worldgen lays the platform and the
 //! gallery in a void world, and its gameplay plays a duel of rounds, and a game alone, with a hub
 //! of the tests. The players stand where a client would have put them; a fall off the platform is
-//! a drop of their feet, as gravity would. Its mods are built by `just build-mods wall`.
+//! a drop of their feet, as gravity would, and the walls, movers, push them as the movement does
+//! (`shared::players::pushing`). Its mods are built by `just build-mods wall`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -203,9 +204,24 @@ impl Game {
         }
     }
 
+    /// The real-time tick of the server: three to a world tick.
+    fn realtime(&self) -> u64 {
+        self.world_map.realtime
+    }
+
     fn tick(&mut self, ticks: u64) {
+        let span = shared::WORLD_TICK_RATIO;
         for _ in 0..ticks {
             self.now += 1;
+            // the inputs of the world tick, which the walls push the players by
+            self.world_map.realtime += span;
+            let tick = self.world_map.realtime;
+            let ServerWorldMap {
+                players, chunks, ..
+            } = &mut self.world_map;
+            for player in players.values_mut() {
+                shared::players::pushing::push_by_movers(player, chunks, tick, span);
+            }
             self.mods.tick(self.now, &mut self.world_map);
         }
     }
@@ -224,28 +240,39 @@ impl Game {
         block_at(&self.world_map, IVec3::new(x, y, z))
     }
 
-    /// The slice of the wall on its way and the columns of its holes at the feet's level, once
-    /// one shows within `ticks`.
+    /// The slice the first wall on its way is over and the columns of its holes at the feet's
+    /// level, once one shows within `ticks`.
     fn wall(&mut self, ticks: u64) -> (i32, Vec<i32>) {
-        let orange = BlockId::from_name("orange_concrete").unwrap();
         for _ in 0..ticks {
-            for z in -16..16 {
-                if (-4..=4).any(|x| self.block(x, 65, z) == Some(orange)) {
-                    let holes = (-4..=4)
-                        .filter(|&x| self.block(x, 65, z).is_none())
-                        .collect();
-                    return (z, holes);
-                }
+            let tick = self.realtime() as f64;
+            if let Some(wall) = self
+                .world_map
+                .chunks
+                .movers()
+                .iter()
+                .find(|mover| mover.present(tick))
+            {
+                let z = wall.origin_at(tick).z.floor() as i32;
+                let cells = wall.cells_at(tick);
+                let holes = (-4..=4)
+                    // the row at the feet: the cells are from the foot of the wall
+                    .filter(|&x| !cells.iter().any(|cell| cell.at == IVec3::new(x, 0, 0)))
+                    .collect();
+                return (z, holes);
             }
             self.tick(1);
         }
         panic!("no wall came");
     }
 
-    /// Whether a block of a wall stands over the platform's floor, on its way.
+    /// Whether a wall is on its way.
     fn walls_shown(&self) -> bool {
-        let walls = ["orange_concrete", "light_blue_concrete"].map(BlockId::from_name);
-        (-4..=4).any(|x| (-16..16).any(|z| walls.contains(&self.block(x, 66, z))))
+        let tick = self.realtime() as f64;
+        self.world_map
+            .chunks
+            .movers()
+            .iter()
+            .any(|mover| mover.present(tick))
     }
 
     /// The results the hub got, once.
@@ -351,15 +378,10 @@ fn a_duel_on_the_wall_from_the_waiting_to_the_lobby() {
     let bob = feet(&game.world_map, 2);
     assert!(bob.z > 7.5, "Bob over the void: {bob}");
     assert_eq!(bob.x, solid, "pushed straight on");
-    for x in -4..=4 {
-        for z in 0..16 {
-            assert_ne!(
-                game.block(x, 66, z),
-                BlockId::from_name("orange_concrete"),
-                "the wall is taken away past the platform"
-            );
-        }
-    }
+    assert!(
+        !game.walls_shown(),
+        "the wall is taken away past the platform"
+    );
 
     // Bob falls: out, to the gallery; Ann wins the first round
     stand(&mut game.world_map, 2, Vec3::new(solid, 50.0, 10.0));
