@@ -75,6 +75,23 @@ logs in with a hub account. No solo world: a page cannot run the server.
   gateway too, or shown as "No status" when the gateway does not carry it. What ran on threads
   runs on the page's event loop (`InFlight::spawn_async`, `wasm_bindgen_futures`), and the
   connection is pumped by a timer while the tab is hidden, where frames stop.
+- **The page around the game** (`client/src/web/page.rs`, `web/play/index.html`): a click on
+  the canvas takes the pointer lock the game wants (the browser grants one only on a click) and
+  is not a hit; a lock ended by the browser (Escape) opens the Game menu, and the Escape that
+  ended it does not close the menu again; leaving the tab or the window lets go of the keys and
+  buttons held; F11 and the Fullscreen setting use the Fullscreen API, and a page starts out of
+  it; closing or reloading the tab in a world asks first, then tells the server the player left
+  (`pagehide`), which would otherwise hold the player's name for its timeout. The page resumes
+  the game's `AudioContext`, which a browser starts suspended, at the first click or key. On a
+  version mismatch, the card offers to reload the page.
+- **Smooth frames.** Bevy's task pools have no thread in a page: a task runs at once, inside the
+  frame. The work done beside the frames (chunk meshes, the climate, the clouds) goes to
+  `client/src/frame_work.rs`, which runs it for a slice of each frame (5 ms, 50 ms while the
+  world loads). The page gives the WebGPU device a frozen copy of its limits and features:
+  wgpu reads them from the page at each `Device::limits()`, which Bevy calls at each draw. A
+  page starts with lighter video settings than the desktop (`VideoSettings::web`: render
+  distance 8, Fast clouds, no shadows, Low shaders). The block textures fit the GPU's texture
+  array layers (`max_texture_array_layers`), the animated ones losing their frames first.
 - The build: `CARGO_RESOLVER_FEATURE_UNIFICATION=selected` (the server's features do not build
   for a browser), `--cfg getrandom_backend="wasm_js"`, the `webgpu` feature of Bevy, and the
   wasm-bindgen CLI of the version of the `wasm-bindgen` crate in `Cargo.lock`
@@ -281,4 +298,6 @@ of the server's protocol again at its next run.
   files from a thread). Opening a world to friends needs a solo world. The skins screen does
   not say to drop a PNG on the window: a file dropped on a page has no path.
 - WebGL2: WebGPU only (the chunks read storage buffers in their vertex shader).
-- Not yet, left to the next lots: audio quirks.
+- A GPU whose texture arrays hold 256 layers only, the least WebGPU promises (most desktop GPUs
+  hold 2048): the block textures past the 256th are drawn as a missing texture. They would need
+  a second array, or several textures to a layer.
