@@ -9,7 +9,9 @@ use bevy::prelude::{Res, ResMut, Resource};
 use rapier3d::prelude as r;
 use shared::players::blocks::BrokenBlock;
 use shared::vehicles::{parts::PartKind, Vehicle, VehicleId};
-use shared::world::{global_block_to_chunk_pos, BlockData, BlockHitbox, ChunkMap};
+use shared::world::{
+    dropped_items::void_y, global_block_to_chunk_pos, BlockData, BlockHitbox, ChunkMap,
+};
 use shared::CHUNK_SIZE;
 
 use super::forces;
@@ -187,7 +189,23 @@ pub fn step(physics: &mut VehiclePhysics, chunks: &mut ChunkMap, tick: u64) -> V
     let VehiclePhysics { world, impacts, .. } = physics;
     world.step_with_events(&(), impacts);
     read_back(physics, chunks);
+    lose_the_fallen(chunks);
     tear_off(physics, chunks)
+}
+
+/// Takes out the vehicles fallen out of the world, as the dropped items: wholly below
+/// `void_y` under its floor. Their bodies go at the next step (`sync_bodies`).
+fn lose_the_fallen(chunks: &mut ChunkMap) {
+    let void = void_y(chunks.floor());
+    let fallen: Vec<VehicleId> = chunks
+        .vehicles()
+        .iter()
+        .filter(|(_, vehicle)| vehicle.world_box().is_some_and(|(_, hi)| hi.y < void))
+        .map(|(id, _)| id)
+        .collect();
+    for id in fallen {
+        chunks.vehicles_mut().remove(id);
+    }
 }
 
 /// Takes from each vehicle's tank what its engines and thrusters burnt in a step, `burnt`
@@ -400,6 +418,7 @@ fn rebuild_body(physics: &mut VehiclePhysics, id: VehicleId, vehicle: &Vehicle) 
 /// over `TERRAIN_LOOKAHEAD` and by `TERRAIN_MARGIN`, overlaps.
 fn needed_terrain(physics: &VehiclePhysics, chunks: &ChunkMap) -> HashMap<VehicleId, Vec<IVec3>> {
     let mut needed = HashMap::new();
+    let floor_chunk = global_block_to_chunk_pos(&IVec3::new(0, chunks.floor(), 0)).y;
     for (id, vehicle) in chunks.vehicles().iter() {
         if vehicle.anchored {
             continue;
@@ -418,10 +437,12 @@ fn needed_terrain(physics: &VehiclePhysics, chunks: &ChunkMap) -> HashMap<Vehicl
             continue;
         };
         let reach = Vec3::splat(TERRAIN_MARGIN) + vehicle.velocity.abs() * TERRAIN_LOOKAHEAD;
-        let (lo, hi) = (
+        let (mut lo, hi) = (
             global_block_to_chunk_pos(&(lo - reach).floor().as_ivec3()),
             global_block_to_chunk_pos(&(hi + reach).floor().as_ivec3()),
         );
+        // under the world's floor no chunk ever loads: nothing there to wait for
+        lo.y = lo.y.max(floor_chunk);
         let mut list = Vec::new();
         for x in lo.x..=hi.x {
             for y in lo.y..=hi.y {
@@ -1201,6 +1222,78 @@ mod tests {
         ticks(&mut chunks, &mut physics, 600, 240);
         let climbed = chunks.vehicles().get(id).unwrap().centre_of_mass().y;
         assert!(climbed > later + 4.0, "climbed: {later} -> {climbed}");
+    }
+
+    #[test]
+    fn the_airship_goes_ahead_on_its_propellers() {
+        let mut chunks = runway();
+        let mut physics = VehiclePhysics::default();
+        let id = launch(&mut chunks, prefab("airship"), Vec3::new(0.0, 30.0, 0.0));
+        ticks(&mut chunks, &mut physics, 0, 120);
+        let from = chunks.vehicles().get(id).unwrap().centre_of_mass();
+        drive(
+            &mut chunks,
+            id,
+            Controls {
+                forward: 1.0,
+                ..Controls::IDLE
+            },
+        );
+        ticks(&mut chunks, &mut physics, 120, 300);
+        let ahead = chunks.vehicles().get(id).unwrap().centre_of_mass() - from;
+        assert!(ahead.z < -5.0, "it went ahead: {ahead}");
+        assert_eq!(chunks.vehicles().len(), 1, "in one piece");
+    }
+
+    /// From rest, how far the motorboat goes in four seconds with `forward` held.
+    fn motorboat_run(forward: f32) -> f32 {
+        let mut chunks = wide_sea();
+        let mut physics = VehiclePhysics::default();
+        let id = launch(&mut chunks, prefab("motorboat"), Vec3::new(0.0, 10.0, 0.0));
+        ticks(&mut chunks, &mut physics, 0, 180);
+        let from = chunks.vehicles().get(id).unwrap().centre_of_mass();
+        drive(
+            &mut chunks,
+            id,
+            Controls {
+                forward,
+                ..Controls::IDLE
+            },
+        );
+        ticks(&mut chunks, &mut physics, 180, 240);
+        (chunks.vehicles().get(id).unwrap().centre_of_mass() - from).length()
+    }
+
+    #[test]
+    fn a_boat_backs_off_slower_than_it_goes_ahead() {
+        let (ahead, back) = (motorboat_run(1.0), motorboat_run(-1.0));
+        assert!(back > 1.0, "it backs off: {back}");
+        assert!(back < ahead * 0.7, "slower: {back} back, {ahead} ahead");
+    }
+
+    #[test]
+    fn a_vehicle_falling_out_of_the_world_is_lost() {
+        // nothing under the loaded chunks: the world's floor is their bottom
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::new(-16, -16, -16), IVec3::new(15, 31, 15));
+        chunks.set_floor(-16);
+        let mut physics = VehiclePhysics::default();
+        let id = launch(
+            &mut chunks,
+            slab(BlockId::OakPlanks, IVec3::ONE),
+            Vec3::ZERO,
+        );
+        let mut lost_at = None;
+        for tick in 0..1200 {
+            step(&mut physics, &mut chunks, tick);
+            if !chunks.vehicles().contains(id) {
+                lost_at = Some(tick);
+                break;
+            }
+        }
+        assert!(lost_at.is_some(), "still in the world, falling or frozen");
+        step(&mut physics, &mut chunks, 1200);
+        assert!(physics.bodies.is_empty(), "nor in the physics");
     }
 
     #[test]

@@ -7,7 +7,7 @@ Boats, cars, planes and airships are built block by block, then moved by physics
 1. Place a [[VehicleCore|vehicle core]] where you want to start: it leaves the world's grid and becomes a vehicle of one block, anchored, so that it does not fall while you build.
 2. Place blocks against it, and against the blocks placed on it: they are the vehicle's, not the world's. Break them as any block.
 3. Put a helm where the driver sits: it faces the vehicle's forward.
-4. Use the core (right button) to lift the anchor: the vehicle falls, floats or rolls. Use it again to drop the anchor where it is.
+4. Use the core (right button) to lift the anchor: the vehicle falls, floats or rolls. Use it again to drop the anchor where it is. You hear the chain, and a line over the hotbar says which it is.
 
 Every part is crafted: the item browser shows how. In Creative, */vehicle spawn* launches a ready-made one in front of you: *raft*, *motorboat*, *buggy*, *biplane* or *airship*. */vehicle save <name>* keeps the vehicle nearest to you as a blueprint, which */vehicle spawn <name>* launches again.
 
@@ -41,7 +41,7 @@ Sit at the helm with the right button, and stand up with Sneak.
 
 | Key | At the helm |
 |---|---|
-| Move forward, Move backward | Throttle, ahead or astern |
+| Move forward, Move backward | Throttle, ahead or astern (slower) |
 | Move left, Move right | Steer |
 | Jump | Rise: climb on balloons, pull up on wings; on a car, which has nothing to climb with, the brake |
 | Sprint | Sink, dive |

@@ -116,7 +116,9 @@ propellers, are left out), and fixed terrain bodies: one `Voxels` collider per w
 awake vehicle's box (inflated by its speed over 0.25 s plus 2 blocks) overlaps. Terrain colliders
 are rebuilt when a block of their chunk changes and dropped 10 s after no vehicle needs them.
 
-A vehicle over unloaded chunks freezes (its body sleeps, kinematic), as mobs do.
+A vehicle over unloaded chunks freezes (its body sleeps, kinematic), as mobs do. Under the world's
+floor no chunk ever loads, so a vehicle there waits for none: it falls on, and once its box is
+wholly under `void_y` (64 blocks below the floor, where dropped items are lost) it is removed.
 
 Each real-time tick, before `step`:
 
@@ -141,8 +143,8 @@ The helm's facing defines the vehicle's frame: forward, right, up (grid axes). C
 |---|---|---|
 | Helm | `vehicle_helm` | A seat: the player sitting on it drives. Its facing is forward. |
 | Engine | `vehicle_engine` | Power for propellers, wheels and thrusters, shared among them; burns fuel in survival. |
-| Propeller | `vehicle_propeller` | Thrust along its axis, either way: an axis along forward reads `forward` (plus `turn` when it sits left or right of the centre of mass: differential thrust); a vertical axis reads `rise`. In water it pushes 4× harder. Needs engine power. |
-| Wheel | `vehicle_wheel` | A ray-cast suspension along the grid's down: spring, damper, rest length; tyre forces with friction limited by load. Drive from `forward` with engine power; wheels ahead of the centre of mass steer with `turn`; `rise` is the handbrake, on a vehicle where no part climbs with it (a plane pulling up on its run-up must not stand on its nose). Not in the collider. |
+| Propeller | `vehicle_propeller` | Thrust along its axis, either way (astern at 40 % of its push): an axis along forward reads `forward` (plus `turn` when it sits left or right of the centre of mass: differential thrust); a vertical axis reads `rise`. In water it pushes 4× harder. Needs engine power. |
+| Wheel | `vehicle_wheel` | A ray-cast suspension along the grid's down: spring, damper, rest length; tyre forces with friction limited by load. Drive from `forward` with engine power, astern at 40 % of it; wheels ahead of the centre of mass steer with `turn`; `rise` is the handbrake, on a vehicle where no part climbs with it (a plane pulling up on its run-up must not stand on its nose). Not in the collider. |
 | Wing | `vehicle_wing` | A flat plate: force `-k · (v·n) · |v| · n` along its normal `n`, with `k` from the medium (air, or water when submerged: a keel). Gives lift with an angle of attack, and drag. A level wing lifts as if tilted up by 8° toward the front (a cambered wing): a plane built flat flies once fast enough. |
 | Flap | `vehicle_flap` | A wing whose normal turns up to ±20° with a channel chosen by its place: horizontal behind the centre of mass → `rise` (pitch); horizontal far left or right → `turn` (roll); vertical behind → `turn` (yaw, and a rudder in water). |
 | Balloon | `vehicle_balloon` | Lift against gravity; holds the vertical speed at zero when `rise` is 0, climbs or sinks with it, within its maximum lift. |
@@ -173,7 +175,8 @@ the vehicle, and the player's position and velocity in its grid. `Player::positi
 found from the deck through the vehicle's pose. While aboard, the movement simulation runs on the
 grid's `ChunkMap` in the grid's frame: walking, jumping, sitting, stairs and ladders work
 unchanged on a deck. "Down" is the deck's down (sea legs): a tilted deck does not make the player
-slide; a deck tilted beyond 70° throws its players off. The reconciliation compares the deck, not
+slide; a deck tilted beyond 70° throws its standing players off, and keeps those seated (the
+driver of a plane diving or climbing). The reconciliation compares the deck, not
 the world position (`MovementState::approx_eq`).
 
 Each input names the vehicle the client drew its player on, or near enough to board, with its
@@ -188,8 +191,8 @@ local player is drawn on the deck as the vehicle is drawn.
   move crossed one, or whom the deck rose into by no more than 0.6, boards: its velocity minus
   the grid's at that point moves into the grid's frame.
 - **Leaving**: a player aboard whose box leaves the grid's box (inflated by 2 blocks), or whose
-  world box enters world terrain (a low bridge sweeps it off), or whose deck tilts beyond 70°,
-  leaves, with the grid's velocity at that point added. What holds it to places of the grid (a
+  world box enters world terrain (a low bridge sweeps it off), or, standing, whose deck tilts
+  beyond 70°, leaves, with the grid's velocity at that point added. What holds it to places of the grid (a
   seat, a chain, a cable, a wall it climbs) lets go.
 - **Vehicles as obstacles**: a player in the world who walks into the named grid's side stays
   where it was across, as against a wall (`aboard::bump`).
@@ -202,7 +205,11 @@ the vehicle.
 
 - The Core item placed in the world creates a vehicle of one block there, anchored, axis-aligned
   on the world grid. A right click on the Core lifts or drops the anchor (dropping it again aligns
-  nothing: an anchored vehicle stays where it is, at any angle).
+  nothing: an anchored vehicle stays where it is, at any angle). The server tells each change of
+  the anchor, by a click or `/vehicle anchor`, to the players within 24 blocks of the Core: a
+  line over the hotbar (`hud.vehicle.anchored`, `hud.vehicle.unanchored`) and the sound of the
+  chain (`vehicle/anchor_drop`, `vehicle/anchor_lift`). The prefabs keep their Core a block or
+  more away from the helm, so that a driver's click does not take one for the other.
 - The clicks of an input go to the grid it names (`deck_frame`) when the camera ray, moved into
   the grid's frame, hits the grid nearer than the world (`building::aims_at_grid`). The world's
   code of the blocks then runs on the grid's `ChunkMap`, the player and its look moved into the
@@ -262,7 +269,9 @@ Client to server: `VehicleEdit` (standard, reliable); the driving channels ride 
   then scaled by the world's light at the vehicle. Sway, biome tint and liquids are stripped from
   vehicle faces.
 - Moving parts (propeller blades, wheels, flaps, flames) are child meshes animated from the
-  controls and the speed; a wheel's height comes from a client ray cast on the terrain.
+  controls and the speed; a wheel's height comes from a client ray cast on the terrain. A wheel is
+  a disc on each side of its cell and, between them, the band of its tyre. The helm is drawn
+  half high, at its collision box, so that a seated driver's eye is never inside it.
 - The driver's own vehicle is drawn at the latest pose extrapolated to the present (no
   interpolation delay), other vehicles interpolated.
 - HUD while driving: speed, altitude, fuel (out of Creative). Build overlay (`overlay`) while
@@ -273,8 +282,8 @@ Client to server: `VehicleEdit` (standard, reliable); the driving channels ride 
   speed, and the pieces of torn blocks (of their colours).
 - Sounds (`audio/vehicles.rs`): engine, propeller and thruster loops of the loudest vehicle at
   work within 48 blocks (pitch and volume with the throttle; the engine idles under its local
-  driver), the wind aboard with the speed, and a crash at each `VehicleTorn`. The engine,
-  propeller and crash are generated (`tools/assetgen/generate_feature_sounds.py`, `vehicle/`); the
+  driver), the wind aboard with the speed, a crash at each `VehicleTorn`, and the anchor's chain.
+  The engine, propeller, crash and anchor are generated (`tools/assetgen/generate_feature_sounds.py`, `vehicle/`); the
   thruster is the Rocket Boots' roar.
 
 ### Saving

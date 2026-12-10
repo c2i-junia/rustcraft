@@ -10,7 +10,7 @@ use bevy::prelude::{Res, ResMut, Resource};
 use bevy_renet::RenetServer;
 use shared::messages::vehicle::{VehicleMotion, VehicleMotions, VehicleNews, VehicleView};
 use shared::messages::{PlayerId, ServerToClientMessage};
-use shared::vehicles::VehicleId;
+use shared::vehicles::{Vehicle, VehicleId, Vehicles};
 use shared::world::BlockId;
 use shared::{CHUNK_SIZE, MOB_VIEW_DISTANCE};
 
@@ -23,6 +23,8 @@ use crate::world::data::ServerWorldMap;
 pub const VEHICLE_VIEW: f32 = (MOB_VIEW_DISTANCE * CHUNK_SIZE) as f32;
 /// How much further a vehicle goes before a player is told it is out of view.
 const VIEW_MARGIN: f32 = 16.0;
+/// How far from a vehicle's core the players hear its anchor go down or up, and read it.
+const ANCHOR_HEARD: f32 = 24.0;
 
 /// What each client was told of the vehicles.
 #[derive(Resource, Default)]
@@ -31,6 +33,8 @@ pub struct VehicleViews {
     /// The vehicles that moved at the last world tick: one more motion is sent when they stop,
     /// so that the clients draw them where they rest.
     moving: HashSet<VehicleId>,
+    /// Whether each vehicle was anchored when last seen: a change is told to the players near it.
+    anchors: HashMap<VehicleId, bool>,
 }
 
 impl VehicleViews {
@@ -40,6 +44,31 @@ impl VehicleViews {
             .get(&client)
             .is_some_and(|known| known.contains(&id))
     }
+
+    /// The vehicles whose anchor went down or up since the last call, with whether it is down
+    /// and where their core is. A vehicle seen for the first time is not one of them.
+    fn anchors_turned(&mut self, vehicles: &Vehicles) -> Vec<(VehicleId, bool, Vec3)> {
+        let mut turned = Vec::new();
+        for (id, vehicle) in vehicles.iter() {
+            let was = self.anchors.insert(id, vehicle.anchored);
+            if was.is_some_and(|was| was != vehicle.anchored) {
+                turned.push((id, vehicle.anchored, core_of(vehicle)));
+            }
+        }
+        self.anchors.retain(|id, _| vehicles.contains(*id));
+        turned
+    }
+}
+
+/// Where the vehicle's core is in the world, or its centre of mass when it has none.
+fn core_of(vehicle: &Vehicle) -> Vec3 {
+    vehicle
+        .blocks()
+        .find(|(_, block)| block.id == BlockId::VehicleCore)
+        .map_or_else(
+            || vehicle.centre_of_mass(),
+            |(cell, _)| vehicle.pose.to_world(cell.as_vec3() + Vec3::splat(0.5)),
+        )
 }
 
 /// The distance from `at` to the vehicle's world box, 0 inside it.
@@ -118,6 +147,37 @@ pub fn broadcast_vehicles_system(
             }
         }
     }
+    // The anchors dropped or lifted, by a click on a core or by a command: heard and read by the
+    // players near, so that a vehicle held still is never taken for a broken one
+    for (id, anchored, at) in views.anchors_turned(world_map.chunks.vehicles()) {
+        let (text, sound) = if anchored {
+            ("hud.vehicle.anchored", "vehicle/anchor_drop")
+        } else {
+            ("hud.vehicle.unanchored", "vehicle/anchor_lift")
+        };
+        for client in &clients {
+            let near = world_map
+                .players
+                .get(client)
+                .is_some_and(|player| player.position.distance(at) <= ANCHOR_HEARD);
+            if near {
+                server.send_game_message(
+                    *client,
+                    ServerToClientMessage::ModActionBar { text: text.into() },
+                );
+                server.send_game_message(
+                    *client,
+                    ServerToClientMessage::ModSound {
+                        name: sound.into(),
+                        at,
+                        volume: 1.0,
+                    },
+                );
+            }
+        }
+        // its motion tells the clients, at rest as it may be
+        views.moving.insert(id);
+    }
     if !world_tick {
         return;
     }
@@ -184,4 +244,42 @@ pub fn broadcast_vehicles_system(
         }
     }
     views.moving = moving;
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::math::IVec3;
+    use shared::vehicles::VehiclePose;
+    use shared::world::{BlockData, BlockDirection};
+
+    use super::*;
+
+    /// The bug caught: the anchor told at each tick, or at a vehicle's first sighting (a Core
+    /// placed in the world founds an anchored vehicle), or never once it changed.
+    #[test]
+    fn an_anchor_is_told_once_when_it_turns_and_never_at_first_sight() {
+        let mut vehicles = Vehicles::default();
+        let core = BlockData::new(BlockId::VehicleCore, BlockDirection::Front);
+        let mut vehicle = Vehicle::from_blocks([(IVec3::ZERO, core)], VehiclePose::at(Vec3::ZERO));
+        vehicle.anchored = true;
+        let id = VehicleId(1);
+        vehicles.insert(id, vehicle);
+        let mut views = VehicleViews::default();
+        assert!(views.anchors_turned(&vehicles).is_empty(), "first sight");
+        assert!(views.anchors_turned(&vehicles).is_empty(), "unchanged");
+
+        vehicles.get_mut(id).unwrap().anchored = false;
+        let turned = views.anchors_turned(&vehicles);
+        assert_eq!(turned.len(), 1);
+        assert!(!turned[0].1, "told lifted");
+        assert!(
+            turned[0].2.distance(Vec3::splat(0.5)) < 1e-3,
+            "heard at the core"
+        );
+        assert!(views.anchors_turned(&vehicles).is_empty(), "told once");
+
+        vehicles.remove(id);
+        views.anchors_turned(&vehicles);
+        assert!(views.anchors.is_empty(), "a vehicle gone is forgotten");
+    }
 }

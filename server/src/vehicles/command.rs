@@ -279,21 +279,38 @@ fn overlaps_terrain(chunks: &ChunkMap, vehicle: &Vehicle) -> bool {
 mod tests {
     use super::*;
 
+    /// A prefab launches as one vehicle, its parts held by faces (a block touching it by an edge
+    /// alone splits off and falls), with a core and a helm apart: a click at the helm that
+    /// strays onto a core beside it would drop the anchor.
     #[test]
-    fn every_prefab_reads_into_a_vehicle_with_a_core_and_a_helm() {
+    fn every_prefab_reads_into_one_vehicle_with_a_core_apart_from_its_helm() {
+        use shared::world::BlockId;
         for (name, text) in PREFABS {
             let blocks = Blueprint::parse(text)
                 .and_then(|blueprint| blueprint.blocks())
                 .unwrap_or_else(|err| panic!("{name}: {err}"));
-            for part in [
-                shared::world::BlockId::VehicleCore,
-                shared::world::BlockId::VehicleHelm,
-            ] {
+            let cells = |part: BlockId| -> Vec<IVec3> {
+                blocks
+                    .iter()
+                    .filter(|(_, block)| block.id == part)
+                    .map(|(cell, _)| *cell)
+                    .collect()
+            };
+            let (cores, helms) = (cells(BlockId::VehicleCore), cells(BlockId::VehicleHelm));
+            assert!(!cores.is_empty() && !helms.is_empty(), "{name}");
+            for (core, helm) in cores.iter().flat_map(|c| helms.iter().map(move |h| (c, h))) {
                 assert!(
-                    blocks.iter().any(|(_, block)| block.id == part),
-                    "{name} has a {part:?}"
+                    (*core - *helm).abs().max_element() > 1,
+                    "{name}: the core at {core} touches the helm at {helm}"
                 );
             }
+            let mut vehicle = Vehicle::from_blocks(blocks, VehiclePose::default());
+            let pieces = vehicle.split_off();
+            assert!(
+                pieces.is_empty(),
+                "{name}: {} blocks split off",
+                pieces.iter().map(Vehicle::len).sum::<usize>()
+            );
         }
     }
 

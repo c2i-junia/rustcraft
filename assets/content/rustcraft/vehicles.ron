@@ -5,7 +5,7 @@
 (
     blocks: {
         "vehicle_core": (hardness: 2.0, tools: [Axe], density: 0.8, usable: true, faces: (all: "VehicleCore", top: "VehicleCoreTop", bottom: "VehicleCoreTop")),
-        "vehicle_helm": (look: Decoration, hardness: 1.5, tools: [Axe], density: 0.6, usable: true, collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "VehicleHelm")),
+        "vehicle_helm": (look: Decoration, hardness: 1.5, tools: [Axe], density: 0.6, usable: true, collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), shape: Box, faces: (all: "VehicleHelm")),
         "vehicle_engine": (hardness: 3.0, tools: [Pickaxe], density: 3.0, faces: (all: "FurnaceSide", front: "VehicleEngineFront", top: "VehicleEngineTop", bottom: "FurnaceBottom")),
         "vehicle_propeller": (look: Decoration, hardness: 1.0, tools: [Axe], density: 0.5, collision: None, outline: FullBlock, faces: (all: "VehiclePropeller")),
         "vehicle_wheel": (look: Decoration, hardness: 1.5, tools: [Axe], density: 1.2, collision: None, outline: FullBlock, faces: (all: "VehicleWheel")),

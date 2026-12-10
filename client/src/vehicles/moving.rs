@@ -1,6 +1,7 @@
 //! The parts of a vehicle drawn moving (`docs/rfcs/vehicles.md`, Client): a propeller is the
 //! disc of its blades, turning about its axis as fast as its driver opens the throttle; a wheel
-//! is a disc on each side of its cell, rolling with the ground under it. The grid's mesh leaves
+//! is a disc on each side of its cell, rolling with the ground under it, and the band of its tyre
+//! between them, which needs no turning to look rolling. The grid's mesh leaves
 //! their cells out (`mesh::mesh_vehicles`), so that they do not show as still blocks too.
 
 use std::f32::consts::TAU;
@@ -19,6 +20,8 @@ const SPIN_UP: f32 = 2.5;
 const WHEEL_RADIUS: f32 = 0.5;
 /// How far from its cell's centre each disc of a wheel lies along its axle.
 const WHEEL_HALF_WIDTH: f32 = 0.4;
+/// The radius of a wheel's tyre band, just inside its discs so that their rims show.
+const TYRE_RADIUS: f32 = 0.47;
 
 /// A part of a vehicle drawn moving, a child of the vehicle's entity.
 #[derive(Component, Debug)]
@@ -47,6 +50,9 @@ pub struct MovingLooks {
     disc: Handle<Mesh>,
     propeller: Handle<StandardMaterial>,
     wheel: Handle<StandardMaterial>,
+    /// The band of a wheel's tyre, along Y, closing the gap between its discs.
+    tyre: Handle<Mesh>,
+    rubber: Handle<StandardMaterial>,
 }
 
 impl MovingLooks {
@@ -72,6 +78,14 @@ impl MovingLooks {
             disc: meshes.add(Rectangle::new(1.0, 1.0)),
             propeller: material("VehiclePropeller"),
             wheel: material("VehicleWheel"),
+            tyre: meshes.add(Cylinder::new(TYRE_RADIUS, 2.0 * WHEEL_HALF_WIDTH)),
+            // the rim of the wheel's texture
+            rubber: materials.add(StandardMaterial {
+                base_color: Color::srgb_u8(49, 49, 52),
+                perceptual_roughness: 0.9,
+                reflectance: 0.1,
+                ..default()
+            }),
         }
     }
 }
@@ -98,6 +112,21 @@ pub fn spawn_moving_parts(
     let mut spawned = Vec::new();
     for part in moving_parts(vehicle) {
         let axis = part.facing.as_vec3();
+        if part.kind == PartKind::Wheel {
+            spawned.push(
+                commands
+                    .spawn((
+                        Name::new("Vehicle tyre"),
+                        Transform::from_translation(part.centre())
+                            .with_rotation(Quat::from_rotation_arc(Vec3::Y, axis)),
+                        Visibility::Inherited,
+                        Mesh3d(looks.tyre.clone()),
+                        MeshMaterial3d(looks.rubber.clone()),
+                        ChildOf(root),
+                    ))
+                    .id(),
+            );
+        }
         let (material, offsets) = match part.kind {
             PartKind::Propeller => (&looks.propeller, vec![0.0]),
             _ => (&looks.wheel, vec![-WHEEL_HALF_WIDTH, WHEEL_HALF_WIDTH]),

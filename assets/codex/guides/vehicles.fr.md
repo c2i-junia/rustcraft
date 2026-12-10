@@ -7,7 +7,7 @@ Bateaux, voitures, avions et dirigeables se construisent bloc par bloc, puis la 
 1. Pose un [[VehicleCore|cœur de véhicule]] là où tu veux commencer : il quitte la grille du monde et devient un véhicule d’un bloc, ancré, pour ne pas tomber pendant que tu construis.
 2. Pose des blocs contre lui, puis contre ces blocs : ils appartiennent au véhicule, pas au monde. Ils se cassent comme n’importe quel bloc.
 3. Place une barre là où le pilote s’assoit : elle regarde vers l’avant du véhicule.
-4. Utilise le cœur (bouton droit) pour lever l’ancre : le véhicule tombe, flotte ou roule. Utilise-le encore pour jeter l’ancre là où il est.
+4. Utilise le cœur (bouton droit) pour lever l’ancre : le véhicule tombe, flotte ou roule. Utilise-le encore pour jeter l’ancre là où il est. Tu entends la chaîne, et une ligne au-dessus de la barre d’objets dit laquelle des deux.
 
 Chaque pièce se fabrique : le navigateur d’objets montre comment. En Créatif, */vehicle spawn* lance un véhicule tout prêt devant toi : *raft*, *motorboat*, *buggy*, *biplane* ou *airship*. */vehicle save <nom>* garde le véhicule le plus proche comme plan, que */vehicle spawn <nom>* relance.
 
@@ -41,7 +41,7 @@ Assieds-toi à la barre avec le bouton droit, et lève-toi avec S’accroupir.
 
 | Touche | À la barre |
 |---|---|
-| Avancer, Reculer | Les gaz, en avant ou en arrière |
+| Avancer, Reculer | Les gaz, en avant ou en arrière (moins vite) |
 | Gauche, Droite | Tourner |
 | Sauter | Monter : s’élever sur des ballons, cabrer sur des ailes ; sur une voiture, qui n’a rien pour monter, le frein |
 | Sprint | Descendre, piquer |

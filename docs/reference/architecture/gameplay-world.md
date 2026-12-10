@@ -65,7 +65,7 @@ thrusters burn the vehicle's `fuel`, poured from a furnace fuel (`shared/src/veh
 none under a Creative driver (`Vehicle::free_fuel`); `ram.rs` pushes aside, hurts and throws the
 players a vehicle runs into (`DeathCause::RunOver`). `helm.rs` turns the keys of the player
 seated at a helm into the controls and makes a vehicle of a Core placed in the world;
-`broadcast.rs` sends the vehicles in view (spawned, blocks, motions at 20 Hz, removed); `save.rs` keeps them in `<world>/vehicles.bin`;
+`broadcast.rs` sends the vehicles in view (spawned, blocks, motions at 20 Hz, removed) and tells the players near a Core its anchor dropped or lifted; `save.rs` keeps them in `<world>/vehicles.bin`;
 `command.rs` is `/vehicle` and the prefabs of `assets/vehicles/`.
 
 A player aboard (`aboard.rs`) is moved in the grid's frame: `Player::deck` (in the `MovementState`)

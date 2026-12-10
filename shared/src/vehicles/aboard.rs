@@ -32,7 +32,8 @@ const LIFT_STEP: f32 = 0.05;
 const LEAVE_MARGIN: f32 = 2.0;
 /// The steepest a deck leans from the world's up for a player to board it, in radians (45°).
 const MAX_BOARD_TILT: f32 = std::f32::consts::FRAC_PI_4;
-/// Past this lean of its deck, in radians (70°), a player aboard is thrown off.
+/// Past this lean of its deck, in radians (70°), a player standing aboard is thrown off; one
+/// seated stays on its seat (the driver of a plane diving or climbing).
 const MAX_ABOARD_TILT: f32 = 70.0 * std::f32::consts::PI / 180.0;
 /// How far, in blocks, from the vehicle's pose on the server the pose a client saw may be for the
 /// server to take it: the client draws the vehicles a little in the past.
@@ -219,7 +220,14 @@ fn move_aboard(
     }
     let half = player.half_size();
     let swept = world_map.check_collision_box(&Aabb3d::new(player.position, half));
-    if swept || is_off(vehicle, &frame.pose, deck.position) {
+    if swept
+        || is_off(
+            vehicle,
+            &frame.pose,
+            deck.position,
+            player.sitting.is_some(),
+        )
+    {
         go_ashore(player);
     }
     outcome
@@ -243,14 +251,15 @@ fn set_world_motion(player: &mut Player, deck: &Deck, frame: &DeckFrame) {
     player.velocity = frame.velocity_at(player.position) + frame.pose.dir_to_world(deck.velocity);
 }
 
-/// Whether a player at `at` in the grid of `vehicle` posed at `pose` is off it.
-fn is_off(vehicle: &Vehicle, pose: &VehiclePose, at: Vec3) -> bool {
+/// Whether a player at `at` in the grid of `vehicle` posed at `pose` is off it: out of its box, or
+/// standing on a deck too steep.
+fn is_off(vehicle: &Vehicle, pose: &VehiclePose, at: Vec3, seated: bool) -> bool {
     let Some((lo, hi)) = vehicle.bounds() else {
         return true;
     };
     let lo = lo.as_vec3() - Vec3::splat(LEAVE_MARGIN);
     let hi = (hi + 1).as_vec3() + Vec3::splat(LEAVE_MARGIN);
-    at.cmplt(lo).any() || at.cmpgt(hi).any() || pose.tilt() > MAX_ABOARD_TILT
+    at.cmplt(lo).any() || at.cmpgt(hi).any() || (!seated && pose.tilt() > MAX_ABOARD_TILT)
 }
 
 /// Takes `player` off its deck, where it is in the world, with the velocity it has there. What
@@ -512,6 +521,49 @@ mod tests {
             "keeps the deck's velocity: {}",
             player.velocity
         );
+    }
+
+    /// The bug caught: a plane diving or climbing steeply threw its driver off its helm, who fell
+    /// with the plane's speed, and the plane flew on without one.
+    #[test]
+    fn a_deck_leaning_past_its_limit_throws_off_a_standing_player_but_not_a_seated_one() {
+        let helm = IVec3::new(4, 1, 4);
+        let leaning = VehiclePose {
+            rotation: Quat::from_rotation_x(80f32.to_radians()),
+            ..deck_pose()
+        };
+        for seated in [false, true] {
+            let mut world = world_with_deck(deck_pose(), Vec3::ZERO);
+            let vehicle = world.vehicles_mut().get_mut(BOAT).unwrap();
+            vehicle.grid.set_block(
+                helm,
+                BlockData::new(BlockId::VehicleHelm, BlockDirection::Front),
+            );
+            let mut player = player_at(Vec3::ZERO);
+            let position = if seated {
+                assert!(crate::players::sitting::sit(
+                    &mut player,
+                    helm,
+                    BlockDirection::Front
+                ));
+                crate::players::sitting::seated_centre(helm, player.height)
+            } else {
+                Vec3::new(2.5, 1.0 + player.height / 2.0, 2.5)
+            };
+            player.deck = Some(Deck {
+                vehicle: BOAT,
+                position,
+                velocity: Vec3::ZERO,
+            });
+            world.vehicles_mut().get_mut(BOAT).unwrap().pose = leaning;
+            carry(&mut player, &world);
+            for _ in 0..3 {
+                let action = input(&world, &player, &[]);
+                simulate_player_movement(&mut player, &world, &action);
+            }
+            assert_eq!(player.deck.is_some(), seated, "seated: {seated}");
+            assert_eq!(player.sitting.is_some(), seated, "seated: {seated}");
+        }
     }
 
     #[test]

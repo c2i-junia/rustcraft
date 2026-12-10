@@ -38,6 +38,9 @@ const PROPELLER_DEMAND: f32 = 1.0;
 /// times more.
 const PROPELLER_THRUST: f32 = 120.0;
 const WATER_GAIN: f32 = 4.0;
+/// The share of its push a propeller or a driven wheel gives backward: a vehicle backs off
+/// slowly, as a ship's propeller run astern.
+const REVERSE: f32 = 0.4;
 /// The thrust of a thruster, which needs no engine.
 const THRUSTER_THRUST: f32 = 900.0;
 /// What a thruster burns at full throttle, in engines at full power (`Push::burn`).
@@ -127,6 +130,15 @@ impl Channel {
             Self::Turn => controls.turn,
             Self::Rise => controls.rise,
         }
+    }
+}
+
+/// A throttle as it pushes: whole ahead, `REVERSE` of it backward.
+fn astern(throttle: f32) -> f32 {
+    if throttle < 0.0 {
+        throttle * REVERSE
+    } else {
+        throttle
     }
 }
 
@@ -548,6 +560,12 @@ pub fn apply(
                 };
                 let (share, _) = submerged(world, at);
                 let gain = 1.0 + (WATER_GAIN - 1.0) * share;
+                // backward along the vehicle, it pushes less; aside or up, as much either way
+                let throttle = if axis == forward {
+                    astern(throttle)
+                } else {
+                    throttle
+                };
                 push.at(
                     dir(axis) * (throttle * PROPELLER_THRUST * gain * power),
                     at,
@@ -610,7 +628,7 @@ pub fn apply(
             let resistance = -(v_long * 2.0).clamp(-1.0, 1.0) * ROLLING * grip;
             let mut long = if controls.forward != 0.0 {
                 let drive = ENGINE_POWER * WHEEL_DEMAND * power / v_long.abs().max(2.0);
-                controls.forward * drive.min(0.6 * grip) + resistance
+                astern(controls.forward) * drive.min(0.6 * grip) + resistance
             } else {
                 // and the engine's braking
                 resistance * 4.0

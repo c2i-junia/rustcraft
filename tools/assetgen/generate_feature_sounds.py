@@ -25,7 +25,8 @@ the Rocket Boots catching fire, their roar, a seamless loop, and their cough as 
 out; the creak of the Spring Soles fully charged and the twang of their jump, and the thud of
 the Anvil Heels' slam; the blow of the Gust Bellows and the whoosh of the Dash Bracer; the
 hiss of the jetpack, a seamless loop, and the clank of the magnetic boots catching a wall; and
-the vehicles: an engine and a propeller, both seamless loops, and a crash.
+the vehicles: an engine and a propeller, both seamless loops, a crash, and an
+anchor dropped and lifted.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -1417,6 +1418,28 @@ def build_vehicle_crash(rng):
     return finish(outdoors(rng, hit + hull * 0.5 + crack * 0.5 + debris * 0.5, 0.18), -17)
 
 
+def build_vehicle_anchor_drop(rng):
+    """An anchor dropped: its chain running out fast, link after link, and the iron coming to
+    rest with a heavy clunk."""
+    d = 1.1
+    times = np.cumsum(rng.uniform(0.028, 0.045, 18))
+    chain = clinks(rng, d, times, 1500, 2700, 0.03) * np.minimum(1.0, 0.4 + t_axis(d) * 1.5)
+    clunk = thump(rng, d, 140, 60, 0.08)
+    iron = modes(rng, d, [(310, 0.1, 1.0), (520, 0.07, 0.5), (860, 0.04, 0.3)], 0.03)
+    rest = place_at(d, clunk[: n_of(d - 0.8)] + iron[: n_of(d - 0.8)] * 0.4, 0.8)
+    return finish(outdoors(rng, chain * 0.6 + rest, 0.15), -19)
+
+
+def build_vehicle_anchor_lift(rng):
+    """An anchor lifted: its chain hauled in a link at a time, slowing, and a latch snapping
+    shut."""
+    d = 1.0
+    times = np.cumsum(rng.uniform(0.05, 0.07, 10) * np.linspace(1.0, 1.6, 10))
+    chain = clinks(rng, d, times, 1300, 2300, 0.035)
+    latch = clinks(rng, d, [0.85], 2600, 3000, 0.05) + place_at(d, thump(rng, 0.15, 260, 120, 0.02), 0.85)
+    return finish(outdoors(rng, chain * 0.6 + latch * 0.8, 0.12), -20)
+
+
 def main():
     write_ogg("armour/leather_on", build_leather_on)
     write_ogg("armour/leather_off", build_leather_off)
@@ -1535,6 +1558,8 @@ def main():
     write_ogg("vehicle/engine", build_vehicle_engine)
     write_ogg("vehicle/propeller", build_vehicle_propeller)
     write_ogg("vehicle/crash", build_vehicle_crash)
+    write_ogg("vehicle/anchor_drop", build_vehicle_anchor_drop)
+    write_ogg("vehicle/anchor_lift", build_vehicle_anchor_lift)
 
 
 if __name__ == "__main__":
