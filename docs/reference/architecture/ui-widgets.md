@@ -37,8 +37,8 @@ the read-only recipe API of `shared::world::crafting` (`recipes`, `recipes_for`,
 confirmation) takes the focus, Escape closes it, the focus comes back where it was, and it
 closes in `PostUpdate`. `hints.rs` is the key-hint bar at the bottom of a menu and its key caps,
 whose arrows are drawn in Fira Mono. `tabs.rs` and `segmented.rs` are rows of options on a
-`RadioGroup`; `slider.rs` moves by 5 % steps with the arrows and the wheel, which only moves the
-slider under the cursor (`scroll.rs` turns the wheel and the trackpad into whole steps).
+`RadioGroup`; `slider.rs` moves by 5 % steps with the arrows, and leaves the wheel to the page it
+is on (`scroll.rs` turns the wheel and the trackpad into whole steps, for what does step).
 `list.rs` is a scroll list with its scrollbar, shown only while the items overflow, and its
 selectable cards: a card is selected by taking the focus, the list is one tab stop (the selected
 card), and ↑ ↓ Home End move between the cards. A notch of the wheel moves a list by its own

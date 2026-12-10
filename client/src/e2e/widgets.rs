@@ -17,7 +17,7 @@ use bevy::{
     prelude::*,
     text::EditableText,
     ui::{Checked, InteractionDisabled, Selected},
-    ui_widgets::{Activate, Scrollbar, ScrollbarThumb},
+    ui_widgets::{Activate, Scrollbar, ScrollbarThumb, SliderValue},
     window::PrimaryWindow,
 };
 
@@ -36,7 +36,8 @@ use crate::ui::widgets::dialog::{
 use crate::ui::widgets::focus::{ArrowNav, FocusRing};
 use crate::ui::widgets::hints::{key_cap, Hint, HintBar};
 use crate::ui::widgets::list::{
-    ring_room, spawn_list_card, spawn_scroll_list, CardSelected, ListCard, WheelStep,
+    ring_room, spawn_list_card, spawn_scroll_list, spawn_scroll_page, CardSelected, ListCard,
+    WheelStep,
 };
 use crate::ui::widgets::segmented::{spawn_segmented, Segment, SegmentChange, Segmented};
 use crate::ui::widgets::slider::{
@@ -1231,7 +1232,7 @@ fn readout(h: &mut Harness, parts: &SliderParts) -> String {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_click_the_arrows_and_the_wheel_move_a_slider() {
+fn a_click_and_the_arrows_move_a_slider() {
     let mut h = main_menu();
     let parts = spawn_sliders(&mut h, &[("Volume", 0.2)]).remove(0);
     assert_eq!(readout(&mut h, &parts), "20%");
@@ -1241,23 +1242,16 @@ fn a_click_the_arrows_and_the_wheel_move_a_slider() {
     assert_eq!(readout(&mut h, &parts), "50%");
     assert_eq!(focused(&mut h), parts.slider);
     let steps = [
-        (Some(KeyCode::ArrowRight), None, "55%"),
-        (Some(KeyCode::ArrowLeft), None, "50%"),
-        (Some(KeyCode::ArrowLeft), None, "45%"),
-        (None, Some(1.0), "50%"),
-        (None, Some(-1.0), "45%"),
-        (Some(KeyCode::End), None, "100%"),
-        (Some(KeyCode::ArrowRight), None, "100%"),
+        (KeyCode::ArrowRight, "55%"),
+        (KeyCode::ArrowLeft, "50%"),
+        (KeyCode::ArrowLeft, "45%"),
+        (KeyCode::End, "100%"),
+        (KeyCode::ArrowRight, "100%"),
     ];
-    for (key, wheel, expected) in steps {
-        if let Some(key) = key {
-            h.press(key);
-        }
-        if let Some(lines) = wheel {
-            h.scroll(lines);
-        }
+    for (key, expected) in steps {
+        h.press(key);
         h.frames(1);
-        assert_eq!(readout(&mut h, &parts), expected, "{key:?} {wheel:?}");
+        assert_eq!(readout(&mut h, &parts), expected, "{key:?}");
     }
     // at 100 % the fill runs to the end of the track, under the centre of the thumb
     let [fill, thumb] = {
@@ -1289,25 +1283,7 @@ fn a_click_the_arrows_and_the_wheel_move_a_slider() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_trackpad_moves_a_slider_by_whole_steps() {
-    let mut h = main_menu();
-    let parts = spawn_sliders(&mut h, &[("Volume", 0.5)]).remove(0);
-    h.hover(&L::role(Role::Slider, "Volume"));
-    for _ in 0..3 {
-        h.scroll_pixels(5.0);
-    }
-    h.frames(1);
-    assert_eq!(readout(&mut h, &parts), "50%");
-    for _ in 0..5 {
-        h.scroll_pixels(5.0);
-    }
-    h.frames(1);
-    assert_eq!(readout(&mut h, &parts), "60%");
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_disabled_slider_ignores_the_wheel_and_the_arrows() {
+fn a_disabled_slider_ignores_the_arrows() {
     let mut h = main_menu();
     let parts = spawn_sliders(&mut h, &[("Volume", 0.5)]).remove(0);
     h.world_mut()
@@ -1316,7 +1292,6 @@ fn a_disabled_slider_ignores_the_wheel_and_the_arrows() {
     h.click(&L::role(Role::Slider, "Volume"));
     h.frames(2);
     assert_eq!(focused(&mut h), parts.slider);
-    h.scroll(1.0);
     h.press(KeyCode::ArrowRight);
     h.press(KeyCode::ArrowLeft);
     h.press(KeyCode::ArrowLeft);
@@ -1326,14 +1301,38 @@ fn a_disabled_slider_ignores_the_wheel_and_the_arrows() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_wheel_moves_only_the_slider_under_the_cursor() {
+fn the_wheel_over_a_slider_scrolls_the_page_and_leaves_the_value() {
     let mut h = main_menu();
-    let parts = spawn_sliders(&mut h, &[("A", 0.5), ("B", 0.5)]);
-    h.hover(&L::role(Role::Slider, "A"));
-    h.scroll(1.0);
-    h.frames(1);
-    assert_eq!(readout(&mut h, &parts[0]), "55%");
-    assert_eq!(readout(&mut h, &parts[1]), "50%");
+    let (frame, page) = spawn_scroll_page(&mut h.world_mut().commands(), 0.0);
+    let root = spawn_group(
+        &mut h,
+        Node {
+            height: px(200),
+            ..default()
+        },
+    );
+    h.world_mut().entity_mut(frame).insert(ChildOf(root));
+    let parts = spawn_sliders(&mut h, &[("Volume", 0.5)]).remove(0);
+    h.world_mut().entity_mut(parts.root).insert(ChildOf(page));
+    // what makes the page taller than its frame
+    h.world_mut().spawn((
+        Node {
+            height: px(1000),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        ChildOf(page),
+    ));
+    h.frames(3);
+    let scrolled = |h: &mut Harness| h.world().get::<ScrollPosition>(page).unwrap().y;
+    assert_eq!(scrolled(&mut h), 0.0);
+    h.hover(&L::role(Role::Slider, "Volume"));
+    h.scroll_pixels(-5.0);
+    let by_trackpad = scrolled(&mut h);
+    assert!(by_trackpad > 0.0, "the trackpad scrolls the page");
+    h.scroll(-1.0);
+    assert!(scrolled(&mut h) > by_trackpad, "the wheel scrolls the page");
+    assert_eq!(h.world().get::<SliderValue>(parts.slider).unwrap().0, 0.5);
 }
 
 /// The indices the segmented control or the tabs of a test reported.

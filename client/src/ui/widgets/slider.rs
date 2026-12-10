@@ -1,26 +1,27 @@
 //! The themed slider: a label, a sunken track with an accent fill and a raised thumb, and the
 //! value, on the `SliderScale` of the field: a percentage by default.
 //!
-//! A click on the track sets the value there, the arrows and the wheel move it by a step of the
-//! scale; the wheel only moves the slider under the cursor. Callers observe `On<ValueChange<f32>>` on
-//! the `slider` of `spawn_slider`; `is_final` is false while it is dragged.
+//! A click on the track sets the value there, a drag moves it, the arrows move it by a step of the
+//! scale. The wheel never changes it: over a slider as elsewhere, it scrolls the page. Callers
+//! observe `On<ValueChange<f32>>` on the `slider` of `spawn_slider`; `is_final` is false while it is
+//! dragged.
 
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     picking::hover::Hovered,
     prelude::*,
     text::Justify,
-    ui::{InteractionDisabled, UiSystems},
+    ui::UiSystems,
     ui_widgets::{
-        slider_self_update, SetSliderValue, Slider, SliderPrecision, SliderRange, SliderStep,
-        SliderThumb, SliderValue, SliderValueChange, TrackClick,
+        slider_self_update, Slider, SliderPrecision, SliderRange, SliderStep, SliderThumb,
+        SliderValue, TrackClick,
     },
 };
 
-use super::{focus::FocusRing, scroll::scroll_steps, sunken_bevel};
+use super::{focus::FocusRing, sunken_bevel};
 use crate::ui::theme;
 
-/// How much an arrow key or a notch of the wheel moves a percentage slider.
+/// How much an arrow key moves a percentage slider.
 pub const SLIDER_STEP: f32 = 0.05;
 /// The width of the label before a slider; other settings line up with it.
 pub const LABEL_WIDTH: f32 = 180.0;
@@ -37,7 +38,7 @@ const READOUT_WIDTH: f32 = 64.0;
 pub struct SliderScale {
     pub min: f32,
     pub max: f32,
-    /// How much an arrow key or a notch of the wheel moves it.
+    /// How much an arrow key moves it.
     pub step: f32,
     /// Whether a drag or a click only lands on whole numbers.
     pub whole: bool,
@@ -74,10 +75,6 @@ pub struct SliderParts {
 /// The percentage shown after a slider.
 #[derive(Component)]
 pub struct SliderReadout;
-
-/// The part of a wheel step that trackpad pixels have not made yet, on the `slider`.
-#[derive(Component, Default)]
-struct WheelRemainder(f32);
 
 /// The parts of a slider that follow its value, on the `slider`.
 #[derive(Component)]
@@ -132,7 +129,6 @@ pub fn spawn_slider(
             FocusRing,
             Hovered::default(),
             AccessibleLabel::new(field.label),
-            WheelRemainder::default(),
             Node {
                 width: px(TRACK_WIDTH),
                 height: px(TRACK_HEIGHT),
@@ -144,7 +140,6 @@ pub fn spawn_slider(
             ChildOf(root),
         ))
         .observe(slider_self_update)
-        .observe(wheel_steps)
         .id();
     if field.scale.whole {
         commands.entity(slider).insert(SliderPrecision(0));
@@ -212,33 +207,6 @@ pub(super) fn plugin(app: &mut App) {
 /// The value as a rounded percentage: "55%".
 pub fn percent_label(value: f32) -> String {
     format!("{}%", (value * 100.0).round())
-}
-
-/// A notch of the wheel, or enough trackpad pixels, over the slider moves it by a step, up
-/// raising it, and nothing else scrolls. A disabled slider lets the scroll go to its ancestors.
-fn wheel_steps(
-    mut scroll: On<Pointer<Scroll>>,
-    mut sliders: Query<&mut WheelRemainder, Without<InteractionDisabled>>,
-    mut commands: Commands,
-) {
-    // an entity observer of the slider: the bubbling has made the slider the target, whichever
-    // part of it is under the cursor
-    let slider = scroll.entity;
-    let Ok(mut remainder) = sliders.get_mut(slider) else {
-        return;
-    };
-    // a horizontal scroll is for an ancestor
-    if scroll.y == 0.0 {
-        return;
-    }
-    scroll.propagate(false);
-    let steps = scroll_steps(&mut remainder.0, scroll.unit, scroll.y);
-    if steps != 0 {
-        commands.trigger(SetSliderValue {
-            entity: slider,
-            change: SliderValueChange::RelativeStep(steps as f32),
-        });
-    }
 }
 
 /// Places the fill and the thumb of each slider whose value changed, and writes its readout.

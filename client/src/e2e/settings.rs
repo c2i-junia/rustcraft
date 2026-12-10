@@ -232,17 +232,15 @@ fn the_keyboard_alone_walks_the_tabs() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_click_the_arrows_and_the_wheel_change_the_volumes_saved_at_once() {
+fn a_click_and_the_arrows_change_the_volumes_saved_at_once() {
     let mut h = audio();
     let percent = |value: &str| L::text(value).within(L::row("Master"));
     h.click(&master());
     h.wait_for(&percent("50%"), SCREEN);
     h.press(KeyCode::ArrowRight);
     h.wait_for(&percent("55%"), SCREEN);
-    h.scroll(1.);
-    h.wait_for(&percent("60%"), SCREEN);
     let saved: AudioSettings = h.saved(AUDIO_SETTINGS_PATH);
-    assert!((saved.master - 0.6).abs() < 1e-4, "{}", saved.master);
+    assert!((saved.master - 0.55).abs() < 1e-4, "{}", saved.master);
     for _ in 0..10 {
         h.press(KeyCode::ArrowRight);
     }
@@ -303,7 +301,7 @@ fn the_render_distance_moves_by_whole_chunks_within_its_bounds_and_is_kept() {
     h.wait_for(&render_distance_readout(1), SCREEN);
     h.press(KeyCode::ArrowRight);
     h.wait_for(&render_distance_readout(2), SCREEN);
-    h.scroll(1.);
+    h.press(KeyCode::ArrowRight);
     h.wait_for(&render_distance_readout(3), SCREEN);
     assert_eq!(h.world().resource::<RenderDistance>().distance, 3);
     for _ in 0..MAX_CHUNK_RENDER_DISTANCE_RADIUS {
