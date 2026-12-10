@@ -24,7 +24,7 @@ use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::{
     rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
 };
-use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::client::{HudEntry, RoundHud, Verdict};
 use rustcraft_modapi::network::{Credit, QueueOutcome};
 use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::prelude::*;
@@ -41,6 +41,10 @@ const ROUND_EFFECT_TICKS: u32 = 72_000;
 const BOOM_POWER: f32 = 0.8;
 /// The hotbar slot of the bombs.
 const BOMB_SLOT: u8 = 0;
+/// The power of the blast that strikes a sapper the flames caught, at 1 point of health: it
+/// reaches twice its power from its centre, so no body but the sapper's own, and its least hit
+/// takes that last point, so that the sapper dies blown up, as the death screen says.
+const STRIKE_POWER: f32 = 0.05;
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
     Vec3 { x, y, z }
@@ -130,6 +134,9 @@ struct Sapper {
     /// the closing arena).
     hit: bool,
     blown_by: Option<PlayerId>,
+    /// The tick it was hit at.
+    #[serde(default)]
+    hit_at: u64,
 }
 
 /// The flames of a blast on a cell, the sapper whose bomb lit them, the tick they go out at, and
@@ -489,13 +496,34 @@ impl Bombercraft {
         self.arena.cell_at(at.x, at.z)
     }
 
-    /// The sapper `index` is hit for good: it dies at the end of the tick, killed by `by`.
+    /// The sapper `index` is hit for good: it dies at the end of the tick, blown up by the bomb
+    /// of `by`, or crushed by the closing arena (none).
     fn kill(&mut self, ctx: &mut Ctx, index: usize, by: Option<PlayerId>) {
         let sapper = &mut self.sappers[index];
         sapper.hit = true;
         sapper.blown_by = by;
+        sapper.hit_at = ctx.elapsed_ticks();
         let player = sapper.player;
-        ctx.host.set_health(player, 0);
+        Self::finish(ctx.host, player, by.is_some());
+    }
+
+    /// Takes the life of a sapper hit: by a blast of its own when `blown` (`STRIKE_POWER`), else
+    /// as the engine kills without a cause of its own (the death screen says the void: the API
+    /// has no crushing).
+    fn finish(host: &mut dyn Host, player: PlayerId, blown: bool) {
+        let Some(at) = host.position(player).filter(|_| blown) else {
+            host.set_health(player, 0);
+            return;
+        };
+        host.set_health(player, 1);
+        let _ = host.explode(&world::Blast {
+            at,
+            power: STRIKE_POWER,
+            breaks: false,
+            only: None,
+            hurts: true,
+            stops: Vec::new(),
+        });
     }
 
     /// The flames on the sappers, and the power-ups under their feet.
@@ -503,7 +531,14 @@ impl Bombercraft {
         for index in 0..self.sappers.len() {
             let sapper = &self.sappers[index];
             let player = sapper.player;
-            if sapper.hit || !ctx.is_alive(player) {
+            if !ctx.is_alive(player) {
+                continue;
+            }
+            if sapper.hit {
+                // still standing: a blow just before made it immune for a moment; struck again
+                // until it falls, then a second on, for good
+                let blown = sapper.blown_by.is_some() && now < sapper.hit_at + TICKS_PER_SECOND;
+                Self::finish(ctx.host, player, blown);
                 continue;
             }
             let Some(cell) = self.cell_of(ctx, player) else {
@@ -879,6 +914,7 @@ impl Game for Bombercraft {
                 spared_until: 0,
                 hit: false,
                 blown_by: None,
+                hit_at: 0,
             })
             .collect();
         let spawns = common::spawns(size);
@@ -962,16 +998,27 @@ impl Game for Bombercraft {
         ctx.host.respawn(player);
     }
 
+    /// A sapper hit still counts until its death is told (`on_death`, at the end of the tick):
+    /// the round ends after the kit kept the moment for the replay and brought it back, never
+    /// with it lying dead under the results.
     fn is_over(&self, ctx: &Ctx) -> bool {
-        let alive = ctx
-            .alive()
-            .into_iter()
-            .filter(|&player| {
-                self.index_of(player)
-                    .is_none_or(|index| !self.sappers[index].hit)
-            })
-            .count();
+        let alive = ctx.alive().len();
         common::is_over(self.mode, self.started, alive, ctx.elapsed_ticks())
+    }
+
+    /// The arcade is the sappers against the clock: standing at its end is a victory, caught
+    /// before it a defeat (the kit's own would call a round nobody won a draw). The versus keeps
+    /// the kit's: the last one standing wins, two or more at the clock draw.
+    fn verdict(&self, ctx: &Ctx, viewer: PlayerId) -> Option<Verdict> {
+        if self.mode != Mode::Arcade {
+            return None;
+        }
+        let standing = self.results(ctx).into_iter().find(|s| s.player == viewer)?;
+        Some(if standing.won {
+            Verdict::Victory
+        } else {
+            Verdict::Defeat
+        })
     }
 
     fn results(&self, ctx: &Ctx) -> Vec<Standing> {

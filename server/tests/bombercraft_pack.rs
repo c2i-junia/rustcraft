@@ -16,7 +16,7 @@ use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::players::blocks::UsedItem;
 use shared::players::effects::EffectKind;
-use shared::players::game_mode::GameMode;
+use shared::players::game_mode::{DeathCause, GameMode, MAX_HEALTH};
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
 
@@ -212,14 +212,24 @@ impl Game {
 
     fn tick(&mut self, ticks: u64) {
         for _ in 0..ticks {
-            self.now += 1;
-            self.mods.set_now(self.now);
-            self.mods.tick(self.now, &mut self.world_map);
-            // the end of the server's tick: the events of the mods (`events_system`), and the
-            // budget of the tick closed
-            self.mods.events(&mut self.world_map);
-            self.mods.end_tick();
+            self.simulate();
+            self.deliver();
         }
+    }
+
+    /// The simulation of the next tick, the mods' included: what they did is in the world, the
+    /// deaths not told yet.
+    fn simulate(&mut self) {
+        self.now += 1;
+        self.mods.set_now(self.now);
+        self.mods.tick(self.now, &mut self.world_map);
+    }
+
+    /// The end of the tick `simulate` ran: the events of the mods (`events_system`), the deaths
+    /// told, and the budget of the tick closed.
+    fn deliver(&mut self) {
+        self.mods.events(&mut self.world_map);
+        self.mods.end_tick();
     }
 
     /// Everyone says it is ready: the round starts 3 s later, after the intro of 5.
@@ -419,7 +429,8 @@ fn a_bomb_blows_a_cross_kills_who_stands_in_it_and_sets_off_the_next() {
     assert_eq!(game.bombs(1), 0);
     game.drop_bomb(1);
     assert_eq!(game.blinking(), 1, "one bomb in hand");
-    game.put(1, GALLERY);
+    // she steps past Bob, out of the arm
+    game.put(1, on((4, 1)));
 
     // Cid comes and drops his in the other arm, then runs off
     game.tick(TICKS);
@@ -434,7 +445,20 @@ fn a_bomb_blows_a_cross_kills_who_stands_in_it_and_sets_off_the_next() {
     game.tick(FUSE - TICKS - 1);
     assert!(!game.dead_or_away(2), "not before the fuse");
     assert_eq!(game.on_cell((1, 1)), None, "the bomb blinks: no block");
-    game.tick(1);
+    game.simulate();
+    let bob = &game.world_map.players[&2];
+    assert!(bob.is_dead(), "Bob is hit");
+    assert_eq!(
+        bob.death_cause,
+        Some(DeathCause::BlownUp),
+        "blown up, as the death screen says"
+    );
+    let ann = &game.world_map.players[&1];
+    assert_eq!(
+        ann.health, MAX_HEALTH,
+        "beside him, out of the arm, Ann is unhurt"
+    );
+    game.deliver();
     assert_eq!(game.bombs(1), 1, "Ann's back");
     assert_eq!(
         game.bombs(3),
@@ -445,7 +469,6 @@ fn a_bomb_blows_a_cross_kills_who_stands_in_it_and_sets_off_the_next() {
         assert_eq!(game.on_cell(cell), named("fire"), "{cell:?} burns");
     }
     assert!(game.dead_or_away(2), "Bob is blown up");
-    assert!(!game.world_map.players[&1].is_dead(), "Ann, away, is not");
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
     game.tick(FLAMES);
     for cell in [(1, 1), (3, 1), (1, 3)] {
@@ -467,6 +490,10 @@ fn a_bomb_blows_a_cross_kills_who_stands_in_it_and_sets_off_the_next() {
     assert_eq!((bob.placement, bob.won, bob.score), (3, false, 0));
     assert_eq!(ann.stats["kills"], 1);
     assert_eq!(cid.stats["kills"], 0, "his own bomb is no kill");
+    for id in 1..=3 {
+        let body = &game.world_map.players[&id];
+        assert!(!body.is_dead(), "{id}: no death screen over the results");
+    }
 }
 
 /// Alone, the arcade: waves of mobs far from the sapper, killed by its bombs for points; the
@@ -647,13 +674,17 @@ fn the_sudden_death_closes_the_arena_on_the_sapper_left_in_its_corner() {
     let (ann, bob) = (line(&results, 1), line(&results, 2));
     assert_eq!((bob.placement, bob.won), (1, true), "{bob:?}");
     assert_eq!((ann.placement, ann.won), (2, false), "{ann:?}");
+    assert!(
+        !game.world_map.players[&1].is_dead(),
+        "Ann watches the results, brought back"
+    );
 }
 
 /// The game on the bench, as `just bench bombercraft` opens it: a client joins the bench's
 /// server alone, starts the arcade, and its right click with the bombs in hand drops one at its
-/// feet, which blows there.
+/// feet, which blows there and ends its arcade with a defeat.
 #[test]
-fn on_the_bench_a_right_click_drops_a_bomb_that_blows() {
+fn on_the_bench_a_right_click_drops_a_bomb_that_blows_and_loses_the_arcade() {
     let tmp = tempfile::tempdir().unwrap();
     let data = shared::paths::source_assets();
     bombercraft_pack();
@@ -704,5 +735,13 @@ fn on_the_bench_a_right_click_drops_a_bomb_that_blows() {
     client.wait_for_world("the flames of the bomb", |world| {
         pack_harness::block_of(world, at) == named("fire")
     });
+    // caught on it before the clock, alone: the arcade is lost, not drawn
+    let verdict = client.wait_for("the results", |message| match message {
+        shared::messages::ServerToClientMessage::RoundResults(Some(results)) => {
+            Some(results.verdict)
+        }
+        _ => None,
+    });
+    assert_eq!(verdict, shared::messages::RoundVerdict::Defeat);
     client.exit(server);
 }

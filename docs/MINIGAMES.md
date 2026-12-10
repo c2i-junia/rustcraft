@@ -1461,7 +1461,7 @@ holds out against waves of mobs for points until the clock runs out (the arcade)
 | Item of `common` | What it is |
 |---|---|
 | `layout`, `Arena`, `world_block`, `region()`, `surface` | the arena: a grid of cells of one block, `SIZES` 15, 19 or 23 a side, walled (`polished_basalt`, `WALL_HEIGHT` 4) with an `obsidian` pillar on each even cell (the checkerboard), crates (`brick_wall`) on `CRATE_PERCENT` of the free cells, `HIDDEN_PERCENT` of them over a power-up; a floor of two slates in a checkerboard. The worldgen lays the largest arena empty, and over its middle the glass gallery where the players wait and the spectators watch |
-| `spawns`, `starts`, `safe_zone` | the starts of up to 8 sappers (the corners, then the middles of the sides), each with its L (or T) of free cells, so that its first bomb has a shelter |
+| `spawns`, `starts`, `safe_zone` | the starts of up to 8 sappers (the corners, then the middles of the sides), each with its L (or T) of free cells and the cells round the corner at the end of each arm: a first bomb dropped at the start, whatever its range, leaves a shelter there |
 | `cross`, `detonate`, `due`, `Bomb`, `Blast` | a bomb blows `FUSE_TICKS` (2.5 s) after it is dropped, in a cross of its owner's range: a pillar or a wall stops an arm, the first crate, bomb or power-up in it burns and stops it; a bomb in the arms blows at once with its own range and owner (the chain); each bomb blown goes back to its owner's hand |
 | `PowerUp`, `Kit` | the power-ups a crate hides: a bomb more (`MAX_BOMBS`), a block of range more (`MAX_RANGE`), speed (Swiftness, `MAX_SPEED`) and a shield that takes one blast; each on its pad of concrete, with a crystal and a floating name. The option Start gives the classic kit (1 bomb, range 2) or a boosted one |
 | `shrink_order`, `shrunk_by` | the versus' sudden death: from `SHRINK_FROM_SECS` (90 s of the 150) the arena closes from its outer ring in, cell after cell, a yellow floor warning of each, the 3 by 3 in the middle spared; a sapper on a cell that closes is crushed |
@@ -1476,19 +1476,26 @@ its feet when it aims at nothing within reach), and primes it without a blast (`
 so that it blinks and hisses; at its time the gameplay lights fire blocks along the arms for
 `FLAME_TICKS`, with a harmless blast at each bomb for the flash and the boom (`Host::explode`). The
 flames are the game's: every sapper has Fire Resistance, and a sapper on a burning cell is killed
-(`Host::set_health`) and counted to the bomb's owner; it watches the rest from the gallery
-(`Ctx::eliminate`, `Host::respawn`). The rules: no fight, blast that breaks, hunger, mobs of the
-world, drops, fall damage, day cycle or weather, no move that leaves the floor of the maze, and no
-accessory. Its ceremony: the card's goal and three rules (`bombercraft.intro.*`), the bar of the
-clock (red in its last seconds and in the sudden death) and each sapper's kills (or points), and in
-the results the kills (or points). The stats for the hub: `kills`, `crates`, `power_ups`, and
-`waves` in the arcade. Its native tests check the grid, the starts and their shelters, the cross,
-the chains, the power-ups and the kit's caps, the sudden death, the waves and the standings;
-`server/tests/bombercraft_pack.rs` plays a versus of three (a cross that kills, a chain, the bombs
-given back, a sapper on its own bomb, the results), an arcade alone (the waves, their kills, a
-power-up picked up, the clock), a sudden death that crushes a sapper, a bomb laid where its sapper
-aims, and the game on the bench's server, where a client's right click drops a bomb that blows. No
-bots yet, and no entry of the hub's catalogue yet: the bench opens it.
+and counted to the bomb's owner: its health down to 1, a blast of its own on its body
+(`STRIKE_POWER`, which reaches no other body) takes the last point, so that it dies blown up, as the
+death screen says; one crushed by the closing arena dies of `Host::set_health(0)`, which the screen
+calls the void, the API having no crushing. A sapper hit still counts until its death is told: the
+round ends after the kit kept the moment for the replay and brought it back to the gallery
+(`Ctx::eliminate`, `Host::respawn`), never with the death screen over the results. The rules: no
+fight, blast that breaks, hunger, mobs of the world, drops, fall damage, day cycle or weather, no
+move that leaves the floor of the maze, and no accessory. Its ceremony: the card's goal and three
+rules (`bombercraft.intro.*`), the bar of the clock (red in its last seconds and in the sudden
+death) and each sapper's kills (or points), and in the results the kills (or points), with a verdict
+of its own in the arcade (`Game::verdict`): a victory standing at the clock, a defeat caught before
+it, never a draw. The stats for the hub: `kills`, `crates`, `power_ups`, and `waves` in the arcade.
+Its native tests check the grid, the starts and their shelters, the cross, the chains, the power-ups
+and the kit's caps, the sudden death, the waves and the standings;
+`server/tests/bombercraft_pack.rs` plays a versus of three (a cross that kills, blown up, a
+neighbour out of the arm unhurt, a chain, the bombs given back, a sapper on its own bomb, the
+results, everyone brought back under them), an arcade alone (the waves, their kills, a power-up
+picked up, the clock), a sudden death that crushes a sapper, a bomb laid where its sapper aims, and
+the game on the bench's server, where a client's right click drops a bomb that blows and loses the
+arcade, a defeat. No bots yet, and no entry of the hub's catalogue yet: the bench opens it.
 
 ## The hub: Le Brasier
 
