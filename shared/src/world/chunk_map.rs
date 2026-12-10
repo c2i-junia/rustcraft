@@ -44,9 +44,13 @@ pub struct ChunkMap {
     /// The zones the worldgen mods declare (`zones`): their gravity, read by
     /// `crystals::select_gravity`. None until the server or the client sets them.
     zones: crate::world::Zones,
-    /// The bodies with a gravity of their own (`bodies`): the sky islets of the world's seed,
-    /// read by `crystals::select_pull`. None until the server or the client sets them.
+    /// The bodies with a gravity of their own (`bodies`): the sky islets of the world's seed
+    /// and those the worldgen mods declare, read by `crystals::select_pull`. None until the
+    /// server or the client sets them.
     bodies: crate::world::Bodies,
+    /// Where the world's own weight fades with height (`world_pull`), as a worldgen mod
+    /// declares it: none until the server or the client sets it, and in most worlds.
+    vault: Option<crate::world::Vault>,
     /// The cables strung between zipline posts, whose chunks need not be loaded.
     ziplines: Ziplines,
     /// The overhead lines strung between power poles (`power::lines`), whose chunks need not be
@@ -329,6 +333,26 @@ impl ChunkMap {
 
     pub fn set_bodies(&mut self, bodies: crate::world::Bodies) {
         self.bodies = bodies;
+    }
+
+    pub fn vault(&self) -> Option<crate::world::Vault> {
+        self.vault
+    }
+
+    pub fn set_vault(&mut self, vault: Option<crate::world::Vault>) {
+        self.vault = vault;
+    }
+
+    /// The world's own pull at the height `y`, where no crystal, body nor zone pulls: down,
+    /// whole, or as light as the vault makes it there (`Vault::weight_at`).
+    pub fn world_pull(&self, y: f32) -> crate::gravity::Pull {
+        match self.vault {
+            Some(vault) => crate::gravity::Pull {
+                gravity: crate::gravity::Gravity::Down,
+                weight: vault.weight_at(y),
+            },
+            None => crate::gravity::Pull::WORLD,
+        }
     }
 
     pub fn ziplines(&self) -> &Ziplines {

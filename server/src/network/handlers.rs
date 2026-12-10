@@ -456,6 +456,8 @@ pub(super) fn auth_register_request(
             .cloned()
             .unwrap_or_else(shared::ActiveFeatures::all_default),
         rules: join.rules,
+        vault: mods.vault(),
+        bodies: mods.declared_bodies(),
     };
     // a client that keeps chunks says which before it is sent any
     if join.world_cache.is_some() && auth_req.chunk_cache {

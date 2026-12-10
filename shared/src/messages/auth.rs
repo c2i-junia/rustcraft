@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{ClientToServerMessage, PlayerSpawnEvent, ServerToClientMessage};
 use crate::players::skin::PlayerSkin;
-use crate::world::{BiomeDef, SkyWell, WeatherKind, WorldGenSettings, WorldRules};
+use crate::world::{
+    BiomeDef, DeclaredBody, SkyWell, Vault, WeatherKind, WorldGenSettings, WorldRules,
+};
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct AuthRegisterRequest {
@@ -78,6 +80,14 @@ pub struct AuthRegisterResponse {
     /// The rules of the world at the time of the answer.
     #[serde(default)]
     pub rules: WorldRules,
+    /// Where the world's weight fades with height, as the worldgen mods of the server declare
+    /// it (the first that has one), which the client weighs its player by as the server does.
+    #[serde(default)]
+    pub vault: Option<Vault>,
+    /// The bodies the worldgen mods of the server declare, in the order of their packs, which
+    /// the client adds to the sky islets it draws from the seed.
+    #[serde(default)]
+    pub bodies: Vec<DeclaredBody>,
 }
 
 impl From<AuthRegisterResponse> for ServerToClientMessage {

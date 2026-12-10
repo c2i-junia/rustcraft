@@ -206,10 +206,21 @@ fn near_a_player(players: &HashMap<PlayerId, Player>, centre: Vec3) -> bool {
         .any(|player| player.position.with_y(0.0).distance(centre.with_y(0.0)) < SPAWN_RING.start)
 }
 
+/// Whether the world pulls a body at `point` down with its whole weight, out of every field:
+/// not in a zone that pulls another way or weighs less, nor where the vault lightens it.
+fn weighs_whole(chunks: &ChunkMap, point: Vec3) -> bool {
+    let pull = chunks
+        .zones()
+        .pull(point, Gravity::Down)
+        .unwrap_or_else(|| chunks.world_pull(point.y));
+    pull.gravity == Gravity::Down && pull.weight >= 1.0
+}
+
 /// The hostile that appears in the water whose top cell is `top`, `depth` deep, if its place
 /// has a kind (a Drowner, `spawn_kind`) and it is far enough from every player: in the middle
 /// of the column. Water needs no darkness.
 fn spawn_in_water(
+    chunks: &ChunkMap,
     players: &HashMap<PlayerId, Player>,
     (top, depth): (IVec3, u32),
     night: bool,
@@ -221,7 +232,7 @@ fn spawn_in_water(
         top.y as f32 + 1.0 - depth as f32 / 2.0,
         top.z as f32 + 0.5,
     );
-    if near_a_player(players, centre) {
+    if near_a_player(players, centre) || !weighs_whole(chunks, centre) {
         return Vec::new();
     }
     let place = SpawnPlace {
@@ -286,7 +297,7 @@ fn spawn_attempt(
         (player.position.z + angle.sin() * distance).floor() as i32,
     );
     let mut pack = if let Some(water) = find_water(chunks, start) {
-        spawn_in_water(players, water, night, room, rng)
+        spawn_in_water(chunks, players, water, night, room, rng)
     } else if let Some((feet, floor)) = find_floor(chunks, start) {
         spawn_at(chunks, players, feet, floor, night, room, rng)
     } else {
@@ -317,9 +328,9 @@ fn spawn_at(
         return Vec::new();
     }
     // where a zone pulls another way than down, a floor under the feet does not hold them; and
-    // none is born where nothing weighs
-    let pulled = chunks.zones().pull(centre + Vec3::Y, Gravity::Down);
-    if pulled.is_some_and(|pull| pull.gravity != Gravity::Down || pull.weight < 1.0) {
+    // none is born where the world weighs less than whole (a weightless zone, the vault), whose
+    // weight a mob would not keep
+    if !weighs_whole(chunks, centre + Vec3::Y) {
         return Vec::new();
     }
     // nor on a body of the sky (an islet), nor in its field; and the ground under one is lit
@@ -453,6 +464,32 @@ mod tests {
         assert!(!spawns_under(ZoneGravity::Weightless));
         // a zone pulling down is the world's way
         assert!(spawns_under(ZoneGravity::Pull(Gravity::Down)));
+    }
+
+    #[test]
+    fn no_hostile_appears_where_the_vault_lightens_the_world() {
+        let mut chunks = flat(BlockId::Stone, true);
+        let players = HashMap::from([(1, player_at(1, Vec3::new(0.5, 2.0, 0.5)))]);
+        let feet = IVec3::new(30, 1, 0);
+        let spawns = |chunks: &ChunkMap| {
+            !spawn_at(
+                chunks,
+                &players,
+                feet,
+                BlockId::Stone,
+                false,
+                10,
+                &mut rng(),
+            )
+            .is_empty()
+        };
+        assert!(spawns(&chunks));
+        // the vault fading from under the feet: the world weighs less there
+        chunks.set_vault(shared::world::Vault::new(feet.y - 1, feet.y + 40));
+        assert!(!spawns(&chunks));
+        // a vault high over them changes nothing
+        chunks.set_vault(shared::world::Vault::new(feet.y + 10, feet.y + 40));
+        assert!(spawns(&chunks));
     }
 
     #[test]

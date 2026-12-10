@@ -18,7 +18,7 @@ use shared::{
     },
     world::{
         depths::DepthTier, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap, ChunkReach, ItemId,
-        ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
+        ServerMob, WeatherKind, WorldRules, WorldSeed,
     },
 };
 use std::path::Path;
@@ -467,7 +467,8 @@ pub struct LoadedGenerator(pub Arc<WorldGenerator>);
 /// Makes the generator of the world of `seed` made as `generation` says (the base game's
 /// without), with the worldgen mods of `mods`, which read its own noises, sets the floor of
 /// `chunks` to their regions, or to the lowest floor the world ever had (`Mods::lowest_floor`),
-/// and gives `chunks` the bodies of its sky (`WorldGenerator::bodies`).
+/// and gives `chunks` the bodies of its sky (`WorldGenerator::bodies`), with the sky wells, the
+/// zones, the vault and the bodies its mods declare (`Mods::set_worldgen_on`).
 /// The server makes it once, when it starts, before the first player
 /// joins, who is sent the sky wells of the mods; a server that did not (the apps of the tests)
 /// makes it when a player joins or sends inputs, whichever comes first.
@@ -504,9 +505,7 @@ pub fn load_generator(
     });
     if let Some(mods) = mods {
         mods.set_terrain(seed, Some(&generator));
-        let wells = mods.sky_wells();
-        chunks.set_wells(WellColumns::of(&wells));
-        chunks.set_zones(shared::world::sky_wells::zones_of(&wells));
+        mods.set_worldgen_on(chunks);
     }
     prepare_generation_threads(&generator);
     generator
@@ -1359,6 +1358,59 @@ mod tests {
     use shared::players::{air::MAX_AIR, constants::EYE_HEIGHT, PLAYER_HEIGHT};
     use shared::world::BlockId;
     use shared::world::MobKind;
+
+    #[test]
+    fn the_vault_and_the_bodies_the_worldgen_mods_declare_reach_the_servers_map() {
+        use crate::mods::{testing::fixture, ModLimits, Mods};
+        use shared::gravity::Gravity;
+        use shared::world::crystals::select_pull;
+        // a folder of packs holding the probe's worldgen, which declares a vault and a body
+        let packs = tempfile::tempdir().unwrap();
+        let probe = packs.path().join("probe");
+        std::fs::create_dir_all(&probe).unwrap();
+        std::fs::copy(
+            fixture("probe", "worldgen.wasm"),
+            probe.join("worldgen.wasm"),
+        )
+        .unwrap();
+        let seed = 42;
+        let settings = shared::world::WorldGenSettings::default();
+        let mut mods = Mods::start_with(Some(packs.path()), ModLimits::default(), seed, &settings);
+        // without the mods: no vault, no declared body, the islets of the seed
+        let mut chunks = ChunkMap::default();
+        load_generator(seed, None, None, &mut chunks);
+        assert_eq!(chunks.vault(), None);
+        assert!(chunks.bodies().declared().is_empty());
+        assert!(chunks.bodies().islets().is_some());
+
+        load_generator(seed, None, Some(&mut mods), &mut chunks);
+        assert!(mods.take_notices().is_empty());
+        let vault = chunks.vault().expect("the probe's vault");
+        assert_eq!(Some(vault), mods.vault());
+        let declared = chunks.bodies().declared().to_vec();
+        assert!(!declared.is_empty());
+        assert_eq!(declared, mods.declared_bodies());
+        assert!(chunks.bodies().islets().is_some(), "the islets kept");
+        // the body pulls over its top, the world above the void weighs nothing, and under the
+        // vault as it always did
+        let body = declared[0].body;
+        let over = body.middle() + Vec3::Y * (body.half + 1.0);
+        assert_eq!(
+            select_pull(&chunks, over, Gravity::Down),
+            body.pull_at(over, Gravity::Down).unwrap()
+        );
+        let void = Vec3::new(
+            body.middle().x + 3.0 * body.reach(),
+            vault.void_bottom as f32 + 10.0,
+            0.0,
+        );
+        assert_eq!(select_pull(&chunks, void, Gravity::Down).weight, 0.0);
+        let ground = Vec3::new(0.0, vault.fade_bottom as f32 - 10.0, 0.0);
+        assert_eq!(
+            select_pull(&chunks, ground, Gravity::Down),
+            shared::gravity::Pull::WORLD
+        );
+    }
 
     /// Two players a block and a half apart on a stone floor, the first looking at the second,
     /// whose blows go through the inputs system.

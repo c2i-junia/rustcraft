@@ -72,8 +72,8 @@ impl Mods {
 
     /// Replaces each worldgen mod of the generator whose `worldgen.wasm` changed, or that the
     /// generator did not have, or that was disabled when `restart_disabled`; then keeps their
-    /// sky wells, and sets the floor of `world_map` to their regions. The players connected
-    /// keep the wells they were sent.
+    /// sky wells, vault and bodies, gives them to `world_map`, and sets its floor to their
+    /// regions. The players connected keep the wells, the vault and the bodies they were sent.
     fn reload_worldgen(&mut self, world_map: &mut ServerWorldMap, restart_disabled: bool) {
         let Some(worldgen) = self.worldgen.clone() else {
             return;
@@ -103,12 +103,9 @@ impl Mods {
             }
         }
         self.sky_wells = worldgen.sky_wells();
-        world_map
-            .chunks
-            .set_wells(shared::world::WellColumns::of(&self.sky_wells));
-        world_map
-            .chunks
-            .set_zones(shared::world::sky_wells::zones_of(&self.sky_wells));
+        self.vault = worldgen.vault();
+        self.bodies = worldgen.bodies();
+        self.set_worldgen_on(&mut world_map.chunks);
         let bottom = world_map.chunks.underground().bottom();
         let floor = self.lowest_floor(floor_of(&worldgen, bottom), bottom);
         world_map.chunks.set_floor(floor);

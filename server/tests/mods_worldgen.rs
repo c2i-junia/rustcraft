@@ -324,6 +324,49 @@ fn the_sky_well_of_a_worldgen_samples_its_surface_every_eight_blocks_over_its_re
     assert_eq!(mods.floor(), Some(-100));
 }
 
+/// The probe's worldgen declares a vault and one body of stone (`probe_core::VAULT`,
+/// `BODY_CENTRE`); its `worldgen_v2` another vault and the same body. Of two packs, the first's
+/// vault is kept and the bodies of both, in the order of the packs' names.
+#[test]
+fn the_first_vault_of_the_worldgens_is_kept_and_the_bodies_of_all() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let generator = WorldGenerator::new(SEED);
+    let alone = probe_mods(&runtime, &generator, "worldgen.wasm", &ModLimits::default());
+    let vault = alone.vault().expect("the probe's vault");
+    assert!(vault.void_bottom > vault.fade_bottom);
+    let bodies = alone.bodies();
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0].look, named("stone"));
+    assert!(bodies[0].body.half > 0.0 && bodies[0].body.strength > 0.0);
+
+    let second = probe_mods(
+        &runtime,
+        &generator,
+        "worldgen_v2.wasm",
+        &ModLimits::default(),
+    );
+    assert_ne!(second.vault(), Some(vault));
+
+    let packs: [(String, PathBuf); 2] = [
+        ("probe_b".to_string(), fixture("probe", "worldgen_v2.wasm")),
+        ("probe_a".to_string(), fixture("probe", "worldgen.wasm")),
+    ];
+    let (both, notices) = WorldgenMods::load(
+        &runtime,
+        &packs,
+        generator.terrain().clone(),
+        SEED,
+        generator.underground().bottom(),
+        Vec::new(),
+        &ModLimits::default(),
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(both.take_notices().is_empty());
+    assert_eq!(both.vault(), Some(vault));
+    assert_eq!(both.bodies(), [bodies.clone(), bodies].concat());
+}
+
 #[test]
 fn a_worldgen_whose_load_is_over_its_budget_is_loaded_and_told() {
     let _content = content();

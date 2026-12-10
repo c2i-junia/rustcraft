@@ -18,8 +18,8 @@ use shared::gravity::Gravity;
 use shared::world::crystals::Crystal;
 use shared::world::liquid::{Liquid, FALLING_LEVEL};
 use shared::world::{
-    BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, Zone, ZoneGravity,
-    ZoneLook, SKY_WELL_STEP,
+    BlockData, BlockDirection, BlockId, Body, Chunk, DeclaredBody, SkyWell, TerrainNoises, Vault,
+    Veil, Zone, ZoneGravity, ZoneLook, SKY_WELL_STEP,
 };
 use shared::CHUNK_SIZE;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
@@ -40,7 +40,8 @@ use super::{ModLimits, Notice};
 
 // The bindings of the world `worldgen`, generated once in their own crate
 use rc_modhost::worldgen::{
-    CellFacing, LiquidLevel, Way, Worldgen, WorldgenPre, ZoneGravity as WorldgenZoneGravity,
+    Body as WorldgenBody, CellFacing, LiquidLevel, Vault as WorldgenVault, Way, Worldgen,
+    WorldgenPre, ZoneGravity as WorldgenZoneGravity,
 };
 
 /// The last id given to a component of a worldgen mod: each is unique in the process, so that
@@ -53,6 +54,10 @@ static LAST_ID: AtomicU64 = AtomicU64::new(0);
 const MOST_WELL_CELLS: i32 = 128;
 /// The most threads the sky well of a worldgen is sampled on.
 const WELL_THREADS: usize = 8;
+/// The largest half size of a body a worldgen declares, in blocks; and how far from the origin
+/// its centre lies at most along each axis, where a block's place is still exact in an `f32`.
+const MOST_BODY_HALF: f32 = 1024.0;
+const MOST_BODY_CENTRE: i32 = 1 << 24;
 
 /// The threads the sky well of a worldgen is sampled on, each with an instance of its own.
 fn well_threads() -> usize {
@@ -131,6 +136,10 @@ struct WorldgenPack {
     /// zones; a well of no cell for a pack with zones that lowered none (`with_zones`), none for
     /// a pack with neither.
     well: Option<SkyWell>,
+    /// The vault it declares (`vault`), if a sound one.
+    vault: Option<Vault>,
+    /// The bodies it declares (`bodies`), the sound ones, in its order.
+    bodies: Vec<DeclaredBody>,
     /// Set by a trap: it changes no chunk any more.
     disabled: AtomicBool,
     /// Whether the operators were told a `generate` went over `ModLimits::generate_ms`.
@@ -429,6 +438,21 @@ impl WorldgenMods {
         packs.iter().filter_map(|pack| pack.well.clone()).collect()
     }
 
+    /// The vault of the first pack that declares one, in the order of their names.
+    pub fn vault(&self) -> Option<Vault> {
+        let packs = self.packs.read().expect("the worldgen mods");
+        packs.iter().find_map(|pack| pack.vault)
+    }
+
+    /// The bodies the packs declare, those of each pack in the order of their names.
+    pub fn bodies(&self) -> Vec<DeclaredBody> {
+        let packs = self.packs.read().expect("the worldgen mods");
+        packs
+            .iter()
+            .flat_map(|pack| pack.bodies.iter().copied())
+            .collect()
+    }
+
     /// The surface of the column `(x, z)` the packs lowered (`well_surface`), or none where it
     /// is the engine's.
     pub fn surface_at(&self, x: i32, z: i32) -> Option<i32> {
@@ -481,6 +505,8 @@ impl WorldgenMods {
             pre,
             regions: Vec::new(),
             well: None,
+            vault: None,
+            bodies: Vec::new(),
             disabled: AtomicBool::new(false),
             told_slow: AtomicBool::new(false),
             told_unknown: AtomicBool::new(false),
@@ -534,6 +560,22 @@ impl WorldgenMods {
         store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
         let zones = ask_zones(worldgen, store)?;
         pack.well = with_zones(well, zones);
+        store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
+        pack.vault = match ask_vault(worldgen, store)?.map(vault_of) {
+            Some(Ok(vault)) => Some(vault),
+            Some(Err(why)) => {
+                self.tell(format!("Mod {}: its vault left: {why}", pack.name));
+                None
+            }
+            None => None,
+        };
+        store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
+        for (index, body) in ask_bodies(worldgen, store)?.into_iter().enumerate() {
+            match declared_of(body) {
+                Ok(body) => pack.bodies.push(body),
+                Err(why) => self.tell(format!("Mod {}: its body {index} left: {why}", pack.name)),
+            }
+        }
         instances.truncate(crate::world::pool::generation_threads());
         pack.spares = Mutex::new(instances);
         let took = start.elapsed();
@@ -741,6 +783,72 @@ fn ask_zones(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Ve
             }),
         })
         .collect())
+}
+
+/// The vault of a worldgen, if it declares one.
+fn ask_vault(
+    worldgen: &Worldgen,
+    store: &mut Store<WorldgenState>,
+) -> Result<Option<WorldgenVault>, String> {
+    worldgen.call_vault(&mut *store).map_err(|err| {
+        let reason = reason_of(&err, store.data_mut().last_error.take());
+        format!("its worldgen vault failed: {reason}")
+    })
+}
+
+/// The bodies a worldgen declares, in its order.
+fn ask_bodies(
+    worldgen: &Worldgen,
+    store: &mut Store<WorldgenState>,
+) -> Result<Vec<WorldgenBody>, String> {
+    worldgen.call_bodies(&mut *store).map_err(|err| {
+        let reason = reason_of(&err, store.data_mut().last_error.take());
+        format!("its worldgen bodies failed: {reason}")
+    })
+}
+
+/// The engine's vault of the mod API's `vault`, or why it is nonsense: its void not above its
+/// fade.
+fn vault_of(vault: WorldgenVault) -> Result<Vault, String> {
+    Vault::new(vault.fade_bottom, vault.void_bottom).ok_or_else(|| {
+        format!(
+            "its void-bottom {} is not above its fade-bottom {}",
+            vault.void_bottom, vault.fade_bottom
+        )
+    })
+}
+
+/// The engine's body of the mod API's `body`, or why it is nonsense: a half size not over 0
+/// (or over `MOST_BODY_HALF`), a strength out of `0..=1`, a centre farther than
+/// `MOST_BODY_CENTRE` along an axis, or a look of no block.
+fn declared_of(body: WorldgenBody) -> Result<DeclaredBody, String> {
+    let centre = ivec(body.centre);
+    if !(body.half > 0.0 && body.half <= MOST_BODY_HALF) {
+        return Err(format!(
+            "its half size {} is not over 0 and at most {MOST_BODY_HALF}",
+            body.half
+        ));
+    }
+    if !(0.0..=1.0).contains(&body.strength) {
+        return Err(format!(
+            "its strength {} is not within 0 to 1",
+            body.strength
+        ));
+    }
+    if centre.abs().max_element() > MOST_BODY_CENTRE {
+        return Err(format!("its centre {centre} is too far"));
+    }
+    if usize::from(body.look) >= content().blocks.len() {
+        return Err(format!("its look {} is no block", body.look));
+    }
+    Ok(DeclaredBody {
+        body: Body {
+            centre,
+            half: body.half,
+            strength: body.strength,
+        },
+        look: BlockId::from_index(body.look),
+    })
 }
 
 /// The engine's gravity of a zone of the mod API.
@@ -997,6 +1105,58 @@ mod tests {
         let wells: Vec<SkyWell> = with_zones(Some(well), vec![zone]).into_iter().collect();
         assert_eq!(well_surface(&wells, 1, 1), Some(-40));
         assert_eq!(zones_of(&wells).all(), &[zone]);
+    }
+
+    #[test]
+    fn a_vault_whose_void_is_not_above_its_fade_is_left() {
+        let vault = |fade_bottom, void_bottom| {
+            vault_of(WorldgenVault {
+                fade_bottom,
+                void_bottom,
+            })
+        };
+        assert_eq!(vault(400, 1500), Ok(Vault::new(400, 1500).unwrap()));
+        assert!(vault(400, 400).is_err());
+        assert!(vault(1500, 400).is_err());
+    }
+
+    #[test]
+    fn a_body_of_no_size_of_a_strength_out_of_one_or_of_no_block_is_left() {
+        let stone = BlockId::Stone.index() as u16;
+        let body = |half: f32, strength: f32, look: u16| {
+            declared_of(WorldgenBody {
+                centre: BlockPos {
+                    x: 800,
+                    y: 4200,
+                    z: -30,
+                },
+                half,
+                strength,
+                look,
+            })
+        };
+        let sound = body(192.0, 0.4, stone).expect("a sound body");
+        assert_eq!(sound.body.centre, IVec3::new(800, 4200, -30));
+        assert_eq!(sound.look, BlockId::Stone);
+        assert!(body(8.0, 0.0, stone).is_ok() && body(8.0, 1.0, stone).is_ok());
+        for half in [0.0, -4.0, f32::NAN, f32::INFINITY, 1e12] {
+            assert!(body(half, 0.4, stone).is_err(), "{half}");
+        }
+        for strength in [-0.1, 1.5, f32::NAN] {
+            assert!(body(8.0, strength, stone).is_err(), "{strength}");
+        }
+        assert!(body(8.0, 0.4, AIR).is_err());
+        let far = declared_of(WorldgenBody {
+            centre: BlockPos {
+                x: i32::MAX,
+                y: 0,
+                z: 0,
+            },
+            half: 8.0,
+            strength: 0.4,
+            look: stone,
+        });
+        assert!(far.is_err());
     }
 
     #[test]

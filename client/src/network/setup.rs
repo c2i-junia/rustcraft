@@ -806,10 +806,15 @@ pub fn establish_authenticated_connection_to_server(
                 world_map
                     .blocks
                     .set_wind_rivers(message.generation.wind_rivers(message.seed));
-                // the sky islets, from the seed and the ground, as the server places them
-                world_map
-                    .blocks
-                    .set_bodies(message.generation.bodies(message.seed, noises.clone()));
+                // the sky islets, from the seed and the ground, as the server places them, and
+                // the bodies and the vault the server's worldgen mods declare
+                world_map.blocks.set_bodies(
+                    message
+                        .generation
+                        .bodies(message.seed, noises.clone())
+                        .with_declared(message.bodies),
+                );
+                world_map.blocks.set_vault(message.vault);
                 let lair = {
                     shared::perf_scope!("client.net.lair");
                     message

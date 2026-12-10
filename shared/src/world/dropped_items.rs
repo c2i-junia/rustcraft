@@ -391,6 +391,33 @@ mod tests {
     }
 
     #[test]
+    fn an_item_dropped_above_the_void_of_the_vault_floats_and_one_in_its_fade_falls_slower() {
+        let start = Vec3::new(0.5, FLOOR_TOP + 6.0, 0.5);
+        let drop = |vault: Option<crate::world::Vault>| {
+            let mut world = floor();
+            world.set_vault(vault);
+            let mut item = DroppedItem::new(stack(ItemId::Dirt, 1), start, Vec3::ZERO);
+            run(&mut item, &world, 0.05, 0.5);
+            item
+        };
+        // the void under the item
+        let above = drop(crate::world::Vault::new(
+            FLOOR_TOP as i32,
+            FLOOR_TOP as i32 + 4,
+        ));
+        assert_eq!(above.position, start);
+        assert!(!above.on_ground);
+        // the item halfway up the fade falls, slower than with no vault
+        let fading = drop(crate::world::Vault::new(
+            FLOOR_TOP as i32,
+            FLOOR_TOP as i32 + 12,
+        ));
+        let plain = drop(None);
+        assert!(fading.position.y < start.y, "{}", fading.position);
+        assert!(fading.position.y > plain.position.y, "{}", fading.position);
+    }
+
+    #[test]
     fn an_item_dropped_beside_a_body_falls_onto_its_face() {
         // a body of stone of half size 6 round (0, 56, 0), under nothing else
         let body = crate::world::Body {

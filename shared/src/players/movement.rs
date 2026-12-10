@@ -8233,4 +8233,194 @@ mod tests {
         assert!(light > heavy * 1.5, "{light} against {heavy}");
         assert_eq!(on_islet.gravity, Gravity::Down);
     }
+
+    // The vault: the world's weight fading with height (`docs/rfcs/space-rising.md`)
+
+    /// A vault of the height of the design's, fading from 400 to 1500.
+    fn vault() -> crate::world::Vault {
+        crate::world::Vault::new(400, 1500).expect("a sound vault")
+    }
+
+    /// Loaded chunks with nothing in them round the column of the origin, from `bottom` to
+    /// `top`, under `vault`.
+    fn vault_sky(bottom: i32, top: i32, vault: Option<crate::world::Vault>) -> ChunkMap {
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-32, bottom, -32), IVec3::new(31, top, 31));
+        world.set_vault(vault);
+        world
+    }
+
+    #[test]
+    fn the_world_weighs_less_as_one_climbs_the_vault_and_whole_without_one() {
+        let vault = vault();
+        let (lightened, plain) = (vault_sky(0, 15, Some(vault)), vault_sky(0, 15, None));
+        let mut player = standing_player();
+        player.on_ground = false;
+        let mut last = 1.0;
+        for y in (vault.fade_bottom - 200..vault.void_bottom + 200).step_by(7) {
+            player.position.y = y as f32;
+            let weight = weight_at(&player, &lightened);
+            assert!(weight <= last, "{weight} at {y} over {last}");
+            last = weight;
+            if y <= vault.fade_bottom {
+                assert_eq!(weight, 1.0, "{y}");
+            }
+            if y >= vault.void_bottom {
+                assert_eq!(weight, 0.0, "{y}");
+            }
+            assert_eq!(weight_at(&player, &plain), 1.0, "{y}");
+        }
+    }
+
+    #[test]
+    fn a_flyer_who_stops_flying_above_the_void_drifts_and_falls_without_a_vault() {
+        let vault = vault();
+        let high = vault.void_bottom + 100;
+        for (world, drifts) in [
+            (vault_sky(high - 32, high + 31, Some(vault)), true),
+            (vault_sky(high - 32, high + 31, None), false),
+        ] {
+            let mut player = flyer();
+            player.position = Vec3::new(0.5, high as f32 + 0.5, 0.5);
+            simulate(&mut player, &world, &[], 5);
+            simulate(&mut player, &world, &[NetworkAction::ToggleFlyMode], 1);
+            assert!(!player.is_flying);
+            let at = player.position;
+            simulate(&mut player, &world, &[], 120);
+            assert_eq!(player.drifts(), drifts);
+            let fell = at.y - player.position.y;
+            if drifts {
+                assert!(fell.abs() < 1e-3, "{fell}");
+                assert!(!player.on_ground && player.fall_distance == 0.0);
+            } else {
+                assert!(fell > 2.0, "{fell}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_client_resumed_from_the_servers_state_in_the_vault_weighs_as_the_server() {
+        // the client resumes from the server's state, which has no weight: it must weigh the
+        // vault at its height, not what its last input left
+        let vault = vault();
+        let middle = (vault.fade_bottom + vault.void_bottom) / 2;
+        let world = vault_sky(middle - 64, middle + 31, Some(vault));
+        let mut player = standing_player();
+        player.on_ground = false;
+        player.position = Vec3::new(0.5, middle as f32, 0.5);
+        simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert!(player.weight < 1.0 && !player.drifts(), "{}", player.weight);
+        let mut resumed = player.clone();
+        resumed.weight = 1.0;
+        resumed.set_movement_state(player.movement_state());
+        for actions in [
+            &[NetworkAction::MoveForward][..],
+            &[NetworkAction::JumpOrFlyUp],
+            &[],
+            &[NetworkAction::MoveLeft],
+        ] {
+            simulate_player_movement(&mut player, &world, &frame(actions));
+            simulate_player_movement(&mut resumed, &world, &frame(actions));
+            assert!(
+                player.movement_state().approx_eq(&resumed.movement_state()),
+                "{actions:?}"
+            );
+            assert_eq!(player.weight, resumed.weight);
+        }
+    }
+
+    // Declared bodies: those a worldgen pack declares, beside the islets
+
+    /// Loaded chunks from `min` to `max` holding the stone of `body` there, which a pack
+    /// declares, under `vault`.
+    fn declared_world(
+        body: crate::world::Body,
+        min: IVec3,
+        max: IVec3,
+        vault: Option<crate::world::Vault>,
+    ) -> ChunkMap {
+        let mut world = ChunkMap::with_loaded_region(min, max);
+        for x in min.x..=max.x {
+            for y in min.y..=max.y {
+                for z in min.z..=max.z {
+                    let cell = IVec3::new(x, y, z);
+                    if body.holds_cell(cell) {
+                        world
+                            .set_block(cell, BlockData::new(BlockId::Stone, BlockDirection::Front));
+                    }
+                }
+            }
+        }
+        let declared = crate::world::DeclaredBody {
+            body,
+            look: BlockId::Stone,
+        };
+        world.set_bodies(crate::world::Bodies::default().with_declared(vec![declared]));
+        world.set_vault(vault);
+        world
+    }
+
+    #[test]
+    fn a_body_a_pack_declares_pulls_a_player_onto_its_face() {
+        let body = crate::world::Body {
+            centre: IVec3::new(0, 100, 0),
+            half: 8.0,
+            strength: 0.4,
+        };
+        let world = declared_world(
+            body,
+            IVec3::new(-32, 80, -32),
+            IVec3::new(31, 127, 31),
+            None,
+        );
+        // west of its west face, at the height of its middle
+        let mut player = standing_player();
+        player.on_ground = false;
+        player.position = body.middle() - Vec3::X * (body.half + 2.0);
+        simulate(&mut player, &world, &[], 240);
+        assert!(player.on_ground, "{}", player.position);
+        assert_eq!(player.gravity, Gravity::East);
+        assert!(
+            body.norm(player.position) < body.half + 2.0,
+            "{}",
+            player.position
+        );
+    }
+
+    #[test]
+    fn a_flyer_who_stops_flying_in_a_big_bodys_field_falls_onto_the_face_under_it() {
+        // a moon of the design's size, high in the Void, whose field holds the flyer
+        let body = crate::world::Body {
+            centre: IVec3::new(0, 4200, 0),
+            half: 192.0,
+            strength: 0.4,
+        };
+        let middle = body.centre;
+        let world = declared_world(
+            body,
+            middle + IVec3::new(176, -24, -24),
+            middle + IVec3::new(239, 23, 23),
+            Some(vault()),
+        );
+        for (from, face) in [
+            (Gravity::Down, Gravity::West),
+            (Gravity::West, Gravity::West),
+        ] {
+            // flying beside its east face
+            let mut player = flyer();
+            player.gravity = from;
+            player.position = body.middle() + Vec3::X * (body.half + 20.0);
+            simulate(&mut player, &world, &[], 5);
+            simulate(&mut player, &world, &[NetworkAction::ToggleFlyMode], 1);
+            assert!(!player.is_flying);
+            simulate(&mut player, &world, &[], 600);
+            assert!(player.on_ground, "{from:?}: {}", player.position);
+            assert_eq!(player.gravity, face, "{from:?}");
+            assert!(
+                body.norm(player.position) < body.half + 2.0,
+                "{from:?}: {}",
+                player.position
+            );
+        }
+    }
 }

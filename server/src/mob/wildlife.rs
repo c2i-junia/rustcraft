@@ -65,13 +65,15 @@ fn ground(chunks: &ChunkMap, x: i32, top: i32, z: i32) -> Option<IVec3> {
             continue;
         };
         let free = |up: i32| chunks.get_block(cell + IVec3::Y * up).is_none();
-        // never on a sky islet, whose gravity a herd would not keep
+        // never on a sky islet, whose gravity a herd would not keep, nor up in the vault, whose
+        // lighter weight it would not keep either
         return (matches!(block.id, BlockId::Grass | BlockId::Snow)
             && free(1)
             && free(2)
             && sees_sky(chunks, cell + IVec3::Y)
-            && chunks.bodies().reaching(cell.as_vec3() + 1.5).is_none())
-        .then_some(cell);
+            && chunks.bodies().reaching(cell.as_vec3() + 1.5).is_none()
+            && chunks.world_pull(cell.y as f32 + 1.5).weight >= 1.0)
+            .then_some(cell);
     }
     None
 }

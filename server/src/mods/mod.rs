@@ -206,6 +206,9 @@ pub struct Mods {
     worldgen: Option<Arc<WorldgenMods>>,
     /// Their sky wells, as they were loaded or last reloaded, sent to the players who join.
     sky_wells: Vec<SkyWell>,
+    /// Their vault and the bodies they declare, kept and sent as the sky wells.
+    vault: Option<shared::world::Vault>,
+    bodies: Vec<shared::world::DeclaredBody>,
     /// The rules of the world as the server last had them (`sync_rules`), which a new instance
     /// reads.
     rules: WorldRules,
@@ -355,6 +358,8 @@ impl Mods {
             told_names: ModNames::default(),
             worldgen: None,
             sky_wells: Vec::new(),
+            vault: None,
+            bodies: Vec::new(),
             rules: WorldRules::default(),
             dead: Default::default(),
             sidebars: HashMap::new(),
@@ -478,6 +483,8 @@ impl Mods {
     ) -> Option<Arc<WorldgenMods>> {
         self.worldgen = None;
         self.sky_wells = Vec::new();
+        self.vault = None;
+        self.bodies = Vec::new();
         if self.packs_dir.is_none() && self.network.is_empty() {
             return None;
         }
@@ -506,6 +513,8 @@ impl Mods {
         );
         self.notices.extend(notices);
         self.sky_wells = worldgen.sky_wells();
+        self.vault = worldgen.vault();
+        self.bodies = worldgen.bodies();
         self.worldgen = Some(worldgen.clone());
         Some(worldgen)
     }
@@ -520,6 +529,28 @@ impl Mods {
 
     pub fn sky_wells(&self) -> Vec<SkyWell> {
         self.sky_wells.clone()
+    }
+
+    /// The vault of the worldgen mods (`WorldgenMods::vault`), as they were loaded or last
+    /// reloaded: none before `worldgen`.
+    pub fn vault(&self) -> Option<shared::world::Vault> {
+        self.vault
+    }
+
+    /// The bodies the worldgen mods declare (`WorldgenMods::bodies`), as they were loaded or
+    /// last reloaded: none before `worldgen`.
+    pub fn declared_bodies(&self) -> Vec<shared::world::DeclaredBody> {
+        self.bodies.clone()
+    }
+
+    /// Gives `chunks` what the worldgen mods declare, as they were loaded or last reloaded: the
+    /// columns of their sky wells, their zones, their vault, and their bodies beside the sky
+    /// islets `chunks` has.
+    pub fn set_worldgen_on(&self, chunks: &mut shared::world::ChunkMap) {
+        chunks.set_wells(shared::world::WellColumns::of(&self.sky_wells));
+        chunks.set_zones(shared::world::sky_wells::zones_of(&self.sky_wells));
+        chunks.set_vault(self.vault);
+        chunks.set_bodies(chunks.bodies().clone().with_declared(self.bodies.clone()));
     }
 
     /// The `worldgen.wasm` of each pack of the folder of packs that has one, by pack. On a

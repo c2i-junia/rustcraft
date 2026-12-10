@@ -1126,6 +1126,8 @@ mod tests {
             sky_wells: vec![],
             active_features: Default::default(),
             rules: Default::default(),
+            vault: None,
+            bodies: vec![],
         };
         let chat = FullChatMessage {
             content: String::new(),

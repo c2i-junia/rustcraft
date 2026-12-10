@@ -11,14 +11,19 @@
 //! current face while that face's axis is at least `STICKY` of the dominant one, so that it does
 //! not turn to and fro along an edge. Only arithmetic and square roots: the client and the server
 //! compute it bit for bit alike.
+//!
+//! A worldgen pack may declare bodies of its own (`DeclaredBody`, `docs/rfcs/space-rising.md`,
+//! section 2): the server asks them at load and sends them at login, and the engine never makes
+//! their blocks.
 
 use std::sync::{Arc, Mutex};
 
 use bevy::math::{IVec2, IVec3, Vec3, Vec3Swizzles};
 use bevy_platform::collections::HashMap;
+use serde::{Deserialize, Serialize};
 
 use crate::gravity::{Gravity, Pull};
-use crate::world::{splitmix64, TerrainNoises, SEA_LEVEL};
+use crate::world::{splitmix64, BlockId, TerrainNoises, SEA_LEVEL};
 use crate::CHUNK_SIZE;
 
 /// How far a body's field reaches, in its norm, for its half size.
@@ -28,7 +33,7 @@ pub const REACH_SCALE: f32 = 1.6;
 pub const STICKY: f32 = 0.8;
 
 /// A rounded cube with a gravity of its own.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Body {
     /// The cell at its centre: its middle is the body's.
     pub centre: IVec3,
@@ -37,6 +42,14 @@ pub struct Body {
     pub half: f32,
     /// The share of the world's gravity it pulls with at full weight.
     pub strength: f32,
+}
+
+/// A body a worldgen pack declares (the mod API's `body`), with its look: the block whose map
+/// colour paints it from afar. The pack's `generate` makes its blocks, never the engine.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DeclaredBody {
+    pub body: Body,
+    pub look: BlockId,
 }
 
 /// The fourth power of `v`.
@@ -146,11 +159,13 @@ impl Body {
     }
 }
 
-/// The bodies of a world, as `ChunkMap` holds them: some given one by one (the tests, a mod's
-/// moons later), and the sky islets of its seed. None until the server or the client sets them.
+/// The bodies of a world, as `ChunkMap` holds them: some given one by one (the tests), those
+/// the worldgen packs declare (`with_declared`), and the sky islets of its seed. None until the
+/// server or the client sets them.
 #[derive(Clone, Default)]
 pub struct Bodies {
     given: Arc<[Body]>,
+    declared: Arc<[DeclaredBody]>,
     islets: Option<Arc<SkyIslets>>,
 }
 
@@ -158,8 +173,9 @@ impl std::fmt::Debug for Bodies {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "Bodies({} given, islets: {})",
+            "Bodies({} given, {} declared, islets: {})",
             self.given.len(),
+            self.declared.len(),
             self.islets.is_some()
         )
     }
@@ -170,15 +186,23 @@ impl Bodies {
     pub fn new(given: Vec<Body>) -> Self {
         Self {
             given: given.into(),
-            islets: None,
+            ..Self::default()
         }
     }
 
     /// The sky islets `islets`.
     pub fn of_islets(islets: Arc<SkyIslets>) -> Self {
         Self {
-            given: Arc::from([]),
             islets: Some(islets),
+            ..Self::default()
+        }
+    }
+
+    /// These bodies, with `declared` in place of those the packs declared before.
+    pub fn with_declared(self, declared: Vec<DeclaredBody>) -> Self {
+        Self {
+            declared: declared.into(),
+            ..self
         }
     }
 
@@ -186,17 +210,29 @@ impl Bodies {
         self.islets.as_ref()
     }
 
+    /// The bodies the worldgen packs declared, in their order, with their looks.
+    pub fn declared(&self) -> &[DeclaredBody] {
+        &self.declared
+    }
+
+    /// The bodies given and declared, in that order: those not drawn from the seed.
+    fn listed(&self) -> impl Iterator<Item = &Body> {
+        self.given
+            .iter()
+            .chain(self.declared.iter().map(|declared| &declared.body))
+    }
+
     /// Whether some body's field may hold `point`: false for most points at once, the
     /// islets' only between the heights of their fields.
     pub fn may_reach(&self, point: Vec3) -> bool {
-        self.given.iter().any(|body| body.reaches(point))
+        self.listed().any(|body| body.reaches(point))
             || self.islets.is_some() && islet_heights().contains(&(point.y.floor() as i32))
     }
 
-    /// The body whose field holds `point`, if any: the first given, then the islet of its
-    /// region. The islets' fields never meet (`SkyIslets`).
+    /// The body whose field holds `point`, if any: the first given, then the first declared,
+    /// then the islet of its region. The islets' fields never meet (`SkyIslets`).
     pub fn reaching(&self, point: Vec3) -> Option<Body> {
-        if let Some(body) = self.given.iter().find(|body| body.reaches(point)) {
+        if let Some(body) = self.listed().find(|body| body.reaches(point)) {
             return Some(*body);
         }
         if !self.may_reach(point) {
@@ -218,8 +254,7 @@ impl Bodies {
     /// both included), in a fixed order.
     pub fn near(&self, min: IVec2, max: IVec2) -> Vec<Body> {
         let mut near: Vec<Body> = self
-            .given
-            .iter()
+            .listed()
             .filter(|body| {
                 let reach = body.reach().ceil() as i32;
                 let centre = body.centre.xz();
@@ -612,6 +647,42 @@ mod tests {
         assert!(
             top.div_euclid(CHUNK_SIZE) - SEA_LEVEL.div_euclid(CHUNK_SIZE) <= BODY_VERTICAL_REACH
         );
+    }
+
+    #[test]
+    fn declared_bodies_pull_beside_the_islets_and_a_new_list_replaces_the_old() {
+        let islets = Arc::new(islets(42));
+        let islet = regions()
+            .find_map(|r| islets.islet(r))
+            .expect("an islet")
+            .body;
+        let moon = Body {
+            centre: IVec3::new(800, 4200, -300),
+            half: 192.0,
+            strength: 0.4,
+        };
+        let declared = |body| DeclaredBody {
+            body,
+            look: BlockId::Stone,
+        };
+        let bodies = Bodies::of_islets(islets).with_declared(vec![declared(moon)]);
+        let over = |body: Body| body.middle() + Vec3::Y * (body.half + 0.5);
+        // both pull, each where its field reaches
+        assert_eq!(bodies.reaching(over(moon)), Some(moon));
+        assert!(bodies.may_reach(over(moon)));
+        assert_eq!(bodies.reaching(over(islet)), Some(islet));
+        assert_eq!(bodies.declared(), &[declared(moon)]);
+        let column = moon.centre.xz();
+        assert!(bodies.near(column, column).contains(&moon));
+        assert_eq!(
+            bodies.lowest_cell(column.x, column.y),
+            moon.lowest_cell(column.x, column.y)
+        );
+        // declared again, the old ones are gone, the islets kept
+        let again = bodies.with_declared(Vec::new());
+        assert_eq!(again.reaching(over(moon)), None);
+        assert!(!again.may_reach(over(moon)));
+        assert_eq!(again.reaching(over(islet)), Some(islet));
     }
 
     #[test]

@@ -415,6 +415,28 @@ fn the_first_join_answer_carries_the_sky_wells() {
     client.exit(server);
 }
 
+/// The probe's worldgen declares a vault and a body: the answer to a join carries them, for the
+/// client to weigh and pull its player as the server does.
+#[test]
+fn the_join_answer_carries_the_vault_and_the_declared_bodies() {
+    let (_tmp, paths) = game_folder_with_worldgen();
+    let (addr, server) = start_server(&paths);
+    let mut client = TestClient::join(addr, "prober");
+
+    let (vault, bodies) = client.wait_for("the answer to the join", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(answer) => {
+            Some((answer.vault, answer.bodies.clone()))
+        }
+        _ => None,
+    });
+
+    let vault = vault.expect("the probe's vault");
+    assert!(vault.void_bottom > vault.fade_bottom);
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0].look, shared::world::BlockId::Stone);
+    client.exit(server);
+}
+
 /// The probe's worldgen lays a veil from -90 up to -60 in its well, whose surface is at -100:
 /// the answer to a join carries it with the well, for the clients to draw.
 #[test]

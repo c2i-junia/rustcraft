@@ -1349,6 +1349,47 @@ mod tests {
     }
 
     #[test]
+    fn the_chunks_of_a_moon_are_reached_no_farther_up_or_down_than_an_islets() {
+        // a body of half size 192 (24 chunks) high over the ground, as a pack may declare
+        let moon = crate::world::Body {
+            centre: IVec3::new(8, 4200, 8),
+            half: 192.0,
+            strength: 0.4,
+        };
+        let bodies =
+            crate::world::Bodies::default().with_declared(vec![crate::world::DeclaredBody {
+                body: moon,
+                look: crate::world::BlockId::Stone,
+            }]);
+        // standing on its top face
+        let top = (moon.centre.y + moon.half as i32 + 1).div_euclid(CHUNK_SIZE);
+        let on_top = IVec3::new(0, top, 0);
+        for distance in [4, 8, 16, 32] {
+            let reach = ChunkReach::new(on_top, distance, &Portals::default()).bodies(&bodies);
+            let offsets = reach.offsets();
+            let up = distance.max(BODY_VERTICAL_REACH);
+            let mut seen = std::collections::HashSet::new();
+            for offset in offsets.iter() {
+                assert!(offset.y.abs() <= up, "{distance}: {offset}");
+                assert!(offset.xz().abs().max_element() <= distance, "{offset}");
+                assert!(reach.within(on_top + *offset, 0), "{offset}");
+                assert!(seen.insert(*offset), "{offset} sent twice");
+            }
+            // its chunks under the feet past the vertical render distance are reached
+            let vertical = vertical_render_distance(distance);
+            if vertical < up {
+                assert!(
+                    offsets.iter().any(|offset| offset.y < -vertical),
+                    "{distance}"
+                );
+            }
+        }
+        // from the ground under it, nothing changes
+        let ground = ChunkReach::new(IVec3::new(0, 4, 0), 32, &Portals::default());
+        assert_eq!(ground.clone().bodies(&bodies), ground);
+    }
+
+    #[test]
     fn a_reach_far_from_the_bodies_is_as_without_them() {
         let bodies = islet();
         let far = ChunkReach::new(IVec3::new(60, 4, 0), 12, &Portals::default());

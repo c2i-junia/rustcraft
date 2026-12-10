@@ -110,7 +110,8 @@ pub fn crystals_near(map: &ChunkMap, point: Vec3) -> impl Iterator<Item = Crysta
 /// precedence: a lit crystal's field, whole (`crystal_gravity`); else the field of a body, a
 /// rounded cube such as a sky islet (`Bodies::pull`: toward its dominant face, with its
 /// strength fading out to its reach); else the zone it is in (`Zones::pull`, which may weigh
-/// nothing); else the world's (`Pull::WORLD`).
+/// nothing); else the world's at its height (`ChunkMap::world_pull`: down, whole, or lighter in
+/// the vault).
 pub fn select_pull(map: &ChunkMap, point: Vec3, current: Gravity) -> Pull {
     if let Some(gravity) = crystal_gravity(map, point, current) {
         return Pull::full(gravity);
@@ -118,7 +119,9 @@ pub fn select_pull(map: &ChunkMap, point: Vec3, current: Gravity) -> Pull {
     if let Some(pull) = map.bodies().pull(point, current) {
         return pull;
     }
-    map.zones().pull(point, current).unwrap_or(Pull::WORLD)
+    map.zones()
+        .pull(point, current)
+        .unwrap_or_else(|| map.world_pull(point.y))
 }
 
 /// The gravity of `select_pull`: that of the crystals, else of the bodies, else of the zones,
@@ -158,16 +161,18 @@ fn crystal_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Option<Grav
 /// What pulls a small body centred at `centre`, of half size `half_size`, that does not turn
 /// with it: a dropped item, an arrow, a mob. That of the nearest lit field holding its centre,
 /// with no sticky rule; that of a body's field (`Bodies::pull`, its current gravity taken as
-/// down), else of its zone outside every field (`Zones::pull`), else the world's; and the
-/// world's in a liquid, which flows to the world's down as for a player.
+/// down), else of its zone outside every field (`Zones::pull`), else the world's at its height
+/// (`ChunkMap::world_pull`); and the world's whole in a liquid, which flows to the world's down
+/// as for a player.
 pub fn body_pull(map: &ChunkMap, centre: Vec3, half_size: Vec3) -> Pull {
-    if !map.may_have_crystals_near(centre.floor().as_ivec3())
+    let pull = if !map.may_have_crystals_near(centre.floor().as_ivec3())
         && map.zones().is_empty()
         && !map.bodies().may_reach(centre)
     {
-        return Pull::WORLD;
-    }
-    let pull = select_pull(map, centre, Gravity::Down);
+        map.world_pull(centre.y)
+    } else {
+        select_pull(map, centre, Gravity::Down)
+    };
     if pull == Pull::WORLD || map.touches_liquid(&Aabb3d::new(centre, half_size)) {
         Pull::WORLD
     } else {
