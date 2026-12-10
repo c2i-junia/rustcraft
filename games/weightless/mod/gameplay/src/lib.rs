@@ -35,8 +35,11 @@ const ARROWS_EVERY: u64 = 40;
 /// The bots: how near a foe is struck with the dagger rather than shot, and the cycle of a shot
 /// (the bow drawn for the first `DRAW_TICKS` of every `SHOT_TICKS`, then let go).
 const MELEE_REACH: f32 = 3.0;
-const SHOT_TICKS: u64 = 40;
+const SHOT_TICKS: u64 = 80;
 const DRAW_TICKS: u64 = 26;
+/// Where a bot aims, off its foe (up, across) shot after shot: arrows fly straight here, and a
+/// bot aiming true every time froze a player who had not yet looked round.
+const AIM_OFF: [(f32, f32); 5] = [(0.0, 0.0), (1.6, 0.0), (0.0, -1.6), (-1.6, 0.0), (0.0, 1.6)];
 
 /// What the game is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,9 +292,16 @@ impl Room {
                     }
                 } else {
                     // each its own beat, so that they do not all shoot at once
-                    let beat = (ctx.now() + bot.wrapping_mul(13)) % SHOT_TICKS;
+                    let cycle = ctx.now() + bot.wrapping_mul(13);
+                    let beat = cycle % SHOT_TICKS;
+                    let shot = (cycle / SHOT_TICKS).wrapping_add(bot) as usize;
+                    let (up, across) = AIM_OFF[shot % AIM_OFF.len()];
                     Orders {
-                        look_at: Some(p),
+                        look_at: Some(Vec3 {
+                            x: p.x,
+                            y: p.y + up,
+                            z: p.z + across,
+                        }),
                         use_item: beat < DRAW_TICKS,
                         slot: Some(0),
                         ..standing()

@@ -1620,26 +1620,28 @@ with a jetpack and magnetic boots.
 | `decided`, `left_ticks`, `placements`, `won`, `scoring_side`, `push`, `sidebar` | the first side to `HITS_TO_WIN` (10) wins, or the side ahead after `TIME_SECS` (5 minutes), a tie a draw; a hit scores for the other side; the throw of a hit, away from the striker; the side panel with each player's hits and times frozen |
 
 The match lends the `LOADOUT` (`jetpack`, `magnetic_boots`, locked) and gives `ITEMS` (bow,
-dagger, arrows; arrows given again under `ARROWS_LOW`) at the start, places each side on its wall
-(`Host::teleport_facing`; its spawn set by `Host::set_spawn`) and lets the boots catch it. The
-engine has no hit event: as in The Cage, the match reads each fighter's health every tick, and a
-loss of 1 or more is a hit. The hit freezes the player for `FREEZE_SECS` (3 s): the accessories
-are locked empty (`Host::lock_accessories(player, &[])`: no thrust, the boots let go), the
-inventory is cleared (no shooting), blows are refused (`Host::set_damage_immune`), the health is
-held whole (arrows ignore immunity), and the player is launched away from the striker
+dagger, arrows; arrows given again under `ARROWS_LOW`) at the start, places each side on its
+wall (`Host::teleport_facing`; its spawn set by `Host::set_spawn`) and lets the boots catch it.
+The engine has no hit event: as in The Cage, the match reads each fighter's health every tick,
+and a loss of 1 or more is a hit. The hit freezes the player for `FREEZE_SECS` (3 s): the
+accessories are locked empty (`Host::lock_accessories(player, &[])`: no thrust, the boots let
+go), the inventory is cleared (no shooting), blows are refused (`Host::set_damage_immune`), the
+health is held whole (arrows ignore immunity), and the player is launched away from the striker
 (`push`, `Host::launch`). Then all is given back where it floats. The striker counted is the
 nearest foe not frozen (the health tells no killer); a death (a blow through, if one ever does)
-freezes too and respawns on the wall. The rules: the fight, the jetpack and the boots; no hunger,
-mobs, drops, fall damage, day cycle or weather, and none of the other moves. Bots (`has_bots`)
-are turrets: they keep their wall, draw at the nearest foe and stab one within reach.
-Its ceremony: the card's goal and three rules (`weightless.intro.*`), the bar of the time and the
-hits of each side, and in the results the hits of the player's side. The stats for the hub:
-`hits`, `frozen`. Its native tests check that the room is closed, its walls whole and lit, its
-symmetry, the cover clear of the walls, the zone over the room and not the gallery, the spawns
-on opposite walls within the boots' reach, each with a clear view across, the score and the throw; `server/tests/weightless_pack.rs`
-checks that a joined player is weightless on its wall with the kit, that the boots hold and a
-jump lets go, that a hit freezes and thaws, and plays a match to its results. No islet in the
-lobby yet: `/play weightless` queues for it there (`common::OFF_RING`), and the bench opens it.
+freezes too and respawns on the wall. The rules: the fight, the jetpack and the boots; no
+hunger, mobs, drops, fall damage, day cycle or weather, and none of the other moves. Bots
+(`has_bots`) are turrets: they keep their wall, draw at the nearest foe every 4 s, most shots
+aimed a little off (`AIM_OFF`), and stab one within reach. Its ceremony: the card's goal and
+three rules (`weightless.intro.*`), the bar of the time and the hits of each side, and in the
+results the hits of the player's side. The stats for the hub: `hits`, `frozen`. Its native tests
+check that the room is closed, its walls whole and lit, its symmetry, the cover clear of the
+walls, the zone over the room and not the gallery, the spawns on opposite walls within the
+boots' reach, each with a clear view across, the score and the throw;
+`server/tests/weightless_pack.rs` checks that a joined player is weightless on its wall with the
+kit, that the boots hold and a jump lets go, that a hit freezes and thaws, and plays a match to
+its results. No islet in the lobby yet: `/play weightless` queues for it there
+(`common::OFF_RING`), and the bench opens it.
 
 ## The hub: Le Brasier
 

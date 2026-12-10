@@ -461,11 +461,12 @@ a cool light (`0xD8E4FF`, brightness 10) and a dark blue haze above and below.
 
 **The match.** 2 to 8 players, two teams (the kit's), a locked loadout of `jetpack` and
 `magnetic_boots` lent at each arrival and start, a bow, a dagger and 64 arrows (given again
-under 16). Each side starts on up to 8 places of its own wall, the feet 0.01 block off it (inside
-`MAGNET_REACH`), facing the other wall: the boots catch on the first tick of movement. First side
-to 10 hits, or the side ahead after 5 minutes, a tie a draw; the kit's option Match plays series.
-Rules on: `pvp`, `jetpacking`, `magnetising`; off: hunger, mobs, drops, fall damage, day cycle,
-weather and every other move. Bots are turrets on their wall (bow at range, dagger within 3).
+under 16). Each side starts on up to 8 places of its own wall, the feet 0.01 block off it
+(inside `MAGNET_REACH`), facing the other wall: the boots catch on the first tick of movement.
+First side to 10 hits, or the side ahead after 5 minutes, a tie a draw; the kit's option Match
+plays series. Rules on: `pvp`, `jetpacking`, `magnetising`; off: hunger, mobs, drops, fall
+damage, day cycle, weather and every other move. Bots are turrets on their wall (a shot every 4
+s, four in five aimed a little off; the dagger within 3).
 
 **The freeze.** The engine gives a mod no hit event, so the match reads each fighter's health
 every tick (as The Cage does); a loss of 1 or more is a hit. The struck player is frozen for 3 s:
