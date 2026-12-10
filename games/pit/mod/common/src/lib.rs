@@ -544,8 +544,10 @@ pub fn layout(seed: u64) -> Layout {
 /// How far from where a slam lands the glass shatters, in blocks across.
 pub const SHATTER_RADIUS: f32 = 2.3;
 /// How far under the feet of a diver slamming the glass shatters before it lands on it, in
-/// blocks: it goes through without stopping.
-pub const LOOKAHEAD: i32 = 6;
+/// blocks: it goes through without stopping. A slam falls about 2 blocks a tick, and the client
+/// predicts its player a few ticks ahead of the server: the glass must be gone on the client
+/// before its player reaches it there, or the server corrects a landing the client predicted.
+pub const LOOKAHEAD: i32 = 10;
 /// How far from where a slam lands a target is crushed, in blocks across, and how far up or
 /// down.
 pub const CRUSH_RADIUS: f32 = 2.5;

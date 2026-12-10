@@ -15,12 +15,12 @@
 
 mod bots;
 
-use common::{Diver, Goal, Hit, Layout, Mode, Pace, Row, Tile, BOTTOM_Y, HALF, RIM_Y};
+use common::{Diver, Goal, Hit, Layout, Medal, Mode, Pace, Row, Tile, BOTTOM_Y, HALF, RIM_Y};
 use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::{
     rule, Ctx, Game, GameOption, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
 };
-use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::client::{HudEntry, RoundHud, Verdict};
 use rustcraft_modapi::players::{AirState, Effect};
 use rustcraft_modapi::prelude::*;
 
@@ -37,6 +37,10 @@ const HIGH_CHUNK: i32 = RIM_Y.div_euclid(16);
 const FIRE_RESISTANCE_TICKS: u32 = 20 * 60 * 10;
 /// The chunk layers of the shaft laid in a tick at most (`Pit::lay_loaded`).
 const LAYERS_A_TICK: usize = 2;
+/// The ticks between the end of the dive and the end of the round: the title of the end shows
+/// a while, and is taken away before the results, as the flames of the magma go out
+/// (`BURNING_TICKS` of the engine, 4 s, with the 3 s the camera turns about the winners).
+const CLOSING_TICKS: u64 = 2 * TICKS_PER_SECOND;
 /// The ceiling is this near over a diver's head: the clock of its bar turns red.
 const URGENT_BLOCKS: f32 = 16.0;
 
@@ -47,6 +51,9 @@ enum Step {
     Ready(u64),
     /// The dive, since the tick given.
     Running(u64),
+    /// The dive of the tick `go` ended at the tick `ended`, nobody diving any more: the round
+    /// waits until `until`, the title of its end shown, then takes it away.
+    Closing { go: u64, ended: u64, until: u64 },
     /// The round of the kit is over.
     Over,
 }
@@ -126,6 +133,10 @@ struct Pit {
     ceiling: Option<i32>,
     /// How many reached the bottom.
     arrivals: usize,
+    /// The divers as the bar and the side panel show them, made once a tick (`Pit::make_rows`):
+    /// the kit asks for both for every player each tick.
+    #[serde(skip)]
+    rows: Vec<Row>,
 }
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
@@ -171,6 +182,7 @@ impl Pit {
             lid: true,
             ceiling: None,
             arrivals: 0,
+            rows: Vec::new(),
         }
     }
 
@@ -194,6 +206,7 @@ impl Pit {
     fn dive_ticks(&self, ctx: &Ctx) -> u64 {
         match self.step {
             Step::Running(go) => ctx.elapsed_ticks().saturating_sub(go),
+            Step::Closing { go, ended, .. } => ended.saturating_sub(go),
             _ => 0,
         }
     }
@@ -663,6 +676,11 @@ impl Pit {
         }
     }
 
+    /// The medal of `diver`'s dive.
+    fn medal(&self, diver: &Diver) -> Medal {
+        common::medal(diver.arrived.is_some(), diver.points)
+    }
+
     /// The divers of the round still diving and connected.
     fn diving(&self, ctx: &Ctx) -> usize {
         self.divers
@@ -671,7 +689,7 @@ impl Pit {
             .count()
     }
 
-    fn rows(&self, ctx: &Ctx) -> Vec<Row> {
+    fn make_rows(&self, ctx: &Ctx) -> Vec<Row> {
         self.divers
             .iter()
             .map(|plunger| {
@@ -818,6 +836,7 @@ impl Game for Pit {
         ctx.tell_all_lang(&client::lang(welcome, &[]));
         client::play_sound("ui/enchant", LID, 1.0);
         self.step = Step::Ready(ctx.elapsed_ticks() + common::READY_SECS * TICKS_PER_SECOND);
+        self.rows = self.make_rows(ctx);
     }
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
@@ -854,11 +873,26 @@ impl Game for Pit {
                 }
                 let left = self.diving(ctx);
                 if left == 0 || ticks >= common::ROUND_CAP_SECS * TICKS_PER_SECOND {
+                    self.step = Step::Closing {
+                        go,
+                        ended: now,
+                        until: now + CLOSING_TICKS,
+                    };
+                }
+            }
+            Step::Closing { until, .. } => {
+                if now >= until {
+                    // the title of the end and the combo would show over the results
+                    for plunger in &self.divers {
+                        ctx.host.action_bar(plunger.player, "");
+                        ctx.host.show_title(plunger.player, "", "");
+                    }
                     self.step = Step::Over;
                 }
             }
             Step::Over => {}
         }
+        self.rows = self.make_rows(ctx);
     }
 
     /// Nothing kills in the shaft; a diver who dies anyway is out of the round.
@@ -912,6 +946,7 @@ impl Game for Pit {
         }
         self.new_shaft(ctx, terrain::seed() ^ ctx.now());
         self.divers.clear();
+        self.rows.clear();
         self.step = Step::Over;
     }
 
@@ -925,11 +960,11 @@ impl Game for Pit {
                 .any(|p| p.player == viewer && p.diver.diving())
                 && ceiling - feet[1] < URGENT_BLOCKS
         });
-        let rows = self.rows(ctx);
+        let rows = &self.rows;
         let entries = self
             .divers
             .iter()
-            .zip(&rows)
+            .zip(rows)
             .take(MAX_ENTRIES)
             .map(|(plunger, row)| {
                 let diver = &plunger.diver;
@@ -975,9 +1010,31 @@ impl Game for Pit {
     }
 
     /// A race: the time at the bottom, or the depth reached; else the points.
+    /// Alone, a dive that earned a medal is a victory and one without a defeat, not the kit's
+    /// draw of a round nobody won; two or more keep the kit's verdict.
+    fn verdict(&self, _: &Ctx, viewer: PlayerId) -> Option<Verdict> {
+        if self.mode != Mode::Solo {
+            return None;
+        }
+        let plunger = self.divers.iter().find(|p| p.player == viewer)?;
+        Some(if self.medal(&plunger.diver) == Medal::None {
+            Verdict::Defeat
+        } else {
+            Verdict::Victory
+        })
+    }
+
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         let diver = self.divers.iter().find(|p| p.player == standing.player);
         match (self.mode, diver) {
+            // alone, the points and the medal they earned
+            (Mode::Solo, Some(plunger)) => ResultLine {
+                score: standing.score.to_string(),
+                stat: match self.medal(&plunger.diver) {
+                    Medal::None => "pit.results.points".to_string(),
+                    medal => medal.key().replace("pit.medal.", "pit.results."),
+                },
+            },
             (Mode::Multi(Goal::Race), Some(plunger)) => match plunger.diver.arrived {
                 Some(ticks) => ResultLine {
                     score: common::clock(ticks),
@@ -1002,8 +1059,8 @@ impl Game for Pit {
             .divers
             .iter()
             .position(|p| p.player == viewer)
-            .filter(|_| ctx.is_alive(viewer));
-        common::sidebar(self.mode, self.ceiling_height(ctx), &self.rows(ctx), viewer)
+            .filter(|&index| ctx.is_alive(viewer) && index < self.rows.len());
+        common::sidebar(self.mode, self.ceiling_height(ctx), &self.rows, viewer)
     }
 }
 

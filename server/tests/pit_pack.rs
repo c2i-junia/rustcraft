@@ -15,7 +15,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
-use shared::messages::LangText;
+use shared::messages::{LangText, RoundVerdict};
 use shared::players::game_mode::GameMode;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{
@@ -36,6 +36,12 @@ const GALLERY: Vec3 = Vec3::new(0.5, 182.0, 15.5);
 /// The seconds on the lid before it opens (`common::READY_SECS`), and the longest a round lasts
 /// (`common::ROUND_CAP_SECS`).
 const READY_SECS: u64 = 3;
+/// Enough ticks for a round to end once nobody dives any more: the title of its end shows a
+/// while first (`CLOSING_TICKS`).
+const ENDS_WITHIN: u64 = 3 * 20;
+/// Enough ticks for the results to show after the round ended: the camera turns about the
+/// winners first (`Settings::winners_secs`).
+const RESULTS_WITHIN: u64 = 5 * 20;
 /// Enough ticks for the game to lay its whole shaft again (`LAYERS_A_TICK` chunk layers a tick).
 const LAYERS_TICKS: u64 = 20;
 const ROUND_CAP_SECS: u64 = 150;
@@ -226,7 +232,8 @@ impl Game {
             assert_eq!(answer.as_deref(), Some(""), "everyone was told");
         }
         self.tick((3 + 5) * 20 + 1);
-        assert!(self.mods.take_notices().is_empty(), "the round runs");
+        let notices = self.mods.take_notices();
+        assert!(notices.is_empty(), "the round runs: {notices:?}");
     }
 
     fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
@@ -247,6 +254,27 @@ impl Game {
             .rev()
             .find(|&y| Self::middle().any(|(x, z)| self.block(x, y, z).is_some()))
             .expect("a stratum under the lid")
+    }
+
+    /// What the game told `player` since the last call: titles (the title, then its line), lines
+    /// over the hotbar and chat lines, in order.
+    fn told(&mut self, player: u64) -> Vec<LangText> {
+        self.mods
+            .take_told()
+            .into_iter()
+            .filter(|(to, _)| *to == player)
+            .map(|(_, text)| text)
+            .collect()
+    }
+
+    /// The verdict the last results showed `player`, if any since the last call.
+    fn verdict(&mut self, player: u64) -> Option<RoundVerdict> {
+        self.mods
+            .take_verdicts()
+            .into_iter()
+            .rev()
+            .find(|(who, _)| *who == player)
+            .map(|(_, verdict)| verdict)
     }
 
     /// The results the hub got, once, by placement: the account, the placement, whether it won,
@@ -391,30 +419,29 @@ fn alone_a_slam_shatters_the_glass_the_bottom_ends_the_run_and_play_again_clears
         Vec3::new(0.5, (BOTTOM_Y + 1) as f32, 0.5),
         true,
     );
-    let standings = game.results(&hub, 20);
+    game.tick(1);
+    let ended = game.told(1);
+    assert!(
+        ended.iter().any(|text| text.key.starts_with("pit.medal.")),
+        "the medal of the dive as a title: {ended:?}"
+    );
+    let standings = game.results(&hub, ENDS_WITHIN);
     let [(who, 1, true, points)] = &standings[..] else {
         panic!("Ann alone, at the bottom: {standings:?}");
     };
     assert_eq!(who, &account(1).to_string());
     assert!(*points > 0, "the glass and the time count: {points}");
+    // alone, a medal is a victory, never the kit's draw of a round nobody won
+    game.tick(RESULTS_WITHIN);
+    assert_eq!(game.verdict(1), Some(RoundVerdict::Victory));
 
-    // Play again: the lid shut again, and the title of the end and the combo over the hotbar
-    // taken away, which would stay their few seconds over the waiting room and the intro
-    let told_ann = |told: Vec<(u64, LangText)>| -> Vec<LangText> {
-        told.into_iter()
-            .filter(|(to, _)| *to == 1)
-            .map(|(_, text)| text)
-            .collect()
-    };
-    let ended = told_ann(game.mods.take_told());
-    assert!(
-        ended.iter().any(|text| text.key.starts_with("pit.medal.")),
-        "the medal of the dive as a title: {ended:?}"
-    );
+    // Play again: the lid shut again, and the combo over the hotbar and any title taken away,
+    // which would stay their few seconds over the waiting room and the intro
+    game.told(1);
     let chosen = game.mods.run_command("again", 1, &mut game.world_map);
     assert_eq!(chosen.as_deref(), Some(""), "Ann chose to play again");
     game.tick(1);
-    let again = told_ann(game.mods.take_told());
+    let again = game.told(1);
     // an empty line over the hotbar, then an empty title and the empty line under it
     assert!(
         again
@@ -482,7 +509,7 @@ fn a_race_down_the_pit_ranks_the_arrival_then_the_depth_of_those_out() {
     let burning = (RIM_Y + 1..RIM_Y + 12).any(|y| game.block(0, y, 0) == Some(magma));
     assert!(burning, "the ember ceiling over the lid");
 
-    let standings = game.results(&hub, 20);
+    let standings = game.results(&hub, ENDS_WITHIN);
     let order: Vec<(String, u64, bool)> = standings
         .iter()
         .map(|(who, placement, won, _)| (who.clone(), *placement, *won))
@@ -495,4 +522,44 @@ fn a_race_down_the_pit_ranks_the_arrival_then_the_depth_of_those_out() {
             (account(1).to_string(), 3, false),
         ]
     );
+}
+
+/// Alone, the ember ceiling catches a diver who stays at the top: the run ends without a medal,
+/// which is a defeat and not the kit's draw of a round nobody won, and the title that says so is
+/// taken away before the results show, not left over them.
+#[test]
+fn alone_the_ceiling_ends_a_dive_without_a_medal_in_a_defeat_its_title_gone_before_the_results() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann")]);
+    game.ready(&[1]);
+    game.tick(READY_SECS * 20);
+    assert!(game.block(0, RIM_Y, 0).is_none(), "the lid opens at the go");
+    game.told(1);
+
+    // Ann stays where the lid was, without a slam: the ceiling comes down on her
+    let mut waited = 0;
+    while feet(&game.world_map, 1) != GALLERY {
+        game.tick(1);
+        waited += 1;
+        assert!(waited < ROUND_CAP_SECS * 20, "the ceiling catches Ann");
+    }
+    let caught = game.told(1);
+    assert!(
+        caught.iter().any(|text| text.key == "pit.out.ceiling"),
+        "why the run ended, as a title: {caught:?}"
+    );
+    let standings = game.results(&hub, ENDS_WITHIN);
+    assert_eq!(standings, [(account(1).to_string(), 1, false, 0)]);
+    // before the results: an empty line over the hotbar, then an empty title and its line
+    let closed = game.told(1);
+    assert!(
+        closed
+            .windows(3)
+            .any(|taken| taken.iter().all(|text| text.key.is_empty())),
+        "the title of the end taken away: {closed:?}"
+    );
+    game.tick(RESULTS_WITHIN);
+    assert_eq!(game.verdict(1), Some(RoundVerdict::Defeat));
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
 }

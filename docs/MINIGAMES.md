@@ -1761,22 +1761,31 @@ goes on through. A mod writes only loaded cells, and the chunks of an ephemeral 
 generated again once forgotten: the gameplay lays the strata, the lid, the ceiling and the
 targets chunk layer by chunk layer as they are loaded (`lay_loaded`, two a tick at most, from
 the top down), and again when one comes back. The round puts the divers on the shut lid for 3 s (a step off it puts back), opens it
-(`minigame.go`), and runs until no one dives any more, or 150 s. In two or more, magma under a
+(`minigame.go`), and runs until no one dives any more, or 150 s, then 2 s more (`CLOSING_TICKS`)
+with the title of its end shown, which it then takes away with the action bar, before the camera
+turns about the winners and the results show (the flames of the magma out by then). In two or more, magma under a
 diver on the ground or the ceiling on its head puts it out (`pit.out.magma`, `pit.out.ceiling`),
 to the gallery; alone, magma burns 50 points and throws it up (`pit.burn`), and the ceiling ends
 the run. Each hit shows the combo in the action bar (`pit.combo`, `.ember`, `.crush`, `.ring`)
 with a sound that rises with it, and the end of a combo of three or more (`pit.combo.end`). Fire
 Resistance keeps the engine's magma from hurting: it is the game's. Its ceremony: the card's goal
 and rules (`pit.intro.*`), a bar with the time of the dive (red with the ceiling near) and each
-diver's points, depth or time (`pit.hud.*`), and in the results the points, the time to the
-bottom or the depth (`pit.results.*`). `Game::stats` reports `shattered`, `best_combo` and
+diver's points, depth or time (`pit.hud.*`), and in the results the points and the medal alone,
+the time to the bottom or the depth in a race, the points in a round for points
+(`pit.results.*`). Alone, a dive with a medal is a victory and one without a defeat
+(`Game::verdict`), not the kit's draw of a round nobody won. A slam shatters the glass
+`LOOKAHEAD` (10) blocks ahead: the client predicts its player a few ticks ahead of the server,
+and the glass must be gone on the client before its player reaches it there. The shatters, the
+crushes and the moves given back are the server's, which the client takes from its next snapshot
+(the mods run on the server only). `Game::stats` reports `shattered`, `best_combo` and
 `crushed`. Its 15 native tests check over 300 seeds that every stratum is passable, the shaft
 open from the lid to its bottom, the gaps within bounds, the kinds' order and the magma's share,
 the targets on ledges and the rings framed, the slam, the combo, the ceiling, the rankings, the
 medals and the side panel; `server/tests/pit_pack.rs` plays a dive alone (the gallery, the lid
 shut then opened at the go, a slam shattering the glass about it and giving the gusts back, the
-glass stood on cracking, the bottom ending the run won, Play again shutting the lid and taking the
-title of the end and the combo away) and a race of three (a step off the lid put back, one out on magma,
+glass stood on cracking, the bottom ending the run in a victory, Play again shutting the lid and
+taking the combo away), a dive alone caught by the ceiling (a defeat, its title taken away before
+the results) and a race of three (a step off the lid put back, one out on magma,
 the first at the bottom winning, the ceiling catching the one at the top, those out ranked by
 depth).
 
