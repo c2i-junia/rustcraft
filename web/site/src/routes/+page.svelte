@@ -222,12 +222,6 @@
 				</p>
 			</div>
 			<div>
-				<h3>Arch Linux</h3>
-				<p>From the AUR, built from source or prebuilt:</p>
-				<pre><code>paru -S rustcraft
-paru -S rustcraft-bin</code></pre>
-			</div>
-			<div>
 				<h3>From source</h3>
 				<p>
 					You need Rust, <code>just</code> and a few system libraries. The
@@ -600,14 +594,6 @@ paru -S rustcraft-bin</code></pre>
 		flex-direction: column;
 		gap: 10px;
 		min-width: 0;
-	}
-	pre {
-		margin: 0;
-		background: var(--bg);
-		border: 1px solid var(--line);
-		padding: 12px 14px;
-		overflow-x: auto;
-		font-size: 0.9rem;
 	}
 	code {
 		font-family: var(--mono);

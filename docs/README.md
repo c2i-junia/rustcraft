@@ -9,7 +9,7 @@ or understand why it is so.
 For players and the people who run a server. The wiki and the game's Codex (F1) say the same.
 
 - [What is in the game](./play/features.md)
-- [Install the game](./play/install.md): the archives, the AUR
+- [Install the game](./play/install.md): the archives, the nightly
 - [Controls](./play/controls.md)
 - [Multiplayer](./play/multiplayer.md): servers, realms, inviting friends, the official server,
   and who is what
@@ -35,7 +35,7 @@ For players and the people who run a server. The wiki and the game's Codex (F1) 
 - [Update the golden screenshots](./how-to/update-goldens.md)
 - [Hot-patch the client](./how-to/hot-reload.md) (`just hot`)
 - [Drive the game headless](./how-to/brp.md) with the Bevy Remote Protocol (`just brp`)
-- [Cut a release](./how-to/cut-a-release.md): the channels, the stable release, the nightly, the AUR
+- [Cut a release](./how-to/cut-a-release.md): the channels, the stable release, the nightly
 
 ## Reference: exact, and in part generated
 

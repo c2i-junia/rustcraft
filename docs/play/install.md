@@ -6,19 +6,6 @@ Once downloaded, extract the archive for your operating system. Run `bin/rustcra
 
 On Linux, the game needs a GPU driver with Vulkan.
 
-## Arch Linux
-
-There are 2 [AUR](https://aur.archlinux.org) packages available for rustcraft:
-
-- [rustcraft](https://aur.archlinux.org/packages/rustcraft): The latest release built from source
-- [rustcraft-bin](https://aur.archlinux.org/packages/rustcraft-bin): The latest release pre-built
-
-You can install them using your preferred [AUR helper](https://wiki.archlinux.org/title/AUR_helpers), e.g. `paru`:
-```bash
-paru -S rustcraft
-```
-
-
 ## Updating
 
 A new version is a new archive: extract it over the old folder, or beside it. The worlds and the

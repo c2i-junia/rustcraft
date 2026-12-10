@@ -68,7 +68,7 @@ export const NAV: NavSection[] = [
 	{
 		title: 'Player guide',
 		links: [
-			{ href: '/play/install', title: 'Install the game', icon: 'Chest', blurb: 'The archives for Windows and Linux, and the AUR.' },
+			{ href: '/play/install', title: 'Install the game', icon: 'Chest', blurb: 'The archives for Windows and Linux.' },
 			{ href: '/play/features', title: 'What is in the game', icon: 'Grass', blurb: 'Every part of the game, in a few lines each.' },
 			{ href: '/play/controls', title: 'Every key', icon: 'Compass', blurb: 'The default keys, screen by screen.' },
 			{ href: '/play/multiplayer', title: 'Ways to play together', icon: 'Bedroll', blurb: 'Servers, realms, inviting friends, the official server.' },

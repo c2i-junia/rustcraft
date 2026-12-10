@@ -20,7 +20,7 @@ The repository is laid out as:
 - `games/<pack>` the games of the official network, each a product with its code and content;
 - `tools/` what helps to build (`dev/`, `assetgen/`, `xtask/`, `bench-rim/`, `perf-viewer/`);
 - `web/` the front-ends (`site/`, `wiki/`, `admin/`);
-- `deploy/` what goes from the repository to a machine (`docker/`, `systemd/`, `aur/`, `linux/`);
+- `deploy/` what goes from the repository to a machine (`docker/`, `systemd/`, `linux/`);
 - `.run/` the game folders of `just play` and the others, ignored by git;
 - `docs/` the documentation (`play/`, `tutorials/`, `how-to/`, `reference/`, `rfcs/`, `adr/`).
 

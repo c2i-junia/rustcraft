@@ -51,7 +51,7 @@ for the engine.
 | `games/` | The packs of the official network (lobby, bedwars, skyblock...), each a folder with its content and its mod. A release puts them in `data/network/`. |
 | `tools/dev/` | Development scripts (`headless.sh`, `build-mods.sh`, `prepush.sh`, `test-hygiene.sh`...). `tools/assetgen/` draws assets (a uv project, `just assetgen`); `tools/bench-rim/` and `tools/perf-viewer/` measure. |
 | `web/` | `site/` (rustcraft.dev), `wiki/`, `admin/` (the hub's web admin), `play/` (the page of the browser game, `just web`). |
-| `deploy/` | Docker images, systemd units, the AUR package, Linux desktop files. |
+| `deploy/` | Docker images, systemd units, Linux desktop files. |
 | `docs/` | The documentation; `docs/reference/` is exact and partly generated (`cargo xtask docs`). |
 | `changelog.d/` | One fragment per visible change, assembled at release by `cargo xtask release`. |
 

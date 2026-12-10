@@ -1,7 +1,6 @@
 //! `cargo xtask <task>`: the tasks of the repository that need logic (the `Justfile` keeps the
 //! aliases). Standard library only.
 
-mod aur;
 mod cli;
 mod docs;
 mod fragments;
@@ -63,12 +62,6 @@ Tasks:
   notes [<version>]
       Prints the notes of a GitHub release, cut to what GitHub takes: the page of a version
       released, or, without a version, the newest fragments of changelog.d/ (the nightly).
-
-  aur <version> [--sums <SHA256SUMS.txt>] [--source <tag.tar.gz>] [--pkgrel <n>]
-      Sets the version, the tag and the checksums of the AUR packages (deploy/aur/) and
-      writes their .SRCINFO: rustcraft-bin takes the sum of the Linux archive from the
-      release's SHA256SUMS.txt, rustcraft the sum of the archive of the tag's sources. A sum
-      not given is SKIP. It publishes nothing.
 
   docs [--check]
       Writes the generated pages of docs/reference/: cli.md (the options of the game and of
@@ -160,11 +153,6 @@ fn run(root: &Path, args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "notes" => notes::notes(root, rest).map(|notes| print!("{notes}")),
-        "aur" => {
-            let options = aur::Options::parse(rest)?;
-            println!("{}", aur::update(root, &options)?);
-            Ok(())
-        }
         "docs" => {
             let check = only_flag(rest, "--check")?;
             docs::run(root, check).map(|message| println!("{message}"))

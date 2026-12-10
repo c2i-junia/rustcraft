@@ -4,7 +4,7 @@ Rustcraft has two channels today, and a third planned:
 
 | Channel | Version | Built | Who plays it |
 |---|---|---|---|
-| **Stable** | `0.27.0` (tag `v0.27`) | by hand, from a tag | everyone: the archives, the AUR, the server image `latest` |
+| **Stable** | `0.27.0` (tag `v0.27`) | by hand, from a tag | everyone: the archives, the server image `latest` |
 | **Nightly** | `0.27.0-nightly.20261210` | each night `main` changed | testers, the official test server |
 | Preview | `0.27.0-rc.1` | later, from a frozen `release/0.27` branch | once the official server has steady traffic |
 
@@ -81,29 +81,7 @@ version, which the game's binary embeds at build time:
    - `draft-release` checks the content of the archives, writes the notes from the version's
      page, computes `SHA256SUMS.txt` and drafts the GitHub release with the archives.
 6. **Publish the draft** on GitHub (Releases), once you have played the archives.
-7. **Update the AUR packages** (below), then the site and the wiki if they say the version.
-
-## The AUR
-
-Two packages live in `deploy/aur/`: `rustcraft-bin` (the Linux archive of the release) and
-`rustcraft` (built from the tag's sources). Once the release is published:
-
-```sh
-gh release download v0.27 --pattern SHA256SUMS.txt --dir /tmp/rc-0.27
-curl -L -o /tmp/rc-0.27/v0.27.tar.gz https://github.com/<repo>/archive/v0.27.tar.gz
-cargo xtask aur 0.27 --sums /tmp/rc-0.27/SHA256SUMS.txt --source /tmp/rc-0.27/v0.27.tar.gz
-```
-
-`cargo xtask aur` sets `pkgver` (`0.27.0`), `_tag` (`v0.27`, which names the archive and the
-sources), `pkgrel` (1, or `--pkgrel N` to rebuild the same version) and the `sha256sums` of each
-`PKGBUILD`, and writes each `.SRCINFO` without `makepkg`. A sum not given is `SKIP`, and it says
-so. It reads the assignments of the PKGBUILDs itself and refuses what it cannot read (a command
-substitution, an unknown variable), so keep them plain. It publishes nothing: commit the diff,
-then push each folder to its AUR repository (`ssh://aur@aur.archlinux.org/<package>.git`), by
-hand for now.
-
-The `rustcraft` package builds the layout of the sources since the move to `assets/` and
-`games/`: it works for the tags made after it, not for `v0.26` and older.
+7. **Update the site and the wiki** if they say the version.
 
 ## A nightly
 
@@ -146,13 +124,6 @@ None of this is done: the workflows are left as they are until it is decided. In
    - a release `vX.Y` or `vX.Y.Z` also tags `${image}:X.Y` (the line of the version: `v0.27.1`
      moves `:0.27`), beside `:vX.Y` and `latest`.
    - the official test server follows `:nightly` (its auto-update timer already deploys `main`).
-3. **A job for the AUR** (`.github/workflows/release.yml`, a job `aur` after the release is
-   published, so on `release: types: [published]` in a workflow of its own, `aur.yml`):
-   download `SHA256SUMS.txt` and the tag's archive, run `cargo xtask aur <version> --sums ...
-   --source ...`, then push `deploy/aur/rustcraft-bin` and `deploy/aur/rustcraft` to the AUR
-   with an SSH key in a secret (`AUR_SSH_KEY`), e.g. with `KSXGitHub/github-actions-deploy-aur`
-   or plain `git push` to `aur@aur.archlinux.org`; and open a pull request with the updated
-   `deploy/aur/` to keep the repository in step.
 4. **Artifact attestations**: in `release.yml`'s `draft-release` (and in `publish-nightly`), add
    `permissions: id-token: write, attestations: write` and a step
    `actions/attest-build-provenance@v2` with `subject-path: dist/rustcraft-*` (and the

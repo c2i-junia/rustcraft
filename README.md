@@ -17,8 +17,8 @@ mods in Rust compiled to WebAssembly, loaded while the server runs. The whole li
 ## Play
 
 Download the game for **Windows** or **Linux** from the
-[Releases page](https://github.com/c2i-junia/rustcraft/releases), or on Arch Linux from the AUR
-(`paru -S rustcraft-bin`). Extract it and run `bin/rustcraft`; keep `data/` beside `bin/`.
+[Releases page](https://github.com/c2i-junia/rustcraft/releases). Extract it and run
+`bin/rustcraft`; keep `data/` beside `bin/`.
 [Install the game](./docs/play/install.md) has the details.
 
 Run a server with one command:
