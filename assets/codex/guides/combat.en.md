@@ -58,7 +58,7 @@ While you charge, you walk at about two thirds of your speed, except with a spea
 
 ### Guard and parry
 
-- Hold the use button with a sword, a spear or a dagger and no shield on the hotbar to raise your **guard**: up at once, it stops every blow from the front half of you, and you walk at a third of your speed. It does not stop shots.
+- Hold the use button with a sword, a spear or a dagger and no shield in your off hand to raise your **guard**: up at once, it stops every blow from the front half of you, and you walk at a third of your speed. It does not stop shots.
 - A guard raised **0.17 s or less** before a blow is a **perfect parry**: no damage, a golden flash and a chime, and your striker staggers for 0.6 s. Your next blow on it within 1.1 s is a **riposte**: x1.5 damage.
 - A shield rises at once too, and loses half as much posture. Its perfect parry staggers no one, but sends an arrow back the way it came.
 - The guard and the shield stop the blows of creatures; a perfect parry makes the creature wait before it strikes again.
@@ -137,7 +137,7 @@ Hold the use button to raise a [[Shield]]. It takes 0.25 s to come up, and while
 - It stops every blow and shot from the **front half** of you, measured flat on the ground.
 - It wears by the damage it stops (at least 1 per hit): 336 points in all.
 - A [[mob:Roller]]'s charge or the [[mob:EmberMother]]'s blow knocks it down for 5 seconds.
-- It works from **any hotbar slot** while your hand holds a sword, an axe, a spear, the mace, a dagger or nothing, so you can fight and block at once.
+- It works only **in a hand**: the main one, or the **off hand** while the main one holds a sword, an axe, a spear, the mace, a dagger or nothing, so you can fight and block at once. Left elsewhere on the hotbar, it does nothing.
 - It cannot be raised while you ride, draw a bow, or hold food.
 
 ## Armour

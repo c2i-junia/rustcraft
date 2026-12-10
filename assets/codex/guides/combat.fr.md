@@ -58,7 +58,7 @@ Pendant que tu charges, tu marches à environ deux tiers de ta vitesse, sauf ave
 
 ### Garde et parade
 
-- Maintiens le bouton d’utilisation avec une épée, une lance ou une dague, sans bouclier dans la barre, pour lever ta **garde** : levée aussitôt, elle arrête tout coup venu de ta moitié avant, et tu marches au tiers de ta vitesse. Elle n’arrête pas les tirs.
+- Maintiens le bouton d’utilisation avec une épée, une lance ou une dague, sans bouclier dans la main gauche, pour lever ta **garde** : levée aussitôt, elle arrête tout coup venu de ta moitié avant, et tu marches au tiers de ta vitesse. Elle n’arrête pas les tirs.
 - Une garde levée **0,17 s ou moins** avant un coup est une **parade parfaite** : aucun dégât, un éclat doré et un carillon, et ton assaillant chancelle 0,6 s. Ton coup suivant sur lui dans les 1,1 s est une **riposte** : dégâts x1,5.
 - Un bouclier se lève aussitôt lui aussi, et perd deux fois moins de posture. Sa parade parfaite ne fait chanceler personne, mais renvoie une flèche d’où elle vient.
 - La garde et le bouclier arrêtent les coups des créatures ; une parade parfaite fait attendre la créature avant qu’elle ne frappe de nouveau.
@@ -137,7 +137,7 @@ Maintiens le bouton d’utilisation pour lever un [[Shield|bouclier]]. Il met 0,
 - Il arrête tous les coups et tirs venant de ta **moitié avant**, mesurée à plat sur le sol.
 - Il s’use des dégâts qu’il arrête (au moins 1 par coup) : 336 points en tout.
 - La charge d’un [[mob:Roller|Rouleur]] ou le coup de la [[mob:EmberMother|Mère des Braises]] le fait tomber pendant 5 secondes.
-- Il fonctionne depuis **n’importe quel emplacement de la barre rapide** tant que ta main tient une épée, une hache, une lance, la masse, une dague ou rien, donc tu peux te battre et parer en même temps.
+- Il ne fonctionne que **dans une main** : la main principale, ou la **main gauche** tant que la principale tient une épée, une hache, une lance, la masse, une dague ou rien, donc tu peux te battre et parer en même temps. Ailleurs dans la barre, il ne fait rien.
 - On ne peut pas le lever à cheval, en bandant un arc ou en tenant de la nourriture.
 
 ## Armure

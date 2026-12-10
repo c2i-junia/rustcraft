@@ -183,6 +183,7 @@ impl Cages {
 
     /// Gives the player `index` its kit.
     fn arm(&self, host: &mut dyn Host, index: usize) {
+        const { assert!(common::OFF_HAND_SLOT == players::OFF_HAND_SLOT) };
         let fighter = &self.fighters[index];
         let player = fighter.player;
         host.clear_inventory(player);

@@ -187,14 +187,15 @@ impl Kit {
         }
     }
 
-    /// What it gives, slot by slot: the slot, the item and the count.
+    /// What it gives, slot by slot: the slot (`OFF_HAND_SLOT` for the off hand), the item and the
+    /// count.
     pub fn items(self) -> &'static [(u8, &'static str, u32)] {
         match self {
             Kit::Blade => &[(0, "iron_sword", 1)],
             Kit::Bow => &[(0, "bow", 1), (1, "dagger", 1), (8, "arrow", 16)],
             Kit::Frost => &[(0, "spear", 1), (1, FROST_ITEM, 1)],
             Kit::Ember => &[(0, "stone_axe", 1), (1, EMBER_ITEM, 1)],
-            Kit::Shield => &[(0, "stone_sword", 1), (1, "shield", 1)],
+            Kit::Shield => &[(0, "stone_sword", 1), (OFF_HAND_SLOT, "shield", 1)],
         }
     }
 
@@ -207,6 +208,10 @@ impl Kit {
         }
     }
 }
+
+/// The slot of the off hand for `players::set_slot` (`rustcraft_modapi::players::OFF_HAND_SLOT`,
+/// which the gameplay checks it against).
+pub const OFF_HAND_SLOT: u8 = 36;
 
 /// The items of the frost and the ember: a right click uses them (`players::set_cooldown`
 /// recharges them).
@@ -877,7 +882,8 @@ mod tests {
         assert_eq!(weapon(Kit::Frost), Some("spear"));
         assert_eq!(weapon(Kit::Ember), Some("stone_axe"));
         assert_eq!(weapon(Kit::Shield), Some("stone_sword"));
-        assert_eq!(Kit::Shield.items()[1].1, "shield");
+        // the shield is raised from a hand only: in the off one, beside the sword
+        assert!(Kit::Shield.items().contains(&(OFF_HAND_SLOT, "shield", 1)));
     }
 
     #[test]

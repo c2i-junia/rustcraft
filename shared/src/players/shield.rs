@@ -1,7 +1,7 @@
 //! The shield: raised while the right button is held, it parries the blows and the shots that
-//! come from the front of the player, and wears by what it stops. It is held in the selected
-//! hotbar slot, or in the off hand or anywhere in the hotbar while the player holds a melee weapon
-//! or nothing. An axe's blow (`WeaponClass::breaks_shields`) or a Roller's charge knocks
+//! come from the front of the player, and wears by what it stops. It is held in a hand: the main
+//! one (the selected hotbar slot), or the off hand while the main one holds a melee weapon or
+//! nothing. One left in the rest of the hotbar does nothing. An axe's blow (`WeaponClass::breaks_shields`) or a Roller's charge knocks
 //! it down for `DISABLED_MS`.
 //!
 //! The raise is part of the movement the client predicts and replays
@@ -63,9 +63,9 @@ pub enum Hit {
     Shot,
 }
 
-/// The hotbar slot of the shield `player` raises with the hotbar slot `selected`: that slot if it
-/// holds a shield, else, while the hand holds a melee weapon or nothing, the shield of the off hand
-/// (`OFFHAND_SLOT`) or the first of the hotbar.
+/// The slot of the shield `player` raises with the hotbar slot `selected`: that slot if it holds a
+/// shield, else the off hand (`OFFHAND_SLOT`) if it holds one, while the main hand holds a melee
+/// weapon or nothing.
 pub fn shield_slot(player: &Player, selected: u32) -> Option<u32> {
     let holds = |slot: u32| {
         player
@@ -83,12 +83,7 @@ pub fn shield_slot(player: &Player, selected: u32) -> Option<u32> {
         .get(&selected)
         .map(|stack| stack.item_id);
     let free_hand = WeaponClass::of(in_hand).melee() || in_hand.is_none();
-    if !free_hand {
-        return None;
-    }
-    std::iter::once(OFFHAND_SLOT)
-        .chain(0..HOTBAR_SLOTS)
-        .find(|&slot| holds(slot))
+    (free_hand && holds(OFFHAND_SLOT)).then_some(OFFHAND_SLOT)
 }
 
 /// Raises the shield while the right button is down, and lowers it otherwise: part of the
@@ -288,29 +283,27 @@ mod tests {
     }
 
     #[test]
-    fn a_shield_in_the_hotbar_is_raised_beside_a_sword_but_not_beside_a_bow() {
-        let mut player = guard(&[
-            (0, ItemId::IronSword),
-            (1, ItemId::Bow),
-            (5, ItemId::Shield),
-        ]);
-        assert_eq!(shield_slot(&player, 0), Some(5));
-        assert_eq!(shield_slot(&player, 1), None);
-        assert_eq!(shield_slot(&player, 2), Some(5), "an empty hand");
-        hold_right(&mut player, 0, 300);
-        assert!(is_raised(&player));
+    fn a_shield_left_in_the_hotbar_is_never_raised() {
+        let mut player = guard(&[(0, ItemId::IronSword), (5, ItemId::Shield)]);
+        for (slot, what) in [(0, "beside a sword"), (2, "beside an empty hand")] {
+            assert_eq!(shield_slot(&player, slot), None, "{what}");
+            hold_right(&mut player, slot, 300);
+            assert!(!is_raised(&player), "{what}");
+        }
+        hold_right(&mut player, 5, 300);
+        assert!(is_raised(&player), "in the main hand");
     }
 
     #[test]
-    fn a_shield_in_the_off_hand_is_raised_before_one_of_the_hotbar() {
+    fn a_shield_in_the_off_hand_is_raised_beside_a_sword_but_not_beside_a_bow() {
         let mut player = guard(&[
             (0, ItemId::IronSword),
             (1, ItemId::Bow),
-            (5, ItemId::Shield),
             (OFFHAND_SLOT, ItemId::Shield),
         ]);
         assert_eq!(shield_slot(&player, 0), Some(OFFHAND_SLOT));
         assert_eq!(shield_slot(&player, 1), None, "the bow takes both hands");
+        assert_eq!(shield_slot(&player, 2), Some(OFFHAND_SLOT), "an empty hand");
         hold_right(&mut player, 0, 300);
         assert!(is_raised(&player));
     }
