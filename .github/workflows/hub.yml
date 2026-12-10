@@ -67,6 +67,7 @@ jobs:
       run: rustup toolchain install
 
     - name: Cache build artifacts
+      id: prepared
       uses: Swatinem/rust-cache@v2
       with:
         workspaces: hub
@@ -74,13 +75,14 @@ jobs:
     - name: Check code formatting
       run: cargo fmt --check
 
-    # Whatever failed before: a failed formatting hid clippy and the tests for a day (0298355e)
+    # Whatever the checks before gave: a failed formatting hid clippy and the tests for a day
+    # (0298355e). Not when the preparation failed: without mold, nothing links.
     - name: Run clippy
-      if: success() || failure()
+      if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
       run: cargo clippy --workspace --all-targets -- -D warnings
 
     - name: Run tests
-      if: success() || failure()
+      if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
       run: cargo test --workspace
 
   admin:

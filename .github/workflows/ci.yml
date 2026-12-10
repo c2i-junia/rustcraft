@@ -129,17 +129,20 @@ jobs:
         wasm-cache: 'true'
 
     - name: Build the mods
+      id: mods
       run: sh tools/dev/build-mods.sh
 
-    # Every step below runs whatever failed before it: the failures of one hid those of the next
+    # Each suite below runs whatever the suites before it gave: the failures of one hid those of
+    # the next. None runs when the preparation failed (the mods are built only after the rest of
+    # it): without mold or the mods, every suite fails and buries the one cause.
     - name: Run the tests of shared and the Codex
-      if: success() || failure()
+      if: ${{ !cancelled() && steps.mods.outcome == 'success' }}
       run: cargo test -p shared -p codex --no-fail-fast
       env:
         RUST_BACKTRACE: 1
 
     - name: Run the unit tests of the server
-      if: success() || failure()
+      if: ${{ !cancelled() && steps.mods.outcome == 'success' }}
       run: cargo test -p server --lib --bins --no-fail-fast
       env:
         RUST_BACKTRACE: 1
@@ -147,13 +150,14 @@ jobs:
     # One process per test, as many at once as the runner has cores; a plain `cargo test` would
     # run the binary once per file, one after the other
     - name: Install cargo-nextest
-      if: success() || failure()
+      id: nextest
+      if: ${{ !cancelled() && steps.mods.outcome == 'success' }}
       uses: taiki-e/install-action@v2
       with:
         tool: cargo-nextest
 
     - name: Run the integration tests of the server
-      if: success() || failure()
+      if: ${{ !cancelled() && steps.nextest.outcome == 'success' }}
       run: tools/dev/test-server-it.sh
       env:
         RUST_BACKTRACE: 1
