@@ -1,8 +1,11 @@
-# The AUR package of the released archive, for its maintainer. Update the checksum with
-# `updpkgsums` once the release is published.
+# The AUR package of the released archive, for its maintainer. `cargo xtask aur <version>
+# --sums SHA256SUMS.txt` sets the version, the tag and the checksum, and writes .SRCINFO;
+# keep the assignments plain (no command, no function) so that it can read them.
 _pkgname=rustcraft
 pkgname="$_pkgname-bin"
-pkgver=1.0.0
+pkgver=0.26.0
+# the tag of the release: x.y when the patch is 0, as the archive is named
+_tag=v0.26
 pkgrel=1
 pkgdesc='Voxel survival game written in Rust with Bevy'
 arch=('x86_64')
@@ -11,8 +14,8 @@ license=('MIT' 'CC-BY-SA-4.0' 'OFL-1.1')
 depends=('gcc-libs' 'glibc' 'vulkan-driver' 'vulkan-icd-loader' 'alsa-lib' 'systemd-libs')
 provides=("$_pkgname=$pkgver")
 conflicts=("$_pkgname")
-source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$_pkgname-v$pkgver-linux-x86_64.tar.gz")
-sha256sums=('SKIP') # to be filled in: the release does not exist yet
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/$_tag/$_pkgname-$_tag-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
 
 package() {
     cd "$srcdir"

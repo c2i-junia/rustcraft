@@ -1,0 +1,21 @@
+pkgbase = rustcraft-bin
+	pkgdesc = Voxel survival game written in Rust with Bevy
+	pkgver = 0.26.0
+	pkgrel = 1
+	url = https://github.com/c2i-junia/rustcraft
+	arch = x86_64
+	license = MIT
+	license = CC-BY-SA-4.0
+	license = OFL-1.1
+	depends = gcc-libs
+	depends = glibc
+	depends = vulkan-driver
+	depends = vulkan-icd-loader
+	depends = alsa-lib
+	depends = systemd-libs
+	provides = rustcraft=0.26.0
+	conflicts = rustcraft
+	source = rustcraft-bin-0.26.0.tar.gz::https://github.com/c2i-junia/rustcraft/releases/download/v0.26/rustcraft-v0.26-linux-x86_64.tar.gz
+	sha256sums = SKIP
+
+pkgname = rustcraft-bin

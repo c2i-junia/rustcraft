@@ -1,14 +1,21 @@
 //! `cargo xtask <task>`: the tasks of the repository that need logic (the `Justfile` keeps the
 //! aliases). Standard library only.
 
+mod aur;
 mod fragments;
 mod protocol;
 mod release;
+mod version;
 
 // the same file the build script of `crates/protocol` compiles: one definition of the number
 #[allow(dead_code)]
 #[path = "../../../crates/protocol/src/version.rs"]
 mod protocol_version;
+
+// the same file the build script of the game names its build with: one definition of a version
+#[allow(dead_code)]
+#[path = "../../../crates/game/src/version.rs"]
+mod game_version;
 
 use std::{
     env,
@@ -39,6 +46,17 @@ Tasks:
   protocol [--check]
       Regenerates docs/reference/protocol.md from crates/protocol/changes/. --check fails
       when the page is not up to date, and writes nothing.
+
+  version [--nightly [--date YYYYMMDD]]
+      Prints the version of a channel, from the version of the game's crates: x.y.z for a
+      stable release, x.(y+1).0-nightly.YYYYMMDD for the nightly of that day (today, UTC,
+      without --date). A build given it in RUSTCRAFT_VERSION shows it (crates/game/build.rs).
+
+  aur <version> [--sums <SHA256SUMS.txt>] [--source <tag.tar.gz>] [--pkgrel <n>]
+      Sets the version, the tag and the checksums of the AUR packages (deploy/aur/) and
+      writes their .SRCINFO: rustcraft-bin takes the sum of the Linux archive from the
+      release's SHA256SUMS.txt, rustcraft the sum of the archive of the tag's sources. A sum
+      not given is SKIP. It publishes nothing.
 
   help
       This text.
@@ -106,6 +124,16 @@ fn run(root: &Path, args: &[String]) -> Result<(), String> {
         "protocol" => {
             let check = only_flag(rest, "--check")?;
             protocol::write_page(root, check).map(|message| println!("{message}"))
+        }
+        "version" => {
+            let options = version::Options::parse(rest)?;
+            println!("{}", version::version(root, &options)?);
+            Ok(())
+        }
+        "aur" => {
+            let options = aur::Options::parse(rest)?;
+            println!("{}", aur::update(root, &options)?);
+            Ok(())
         }
         "help" | "--help" | "-h" => {
             print!("{HELP}");

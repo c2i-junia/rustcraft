@@ -22,7 +22,7 @@ const CHANGELOG: &str = "CHANGELOG.md";
 const RECENT: usize = 5;
 /// The crates that carry the version of the game, which the release workflow compares to the
 /// tag.
-const GAME_CRATES: [&str; 3] = ["client", "server", "shared"];
+pub const GAME_CRATES: [&str; 3] = ["client", "server", "shared"];
 
 /// A version of the game: `x.y.z`, written `x.y` when `z` is 0, as the tags are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

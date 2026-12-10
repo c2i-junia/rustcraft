@@ -1,7 +1,10 @@
-# The AUR package built from source, for its maintainer. Update the checksum with
-# `updpkgsums` once the tag is published.
+# The AUR package built from source, for its maintainer. `cargo xtask aur <version> --source
+# <the tag's .tar.gz>` sets the version, the tag and the checksum, and writes .SRCINFO; keep
+# the assignments plain (no command, no function) so that it can read them.
 pkgname=rustcraft
-pkgver=1.0.0
+pkgver=0.26.0
+# the tag of the release: x.y when the patch is 0
+_tag=v0.26
 pkgrel=1
 pkgdesc='Voxel survival game written in Rust with Bevy'
 arch=('x86_64')
@@ -10,25 +13,25 @@ license=('MIT' 'CC-BY-SA-4.0' 'OFL-1.1')
 depends=('gcc-libs' 'glibc' 'vulkan-driver' 'vulkan-icd-loader' 'alsa-lib' 'systemd-libs')
 makedepends=('rustup' 'mold' 'clang' 'pkgconf' 'wayland' 'libxkbcommon')
 options=('!lto')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('SKIP') # to be filled in: the tag does not exist yet
+source=("$pkgname-$pkgver.tar.gz::$url/archive/$_tag.tar.gz")
+sha256sums=('SKIP')
 
 prepare() {
-    cd "$pkgname-$pkgver"
+    cd "$pkgname-${_tag#v}"
     # rust-toolchain.toml selects the toolchain
     rustup toolchain install
     cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
-    cd "$pkgname-$pkgver"
+    cd "$pkgname-${_tag#v}"
     export CARGO_TARGET_DIR=target
     # without the default features, which link Bevy dynamically
     cargo build --frozen --release --no-default-features
 }
 
 package() {
-    cd "$pkgname-$pkgver"
+    cd "$pkgname-${_tag#v}"
     install -d "$pkgdir/opt/$pkgname" "$pkgdir/usr/bin"
     # the layout of a release: the assets in data/, the packs of the network in data/network/
     cp -r --no-preserve=ownership assets "$pkgdir/opt/$pkgname/data"
