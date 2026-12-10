@@ -19,7 +19,7 @@ use shared::{
         hostiles::{
             is_dark, is_night, may_spawn_at, pack_size, spawn_kind, surroundings, SpawnPlace,
         },
-        ticks::sees_sky,
+        ticks::sees_sky_past_bodies,
         BlockId, ChunkMap, MobAction, MobId, MobKind, MobTarget, ServerMob,
     },
 };
@@ -322,7 +322,12 @@ fn spawn_at(
     if pulled.is_some_and(|pull| pull.gravity != Gravity::Down || pull.weight < 1.0) {
         return Vec::new();
     }
-    let open_sky = sees_sky(chunks, feet);
+    // nor on a body of the sky (an islet), nor in its field; and the ground under one is lit
+    // by the sky as the client draws it, not a cave's
+    if chunks.bodies().reaching(centre + Vec3::Y).is_some() {
+        return Vec::new();
+    }
+    let open_sky = sees_sky_past_bodies(chunks, feet);
     if !night && open_sky {
         return Vec::new();
     }

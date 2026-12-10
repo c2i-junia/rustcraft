@@ -53,8 +53,28 @@ pub fn random_tick(
 /// let the rain through, in the chunks loaded. The chunks above the highest loaded one are
 /// taken for open air.
 pub fn sees_sky(world: &ChunkMap, pos: IVec3) -> bool {
+    sees_sky_under(world, pos, i32::MAX)
+}
+
+/// Whether the cell at `pos` sees the sky as its light does (`sees_sky`), the bodies of the sky
+/// casting no shadow: up to the lowest cell of a body over it (`Bodies::lowest_cell`), as the
+/// client lights it. A sky islet does not make the ground under it a cave.
+pub fn sees_sky_past_bodies(world: &ChunkMap, pos: IVec3) -> bool {
+    let ceiling = world
+        .bodies()
+        .lowest_cell(pos.x, pos.z)
+        .filter(|&lowest| lowest > pos.y)
+        .unwrap_or(i32::MAX);
+    sees_sky_under(world, pos, ceiling)
+}
+
+/// `sees_sky`, the cells from `ceiling` up taken for open air.
+fn sees_sky_under(world: &ChunkMap, pos: IVec3, ceiling: i32) -> bool {
     let mut cell = pos + IVec3::Y;
     loop {
+        if cell.y >= ceiling {
+            return true;
+        }
         let chunk_pos = global_block_to_chunk_pos(&cell);
         let Some(chunk) = world.chunk(chunk_pos) else {
             return true;

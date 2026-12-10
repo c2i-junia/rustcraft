@@ -9,6 +9,10 @@
 //! (`LightVolume`): the light of a cell farther out never reaches them. The light of the sky
 //! comes into the box through the loaded chunks above it, and where no chunk is loaded, the
 //! terrain as generated says whether a cell is ground or air (`TerrainPrior`).
+//!
+//! A body of the sky, a sky islet (`shared::world::bodies`), casts no shadow: under its lowest
+//! cell in a column, the sky shines again as if it were not there, so that its underside and the
+//! ground under it are lit by the open sky around, as they would be by the light it scatters.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -469,6 +473,7 @@ impl LightVolume {
     fn light_sky(&mut self, blocks: &ChunkMap, prior: &mut TerrainPrior, above: i32) {
         let height = self.size.y as usize;
         let columns = IVec2::new(self.size.x, self.size.z);
+        let shadows = BodyShadows::of(blocks, self.min.xz(), self.min.xz() + columns - 1);
         // For each column, the lowest cell from which every cell up is fully lit
         let mut full_from = vec![height; (columns.x * columns.y) as usize];
         let chunk_columns = columns / CHUNK_SIZE;
@@ -485,7 +490,11 @@ impl LightVolume {
                     let start = self.index(IVec3::new(local.x, 0, local.y));
                     let mut level = level;
                     let mut full = level == MAX_LIGHT;
+                    let lowest = shadows.lowest(self.min.xz() + local);
                     for y in (0..height).rev() {
+                        if lowest == Some(self.min.y + y as i32 + 1) {
+                            level = MAX_LIGHT;
+                        }
                         let cell = &mut self.cells[start + y];
                         level = match cell.opacity {
                             OPAQUE => 0,
@@ -628,6 +637,12 @@ fn sky_from_above(
     let loaded: Vec<_> = (above..).map_while(chunk_at).collect();
     let top = (above + loaded.len() as i32) * CHUNK_SIZE;
     let side = CHUNK_SIZE as usize;
+    let first = column * CHUNK_SIZE;
+    let shadows = BodyShadows::of(blocks, first, first + CHUNK_SIZE - 1);
+    // the lowest cell of a body in each column, if one lies in the loaded chunks
+    let lowest: [Option<i32>; (CHUNK_SIZE * CHUNK_SIZE) as usize] = std::array::from_fn(|at| {
+        shadows.lowest(first + IVec2::new((at / side) as i32, (at % side) as i32))
+    });
     let mut levels: [u8; (CHUNK_SIZE * CHUNK_SIZE) as usize] = std::array::from_fn(|at| {
         let cell = IVec3::new(
             column.x * CHUNK_SIZE + (at / side) as i32,
@@ -640,11 +655,21 @@ fn sky_from_above(
             MAX_LIGHT
         }
     });
-    for chunk in loaded.iter().rev() {
-        if levels.iter().all(|level| *level == 0) {
+    for (index, chunk) in loaded.iter().enumerate().rev() {
+        let bottom = (above + index as i32) * CHUNK_SIZE;
+        // a body's lowest cell under it lets the sky in again
+        let shadowed = |range: std::ops::Range<i32>| {
+            lowest.iter().any(|y| y.is_some_and(|y| range.contains(&y)))
+        };
+        if levels.iter().all(|level| *level == 0)
+            && !shadowed(above * CHUNK_SIZE..bottom + side as i32)
+        {
             break;
         }
-        if let Some(cell) = chunk.uniform() {
+        if let Some(cell) = chunk
+            .uniform()
+            .filter(|_| !shadowed(bottom..bottom + side as i32))
+        {
             match opacity(cell) {
                 OPAQUE => levels.fill(0),
                 cell_opacity => {
@@ -664,10 +689,32 @@ fn sky_from_above(
                     OPAQUE => 0,
                     cell_opacity => level.saturating_sub(cell_opacity),
                 };
+                if lowest[at] == Some(bottom + y as i32) {
+                    *level = MAX_LIGHT;
+                }
             }
         }
     }
     levels
+}
+
+/// The bodies over a box of columns, whose lowest cells the light of the sky passes: none for
+/// almost every box, which then looks up nothing more.
+struct BodyShadows(Vec<shared::world::Body>);
+
+impl BodyShadows {
+    /// Those over the columns from `min` to `max`, both included.
+    fn of(blocks: &ChunkMap, min: IVec2, max: IVec2) -> Self {
+        Self(blocks.bodies().near(min, max))
+    }
+
+    /// The lowest cell of a body in the column `column`, if one has a cell there.
+    fn lowest(&self, column: IVec2) -> Option<i32> {
+        self.0
+            .iter()
+            .filter_map(|body| body.lowest_cell(column.x, column.y))
+            .min()
+    }
 }
 
 #[cfg(test)]
@@ -744,6 +791,53 @@ mod tests {
             }
         }
         blocks
+    }
+
+    #[test]
+    fn a_body_of_the_sky_casts_no_shadow_under_it() {
+        // a rounded cube of stone over the floor, in the box lit and in a chunk above it
+        for centre in [IVec3::new(8, 23, 8), IVec3::new(8, 39, 8)] {
+            let body = shared::world::Body {
+                centre,
+                half: 6.0,
+                strength: 0.5,
+            };
+            let mut blocks = floor();
+            let (low, high) = body.cell_bounds();
+            for x in low.x..=high.x {
+                for y in low.y..=high.y {
+                    for z in low.z..=high.z {
+                        if body.holds_cell(IVec3::new(x, y, z)) {
+                            blocks.push((IVec3::new(x, y, z), BlockId::Stone));
+                        }
+                    }
+                }
+            }
+            let mut shadowed = world(&blocks);
+            for x in -1..=1 {
+                for z in -1..=1 {
+                    shadowed.insert_chunk(IVec3::new(x, 2, z), Chunk::new());
+                }
+            }
+            for (pos, id) in blocks.iter().filter(|(pos, _)| pos.y >= 32) {
+                shadowed.set_block(*pos, block(*id));
+            }
+            let under = IVec3::new(centre.x, 1, centre.z);
+            let underside = centre.with_y(body.lowest_cell(centre.x, centre.z).unwrap() - 1);
+            // as any block, it shades what is under it
+            let plain = light_of(&shadowed);
+            assert!(plain.light(under).sky < MAX_LIGHT, "{centre}");
+            // as a body, the sky comes in under it again
+            let mut lit = shadowed.clone();
+            lit.set_bodies(shared::world::Bodies::new(vec![body]));
+            let light = light_of(&lit);
+            assert_eq!(light.light(under).sky, MAX_LIGHT, "{centre}");
+            if underside.y < 32 {
+                assert_eq!(light.light(underside).sky, MAX_LIGHT, "{centre}");
+                // and its inside stays dark
+                assert_eq!(light.light(centre + IVec3::X).sky, 0, "{centre}");
+            }
+        }
     }
 
     #[test]

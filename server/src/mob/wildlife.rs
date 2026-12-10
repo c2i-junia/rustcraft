@@ -65,10 +65,12 @@ fn ground(chunks: &ChunkMap, x: i32, top: i32, z: i32) -> Option<IVec3> {
             continue;
         };
         let free = |up: i32| chunks.get_block(cell + IVec3::Y * up).is_none();
+        // never on a sky islet, whose gravity a herd would not keep
         return (matches!(block.id, BlockId::Grass | BlockId::Snow)
             && free(1)
             && free(2)
-            && sees_sky(chunks, cell + IVec3::Y))
+            && sees_sky(chunks, cell + IVec3::Y)
+            && chunks.bodies().reaching(cell.as_vec3() + 1.5).is_none())
         .then_some(cell);
     }
     None
