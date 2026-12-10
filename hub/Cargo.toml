@@ -13,7 +13,7 @@ anyhow = "1"
 argon2 = "0.5"
 # `ws`: the gateway of the browser game (`src/gateway/`)
 axum = { version = "0.8", features = ["ws"] }
-base64 = "0.22"
+base64 = "0.23"
 # The gateway's datagrams on their way to the browser, without a copy each.
 bytes = "1"
 # Checking the snapshots of the performance telemetry, gzip, without holding them decompressed.
