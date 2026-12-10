@@ -196,7 +196,8 @@ no block:
 
 Fields: `name`, `aliases`, `stack` (64), `attack_damage` (1), `food_value: (hunger,
 saturation)`, `food_effect: (effect, level, ticks)`, `eaten_remains` and `crafting_remains` (an
-item left behind), `horse_armour`, `spawned_mob` (a spawn egg: a `MobKind`), `tool`,
+item left behind), `horse_armour`, `spawned_mob` (a spawn egg: a `MobKind`), `spawned_size`
+(a giant's egg only: the size in blocks of the giant it hatches, within 8 to 128), `tool`,
 `durability`, `accessory` (below), `category` (`Blocks`, `Wood`, `Nature`, `Ores`, `Materials`,
 `Stations`, `Tools`, `Mobs`), `places` (the block it places, by default the block of its name)
 and `default_type` (`Generic`, or `Tool(wear: 0)` for an item that wears out). `places` and
@@ -375,6 +376,14 @@ An engine kind takes the same fields but `name` and `body`, and three more: `hun
 16.0, forget: 24.0, speed: 2.8)` and `strike`, which a hostile has and an animal has not,
 `tameable` (false; tamed by feeding it `eats`) and `eats: ["berries"]`. Its entry cannot be an
 example here: a kind is defined in one file only, and `mobs.ron` defines them all.
+
+A giant (the titan, the ember wyrm, the behemoth: `docs/design/giants.md`) has one more,
+required, and no other kind may: `giant: (native: 16.0, stride: 8.0)`. `native` is the size in
+blocks of its model as built (a titan's height, a wyrm's wingspan); its `health`, `size` and
+`walk_speed` are those of a giant of that size, and a giant of another size is drawn and boxed
+at `size / native`, its health at that ratio to the power 1.5. `stride` is how far one cycle of
+its walk clip carries it at its native size, which paces the clip to its feet. Its eggs give
+their size with `spawned_size`; an egg without one hatches it at its native size.
 
 `drops` lines are `item`, `count` (`Range(min, max)`, `Odds(n, d)` or `Chance(p)`; default one)
 and `when` (`Always`, `NotSheared`, `Saddled` or `Otherwise`, default `Always`). A spawn egg is
