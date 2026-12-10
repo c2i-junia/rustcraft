@@ -214,6 +214,38 @@ pub struct Quake {
     pub kind: QuakeKind,
 }
 
+/// A blow of a giant that hurts a player, which the death screen names
+/// (`DeathCause::Giant`). Append only: sent by index.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GiantBlow {
+    /// A titan's foot slammed down.
+    Stomp,
+    /// A titan's fist swept along the ground.
+    Sweep,
+    /// A titan's boulder bursting.
+    Boulder,
+    /// A wyrm's fire.
+    Breath,
+    /// A wyrm's jaws.
+    Bite,
+    /// A wyrm falling dead.
+    Crash,
+    /// A behemoth's charge.
+    Charge,
+}
+
+impl GiantBlow {
+    pub const ALL: [GiantBlow; 7] = [
+        GiantBlow::Stomp,
+        GiantBlow::Sweep,
+        GiantBlow::Boulder,
+        GiantBlow::Breath,
+        GiantBlow::Bite,
+        GiantBlow::Crash,
+        GiantBlow::Charge,
+    ];
+}
+
 /// What made a quake, which sets its boom. Append only: sent by index.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QuakeKind {

@@ -16,10 +16,10 @@ use std::f32::consts::TAU;
 use bevy::math::{IVec3, Quat, Vec2, Vec3, Vec3Swizzles};
 use rand::Rng;
 use shared::players::fire::BURNING_TICKS;
-use shared::players::game_mode::DamageSource;
+use shared::players::game_mode::{DamageSource, THROWN_OFF_TICKS};
 use shared::players::Player;
 use shared::world::fire::flammability;
-use shared::world::giants::{model_point, Giant, GiantPose, QuakeKind, WYRM_MOUTH};
+use shared::world::giants::{model_point, Giant, GiantBlow, GiantPose, QuakeKind, WYRM_MOUTH};
 use shared::world::hostiles::{is_prey, line_of_sight};
 use shared::world::{
     global_block_to_chunk_pos, world_position_to_chunk_position, BlockHitbox, BlockTransparency,
@@ -199,7 +199,7 @@ pub(super) fn step(
                         fight::strike(
                             around,
                             fight,
-                            (kind, scale),
+                            (kind, scale, GiantBlow::Bite),
                             |player: &Player| fight::within(player, jaws, reach),
                             (BITE_DAMAGE, feet, BITE_THROW),
                         );
@@ -434,7 +434,7 @@ fn breathe(
             continue;
         }
         player.burning_ticks = player.burning_ticks.max(BURNING_TICKS);
-        player.hurt(points, DamageSource::Mob(kind));
+        player.hurt(points, DamageSource::Giant(kind, GiantBlow::Breath));
     }
     true
 }
@@ -527,6 +527,8 @@ fn land(mob: &mut ServerMob, giant: &mut Giant, fight: &mut Fight, around: &mut 
                     GUST_THROW,
                     scale,
                 ));
+                // a fall it throws a player into is the wyrm's
+                player.last_mob_hit = Some((kind, THROWN_OFF_TICKS));
             }
         }
     }
@@ -606,7 +608,8 @@ fn crash(mob: &ServerMob, giant: &Giant, fight: &mut Fight, around: &mut Around,
         .max(fight::ticks(FALL_CRASH, giant.tempo(mob.kind)));
     around.quake(feet, giant.size, QuakeKind::Crash);
     let power = (CRASH_POWER * scale.sqrt()).min(MOST_POWER);
-    around.deeds.blasts.push((feet, power));
+    let blow = DamageSource::Giant(mob.kind, GiantBlow::Crash);
+    around.deeds.blasts.push((feet, power, blow));
     let room = room(feet, mob.rotation, scale);
     around.crush(|chunks, backlog| crush::boxed(chunks, backlog, &room, 0.0));
 }

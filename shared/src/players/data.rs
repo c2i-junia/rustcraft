@@ -840,7 +840,7 @@ impl Player {
         if matches!(source, DamageSource::Fire | DamageSource::Lava) && self.resists_fire() {
             return false;
         }
-        if let DamageSource::Mob(kind) = source {
+        if let DamageSource::Mob(kind) | DamageSource::Giant(kind, _) = source {
             self.last_mob_hit = Some((kind, THROWN_OFF_TICKS));
         }
         if self.invulnerable_ticks > 0 && !source.pierces_invulnerability() {
@@ -1383,6 +1383,28 @@ mod tests {
             Some(DeathCause::ThrownOff(MobKind::Goat))
         );
         assert_eq!(fall_after(THROWN_OFF_TICKS), Some(DeathCause::Fall));
+    }
+
+    #[test]
+    fn a_giants_blow_names_the_giant_and_its_blow_and_the_fall_it_throws_into() {
+        use crate::world::giants::GiantBlow;
+        let blow = DamageSource::Giant(MobKind::Behemoth, GiantBlow::Charge);
+        let mut player = survivor();
+        player.hurt(MAX_HEALTH * 4, blow);
+        assert_eq!(
+            player.death_cause,
+            Some(DeathCause::Giant(MobKind::Behemoth, GiantBlow::Charge))
+        );
+        let mut player = survivor();
+        player.hurt(1, blow);
+        for _ in 0..INVULNERABILITY_TICKS {
+            player.tick_damage_timers();
+        }
+        player.hurt(MAX_HEALTH, DamageSource::Fall);
+        assert_eq!(
+            player.death_cause,
+            Some(DeathCause::ThrownOff(MobKind::Behemoth))
+        );
     }
 
     #[test]

@@ -14,8 +14,9 @@
 
 use bevy::math::{IVec3, Quat, Vec2, Vec3, Vec3Swizzles};
 use rand::Rng;
+use shared::players::game_mode::DamageSource;
 use shared::players::Player;
-use shared::world::giants::{model_point, Giant, GiantPose, QuakeKind};
+use shared::world::giants::{model_point, Giant, GiantBlow, GiantPose, QuakeKind};
 use shared::world::{
     BlockHitbox, BlockId, BlockTransparency, ChunkMap, MobAction, MobId, MobKind, MobTarget,
     ServerMob,
@@ -283,7 +284,7 @@ fn attack(
                 fight::strike(
                     around,
                     fight,
-                    (kind, scale),
+                    (kind, scale, GiantBlow::Sweep),
                     |player: &Player| fight::within(player, fist, radius + 0.5),
                     (SWEEP_DAMAGE, from, SWEEP_THROW),
                 );
@@ -339,7 +340,7 @@ fn slam(
     fight::strike(
         around,
         fight,
-        (kind, scale),
+        (kind, scale, GiantBlow::Stomp),
         |player: &Player| fight::within(player, foot, reach),
         (SLAM_DAMAGE, foot, SLAM_THROW),
     );
@@ -429,7 +430,8 @@ pub(super) fn fly_boulder(boulder: &mut ServerMob, around: &mut Around) -> bool 
     }
     let scale = boulder_scale(boulder);
     let power = (BOULDER_POWER * scale.sqrt()).min(MOST_POWER);
-    around.deeds.blasts.push((boulder.position, power));
+    let blow = DamageSource::Giant(MobKind::Titan, GiantBlow::Boulder);
+    around.deeds.blasts.push((boulder.position, power, blow));
     let titan = MobKind::Titan.native_size().unwrap_or(16.0);
     around.quake(boulder.position, titan * scale, QuakeKind::Impact);
     false

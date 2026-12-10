@@ -14,7 +14,7 @@
 use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use rand::Rng;
 use shared::players::Player;
-use shared::world::giants::{model_point, Giant, GiantPose, QuakeKind};
+use shared::world::giants::{model_point, Giant, GiantBlow, GiantPose, QuakeKind};
 use shared::world::{MobId, MobTarget, ServerMob};
 
 use super::crush::{self, Region};
@@ -235,7 +235,7 @@ fn charge(
     fight::strike(
         around,
         fight,
-        (kind, scale),
+        (kind, scale, GiantBlow::Charge),
         |player: &Player| region.holds(player.position, 1.0) || body.holds(player.position, 1.0),
         (CHARGE_DAMAGE, from, CHARGE_THROW),
     );

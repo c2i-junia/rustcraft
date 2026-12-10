@@ -561,6 +561,8 @@ pub fn death_message(cause: DeathCause, shooter: Option<&str>) -> String {
         }
         (DeathCause::Mob(kind), _) => tr_built(format!("death.mob.{kind:?}")).to_string(),
         (DeathCause::ThrownOff(kind), _) => tr_built(format!("death.thrown.{kind:?}")).to_string(),
+        // each blow is one family's, whose name its line says
+        (DeathCause::Giant(_, blow), _) => tr_built(format!("death.giant.{blow:?}")).to_string(),
         (DeathCause::Shot(_), None) => tr("death.Shot").to_string(),
         (DeathCause::Slain(_), None) => tr("death.Slain").to_string(),
         (cause, _) => tr_built(format!("death.{cause:?}")).to_string(),
@@ -793,6 +795,24 @@ mod tests {
                         .contains_key(&format!("item.{item:?}")),
                     "{language:?} has no name for {item:?}"
                 );
+            }
+        }
+    }
+
+    /// A cause without its line showed "?" on the death screen: a mob of the engine, a fall it
+    /// threw the player into, or a giant's blow.
+    #[test]
+    fn every_death_by_a_mob_or_a_giant_has_its_line_in_every_language() {
+        use shared::world::giants::GiantBlow;
+        let mobs = MobKind::ALL.into_iter().filter(|kind| !kind.is_scripted());
+        let causes: Vec<DeathCause> = mobs
+            .flat_map(|kind| [DeathCause::Mob(kind), DeathCause::ThrownOff(kind)])
+            .chain(GiantBlow::ALL.map(|blow| DeathCause::Giant(MobKind::Titan, blow)))
+            .collect();
+        for language in Language::ALL {
+            for &cause in &causes {
+                let line = in_language(language, || death_message(cause, None));
+                assert_ne!(line, "?", "{language:?} has no line for {cause:?}");
             }
         }
     }

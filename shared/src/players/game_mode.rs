@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{messages::PlayerId, world::MobKind};
+use crate::{
+    messages::PlayerId,
+    world::{giants::GiantBlow, MobKind},
+};
 
 /// What a player may do. Append only: it travels in `PlayerStateView`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -138,6 +141,8 @@ pub enum DamageSource {
     Blast,
     /// A spell of this player hit it (`spells`).
     Spell(PlayerId),
+    /// A giant of this kind hit it with this blow (`server::mob::giants`).
+    Giant(MobKind, GiantBlow),
 }
 
 impl DamageSource {
@@ -162,6 +167,7 @@ impl DamageSource {
                 | DamageSource::Lava
                 | DamageSource::Blast
                 | DamageSource::Spell(_)
+                | DamageSource::Giant(..)
         )
     }
 }
@@ -192,6 +198,8 @@ pub enum DeathCause {
     BlownUp,
     /// A spell of this player got it.
     Spellbound(PlayerId),
+    /// A blow of a giant of this kind got it.
+    Giant(MobKind, GiantBlow),
 }
 
 impl DeathCause {
@@ -213,6 +221,7 @@ impl DeathCause {
             (DamageSource::Crash, _) => DeathCause::Crash,
             (DamageSource::Blast, _) => DeathCause::BlownUp,
             (DamageSource::Spell(caster), _) => DeathCause::Spellbound(caster),
+            (DamageSource::Giant(kind, blow), _) => DeathCause::Giant(kind, blow),
         }
     }
 
@@ -244,6 +253,18 @@ impl DeathCause {
             DeathCause::Mob(kind) => format!("A {} got you", kind.display_name()),
             DeathCause::ThrownOff(kind) => {
                 format!("A {} threw you off a ledge", kind.display_name())
+            }
+            DeathCause::Giant(kind, blow) => {
+                let name = kind.display_name();
+                match blow {
+                    GiantBlow::Stomp => format!("A {name} stamped you into the ground"),
+                    GiantBlow::Sweep => format!("A {name} swept you away with its fist"),
+                    GiantBlow::Boulder => format!("A boulder of a {name} crushed you"),
+                    GiantBlow::Breath => format!("The breath of a {name} burned you to ash"),
+                    GiantBlow::Bite => format!("The jaws of a {name} closed on you"),
+                    GiantBlow::Crash => format!("A {name} fell dead on you"),
+                    GiantBlow::Charge => format!("A {name} ran you down"),
+                }
             }
         }
     }

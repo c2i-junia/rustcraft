@@ -1034,6 +1034,7 @@ mod tests {
     use super::*;
     use crate::players::game_mode::{DeathCause, GameMode};
     use crate::players::inventory::InventoryAction;
+    use crate::world::giants::GiantBlow;
     use crate::world::{FaceDirection, MobAction, MobKind, MobTarget, PortalColor, WeatherKind};
     use bevy::math::{IVec3, Vec3};
 
@@ -1629,8 +1630,20 @@ mod tests {
             (DeathCause::Crash, 11),
             (DeathCause::BlownUp, 12),
             (DeathCause::Spellbound(0), 13),
+            (DeathCause::Giant(MobKind::Titan, GiantBlow::Stomp), 14),
         ] {
             assert_eq!(variant_index(&cause), expected, "{ENCODING_WARNING}");
+        }
+        for (blow, expected) in [
+            (GiantBlow::Stomp, 0),
+            (GiantBlow::Sweep, 1),
+            (GiantBlow::Boulder, 2),
+            (GiantBlow::Breath, 3),
+            (GiantBlow::Bite, 4),
+            (GiantBlow::Crash, 5),
+            (GiantBlow::Charge, 6),
+        ] {
+            assert_eq!(variant_index(&blow), expected, "{ENCODING_WARNING}");
         }
         assert_eq!(variant_index(&MobKind::Fox), 0, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobKind::Sheep), 1, "{ENCODING_WARNING}");

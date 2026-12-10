@@ -301,16 +301,22 @@ pub fn giants_system(mut world_map: ResMut<ServerWorldMap>, rules: Option<Res<Wo
         ended,
     } = deeds;
     map.giants.quakes.extend(quakes);
-    for (at, power) in blasts {
+    for (at, power, blow) in blasts {
         let blast = Blast {
             at,
             power,
             breaks: breaking,
             only: None,
-            hurts: true,
+            // hurt below as the giant's blow, which the death screen names
+            hurts: false,
             stops: Vec::new(),
         };
-        explode(map, &rules, &blast, rng);
+        let outcome = explode(map, &rules, &blast, rng);
+        for (id, points) in outcome.hits {
+            if let Some(player) = map.players.get_mut(&id) {
+                player.hurt(points, blow);
+            }
+        }
     }
     for boulder in boulders {
         let id = crate::mob::add_mob(&mut map.mobs, &mut map.changed_mobs, boulder);
@@ -1343,6 +1349,29 @@ mod tests {
                 "a crater only where the giants may break"
             );
         }
+    }
+
+    /// Its blast hurt the player as any blast, and the death screen said "blown up".
+    #[test]
+    fn a_boulder_bursting_on_a_player_kills_it_as_the_titans_boulder() {
+        use shared::players::game_mode::DeathCause;
+        use shared::world::giants::GiantBlow;
+        let mut map = world(16.0, BlockId::Dirt, None);
+        map.mobs.clear();
+        let target = Vec3::new(20.5, (FLOOR + 1) as f32, 0.5);
+        let mut player = player_at(1, target + Vec3::Y * 0.9);
+        player.health = 1;
+        map.players = [(1, player)].into();
+        map.mobs
+            .insert(5, titan::boulder(Vec3::new(0.5, 20.0, 0.5), target, 2.0));
+        map.giants.boulders.push(5);
+        let map = run_until(map, WorldRules::default(), 400, |map| {
+            !map.mobs.contains_key(&5)
+        });
+        assert_eq!(
+            map.players[&1].death_cause,
+            Some(DeathCause::Giant(MobKind::Titan, GiantBlow::Boulder))
+        );
     }
 
     #[test]

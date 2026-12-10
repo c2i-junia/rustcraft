@@ -12,7 +12,7 @@ use rand::Rng;
 use shared::messages::PlayerId;
 use shared::players::game_mode::DamageSource;
 use shared::players::Player;
-use shared::world::giants::{Giant, GiantPose, Quake, QuakeKind};
+use shared::world::giants::{Giant, GiantBlow, GiantPose, Quake, QuakeKind};
 use shared::world::hostiles::{distance_to_box, is_prey, Difficulty};
 use shared::world::{ChunkMap, ItemId, MobId, MobKind, MobTarget, ServerMob};
 
@@ -128,8 +128,8 @@ pub fn ticks(seconds: f32, tempo: f32) -> u32 {
 #[derive(Default)]
 pub struct Deeds {
     pub quakes: Vec<Quake>,
-    /// The blasts: their centre and power, and whether they may break blocks.
-    pub blasts: Vec<(Vec3, f32)>,
+    /// The blasts: their centre, their power, and the blow they hurt the players as.
+    pub blasts: Vec<(Vec3, f32, DamageSource)>,
     /// The boulders thrown, to add to the mobs.
     pub boulders: Vec<ServerMob>,
     /// The giants whose fall is over, to take out of the world with what they leave.
@@ -227,13 +227,13 @@ pub fn throw_velocity(from: Vec3, at: Vec3, (across, up): (f32, f32), scale: f32
     (away * across + Vec3::Y * up) * grow
 }
 
-/// A blow of a giant of `kind` and `scale`: each player `reaches` holds for and not struck yet
+/// A `blow` of a giant of `kind` and `scale`: each player `reaches` holds for and not struck yet
 /// in this act takes `base` damage (`damage`) and is thrown away from `from`
 /// (`throw_velocity`). Returns how many it struck.
 pub fn strike(
     around: &mut Around,
     fight: &mut Fight,
-    (kind, scale): (MobKind, f32),
+    (kind, scale, blow): (MobKind, f32, GiantBlow),
     reaches: impl Fn(&Player) -> bool,
     (base, from, throw): (f32, Vec3, (f32, f32)),
 ) -> usize {
@@ -244,7 +244,7 @@ pub fn strike(
             continue;
         }
         fight.struck.push(player.id);
-        player.hurt(points, DamageSource::Mob(kind));
+        player.hurt(points, DamageSource::Giant(kind, blow));
         player.launch(throw_velocity(from, player.position, throw, scale));
         struck += 1;
     }
