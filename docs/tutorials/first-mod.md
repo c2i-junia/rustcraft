@@ -11,24 +11,20 @@ budget of a tick) is [docs/MODS.md](../MODS.md).
 ## 1. Make the pack
 
 A pack is a folder of `assets/content/`, beside the base game's `rustcraft/`. Make
-`assets/content/hello/`, with a manifest, `pack.ron`:
+`assets/content/hello/`, with a manifest, `pack.toml` (its fields:
+[Content format](../reference/content-format.md#the-manifest-of-a-pack-packtoml)):
 
-```ron
-(
-    schema: 1,
-    id: "hello",
-    version: "0.1.0",
-    name: (en: "Hello"),
-    summary: (en: "A first mod."),
-    category: ContentPack,
-    modapi: ">=0.3",
-    default_enabled: true,
-    requires: [(id: "rustcraft", version: ">=1.0")],
-    optional: [],
-    conflicts: [],
-    capabilities: ["gameplay"],
-    features: [],
-)
+```toml
+schema = 1
+id = "hello"
+version = "0.1.0"
+name = { en = "Hello" }
+summary = { en = "A first mod." }
+category = "ContentPack"
+modapi = ">=0.3"
+default_enabled = true
+requires = [{ id = "rustcraft", version = ">=1.0" }]
+capabilities = ["gameplay"]
 ```
 
 and its content, `hello.ron`: one block whose right click the mod handles (`behaviour:

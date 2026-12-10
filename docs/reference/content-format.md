@@ -16,7 +16,7 @@ The fields below are those of the structs of `shared/src/content/` (`BlockDef` a
 `files.rs`, `RecipeDef` and `FuelDef` in `recipes.rs`, `FamilyDef` in `families.rs`, `MobDef` in
 `mobs.rs`). Every example of this page that is fenced as `ron` is loaded by a test
 (`docs_examples_validate` in `shared/src/content/mod.rs`), each added to a copy of the game's
-files.
+files; the manifests fenced as `toml pack` are read by the same test.
 
 ## Where the files are
 
@@ -33,6 +33,62 @@ snake_case, as the commands name them (`oak_log`); the texture of a block or an 
 in PascalCase (`OakLog`), in `assets/graphics/base_textures/blocks/` and `.../items/`.
 
 Unknown fields are errors (`lite: 9` fails and names `lite`), so a typo cannot pass silently.
+
+## The manifest of a pack: `pack.toml`
+
+Each pack has a manifest at the root of its folder, `pack.toml`: `assets/content/<pack>/pack.toml`,
+or `games/<pack>/pack.toml` for a game of the official network. It names the pack and says what
+it needs and what its mods may do. It is TOML, not RON, so that any tool (the hub, the wiki, a
+script, `python -c 'import tomllib'`) reads a pack without the game's code. It is `PackManifest`,
+in `shared/src/content/manifest.rs`; the base game's own, `assets/content/rustcraft/pack.toml`,
+also splits the game into its official modules.
+
+```toml pack
+schema = 1
+id = "amber"
+version = "1.0.0"
+name = { en = "Amber", fr = "Ambre" }
+summary = { en = "Amber blocks and their tools." }
+category = "ContentPack"
+modapi = ">=0.3"
+requires = [{ id = "rustcraft", version = ">=1.0" }]
+capabilities = ["gameplay"]
+
+[[settings]]
+key = "amber_glow"
+kind = { Range = { min = 0, max = 15, step = 1, default = 9 } }
+label = { en = "Amber glow", fr = "Lueur de l'ambre" }
+help = { en = "How bright amber shines." }
+```
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `schema` | number | `1` | The layout of the file; a newer one than the game reads is refused. |
+| `id` | text | (required) | The pack's id: its folder's name. |
+| `version` | text | (required) | `major.minor.patch`, numbers only. |
+| `name`, `summary` | `{ en, fr }` | summary empty | Shown in the menus; `fr` falls back on `en`. |
+| `category` | `"Core"`, `"FeatureModule"`, `"ContentPack"`, `"Mod"`, `"Minigame"`, `"ResourcePack"` | `"ContentPack"` | Sorts the menus. |
+| `icon` | text | none | A picture, relative to the folder. |
+| `modapi` | text | none | The versions of the mod API its mods are built for. |
+| `default_enabled` | bool | `true` | Whether a new world has it on. |
+| `requires`, `optional` | dependencies | `[]` | Packs it needs, or loads after when they are on. |
+| `conflicts` | ids | `[]` | Packs it cannot be on with. |
+| `capabilities` | names | every one | What its mods may ask of the server (`worldgen`, `gameplay`, ...). |
+| `features` | names | `[]` | The engine's features it turns on. |
+| `settings` | `[[settings]]` tables | `[]` | Settings of a new world: `key`, `kind`, `label`, and optionally `rule` (the `/gamerule` it sets) and `help`. |
+| `assets` | `[assets]` table | none | Where its `textures`, `sounds`, `models`, `lang` and `codex` are. |
+| `modules` | `[[modules]]` tables | `[]` | The official modules, for the base game's pack only. |
+
+A dependency is `{ id = "rustcraft", version = ">=1.0" }`, `["rustcraft", ">=1.0"]`, or
+`"rustcraft"` for any version. A setting's `kind` is `{ Bool = true }`,
+`{ Range = { min = 0, max = 15, step = 1, default = 9 } }` or
+`{ Enum = { options = ["a", "b"], default = "a" } }`. Unknown keys are errors, as in the
+content files.
+
+A folder without a manifest is still a pack, named after its folder. A pack made before
+`pack.toml` has a `pack.ron`, the same fields in RON: the game still reads it when the folder has
+no `pack.toml`, and warns in its log. Write it again as `pack.toml`: the RON manifest will stop
+being read in a later version.
 
 ## Blocks
 

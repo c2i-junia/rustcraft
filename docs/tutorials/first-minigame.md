@@ -13,24 +13,20 @@ The reference, with every hook of the kit and the rules of each game of the netw
 ## 1. Make the pack
 
 A game of the network is a folder of `games/`. Make `games/drop/`, with its manifest,
-`games/drop/pack.ron`:
+`games/drop/pack.toml`:
 
-```ron
-(
-    schema: 1,
-    id: "drop",
-    version: "0.1.0",
-    name: (en: "Drop"),
-    summary: (en: "Stay on the floor."),
-    category: Minigame,
-    modapi: ">=0.3",
-    default_enabled: false,
-    requires: [(id: "rustcraft", version: ">=1.0")],
-    optional: [],
-    conflicts: [],
-    capabilities: ["gameplay"],
-    features: ["minigame"],
-)
+```toml
+schema = 1
+id = "drop"
+version = "0.1.0"
+name = { en = "Drop" }
+summary = { en = "Stay on the floor." }
+category = "Minigame"
+modapi = ">=0.3"
+default_enabled = false
+requires = [{ id = "rustcraft", version = ">=1.0" }]
+capabilities = ["gameplay"]
+features = ["minigame"]
 ```
 
 A game defines no block nor item: it has no `.ron` of content. A server runs it only with
