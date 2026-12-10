@@ -1305,8 +1305,9 @@ pub const WELL: Region = Region {
 /// one made a chunk; the cells `(1..=n, 0, 0)` of the chunk hold it too, `n` the number of boxes
 /// `terrain::reserved` gave its `init`, and the cells `(1..=3, 15, 0)` water: a source, falling
 /// water and water at level 3. It declares `WELL` too, whose chunks it leaves, and says
-/// their surface is at `WELL_SURFACE` (`surface`), and lays `VEIL` over it. A content without
-/// its block gets air.
+/// their surface is at `WELL_SURFACE` (`surface`), and lays `VEIL` over it. It declares the
+/// vault `VAULT` (`VAULT_V2` in its second build) and one body of stone far over the ground
+/// (`BODY_CENTRE`), whose blocks it does not make. A content without its block gets air.
 pub struct Diagonal<const VERSION: u32> {
     block: BlockId,
     water: BlockId,
@@ -1360,7 +1361,40 @@ impl<const VERSION: u32> Worldgen for Diagonal<VERSION> {
     fn veil(&self) -> Option<Veil> {
         Some(VEIL)
     }
+
+    fn vault(&self) -> Option<Vault> {
+        Some(if VERSION == 2 { VAULT_V2 } else { VAULT })
+    }
+
+    fn bodies(&self) -> Vec<Body> {
+        vec![Body {
+            centre: BODY_CENTRE,
+            half: BODY_HALF,
+            strength: BODY_STRENGTH,
+            look: names::block("stone").unwrap_or(AIR),
+        }]
+    }
 }
+
+/// The vault the probe's worldgen declares, and its second build.
+pub const VAULT: Vault = Vault {
+    fade_bottom: 400,
+    void_bottom: 1500,
+};
+pub const VAULT_V2: Vault = Vault {
+    fade_bottom: 600,
+    void_bottom: 2000,
+};
+
+/// The body the probe's worldgen declares, of stone to look at, far over the ground: its
+/// centre, half size and strength.
+pub const BODY_CENTRE: BlockPos = BlockPos {
+    x: 8,
+    y: 2000,
+    z: 8,
+};
+pub const BODY_HALF: f32 = 24.0;
+pub const BODY_STRENGTH: f32 = 0.4;
 
 /// The veil the probe's worldgen lays in its well, over `WELL_SURFACE`.
 pub const VEIL: Veil = Veil {

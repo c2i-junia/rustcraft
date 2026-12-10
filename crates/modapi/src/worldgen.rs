@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::worldgen_bindings::{CellFacing, Generated, LiquidLevel};
-use crate::{BlockId, BlockPos, Region, Veil, Way, Zone};
+use crate::{BlockId, BlockPos, Body, Region, Vault, Veil, Way, Zone};
 
 /// The cells of a chunk: 16 by 16 by 16.
 pub const CHUNK_CELLS: usize = 4096;
@@ -140,6 +140,24 @@ pub trait Worldgen: Sized + 'static {
     fn zones(&self) -> Vec<Zone> {
         Vec::new()
     }
+
+    /// The vault of the world (see [`Vault`]): its weight whole up to `fade_bottom`, fading
+    /// linearly to nothing at `void_bottom`, nothing above. The server asks it once at load,
+    /// after `zones`, sends it to the clients, and keeps the first pack's that has one; one
+    /// whose `void_bottom` is not above its `fade_bottom` is told to the operators and left.
+    /// None, by default.
+    fn vault(&self) -> Option<Vault> {
+        None
+    }
+
+    /// The bodies the mod declares (see [`Body`]): rounded cubes with a gravity of their own,
+    /// whose blocks `generate` makes. The server asks them once at load, after `vault`, and
+    /// sends them to the clients; one of no size or over 1024, of a strength out of
+    /// `0.0..=1.0` or of a look of no block is told to the operators and left. None, by
+    /// default.
+    fn bodies(&self) -> Vec<Body> {
+        Vec::new()
+    }
 }
 
 /// The value of the mod of a [`worldgen!`](crate::worldgen!), set by `init`.
@@ -193,6 +211,16 @@ pub fn zones<M: Worldgen>(slot: &'static Slot<M>) -> Vec<Zone> {
     slot.with_borrow(|value| value.as_ref().expect("init ran first").zones())
 }
 
+/// The export `vault`.
+pub fn vault<M: Worldgen>(slot: &'static Slot<M>) -> Option<Vault> {
+    slot.with_borrow(|value| value.as_ref().expect("init ran first").vault())
+}
+
+/// The export `bodies`.
+pub fn bodies<M: Worldgen>(slot: &'static Slot<M>) -> Vec<Body> {
+    slot.with_borrow(|value| value.as_ref().expect("init ran first").bodies())
+}
+
 /// Exports the [`Worldgen`] `$mod` as the pack's worldgen component.
 #[macro_export]
 #[rustfmt::skip] // rustfmt would move the `export` line out of its block.
@@ -228,6 +256,14 @@ macro_rules! worldgen {
 
                 fn zones() -> ::std::vec::Vec<$crate::Zone> {
                     $crate::__private::worldgen_zones(&MOD)
+                }
+
+                fn vault() -> ::core::option::Option<$crate::Vault> {
+                    $crate::__private::worldgen_vault(&MOD)
+                }
+
+                fn bodies() -> ::std::vec::Vec<$crate::Body> {
+                    $crate::__private::worldgen_bodies(&MOD)
                 }
             }
 

@@ -27,7 +27,7 @@ How to write one: [MODS.md](../MODS.md). The Rust side of a mod uses the binding
 | [`scenery`](#interface-scenery) | 9 | Things of the world that only the clients draw, seen by every player of the server (those who join later included): floating texts, portal films, marks on what can be used, players shut in ice. |
 | [`movers`](#interface-movers) | 13 | Movers: groups of blocks off the grid that glide along a path told ahead, smoothly for every client, and push the players in their way, which each client predicts exactly (a wall that sweeps an arena, a door that slides, a platform that carries). |
 | [`gameplay`](#world-gameplay) | 48 | The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate, what the mobs of its kinds do, and a state kept across reloads. |
-| [`worldgen`](#world-worldgen) | 17 | What a pack adds to the chunks the world generates: a pure function of the seed and of the chunk, run on the threads that generate them, with no access to the live world. |
+| [`worldgen`](#world-worldgen) | 21 | What a pack adds to the chunks the world generates: a pure function of the seed and of the chunk, run on the threads that generate them, with no access to the live world. |
 
 ## interface types
 
@@ -1058,7 +1058,11 @@ What a pack adds to the chunks the world generates: a pure function of the seed 
   }
   ```
 
+- `record vault { fade-bottom: s32, void-bottom: s32 }` — Where the world's own weight fades with height, in blocks: whole up to `fade-bottom`, falling linearly to nothing at `void-bottom`, nothing above it; down stays down. Out of every crystal's field, body's field and zone with a gravity. `void-bottom` must be above `fade-bottom`. Players, dropped items and projectiles weigh by it; mobs, TNT, minecarts and mounts keep the world's whole weight, and no mob spawns where it weighs less.
+- `record body { centre: block-pos, half: f32, strength: f32, look: block-id }` — A body the pack declares: a rounded cube of half size `half` (blocks, over 0, at most 1024) round the middle of the cell `centre`, whose field pulls toward its nearest face with `strength` (a share of the world's gravity, 0 to 1) out to 1.6 times its half size; its `look`, the block whose map colour paints it from afar. The engine makes none of its blocks: the pack's `generate` does.
 - `export generate: func(chunk: block-pos, cells: list<block-id>) -> option<generated>;` — The 4096 cells of the chunk at `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z` as the engine's, as it generated them: returns them changed, or none to leave the chunk.
 - `export surface: func(x: s32, z: s32) -> option<s32>;` — The height of the surface block of the column `(x, z)` once the pack changed its chunks; none where it is the engine's.
 - `export veil: func() -> option<veil>;` — The veil the pack lays in its well, asked once at load after `surface`; none for none.
 - `export zones: func() -> list<zone>;` — The zones the pack declares (`zone`), asked once at load after `veil`, in order: those of a pack that lowers no column too.
+- `export vault: func() -> option<vault>;` — The vault of the world, asked once at load after `zones`; none for none. Of several packs, the first that has one gives it.
+- `export bodies: func() -> list<body>;` — The bodies the pack declares, asked once at load after `vault`; those of every pack are kept.

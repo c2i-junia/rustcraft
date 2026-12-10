@@ -526,7 +526,7 @@ interface `scenery`, `client.set-waiting-room-options` and `set-round-series`,
 `ghosts.play-replay`, then `client.set-shop` and `players.enchant`, then the levels of the
 liquids a worldgen's `generate` gives, then `players.accessories`, `set-accessory`,
 `lock-accessories` and `unlock-accessories`, then `mobs.pin`, then the interface `bots`, then `players.off-hand` and `content.item-light`, then `network.set-phase-max`, then `bots.set-style`, `style-of-skill`,
-the orders `slide`, `use-item`, `use-accessory`, `slot` and `facing`, `bots.say`, `registry.on-chat` with the export `chat`, and `bots.spawn-habitant`, then `players.set-glyphs`, `players.set-ether` and `mobs.touched-by`, then `world.set-chest-team` and `players.clear-ender-chest`, then `players.portals` and `clear-portals`, then the worldgen's `zone-gravity.weightless` and its `zones` asked without a well, then the interface `movers`, then `players.air-moves`) add to it without
+the orders `slide`, `use-item`, `use-accessory`, `slot` and `facing`, `bots.say`, `registry.on-chat` with the export `chat`, and `bots.spawn-habitant`, then `players.set-glyphs`, `players.set-ether` and `mobs.touched-by`, then `world.set-chest-team` and `players.clear-ender-chest`, then `players.portals` and `clear-portals`, then the worldgen's `zone-gravity.weightless` and its `zones` asked without a well, then the interface `movers`, then `players.air-moves`, then the worldgen's `vault` and `bodies`) add to it without
 changing the version, while nothing of
 it is released. An import is a function of an interface (or a new interface, imported by the
 world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` (its trait generated from the WIT in
@@ -651,6 +651,26 @@ The rules:
   had; dropped items float where they were thrown, arrows fly straight, and no mob spawns there
   (a mob brought in falls as in the world). A zone's `reach` needs a sky well still: a pack
   that lowers no column has its zones' gravity and look, not their reach.
+- **Vault.** `vault()` may say that the world's own weight fades with height: `Some(Vault {
+  fade_bottom, void_bottom })`, heights in blocks, `None` (the default) for none. Up to
+  `fade_bottom` the world weighs whole, from there its weight falls linearly to nothing at
+  `void_bottom`, and above it nothing weighs: a player who stops flying there drifts (as in a
+  `Weightless` zone), a dropped item floats, an arrow flies straight; down stays down. A
+  crystal's field, a body's field and a zone with a gravity keep their own weight over it.
+  Mobs, TNT, minecarts and mounts keep the world's whole weight, and no mob is born where the
+  world weighs less than whole. The server asks it once at load, after `zones`, and sends it to
+  each player who joins; of several packs, the first (by name) that has one gives it. A vault
+  whose `void_bottom` is not above its `fade_bottom` is told to the operators and left.
+- **Bodies.** `bodies()` declares rounded cubes with a gravity of their own (`Body`: the cell
+  at its `centre`, its `half` size in blocks, its `strength`, a share of the world's gravity,
+  and its `look`, the block whose map colour paints it from afar), as the engine's sky islets:
+  a body standing in its field is pulled onto its nearest face, at full strength up to a block
+  over its surface and fading to nothing at 1.6 times its half size, and walks over its edges
+  onto the next face. The engine makes none of its blocks: `generate` does, in the pack's
+  regions. The server asks them once at load, after `vault`, keeps those of every pack in the
+  order of their names, and sends them to each player who joins. A body of a half size not
+  over 0 or over 1024, of a strength out of `0.0..=1.0`, of a look of no block or centred
+  farther than 2²⁴ blocks along an axis is told to the operators and left.
 - **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's
   bedrock (the engine's bottom: -64 in a deep world, 0 in a shallow one) when that is lower: a
   player falls out of the world 50 blocks under it, an item 64. The world remembers the lowest

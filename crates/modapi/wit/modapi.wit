@@ -1595,6 +1595,20 @@ world worldgen {
     gravity: option<zone-gravity>, reach: bool, look: option<zone-look>,
   }
 
+  /// Where the world's own weight fades with height, in blocks: whole up to `fade-bottom`,
+  /// falling linearly to nothing at `void-bottom`, nothing above it; down stays down. Out of
+  /// every crystal's field, body's field and zone with a gravity. `void-bottom` must be above
+  /// `fade-bottom`. Players, dropped items and projectiles weigh by it; mobs, TNT, minecarts
+  /// and mounts keep the world's whole weight, and no mob spawns where it weighs less.
+  record vault { fade-bottom: s32, void-bottom: s32 }
+
+  /// A body the pack declares: a rounded cube of half size `half` (blocks, over 0, at most
+  /// 1024) round the middle of the cell `centre`, whose field pulls toward its nearest face
+  /// with `strength` (a share of the world's gravity, 0 to 1) out to 1.6 times its half size;
+  /// its `look`, the block whose map colour paints it from afar. The engine makes none of its
+  /// blocks: the pack's `generate` does.
+  record body { centre: block-pos, half: f32, strength: f32, look: block-id }
+
   /// The 4096 cells of the chunk at `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z` as the
   /// engine's, as it generated them: returns them changed, or none to leave the chunk.
   export generate: func(chunk: block-pos, cells: list<block-id>) -> option<generated>;
@@ -1606,4 +1620,10 @@ world worldgen {
   /// The zones the pack declares (`zone`), asked once at load after `veil`, in order: those of a
   /// pack that lowers no column too.
   export zones: func() -> list<zone>;
+  /// The vault of the world, asked once at load after `zones`; none for none. Of several packs,
+  /// the first that has one gives it.
+  export vault: func() -> option<vault>;
+  /// The bodies the pack declares, asked once at load after `vault`; those of every pack are
+  /// kept.
+  export bodies: func() -> list<body>;
 }
