@@ -2,10 +2,14 @@
 //! aliases). Standard library only.
 
 mod aur;
+mod cli;
+mod docs;
 mod fragments;
 mod protocol;
 mod release;
+mod size;
 mod version;
+mod wit;
 
 // the same file the build script of `crates/protocol` compiles: one definition of the number
 #[allow(dead_code)]
@@ -57,6 +61,16 @@ Tasks:
       writes their .SRCINFO: rustcraft-bin takes the sum of the Linux archive from the
       release's SHA256SUMS.txt, rustcraft the sum of the archive of the tag's sources. A sum
       not given is SKIP. It publishes nothing.
+
+  docs [--check]
+      Writes the generated pages of docs/reference/: cli.md (the options of the game and of
+      the server, from their clap Args), modapi.md (from crates/modapi/wit/modapi.wit) and
+      commands.md (through a test of the server, which builds the server's tests). --check
+      fails when cli.md or modapi.md differs from the code, and writes nothing; commands.md
+      is checked by that test of the server.
+
+  size
+      Lists the source files over 1500 lines, the longest first. Blocks nothing.
 
   help
       This text.
@@ -134,6 +148,16 @@ fn run(root: &Path, args: &[String]) -> Result<(), String> {
             let options = aur::Options::parse(rest)?;
             println!("{}", aur::update(root, &options)?);
             Ok(())
+        }
+        "docs" => {
+            let check = only_flag(rest, "--check")?;
+            docs::run(root, check).map(|message| println!("{message}"))
+        }
+        "size" => {
+            if !rest.is_empty() {
+                return Err(format!("expected nothing, got: {}", rest.join(" ")));
+            }
+            size::report(root).map(|report| print!("{report}"))
         }
         "help" | "--help" | "-h" => {
             print!("{HELP}");

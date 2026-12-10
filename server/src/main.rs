@@ -56,12 +56,17 @@ enum AuthFlag {
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
+    /// The UDP port of the game; the server also answers the status requests of the server list
+    /// on the port after it
     #[arg(short, long, default_value_t = DEFAULT_PORT)]
     port: u16,
 
+    /// The world to load from `saves/<name>` of the game folder, created when it does not exist
+    /// yet
     #[arg(short, long, default_value = "default")]
     world: String,
 
+    /// The game folder to use instead of the default one
     #[arg(short, long)]
     game_folder_path: Option<String>,
 

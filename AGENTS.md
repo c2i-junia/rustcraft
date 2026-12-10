@@ -54,6 +54,9 @@ files above the root of the repository reads it before anything else, if it exis
   a client and a server compare, so two branches never conflict and never take each other for
   the same version. `docs/reference/protocol.md` is generated from the folder at each release
   (`just xtask protocol`): leave it out of a feature branch.
+- `docs/reference/cli.md`, `commands.md` and `modapi.md` are generated from the code: after a
+  change of the command-line options, of the chat commands or of the WIT, run `just docs` and
+  commit the pages with the change (a test of the server fails while `commands.md` differs).
 
 ## Builds
 

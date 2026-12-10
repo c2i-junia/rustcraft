@@ -3,7 +3,7 @@ name = "xtask"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "The tasks of the repository that need logic: the changelog, a release, the protocol page"
+description = "The tasks of the repository that need logic: the changelog, a release, the generated reference pages, the size budget"
 
 # No dependency, on purpose: `cargo xtask` must build in a second and leave `Cargo.lock` alone.
 [dependencies]

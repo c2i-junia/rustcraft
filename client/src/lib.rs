@@ -77,6 +77,8 @@ struct Args {
     #[arg(long, help = "Use custom textures instead of base textures")]
     use_custom_textures: bool,
 
+    /// The game folder to use instead of the default one: several clients on one machine each
+    /// need their own, as `just client 1` and `just client 2` have
     #[arg(short, long)]
     game_folder_path: Option<String>,
 

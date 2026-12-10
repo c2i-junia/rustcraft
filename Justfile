@@ -123,8 +123,15 @@ generate-release-folder-server: build-mods
 #                                 of the crates; no commit, no tag, no pull request
 #   just xtask protocol [--check] regenerates docs/reference/protocol.md from crates/protocol/changes/
 #                                 (a release does it too)
+#   just xtask docs [--check]     writes the generated pages of docs/reference/ (also `just docs`)
+#   just xtask size               lists the source files over 1500 lines
 xtask *args:
     cargo run --quiet --package xtask -- {{args}}
+
+# Writes the generated pages of docs/reference/ (cli.md, commands.md, modapi.md) from the code;
+# `just docs --check` only tells which differ. See `cargo xtask help`.
+docs *args:
+    cargo run --quiet --package xtask -- docs {{args}}
 
 # Installs the icon and the launcher of the game for this user: on Wayland, GNOME and KDE show
 # the icon of a window only through the desktop file named after its app id (`rustcraft`). The

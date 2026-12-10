@@ -655,6 +655,9 @@ pub fn next_tick_at(now: u64, time_of_day: TimeOfDay) -> u64 {
 }
 
 #[cfg(test)]
+mod reference;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
