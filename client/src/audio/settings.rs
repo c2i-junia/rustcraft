@@ -5,7 +5,6 @@ use bevy::prelude::*;
 use ron::{from_str, ser::PrettyConfig};
 use serde::{Deserialize, Serialize};
 use shared::GameFolderPaths;
-use std::fs;
 
 use crate::constants::AUDIO_SETTINGS_PATH;
 
@@ -105,7 +104,7 @@ impl AudioSettings {
 /// The saved settings, or the default ones when none were saved or the file cannot be read.
 pub fn load_audio_settings(paths: &GameFolderPaths) -> AudioSettings {
     let path = paths.game_folder_path.join(AUDIO_SETTINGS_PATH);
-    fs::read_to_string(&path)
+    crate::storage::read_to_string(&path)
         .ok()
         .and_then(|content| from_str(&content).ok())
         .unwrap_or_default()
@@ -121,7 +120,7 @@ pub fn write_audio_settings(settings: &AudioSettings, paths: &GameFolderPaths) {
             return;
         }
     };
-    match fs::write(&path, serialized) {
+    match crate::storage::write(&path, serialized) {
         Ok(()) => info!("Audio settings saved to {path:?}"),
         Err(e) => error!("Failed to save the audio settings to {path:?}: {e}"),
     }
@@ -130,6 +129,7 @@ pub fn write_audio_settings(settings: &AudioSettings, paths: &GameFolderPaths) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn a_channel_is_scaled_by_the_master_volume() {

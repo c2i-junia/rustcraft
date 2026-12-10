@@ -86,7 +86,7 @@ struct SavedSkin {
 /// The saved choice, or the default skin when none was saved or the file cannot be read.
 pub fn load_skin_choice(paths: &GameFolderPaths) -> SkinChoice {
     let path = paths.game_folder_path.join(SKIN_SETTINGS_PATH);
-    fs::read_to_string(path)
+    crate::storage::read_to_string(&path)
         .ok()
         .and_then(|content| ron::from_str::<SavedSkin>(&content).ok())
         .map(|saved| saved.skin)
@@ -101,7 +101,7 @@ pub fn write_skin_choice(choice: &SkinChoice, paths: &GameFolderPaths) -> io::Re
     };
     let serialized =
         ron::ser::to_string_pretty(&saved, PrettyConfig::new()).map_err(io::Error::other)?;
-    fs::write(&path, serialized)?;
+    crate::storage::write(&path, serialized)?;
     info!("Skin saved to {path:?}");
     Ok(())
 }

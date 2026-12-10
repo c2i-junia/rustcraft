@@ -2,17 +2,16 @@
 //! folder, read in file order and written at once, atomically, after every change. A file that
 //! cannot be read is never written, so the player may still repair it.
 
-use std::fs;
 use std::io;
 use std::path::Path;
 
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 
-use crate::atomic_write::write_atomically;
 use crate::constants::SERVER_LIST_SAVE_NAME;
 use crate::network::address::{parse_server_address, ServerAddress};
 use crate::network::official::OFFICIAL_SERVER;
+use crate::storage::{self, write_atomically};
 
 /// A saved server: its name and its address as typed, trimmed.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -49,11 +48,11 @@ pub fn official() -> ServerItem {
 /// had it before it was removed, is left as it is, and so is a list that cannot be read.
 pub fn offer_official_server(folder: &Path) -> io::Result<()> {
     let marker = folder.join(OFFICIAL_OFFERED_PATH);
-    if marker.exists() {
+    if storage::exists(&marker) {
         return Ok(());
     }
     let path = folder.join(SERVER_LIST_SAVE_NAME);
-    if path.exists() {
+    if storage::exists(&path) {
         let mut servers = read_servers(&path)?;
         if !servers.iter().any(ServerItem::is_official) {
             servers.insert(0, official());
@@ -74,7 +73,7 @@ pub fn localhost() -> ServerItem {
 /// The saved servers in file order. Missing: `[official(), localhost()]`, nothing written. Empty: `[]`.
 /// Unreadable: `Err` of kind `InvalidData`.
 pub fn read_servers(path: &Path) -> io::Result<Vec<ServerItem>> {
-    let text = match fs::read_to_string(path) {
+    let text = match storage::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             return Ok(vec![official(), localhost()])
@@ -204,6 +203,7 @@ pub fn free_server_name(others: &[String]) -> String {
 mod tests {
     use super::*;
     use crate::network::address::INVALID_ADDRESS;
+    use std::fs;
 
     fn server(name: &str, ip: &str) -> ServerItem {
         ServerItem {

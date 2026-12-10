@@ -95,6 +95,7 @@ js-sys = "0.3"
 ring = "0.17"
 rustls-pki-types = "1"
 wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 web-sys = "0.3"
 
 # Enable a small amount of optimization in the dev profile.

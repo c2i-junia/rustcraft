@@ -16,7 +16,6 @@ use bevy_renet::RenetClient;
 use ron::{from_str, ser::PrettyConfig};
 use serde::{Deserialize, Serialize};
 use shared::{messages::ClientToServerMessage, GameFolderPaths, MIN_RENDER_DISTANCE};
-use std::fs;
 
 /// The render distance the player asks for, in chunks, from `MIN_RENDER_DISTANCE` to
 /// `MAX_CHUNK_RENDER_DISTANCE_RADIUS`: the server sends the chunks within it, up to its own
@@ -124,7 +123,7 @@ pub fn load_video_settings(
     paths: &GameFolderPaths,
 ) -> (RenderDistance, CloudStyle, BiomeBlend, GraphicsSettings) {
     let path = paths.game_folder_path.join(VIDEO_SETTINGS_PATH);
-    let saved: VideoSettings = fs::read_to_string(&path)
+    let saved: VideoSettings = crate::storage::read_to_string(&path)
         .ok()
         .and_then(|content| from_str(&content).ok())
         .unwrap_or_default();
@@ -138,7 +137,8 @@ pub fn load_video_settings(
         effects: saved.effects,
         shaders: saved.shaders,
         vsync: saved.vsync,
-        perf_report: saved.perf_report,
+        // a page writes no report: its setting is not offered there
+        perf_report: saved.perf_report && !crate::web::IS_WEB,
         telemetry: saved.telemetry,
         preload: saved.preload,
         msaa: saved.msaa,
@@ -184,7 +184,7 @@ pub fn write_video_settings(
             return;
         }
     };
-    match fs::write(&path, serialized) {
+    match crate::storage::write(&path, serialized) {
         Ok(()) => info!("Video settings saved to {path:?}"),
         Err(e) => error!("Failed to save the video settings to {path:?}: {e}"),
     }
@@ -241,6 +241,7 @@ mod tests {
     use crate::world::MAX_BIOME_BLEND;
     use bevy_renet::RenetServer;
     use shared::{get_shared_renet_config, payload_to_game_message, CTS_STANDARD_CHANNEL};
+    use std::fs;
 
     /// The render distances the client of `app` asked for since the last call.
     fn asked(app: &mut App, server: &mut RenetServer) -> Vec<u32> {

@@ -38,6 +38,7 @@ mod scenery;
 mod shader_assets;
 mod spells;
 mod state;
+mod storage;
 mod ui;
 pub mod web;
 mod window_icon;
@@ -147,8 +148,9 @@ pub fn run() {
     let mut game_folder_paths =
         get_game_folder_paths(args.game_folder_path, args.assets_folder_path);
     if web::IS_WEB {
-        // a page reads its assets from the asset pack
+        // a page reads its assets from the asset pack, and keeps its files in its storage
         game_folder_paths.assets_folder_path = web::assets_folder();
+        game_folder_paths.game_folder_path = web::game_folder();
     } else if !explicit_assets_folder {
         if let Some(folder) = bundled_assets_folder(&shader_assets::asset_base_path()) {
             game_folder_paths.assets_folder_path = folder;

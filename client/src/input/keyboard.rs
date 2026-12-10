@@ -5,12 +5,7 @@ use bevy::prelude::*;
 use bevy::{input::ButtonInput, prelude::KeyCode};
 use ron::{from_str, ser::PrettyConfig};
 use shared::GameFolderPaths;
-use std::{
-    collections::BTreeMap,
-    fs::{self, File},
-    io::Write,
-    path::PathBuf,
-};
+use std::{collections::BTreeMap, path::PathBuf};
 
 pub fn is_action_pressed(
     action: GameAction,
@@ -116,7 +111,7 @@ pub fn default_bindings() -> KeyMap {
 /// `MAX_KEYS_PER_ACTION` distinct keys, and `Escape` always pauses.
 pub fn get_bindings(game_folder_paths: &GameFolderPaths) -> KeyMap {
     let binds_path: PathBuf = game_folder_paths.game_folder_path.join(BINDS_PATH);
-    let saved = fs::read_to_string(binds_path.as_path())
+    let saved = crate::storage::read_to_string(binds_path.as_path())
         .ok()
         .and_then(|content| from_str::<KeyMap>(&content).ok());
     over_defaults(saved)
@@ -244,18 +239,9 @@ pub fn write_keybindings(key_map: &KeyMap, paths: &GameFolderPaths) {
         .with_enumerate_arrays(true);
 
     if let Ok(serialized) = ron::ser::to_string_pretty(key_map, pretty_config) {
-        match File::create(&binds_path) {
-            Ok(mut file) => {
-                if let Err(e) = file.write_all(serialized.as_bytes()) {
-                    error!("Error while saving keybindings to {:?}: {}", binds_path, e);
-                } else {
-                    info!("Keybindings successfully saved to {:?}", binds_path);
-                }
-            }
-            Err(e) => error!(
-                "Failed to create keybindings file at {:?}: {}",
-                binds_path, e
-            ),
+        match crate::storage::write(&binds_path, serialized) {
+            Ok(()) => info!("Keybindings successfully saved to {:?}", binds_path),
+            Err(e) => error!("Error while saving keybindings to {:?}: {}", binds_path, e),
         }
     } else {
         error!("Failed to serialize keybindings");
@@ -265,6 +251,7 @@ pub fn write_keybindings(key_map: &KeyMap, paths: &GameFolderPaths) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn a_new_action_whose_default_key_the_player_took_is_left_unbound() {

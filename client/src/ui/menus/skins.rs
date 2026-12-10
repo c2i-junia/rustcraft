@@ -273,10 +273,13 @@ fn skins_setup(
         text(chosen.choice.label(), theme::font_m(), theme::text(), &font),
         ChildOf(pane),
     ));
-    commands.spawn((
-        text(tr(IMPORT_NOTE), theme::font_s(), theme::muted(), &font),
-        ChildOf(pane),
-    ));
+    // a file dropped on a page has no path to read it from
+    if !crate::web::IS_WEB {
+        commands.spawn((
+            text(tr(IMPORT_NOTE), theme::font_s(), theme::muted(), &font),
+            ChildOf(pane),
+        ));
+    }
     commands.spawn((
         SkinMessage,
         text("", theme::font_s(), theme::danger(), &font),

@@ -2468,6 +2468,7 @@ dependencies = [
  "ureq",
  "uuid",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
  "web-time",
  "wgpu",

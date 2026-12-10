@@ -4,7 +4,6 @@ use bevy::prelude::*;
 use ron::{from_str, ser::PrettyConfig};
 use serde::{Deserialize, Serialize};
 use shared::GameFolderPaths;
-use std::fs;
 
 use crate::constants::INTERFACE_SETTINGS_PATH;
 use crate::i18n::{tr, Language};
@@ -398,7 +397,7 @@ impl InterfaceSettings {
 /// The saved settings, or the default ones when none were saved or the file cannot be read.
 pub fn load_interface_settings(paths: &GameFolderPaths) -> InterfaceSettings {
     let path = paths.game_folder_path.join(INTERFACE_SETTINGS_PATH);
-    fs::read_to_string(&path)
+    crate::storage::read_to_string(&path)
         .ok()
         .and_then(|content| from_str(&content).ok())
         .unwrap_or_default()
@@ -414,7 +413,7 @@ pub fn write_interface_settings(settings: &InterfaceSettings, paths: &GameFolder
             return;
         }
     };
-    match fs::write(&path, serialized) {
+    match crate::storage::write(&path, serialized) {
         Ok(()) => info!("Interface settings saved to {path:?}"),
         Err(e) => error!("Failed to save the interface settings to {path:?}: {e}"),
     }
@@ -423,6 +422,7 @@ pub fn write_interface_settings(settings: &InterfaceSettings, paths: &GameFolder
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn temp_paths(name: &str) -> GameFolderPaths {
         let dir = std::env::temp_dir().join(format!("rustcraft-{name}-{}", std::process::id()));

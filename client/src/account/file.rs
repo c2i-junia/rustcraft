@@ -1,7 +1,6 @@
 //! `account.ron` in the game folder: the account the player is signed in to, and what the game
 //! needs from the hub to join servers with it.
 
-use std::fs;
 use std::io;
 use std::path::Path;
 use web_time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +14,7 @@ use rustcraft_protocol::identity::{key_from_hex, key_to_hex, CERTIFICATE_LIFETIM
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::atomic_write::write_atomically;
+use crate::storage;
 
 /// The account of the player on a hub. It holds secrets (the session token and the seed of the
 /// device key), so it is written readable by its owner only.
@@ -104,7 +103,7 @@ impl AccountFile {
 
     /// `None` when there is no file. A file that cannot be read is an error.
     pub fn load(path: &Path) -> io::Result<Option<Self>> {
-        let text = match fs::read_to_string(path) {
+        let text = match storage::read_to_string(path) {
             Ok(text) => text,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(err),
@@ -118,12 +117,12 @@ impl AccountFile {
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let text =
             ron::ser::to_string_pretty(self, PrettyConfig::new()).map_err(io::Error::other)?;
-        write_atomically(path, text.as_bytes(), true)
+        storage::write_atomically(path, text.as_bytes(), true)
     }
 
     /// Deletes the file, as logging out does. Fine when there is none.
     pub fn forget(path: &Path) -> io::Result<()> {
-        match fs::remove_file(path) {
+        match storage::remove_file(path) {
             Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
             _ => Ok(()),
         }
@@ -140,6 +139,7 @@ pub fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn account() -> AccountSummary {
         AccountSummary {

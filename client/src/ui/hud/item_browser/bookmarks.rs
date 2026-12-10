@@ -4,7 +4,6 @@
 
 use crate::i18n::trf;
 use std::collections::BTreeMap;
-use std::fs;
 
 use bevy::prelude::*;
 use ron::ser::PrettyConfig;
@@ -65,7 +64,7 @@ impl ItemBrowserFile {
 /// The saved file, or an empty one when none was saved or it cannot be read.
 pub fn read_item_browser_file(paths: &GameFolderPaths) -> ItemBrowserFile {
     let path = paths.game_folder_path.join(ITEM_BROWSER_PATH);
-    fs::read_to_string(&path)
+    crate::storage::read_to_string(&path)
         .ok()
         .and_then(|content| ron::from_str(&content).ok())
         .unwrap_or_default()
@@ -96,7 +95,7 @@ pub fn write_bookmarks(paths: &GameFolderPaths, key: &BookmarkKey, items: &[Item
             return;
         }
     };
-    if let Err(e) = fs::write(&path, serialized) {
+    if let Err(e) = crate::storage::write(&path, serialized) {
         error!("Failed to save the bookmarks to {path:?}: {e}");
     }
 }
@@ -252,6 +251,7 @@ pub fn bookmark_message(item: ItemId, added: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn temp_paths(name: &str) -> GameFolderPaths {
         let dir = std::env::temp_dir().join(format!("rustcraft-{name}-{}", std::process::id()));

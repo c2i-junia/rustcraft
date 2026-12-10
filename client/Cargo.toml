@@ -97,10 +97,19 @@ brp = ["bevy/bevy_remote"]
 bevy = { workspace = true, features = ["webgpu"] }
 getrandom_02 = { workspace = true, features = ["js"] }
 getrandom_04 = { workspace = true, features = ["wasm_js"] }
-# The address of the page, which carries the arguments of the game
-web-sys = { workspace = true, features = ["Window", "Location"] }
+# The address of the page, which carries the arguments of the game; and its `localStorage`,
+# which holds the settings, the account and the servers (`storage.rs`)
+web-sys = { workspace = true, features = [
+    "Window",
+    "Location",
+    "Storage",
+    "Navigator",
+    "StorageManager",
+] }
 js-sys.workspace = true
 wasm-bindgen.workspace = true
+# The page's promises (`navigator.storage.persist()`), awaited on its event loop
+wasm-bindgen-futures.workspace = true
 # ureq's TLS compiles for the browser (its calls fail there: a page has no TCP socket)
 ring = { workspace = true, features = ["wasm32_unknown_unknown_js"] }
 rustls-pki-types = { workspace = true, features = ["web"] }

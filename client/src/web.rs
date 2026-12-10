@@ -5,6 +5,8 @@
 //! - The assets: Bevy's default asset source reads the asset pack the page fetched
 //!   (`shared::web_files`), with the files the game reads itself. The assets folder is the pack's
 //!   root, the empty path (`assets_folder`).
+//! - The game folder is the empty path too (`game_folder`): its files are entries of the page's
+//!   `localStorage` (`storage`).
 //! - The arguments of the game, which a page has no command line for: after the `#` of its
 //!   address (`play/#--hub http://localhost:8080`), a help for development.
 
@@ -20,6 +22,12 @@ pub const IS_WEB: bool = cfg!(target_arch = "wasm32");
 
 /// The assets folder in a browser: the root of the asset pack.
 pub fn assets_folder() -> PathBuf {
+    PathBuf::new()
+}
+
+/// The game folder in a browser: the empty path. Its files are entries of the page's storage,
+/// keyed by their path in it (`storage`).
+pub fn game_folder() -> PathBuf {
     PathBuf::new()
 }
 
@@ -93,6 +101,7 @@ pub fn plugin(app: &mut bevy::app::App) {
         }
     }
     app.add_systems(Last, tell_the_page);
+    crate::storage::ask_to_persist();
 }
 
 /// The arguments of the game, after the `#` of the page's address, split at the spaces

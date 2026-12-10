@@ -160,7 +160,7 @@ fn learn_key_names(
 /// Reads the names learned before, from `key_names.ron` in the game folder.
 pub fn load(paths: &GameFolderPaths) {
     let path = paths.game_folder_path.join(KEY_NAMES_PATH);
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    let Ok(text) = crate::storage::read_to_string(&path) else {
         return;
     };
     match ron::from_str::<BTreeMap<KeyCode, String>>(&text) {
@@ -174,7 +174,7 @@ fn save(paths: &GameFolderPaths) {
     let text = with_names(|names| ron::ser::to_string_pretty(names, Default::default()));
     match text {
         Ok(text) => {
-            if let Err(e) = std::fs::write(&path, text) {
+            if let Err(e) = crate::storage::write(&path, text) {
                 error!("The key names cannot be saved to {path:?}: {e}");
             }
         }

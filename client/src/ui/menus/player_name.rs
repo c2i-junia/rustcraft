@@ -2,7 +2,6 @@
 //! button that shows it on the main menu.
 
 use crate::i18n::tr;
-use std::fs;
 use std::io;
 
 use bevy::{
@@ -81,7 +80,8 @@ struct SavedPlayerName {
 /// name that servers refuse.
 pub fn load_player_name(paths: &GameFolderPaths) -> Option<String> {
     let path = paths.game_folder_path.join(PLAYER_NAME_PATH);
-    let saved: SavedPlayerName = ron::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    let saved: SavedPlayerName =
+        ron::from_str(&crate::storage::read_to_string(&path).ok()?).ok()?;
     sanitize_username(&saved.name).map(str::to_string)
 }
 
@@ -93,7 +93,7 @@ pub fn write_player_name(name: &str, paths: &GameFolderPaths) -> io::Result<()> 
     };
     let serialized =
         ron::ser::to_string_pretty(&saved, PrettyConfig::new()).map_err(io::Error::other)?;
-    fs::write(&path, serialized)?;
+    crate::storage::write(&path, serialized)?;
     info!("Player name saved to {path:?}");
     Ok(())
 }
@@ -239,6 +239,7 @@ fn save_name_on_submit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn the_name_is_saved_and_loaded_back_only_when_servers_accept_it() {

@@ -36,6 +36,16 @@ logs in with a hub account. No solo world: a page cannot run the server.
   browsers work when it is missing. A panic calls `rustcraftFatal(message)`, which shows an
   error card. It logs each WGSL module the browser refuses, with the lines around the error, as
   `WGSL error`.
+- **The game folder** is the empty path in a page (`client::web::game_folder`), and its files
+  are entries of the page's `localStorage` under their path, `rustcraft:<path>`
+  (`client/src/storage.rs`): the settings (`video.ron`, `audio.ron`, `view.ron`,
+  `interface.ron`), the key bindings and key names, the name, the skin, the item browser's
+  bookmarks, the server list (`servers.ron`) and the account (`account.ron`: the hub, the
+  session token, the device key and its certificate). On the desktop the same functions are
+  `std::fs`. A file never saved is `NotFound`, a storage the browser refuses is an error: both
+  give the defaults, as a missing or broken file does. The game asks once to keep the storage
+  for good (`navigator.storage.persist()`). Nothing else is kept: no worlds, no chunk cache, no
+  performance report, no telemetry, no imported skin.
 - **Shaders.** WebGPU (Tint in Chrome) refuses derivatives (`fwidth`, `dpdx`, `dpdy`) and
   implicit-derivative sampling (`textureSample`, `textureSampleBias`) in non-uniform control
   flow, which naga lets pass on the desktop: take them at the top of the fragment shader, before
@@ -80,9 +90,9 @@ WebGPU. `tools/dev/web-chrome.py --help` lists its clicks, keys and evaluations.
 
 - Solo worlds, the bench, and anything that runs a server on this computer: the menus leave
   them out (`IS_WEB`), with Quit (a page cannot quit) and the settings a page cannot honour
-  (vertical sync, the performance report, which writes a file).
+  (vertical sync, the performance report, which writes a file). The skins screen does not say
+  to drop a PNG on the window: a file dropped on a page has no path.
 - WebGL2: WebGPU only (the chunks read storage buffers in their vertex shader).
 - Not yet, left to the next lots: the network (a page has no UDP: a WebSocket transport), the
-  hub's calls (ureq has no socket in a page, and threads do not exist there), the storage of the
-  settings, the account and the servers (a page has no files), audio quirks, `wasm-opt` and
-  compression, and the deploy to rustcraft.dev/play.
+  hub's calls (ureq has no socket in a page, and threads do not exist there), audio quirks,
+  `wasm-opt` and compression, and the deploy to rustcraft.dev/play.

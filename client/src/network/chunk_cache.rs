@@ -369,7 +369,8 @@ pub fn open_session_cache(
 ) -> (SessionCache, ClientToServerMessage) {
     let began = Instant::now();
     let world = CachedWorld::open(&world_folder(paths, key));
-    if let Some(address) = address {
+    // a page keeps no cache: it has no files
+    if let Some(address) = address.filter(|_| !crate::web::IS_WEB) {
         if let Err(e) = remember_server(paths, address, key) {
             warn!("Cannot note the world of {address}: {e}");
         }
@@ -407,6 +408,10 @@ pub fn save_session_cache(
         return;
     };
     commands.remove_resource::<SessionCache>();
+    // a page keeps no cache: it has no files
+    if crate::web::IS_WEB {
+        return;
+    }
     if let Some(decoding) = decoding {
         info!(
             "The session received {} KiB on the chunk channel and read {} chunks from the cache",
