@@ -413,16 +413,30 @@ pub fn starts(size: i32, count: usize) -> Vec<Cell> {
     spawns(size).into_iter().take(count.min(8)).collect()
 }
 
-/// The cells a start keeps free of crates: itself and the two cells along each axis toward the
-/// inside of the arena, pillars aside: an L in a corner, a T in the middle of a side.
+/// The cells a start keeps free of crates: itself, the two cells along each axis toward the
+/// inside of the arena (pillars aside: an L in a corner, a T in the middle of a side), and the
+/// free cells beside the far end of each arm, round the corner: off the cross of a bomb dropped
+/// at the start, whatever its range, where its sapper shelters from it.
 pub fn safe_zone(size: i32, start: Cell) -> Vec<Cell> {
     let mut zone = vec![start];
     for (di, dj) in AXES {
+        let mut end = None;
         for step in 1..=2 {
             let cell = (start.0 + di * step, start.1 + dj * step);
             match layout(size, cell) {
-                Tile::Open => zone.push(cell),
+                Tile::Open => {
+                    zone.push(cell);
+                    end = Some(cell);
+                }
                 _ => break,
+            }
+        }
+        let Some((i, j)) = end else {
+            continue;
+        };
+        for corner in [(i + dj, j + di), (i - dj, j - di)] {
+            if layout(size, corner) == Tile::Open && !zone.contains(&corner) {
+                zone.push(corner);
             }
         }
     }

@@ -90,23 +90,29 @@ fn every_start_is_free_and_its_safe_zone_has_no_crate() {
     }
 }
 
-/// A sapper who drops its first bomb in its safe zone can walk to a cell of the zone the blast
-/// does not reach, whatever crates are about: no start is a trap.
+/// A sapper who drops its first bomb where it starts, as a beginner does, can walk to a cell of
+/// its safe zone the blast does not reach, whatever crates are about and whatever its kit's
+/// range: no start is a trap.
 #[test]
-fn a_sapper_can_drop_a_bomb_in_its_safe_zone_and_shelter_from_it() {
+fn a_sapper_can_drop_its_first_bomb_where_it_starts_and_shelter_from_it() {
     for boosted in [false, true] {
         let range = Kit::start(boosted).range;
         for size in SIZES {
             let arena = Arena::generate(size, &starts(size, 8), &mut Rng(3));
             for start in spawns(size) {
                 let zone = safe_zone(size, start);
-                let sheltered = zone.iter().any(|&drop| {
-                    let burnt = cross(&arena, drop, range);
-                    reachable(&zone, drop)
-                        .iter()
-                        .any(|cell| !burnt.contains(cell))
-                });
-                assert!(sheltered, "{size} {start:?} range {range}");
+                let burnt = cross(&arena, start, range);
+                let shelters: Vec<Cell> = reachable(&zone, start)
+                    .into_iter()
+                    .filter(|cell| !burnt.contains(cell))
+                    .collect();
+                assert!(
+                    !shelters.is_empty(),
+                    "{size} {start:?} range {range}: {zone:?}"
+                );
+                // and so does a bomb of the longest range
+                let burnt = cross(&arena, start, MAX_RANGE);
+                assert!(shelters.iter().all(|cell| !burnt.contains(cell)));
             }
         }
     }
