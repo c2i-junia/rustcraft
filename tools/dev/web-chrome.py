@@ -14,8 +14,10 @@ pressing keys and evaluating JavaScript at given times. Writes, under the prefix
     PREFIX-summary.txt   the GPU, the requests, and the problems found
     PREFIX-chrome.log    Chrome's own output
 
-and exits with 1 when the page had a problem: a panic or the error card, a WGSL error, a failed
-request (ERR_INSUFFICIENT_RESOURCES and the like), an uncaught exception, or no WebGPU.
+At the end the tab is closed as a player closes it: the page's beforeunload, accepted, then its
+pagehide, which tell the server the player left. Exits with 1 when the page had a problem: a
+panic or the error card, a WGSL error, a failed request (ERR_INSUFFICIENT_RESOURCES and the
+like), an uncaught exception, or no WebGPU.
 
 A headed Chrome inside the headless gamescope of tools/dev/headless.sh gets the real GPU; Chrome's
 own --headless mode gets SwiftShader only, a software GPU, which is enough for the page but
@@ -29,6 +31,8 @@ Options:
   --shots T,T,...     when to take screenshots, in seconds (default 10,20,35)
   --out PREFIX        where the files go (default target/web-chrome/run)
   --click X,Y@T       a left click at X,Y (CSS pixels) at T seconds; repeatable
+  --move DX,DY@T      moves the mouse by DX,DY CSS pixels at T, which turns the view while the
+                      pointer is locked; repeatable
   --key KEY@T         a key at T: Enter, Escape, Tab, Backspace, ArrowUp..., F1..F12, or a
                       character; repeatable
   --keydown KEY@T     presses KEY at T and holds it, until a --keyup KEY@T (walking: --keydown
@@ -36,7 +40,14 @@ Options:
   --type TEXT@T       types TEXT at T, a key press per character; repeatable
   --eval JS@T         evaluates JS at T (awaited, as after a click) and logs its value;
                       repeatable
+  --script JS         runs JS in the page before its own scripts, at each load, without a
+                      click (the sound waits for one): hooks for --eval to read; repeatable
+  --profile T0-T1     samples the page's main thread from T0 to T1 seconds (the DevTools
+                      profiler, every 200 µs): writes PREFIX.cpuprofile, which Chrome's
+                      Performance panel opens, and PREFIX-profile.txt, the functions that took
+                      the most time, alone and with what they called
   --size WxH          the size of the page (default 1280x720)
+  --scale F           the device pixel ratio of the page, a HiDPI screen (default 1)
   --headless          Chrome's own headless mode (SwiftShader)
   --chrome PATH       the browser (default: $CHROME, else google-chrome-stable, chromium)
 """
@@ -93,7 +104,8 @@ def parse_args(argv):
     opts = {
         "site": ROOT / "target/web-site", "url": None, "hash": "", "seconds": 40.0,
         "shots": [10.0, 20.0, 35.0], "out": ROOT / "target/web-chrome/run", "actions": [],
-        "size": (1280, 720), "headless": False, "chrome": None,
+        "size": (1280, 720), "scale": 1.0, "headless": False, "chrome": None, "profile": None,
+        "scripts": [],
     }
     i = 0
 
@@ -125,12 +137,21 @@ def parse_args(argv):
             opts["shots"] = [float(t) for t in value().split(",") if t]
         elif arg == "--out":
             opts["out"] = Path(value())
-        elif arg in ("--click", "--key", "--keydown", "--keyup", "--type", "--eval"):
+        elif arg in ("--click", "--move", "--key", "--keydown", "--keyup", "--type", "--eval"):
             what, at = timed(value())
             opts["actions"].append((at, arg[2:], what))
+        elif arg == "--profile":
+            start, _, stop = value().partition("-")
+            opts["profile"] = (float(start), float(stop))
+            opts["actions"] += [(float(start), "profile-start", None),
+                                (float(stop), "profile-stop", None)]
         elif arg == "--size":
             w, h = value().lower().split("x")
             opts["size"] = (int(w), int(h))
+        elif arg == "--script":
+            opts["scripts"].append(value())
+        elif arg == "--scale":
+            opts["scale"] = float(value())
         elif arg == "--headless":
             opts["headless"] = True
         elif arg == "--chrome":
@@ -169,12 +190,16 @@ class Chrome:
     def __init__(self, binary, flags, size, profile, log):
         to_chrome_r, self.to_chrome = os.pipe()
         self.from_chrome, from_chrome_w = os.pipe()
-        args = [
-            binary, *flags, "--remote-debugging-pipe", f"--user-data-dir={profile}",
+        defaults = [
+            "--remote-debugging-pipe", f"--user-data-dir={profile}",
             f"--window-size={size[0]},{size[1]}", "--no-first-run", "--no-default-browser-check",
             "--disable-infobars", "--mute-audio", "--autoplay-policy=no-user-gesture-required",
-            "about:blank",
         ]
+        # a flag given replaces the default of the same name: $CHROME_FLAGS
+        # "--autoplay-policy=user-gesture-required" tries the sound as a player's browser has it
+        named = {flag.split("=")[0] for flag in flags}
+        defaults = [flag for flag in defaults if flag.split("=")[0] not in named]
+        args = [binary, *defaults, *flags, "about:blank"]
         # Chrome reads the commands on its fd 3 and writes on its fd 4
         self.proc = subprocess.Popen(
             ["bash", "-c", f'exec "$0" "$@" 3<&{to_chrome_r} 4>&{from_chrome_w}', *args],
@@ -239,6 +264,58 @@ class Chrome:
         except ProcessLookupError:
             pass
         self.proc.wait()
+
+
+def demangle(names):
+    """Rust's symbols (`_ZN6client5world...17h0123E`) as paths, through c++filt when it is there,
+    without their hashes."""
+    names = list(names)
+    if shutil.which("c++filt"):
+        out = subprocess.run(["c++filt"], input="\n".join(names), capture_output=True,
+                             text=True).stdout.split("\n")
+        if len(out) >= len(names):
+            names = out[:len(names)]
+    return [re.sub(r"::h[0-9a-f]{16}$", "", name) for name in names]
+
+
+def summarize_profile(profile, top=50):
+    """The functions of a DevTools CPU profile that took the most time: alone (self), and with
+    what they called (total, each function counted once per sample however deep it recurses)."""
+    nodes = {n["id"]: n for n in profile["nodes"]}
+    parent = {}
+    for n in profile["nodes"]:
+        for child in n.get("children", []):
+            parent[child] = n["id"]
+    raw = sorted({n["callFrame"]["functionName"] or "(anonymous)" for n in profile["nodes"]})
+    pretty = dict(zip(raw, demangle(raw)))
+
+    def name(node_id):
+        frame = nodes[node_id]["callFrame"]
+        return pretty.get(frame["functionName"] or "(anonymous)", frame["functionName"])
+
+    alone, total = {}, {}
+    span = 0.0
+    for node_id, delta in zip(profile["samples"], profile["timeDeltas"]):
+        ms = max(delta, 0) / 1000
+        span += ms
+        alone[name(node_id)] = alone.get(name(node_id), 0) + ms
+        seen = set()
+        at = node_id
+        while at is not None:
+            seen.add(name(at))
+            at = parent.get(at)
+        for fn in seen:
+            total[fn] = total.get(fn, 0) + ms
+    idle = alone.get("(idle)", 0) + alone.get("(program)", 0)
+    lines = [f"{span / 1000:.1f} s sampled, {idle / 1000:.1f} s idle or in Chrome itself "
+             f"((idle), (program)), {(span - idle) / 1000:.1f} s running", "",
+             "self ms   share  function"]
+    for fn, ms in sorted(alone.items(), key=lambda kv: -kv[1])[:top]:
+        lines.append(f"{ms:8.0f} {100 * ms / span:6.1f}%  {fn}")
+    lines += ["", "total ms  share  function"]
+    for fn, ms in sorted(total.items(), key=lambda kv: -kv[1])[:top * 2]:
+        lines.append(f"{ms:8.0f} {100 * ms / span:6.1f}%  {fn}")
+    return "\n".join(lines) + "\n"
 
 
 def key_events(key):
@@ -319,6 +396,10 @@ def main():
                 requests["failed"] += 1
                 if not p.get("canceled"):
                     log(f"REQUEST FAILED: {p.get('errorText')} ({p.get('type')})")
+            elif method == "Page.javascriptDialogOpening":
+                # the confirmation of leaving a world (beforeunload): left, as asked
+                log(f"(dialog {p.get('type')}: accepted)")
+                chrome.call("Page.handleJavaScriptDialog", {"accept": True})
 
     with tempfile.TemporaryDirectory(prefix="web-chrome-") as profile:
         chrome = Chrome(binary, flags, opts["size"], profile, chrome_log)
@@ -333,7 +414,10 @@ def main():
                 chrome.call(domain)
             w, h = opts["size"]
             chrome.call("Emulation.setDeviceMetricsOverride",
-                        {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False})
+                        {"width": w, "height": h, "deviceScaleFactor": opts["scale"],
+                         "mobile": False})
+            for script in opts["scripts"]:
+                chrome.call("Page.addScriptToEvaluateOnNewDocument", {"source": script})
             t0 = time.time()
             log(f"(open {url})")
             chrome.call("Page.navigate", {"url": url})
@@ -347,6 +431,7 @@ def main():
             log(f"(GPU {gpu})")
             pending = sorted([(t, "shot", None) for t in opts["shots"]] + opts["actions"],
                              key=lambda a: a[0])
+            mouse = (w / 2, h / 2)
             while time.time() - t0 < opts["seconds"] and chrome.proc.poll() is None:
                 drain(chrome)
                 now = time.time() - t0
@@ -361,8 +446,18 @@ def main():
                             log(f"(screenshot {path})")
                         else:
                             log(f"(screenshot at {at}s failed: {r.get('error')})")
+                    elif kind == "move":
+                        dx, dy = (float(v) for v in what.split(","))
+                        # in steps, as a hand moves it: the page sees each as a movement
+                        for _ in range(10):
+                            mouse = (mouse[0] + dx / 10, mouse[1] + dy / 10)
+                            chrome.call("Input.dispatchMouseEvent", {
+                                "type": "mouseMoved", "x": mouse[0], "y": mouse[1]})
+                            time.sleep(0.02)
+                        log(f"(move {dx},{dy})")
                     elif kind == "click":
                         x, y = (float(v) for v in what.split(","))
+                        mouse = (x, y)
                         for typ in ("mouseMoved", "mousePressed", "mouseReleased"):
                             chrome.call("Input.dispatchMouseEvent", {
                                 "type": typ, "x": x, "y": y, "button": "left", "clickCount": 1})
@@ -384,6 +479,20 @@ def main():
                                 chrome.call("Input.dispatchKeyEvent", event)
                                 time.sleep(0.02)
                         log(f"(type {what!r})")
+                    elif kind == "profile-start":
+                        chrome.call("Profiler.enable")
+                        chrome.call("Profiler.setSamplingInterval", {"interval": 200})
+                        chrome.call("Profiler.start")
+                        log("(profiling)")
+                    elif kind == "profile-stop":
+                        r = chrome.call("Profiler.stop", timeout=120)
+                        profile = r.get("result", {}).get("profile")
+                        if profile:
+                            Path(f"{out}.cpuprofile").write_text(json.dumps(profile))
+                            Path(f"{out}-profile.txt").write_text(summarize_profile(profile))
+                            log(f"(profile {out}.cpuprofile, {out}-profile.txt)")
+                        else:
+                            log(f"(profile failed: {r.get('error')})")
                     elif kind == "eval":
                         r = chrome.call("Runtime.evaluate", {
                             "expression": what, "awaitPromise": True, "returnByValue": True,
@@ -393,6 +502,12 @@ def main():
                         log(f"EVAL {what} => {json.dumps(value)}")
                 time.sleep(0.05)
             drain(chrome)
+            # closed as a player closes the tab, after its beforeunload
+            chrome.call("Page.close")
+            end = time.time() + 3
+            while time.time() < end and chrome.proc.poll() is None:
+                drain(chrome)
+                time.sleep(0.05)
         finally:
             chrome.stop()
             if server:
