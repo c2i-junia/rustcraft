@@ -1752,20 +1752,7 @@ async fn a_game_night_of_two_plays_five_games_and_a_finale_and_crowns_its_winner
     assert_eq!(blair["night"]["multiplier"], json!(100));
     let first = blair["night"]["current"].as_str().unwrap().to_string();
     assert!(
-        [
-            "floor",
-            "course",
-            "replica",
-            "wall",
-            "pass",
-            "descent",
-            "bedwars",
-            "skyway",
-            "skyblock",
-            "orb",
-            "weightless",
-        ]
-        .contains(&first.as_str()),
+        network::nights::eligible(&network::Catalogue::default(), 2).contains(&first),
         "{first}"
     );
     assert_eq!(

@@ -988,12 +988,9 @@ async fn the_skyway_joins_the_configuration_of_the_database() {
         .execute(db)
         .await
         .unwrap();
-    // as the live hub had it: every game before The Skyway, which came last then (Skyblock, The
-    // Orb and The Room Without Up, added after it, are not there yet)
-    let mut after = Catalogue::default();
-    after
-        .games
-        .retain(|game| !["skyblock", "orb", "weightless"].contains(&game.id.as_str()));
+    // as the live hub had it: every game before The Skyway, which came last then (those added
+    // after it are not there yet)
+    let after = catalogue_up_to("skyway");
     let mut before = after.clone();
     assert_eq!(before.games.last().unwrap().id, "skyway");
     before.games.pop();
@@ -1043,12 +1040,9 @@ async fn skyblock_joins_the_configuration_of_the_database() {
         .execute(db)
         .await
         .unwrap();
-    // as the live hub had it: every game before Skyblock (The Orb and The Room Without Up, added
-    // after it, are not there yet)
-    let mut after = Catalogue::default();
-    after
-        .games
-        .retain(|game| game.id != "orb" && game.id != "weightless");
+    // as the live hub had it: every game before Skyblock (those added after it are not there
+    // yet)
+    let after = catalogue_up_to("skyblock");
     let mut before = after.clone();
     assert_eq!(before.games.last().unwrap().id, "skyblock");
     before.games.pop();
@@ -1199,10 +1193,9 @@ async fn the_orb_joins_the_configuration_of_the_database() {
         .execute(db)
         .await
         .unwrap();
-    // as the live hub had it: every game before The Orb, which came last then (The Room Without
-    // Up, added after it, is not there yet)
-    let mut after = Catalogue::default();
-    after.games.retain(|game| game.id != "weightless");
+    // as the live hub had it: every game before The Orb, which came last then (those added after
+    // it are not there yet)
+    let after = catalogue_up_to("orb");
     let mut before = after.clone();
     assert_eq!(before.games.last().unwrap().id, "orb");
     before.games.pop();
@@ -1253,8 +1246,8 @@ async fn the_room_without_up_joins_the_configuration_of_the_database() {
         .execute(db)
         .await
         .unwrap();
-    // as the live hub had it: every game but The Room Without Up, which comes last in the file
-    let after = Catalogue::default();
+    // as the live hub had it: every game before The Room Without Up, which came last then
+    let after = catalogue_up_to("weightless");
     let mut before = after.clone();
     assert_eq!(before.games.last().unwrap().id, "weightless");
     before.games.pop();
@@ -1291,4 +1284,94 @@ async fn the_room_without_up_joins_the_configuration_of_the_database() {
         .await
         .unwrap();
     assert_eq!(Catalogue::parse(&draft).unwrap(), after);
+}
+
+/// The built-in catalogue as it was when `game` was the last added: its games up to `game`.
+fn catalogue_up_to(game: &str) -> Catalogue {
+    let mut catalogue = Catalogue::default();
+    let last = catalogue
+        .games
+        .iter()
+        .position(|g| g.id == game)
+        .unwrap_or_else(|| panic!("{game} is no game of the built-in catalogue"));
+    catalogue.games.truncate(last + 1);
+    catalogue
+}
+
+/// The migration that adds the games of the outer ring of the lobby to a configuration already
+/// in the database: a new version with those it lacks after the other games, and the draft too.
+/// A configuration that names them all is left alone, and one already named stays as it was.
+#[tokio::test]
+async fn the_games_of_the_outer_ring_join_the_configuration_of_the_database() {
+    let hub = TestHub::start().await;
+    let db = &hub.state.db;
+    let migration = include_str!("../migrations/0042_outer_ring_games.sql");
+    let joining = [
+        "bombercraft",
+        "chambers",
+        "overload",
+        "vertigo",
+        "pit",
+        "redline",
+    ];
+    sqlx::query("DELETE FROM network_config_versions")
+        .execute(db)
+        .await
+        .unwrap();
+    // as the live hub had it: every game before them (The Room Without Up came last then), the
+    // draft with The Pit already, turned off by an admin
+    let before = catalogue_up_to("weightless");
+    let mut drafted = before.clone();
+    let mut pit = Catalogue::default().game("pit").unwrap().clone();
+    pit.enabled = false;
+    drafted.games.push(pit.clone());
+    sqlx::query(
+        "INSERT INTO network_config_versions (version, content, author) VALUES (1, $1, 'hub')",
+    )
+    .bind(before.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO network_config_draft (content, base_version, author) VALUES ($1, 1, 'hub')",
+    )
+    .bind(drafted.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+
+    // twice: the second finds them there
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(db).await.unwrap();
+    }
+
+    let versions: Vec<(i32, String)> =
+        sqlx::query_as("SELECT version, content FROM network_config_versions ORDER BY version")
+            .fetch_all(db)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    assert_eq!(versions[1].0, 2);
+    let published = Catalogue::parse(&versions[1].1).unwrap();
+    for game in joining {
+        assert_eq!(
+            published.game(game),
+            Catalogue::default().game(game),
+            "{game}"
+        );
+    }
+    assert_eq!(published.seasons, before.seasons);
+    let draft: String = sqlx::query_scalar("SELECT content FROM network_config_draft")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    let draft = Catalogue::parse(&draft).unwrap();
+    for game in joining {
+        assert_eq!(
+            draft.games.iter().filter(|g| g.id == game).count(),
+            1,
+            "{game}"
+        );
+    }
+    assert_eq!(draft.game("pit"), Some(&pit));
 }

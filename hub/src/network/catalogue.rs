@@ -370,30 +370,22 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn the_example_has_the_ten_games_and_the_coins_of_the_plan() {
+    fn the_example_has_the_games_of_the_network_and_the_coins_of_the_plan() {
         let catalogue = Catalogue::default();
-        let ids: Vec<&str> = catalogue
-            .games
-            .iter()
-            .map(|game| game.id.as_str())
-            .collect();
-        assert_eq!(
-            ids,
-            [
-                "floor",
-                "course",
-                "arena",
-                "replica",
-                "wall",
-                "pass",
-                "descent",
-                "bedwars",
-                "skyway",
-                "skyblock",
-                "orb",
-                "weightless"
-            ]
-        );
+        // each game is a network pack of the repository, once
+        for (i, game) in catalogue.games.iter().enumerate() {
+            let manifest = format!("../games/{}/pack.toml", game.id);
+            assert!(
+                std::path::Path::new(&manifest).exists(),
+                "{}: no {manifest}",
+                game.id
+            );
+            assert!(
+                catalogue.games[i + 1..].iter().all(|g| g.id != game.id),
+                "{}",
+                game.id
+            );
+        }
         // the default budget of the network runs a lobby and one of each game
         assert_eq!(
             usize::from(crate::realms::NETWORK_MAX_RUNNING),
