@@ -6,9 +6,10 @@
 # (skipped by `git push --no-verify`).
 #
 # Clippy runs on the root workspace when a crate of it changed (shared, server, client, crates/,
-# Cargo.*, .cargo/), and on the hub's when hub/ changed; a change of assets/, games/ or docs/ only needs
-# the formatting. PREPUSH_RUNNER, when set, prefixes the cargo commands (a wrapper that queues
-# or limits the builds of a machine, for instance).
+# Cargo.*, .cargo/), with `cargo check` of the browser's build (`tools/dev/web-build.sh --check`,
+# web/play/README.md), and on the hub's when hub/ changed; a change of assets/, games/ or docs/
+# only needs the formatting. PREPUSH_RUNNER, when set, prefixes the cargo commands (a wrapper
+# that queues or limits the builds of a machine, for instance).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -34,6 +35,13 @@ fi
 if grep -qE '^(shared|server|client|crates)/|^Cargo\.(toml|lock)$|^\.cargo/|^rust-toolchain\.toml$' <<< "$changed"; then
     step "cargo clippy (root workspace)"
     "${runner[@]}" tools/dev/cargo.sh clippy --workspace --all-targets --quiet -- -D warnings || failed=1
+    step "cargo check for the browser (wasm32)"
+    if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
+        "${runner[@]}" tools/dev/web-build.sh --check --quiet || failed=1
+    else
+        echo "prepush: rustup target add wasm32-unknown-unknown, for the browser's build" >&2
+        failed=1
+    fi
 fi
 if grep -qE '^hub/.*\.(rs|toml)$|^hub/Cargo\.lock$' <<< "$changed"; then
     step "cargo clippy (hub)"

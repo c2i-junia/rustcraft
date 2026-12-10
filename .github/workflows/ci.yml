@@ -87,6 +87,29 @@ jobs:
     - name: Run clippy
       run: cargo clippy --workspace --all-targets -- -D warnings
 
+  # The client built for a browser page (web/play/README.md): `cargo check` for wasm32, as `just
+  # web-check` and `just prepush` run it, with a cache of its own. Not among the jobs that the
+  # server's machine waits for.
+  web-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: web
+        save-cache: 'true'
+
+    - name: Add the browser's target
+      run: rustup target add wasm32-unknown-unknown
+
+    - name: Check the browser's build
+      run: tools/dev/web-build.sh --check
+
   # Everything but the client: what the machine of the official server runs
   shared-server:
     runs-on: ubuntu-latest
