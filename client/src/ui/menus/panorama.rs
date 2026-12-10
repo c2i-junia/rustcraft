@@ -1,10 +1,12 @@
-//! The panorama behind the main menu (#209, #231): Le Brasier, the lobby of the official network,
-//! seen all around from one point, blurred, turning slowly, as on Minecraft's title screen. It is
-//! no world drawn live but six pictures taken from the game (`e2e::panorama`,
-//! `tools/dev/panorama.sh`), the faces of a cubemap that the background of the main menu samples in
-//! a shader of the UI (`panorama.wgsl`): one texture read a pixel, no camera of its own, and
-//! nothing to generate at launch. The faces are read when the main menu opens, put together once
-//! into the cubemap, and forgotten with it when the menus are left.
+//! The panorama behind the main menu (#209, #231): a place of the game seen all around from one
+//! point, blurred, turning slowly, as on Minecraft's title screen, either the Abyss or Le Brasier,
+//! the lobby of the official network, picked at random (`PANORAMA_PLACES`). It is no world drawn
+//! live but six pictures taken from the game (`e2e::panorama`, `tools/dev/panorama.sh`), the faces
+//! of a cubemap that the background of the main menu samples in a shader of the UI
+//! (`panorama.wgsl`): one texture read a pixel, no camera of its own, and nothing to generate at
+//! launch. The faces are read when the main menu opens, put together once into the cubemap, and
+//! forgotten with it when the menus are left: the next time, after a game, the place is picked
+//! again.
 
 use bevy::asset::{embedded_path, RenderAssetUsages};
 use bevy::image::{ImageLoaderSettings, ImageSampler};
@@ -14,13 +16,50 @@ use bevy::render::render_resource::{
     TextureViewDimension,
 };
 use bevy::shader::ShaderRef;
+use rand::Rng;
 
 use super::MenuState;
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::state::GameState;
 
-/// The folder of the faces, `<name>.png` each.
+/// The folder of the places of the panorama, each a folder of faces, `<name>.png` each.
 pub const PANORAMA_FOLDER: &str = "./graphics/panorama";
+
+/// A place the panorama shows: the folder of its faces in `PANORAMA_FOLDER`, where its view
+/// starts, turned about the vertical from the north (the yaw of `panorama.wgsl`), how far it
+/// looks down, in radians, and how bright it shows, in the sRGB scale: darkened, so that the
+/// menu reads over it.
+pub struct PanoramaPlace {
+    pub folder: &'static str,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub brightness: f32,
+}
+
+/// The places of the panorama, one picked at random each time the main menu shows after the
+/// game starts or after a game:
+///
+/// - the Abyss on a morning, from over its broken arch (`e2e::panorama`): le Doigt backlit, the
+///   sun at its shoulder, its court of needles over the lilac Veil, then the sunlit strata of the
+///   walls, the arch running into the cliff and the far wall with its falls. It starts with le
+///   Doigt 29° left of the middle of the screen, beside the buttons, and looks a little further
+///   down than Le Brasier, into the shaft; brighter, for its shadowed walls;
+/// - Le Brasier in its golden morning, darkened for white text over the clouds of its bright sky
+///   (#231).
+pub const PANORAMA_PLACES: [PanoramaPlace; 2] = [
+    PanoramaPlace {
+        folder: "abyss",
+        yaw: -0.107,
+        pitch: -0.13,
+        brightness: 0.63,
+    },
+    PanoramaPlace {
+        folder: "lobby",
+        yaw: 0.0,
+        pitch: -0.12,
+        brightness: 0.55,
+    },
+];
 /// The faces of the cubemap in the order of its layers, each with the direction the camera that
 /// took it looked to and the up of that camera. The layers go +X, -X, +Y, -Y, +Z, -Z, but the
 /// cube is sampled with z negated, as Bevy's skybox does: its +Z layer is the north, -Z.
@@ -35,22 +74,24 @@ pub const PANORAMA_FACES: [(&str, Vec3, Vec3); 6] = [
 
 /// How fast the panorama turns, in radians a second: a turn in two minutes and a half.
 const TURN_SPEED: f32 = std::f32::consts::TAU / 150.0;
-/// How far the view looks down, in radians.
-const PITCH: f32 = -0.12;
 /// The vertical field of view.
 const FOV: f32 = 70.0_f32.to_radians();
-/// How bright the panorama shows, in the sRGB scale: darkened, so that the menu reads over it,
-/// white text over the clouds of the bright morning sky of Le Brasier (#231) as well.
-pub const PANORAMA_BRIGHTNESS: f32 = 0.55;
 
-/// The faces being read, then the material that shows the cubemap made of them, and how far the
-/// panorama turned: it goes on from there when the main menu shows again.
+/// The place shown (an index of `PANORAMA_PLACES`), its faces being read, then the material that
+/// shows the cubemap made of them, and how far the panorama turned: it goes on from there when
+/// the main menu shows again from another menu, and starts at the place's own yaw after a game.
 #[derive(Resource, Default)]
 pub struct Panorama {
+    pub place: usize,
     faces: Vec<Handle<Image>>,
     material: Option<Handle<PanoramaMaterial>>,
     pub yaw: f32,
 }
+
+/// The place of the panorama for the tests, its folder, picked at random without it: the golden
+/// of the main menu with its real panorama must show the same place at every run.
+#[derive(Resource, Clone, Copy)]
+pub struct HeldPanorama(pub &'static str);
 
 /// A plain colour in place of the panorama, for the pictures of the tests: a test that shows the
 /// main menu, or a dialog over it, is about the menu, and its golden must not change with the
@@ -117,15 +158,26 @@ pub fn panorama_plugin(app: &mut App) {
         .add_systems(OnExit(GameState::Menu), forget_the_panorama);
 }
 
-/// Starts reading the faces, unless the cubemap is made or a plain colour stands for it.
+/// Picks the place to show and starts reading its faces, unless the cubemap is made or a plain
+/// colour stands for it.
 fn read_the_faces(
     assets: Res<AssetServer>,
     mut panorama: ResMut<Panorama>,
     plain: Option<Res<PlainPanorama>>,
+    held: Option<Res<HeldPanorama>>,
 ) {
     if plain.is_some() || panorama.material.is_some() || !panorama.faces.is_empty() {
         return;
     }
+    let held = held.and_then(|held| {
+        PANORAMA_PLACES
+            .iter()
+            .position(|place| place.folder == held.0)
+    });
+    let place = held.unwrap_or_else(|| rand::thread_rng().gen_range(0..PANORAMA_PLACES.len()));
+    panorama.place = place;
+    panorama.yaw = PANORAMA_PLACES[place].yaw;
+    let folder = PANORAMA_PLACES[place].folder;
     panorama.faces = PANORAMA_FACES
         .iter()
         .map(|(name, _, _)| {
@@ -135,7 +187,7 @@ fn read_the_faces(
                 .with_settings(|settings: &mut ImageLoaderSettings| {
                     settings.asset_usage = RenderAssetUsages::MAIN_WORLD;
                 })
-                .load(format!("{PANORAMA_FOLDER}/{name}.png"))
+                .load(format!("{PANORAMA_FOLDER}/{folder}/{name}.png"))
         })
         .collect();
 }
@@ -184,18 +236,15 @@ fn build_the_cubemap(
         ..default()
     });
     cubemap.sampler = ImageSampler::linear();
+    let place = &PANORAMA_PLACES[panorama.place];
     // the shader works in linear colours
-    let brightness = Color::srgb(
-        PANORAMA_BRIGHTNESS,
-        PANORAMA_BRIGHTNESS,
-        PANORAMA_BRIGHTNESS,
-    )
-    .to_linear()
-    .red;
+    let brightness = Color::srgb(place.brightness, place.brightness, place.brightness)
+        .to_linear()
+        .red;
     panorama.material = Some(materials.add(PanoramaMaterial {
         settings: PanoramaSettings {
             yaw: panorama.yaw,
-            pitch: PITCH,
+            pitch: place.pitch,
             tan_half_fov: (FOV / 2.0).tan(),
             brightness,
         },
@@ -264,4 +313,36 @@ fn turn_the_panorama(
 fn forget_the_panorama(mut panorama: ResMut<Panorama>) {
     panorama.faces.clear();
     panorama.material = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every place of the panorama has its six faces, squares of one size: with a face missing
+    /// or of another size, `build_the_cubemap` gives up and the main menu stays black.
+    #[test]
+    fn every_place_of_the_panorama_has_its_six_square_faces() {
+        let assets = shared::paths::source_assets();
+        for place in &PANORAMA_PLACES {
+            let sizes: Vec<(u32, u32)> = PANORAMA_FACES
+                .iter()
+                .map(|(name, _, _)| {
+                    let path = assets
+                        .join(PANORAMA_FOLDER)
+                        .join(place.folder)
+                        .join(format!("{name}.png"));
+                    image::image_dimensions(&path)
+                        .unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+                })
+                .collect();
+            assert!(
+                sizes
+                    .iter()
+                    .all(|&size| size == sizes[0] && size.0 == size.1),
+                "{}: {sizes:?}",
+                place.folder
+            );
+        }
+    }
 }

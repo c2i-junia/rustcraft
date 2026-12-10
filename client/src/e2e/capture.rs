@@ -21,7 +21,7 @@ use super::harness::{Harness, SCREEN, STARTUP};
 use super::locator::{is_shown, Locator};
 use crate::ui::golden::assert_image_matches;
 use crate::ui::menus::panorama::{
-    Panorama, PanoramaBackground, PanoramaMaterial, PanoramaTurns, PlainPanorama,
+    Panorama, PanoramaBackground, PanoramaMaterial, PanoramaTurns, PlainPanorama, PANORAMA_PLACES,
 };
 use crate::ui::menus::skins::SkinPreviewModel;
 use crate::ui::widgets::focus::FocusRing;
@@ -169,7 +169,8 @@ impl Harness {
         if world.contains_resource::<PlainPanorama>() {
             return;
         }
-        world.resource_mut::<Panorama>().yaw = 0.0;
+        let mut panorama = world.resource_mut::<Panorama>();
+        panorama.yaw = PANORAMA_PLACES[panorama.place].yaw;
         self.wait_until("the panorama", STARTUP, |w| {
             let mut shown = w
                 .try_query_filtered::<(), With<MaterialNode<PanoramaMaterial>>>()

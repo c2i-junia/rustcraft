@@ -79,7 +79,8 @@ pub struct Options {
     pub preload: Option<bool>,
     /// Whether the main menu shows its panorama; off by default, a plain colour standing for it
     /// (`PlainPanorama`), so that the goldens of the menus do not change with its pictures. On
-    /// for the tests of the panorama itself, and the golden of the main menu.
+    /// for the tests of the panorama itself, and the golden of the main menu, which show the
+    /// Abyss at every run (`HeldPanorama`).
     pub real_panorama: bool,
     /// Whether the game asks the hub for the friends of its account (`crate::friends`); off by
     /// default, for the requests of a test to be only its own. On for the tests of the friends.
@@ -416,7 +417,10 @@ impl Harness {
                 .graphics
                 .preload = preload;
         }
-        if !real_panorama {
+        if real_panorama {
+            // the Abyss, at every run
+            app.insert_resource(crate::ui::menus::panorama::HeldPanorama("abyss"));
+        } else {
             app.init_resource::<crate::ui::menus::panorama::PlainPanorama>();
         }
         if !friends {

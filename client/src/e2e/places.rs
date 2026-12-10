@@ -268,6 +268,59 @@ fn snapshot_the_places_of_a_file() {
     }
 }
 
+/// Panoramas of the main menu from the shots of the file `RUSTCRAFT_PLACES` names, one from
+/// each shot's camera (`e2e::panorama`), its target where the view starts: the six blurred faces
+/// in `target/ui-snapshots/panoramas/<shot>/`, the sharp ones in its `sharp/`, and in `view.txt`
+/// the yaw and the pitch of the menu's camera toward the target. To choose a panorama.
+#[test]
+#[ignore = "pictures for a human: BENCH_GPU=1 RUSTCRAFT_PLACES=<file> cargo test --release -p client e2e::places::take_panoramas -- --ignored"]
+fn take_panoramas_at_the_places_of_a_file() {
+    let file = std::env::var("RUSTCRAFT_PLACES").expect("RUSTCRAFT_PLACES names a file");
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|err| panic!("{file}: {err}"));
+    let places = parse(&text).unwrap_or_else(|err| panic!("{file}: {err}"));
+    let from_centre = |at: Vec3| places.centre + at;
+    let out =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/ui-snapshots/panoramas");
+    for (i, stand) in places.stands.iter().enumerate() {
+        let mut h = enter_at(
+            &format!("Panoramas{i}"),
+            places.seed,
+            &places.packs,
+            places.render,
+            from_centre(stand.at),
+            stand.hour,
+        );
+        let side = super::panorama::CAPTURED;
+        h.resize(side, side);
+        settle_frames(&mut h, 20.);
+        for (shot, hour) in stand.shots.iter().zip(hours_to_set(stand)) {
+            settle_frames(&mut h, shot.wait.into());
+            if let Some(hour) = hour {
+                set_hour(&mut h, hour);
+            }
+            set_weather(&mut h, shot.weather);
+            let world = h.world_mut();
+            let camera = world
+                .query_filtered::<Entity, With<Camera3d>>()
+                .iter(world)
+                .next()
+                .unwrap();
+            let folder = out.join(&shot.name);
+            super::panorama::take_the_faces(
+                &mut h,
+                camera,
+                from_centre(shot.from),
+                &folder,
+                &folder.join("sharp"),
+            );
+            let to = shot.to - shot.from;
+            let yaw = (-to.x).atan2(-to.z);
+            let pitch = to.y.atan2(to.xz().length());
+            std::fs::write(folder.join("view.txt"), format!("{yaw} {pitch}\n")).unwrap();
+        }
+    }
+}
+
 /// What the passes cost the GPU at each shot of the file `RUSTCRAFT_PLACES` names, at 1920 by
 /// 1080, on the GPU (`BENCH_GPU=1`): the mean over 120 frames of the pass of the seas of the
 /// veils (`veil_render.rs`), of their shade map, of the opaque pass and of the whole frame,
@@ -495,7 +548,7 @@ fn set_weather(h: &mut Harness, kind: WeatherKind) {
     }
 }
 
-fn set_hour(h: &mut Harness, hour: f32) {
+pub(super) fn set_hour(h: &mut Harness, hour: f32) {
     let tick = tick_at(hour, h.world().resource::<ClientTime>().0);
     h.world_mut().insert_resource(ClientTime(tick));
     h.frames(10);
@@ -504,7 +557,7 @@ fn set_hour(h: &mut Harness, hour: f32) {
 /// A client in a new world of `seed`, deep and with dungeons, at `hour` (noon if `None`),
 /// running the built mods of `packs`, showing `render` chunks around, its player flying in
 /// creative at `stand`, once the chunks around it are loaded.
-fn enter_at(
+pub(super) fn enter_at(
     name: &str,
     seed: u32,
     packs: &[String],
@@ -585,7 +638,7 @@ fn settle(h: &mut Harness) {
 }
 
 /// Runs frames for `seconds`.
-fn settle_frames(h: &mut Harness, seconds: f64) {
+pub(super) fn settle_frames(h: &mut Harness, seconds: f64) {
     let start = Instant::now();
     while start.elapsed().as_secs_f64() < seconds {
         h.frames(1);
