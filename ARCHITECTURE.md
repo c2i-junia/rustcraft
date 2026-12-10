@@ -133,11 +133,11 @@ The dependencies point one way; keeping them so keeps builds short.
 | The hub as the game sees it | [hub.md](docs/reference/architecture/hub.md), `hub/README.md` |
 | The content registry and the mods | [content-and-mods.md](docs/reference/architecture/content-and-mods.md), `docs/MODS.md` |
 | Feature modules and toggles | `docs/FEATURES.md` |
-| Multiplayer modes and the names the code gives them | `docs/MULTIPLAYER.md` |
+| Multiplayer modes and the names the code gives them | [docs/play/multiplayer.md](docs/play/multiplayer.md) |
 | The habitants | [habitants.md](docs/reference/architecture/habitants.md) |
 | Paths of the repository and of an install | `shared/src/paths.rs` |
 | Performance reports and telemetry | `client/src/perf_report/`, `server/src/perf/` |
-| End-to-end tests | [tests-and-limits.md](docs/reference/architecture/tests-and-limits.md), `docs/TESTING.md` |
+| End-to-end tests | [tests-and-limits.md](docs/reference/architecture/tests-and-limits.md), [docs/how-to/write-an-e2e-test.md](docs/how-to/write-an-e2e-test.md) |
 | Known limits | [tests-and-limits.md](docs/reference/architecture/tests-and-limits.md#known-limits) |
 
 ## Generated reference

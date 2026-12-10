@@ -212,7 +212,7 @@ clock still runs; the Veil's creatures follow the world clock.
 New: `abyss_tortoise_egg` (block and food item), `abyss_prowler_claw`, `abyss_climbing_claws`
 (accessory), `abyss_web` (block), `abyss_weaver_silk`, `abyss_veil_jelly` (block),
 `abyss_serpent_scale`. Textures from Pixel Perfection when it has one, drawn otherwise
-(`docs/TEXTURES.md`). Names in English and French. Sounds by `tools/assetgen/generate_abyss_sounds.py`
+(`docs/how-to/add-a-block.md`). Names in English and French. Sounds by `tools/assetgen/generate_abyss_sounds.py`
 (cry1, cry2, hurt per kind).
 
 ## Proof

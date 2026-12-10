@@ -1,7 +1,7 @@
 # Hub and hosted worlds — design
 
 > The game now calls a hosted world a **realm**, and an account on the hub a **Rustcraft
-> account**: see [../MULTIPLAYER.md](../MULTIPLAYER.md) for the vocabulary. This spec keeps the
+> account**: see [../play/multiplayer.md](../play/multiplayer.md) for the vocabulary. This spec keeps the
 > words it was approved with.
 
 Approved proposal: "Hub v1 et royaumes" (25 November 2026), itself following "Le hub

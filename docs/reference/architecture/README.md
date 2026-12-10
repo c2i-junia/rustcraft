@@ -16,7 +16,7 @@ packs and WASM mods) that new features must respect.
 
 The ways to play with others (inviting friends, servers, realms, the official server), the hub
 behind them and the names the code gives them (`realm`, `network`, `hosting`) are laid out in
-[MULTIPLAYER.md](../../MULTIPLAYER.md). A realm is what these pages call a hosted world.
+[docs/play/multiplayer.md](../../play/multiplayer.md). A realm is what these pages call a hosted world.
 
 | Page | What it covers |
 |------|----------------|

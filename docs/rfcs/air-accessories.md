@@ -147,7 +147,7 @@ the wall-kick and the wings already are.
 
 ## Feedback, content and docs
 
-- Items, textures (Pixel Perfection first, `docs/TEXTURES.md`), recipes, `assets/lang/{en,fr}.ron`
+- Items, textures (Pixel Perfection first, `docs/how-to/add-a-block.md`), recipes, `assets/lang/{en,fr}.ron`
   names and move tooltips (the existing tooltip and new-move toast name the move and its key),
   the player model's boxes for the passives and the cape.
 - The Codex Accessories guide and each item's page; `CHANGELOG.txt`.

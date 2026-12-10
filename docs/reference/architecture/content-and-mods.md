@@ -8,7 +8,7 @@ Part of the [architecture reference](README.md); the map of the repository is
 The properties of the blocks, the items, the recipes, the smelting, the fuels, the families of
 items and the mobs are data, `assets/content/rustcraft/*.ron`, read into one table, `Content`
 (`shared/src/content/`: `files.rs` reads the files, `blocks.rs`, `items.rs`, `recipes.rs`,
-`families.rs`, `mobs.rs` and `look.rs` hold what they define). `docs/CONTENT.md` documents the
+`families.rs`, `mobs.rs` and `look.rs` hold what they define). [content-format.md](../content-format.md) documents the
 files, and `docs/rfcs/content-registry.md` the design.
 
 - **The table of the process**: `content()` reads it, and the getters of `BlockId`, `ItemId`
