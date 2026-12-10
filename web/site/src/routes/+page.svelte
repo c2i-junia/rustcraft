@@ -5,6 +5,9 @@
 	const repo = 'https://github.com/c2i-junia/rustcraft';
 	const wiki = 'https://wiki.rustcraft.dev';
 	const admin = 'https://hub.rustcraft.dev/admin/';
+	// The browser game, which Caddy serves beside this site, not SvelteKit: a link to it is
+	// external, so that the browser loads it and the prerendering does not look for a route.
+	const play = '/play/';
 	// The hub caches its status for 30 s; reading it again each minute is plenty.
 	const REFRESH_MS = 60_000;
 
@@ -157,10 +160,15 @@
 				build alone or with friends.
 			</p>
 			<div class="actions">
-				<a class="button primary" href="{repo}/releases">Download for Windows and Linux</a>
+				<a class="button primary" href={play} rel="external">Play in your browser</a>
+				<a class="button" href="{repo}/releases">Download for Windows and Linux</a>
 				<a class="button" href={wiki}>Read the wiki</a>
 				<a class="button" href={repo}>View the source</a>
 			</div>
+			<p class="needs">
+				In the browser: multiplayer, in a browser with WebGPU (Chrome or Edge on a computer,
+				Firefox on Windows, Safari 26 on a Mac).
+			</p>
 		</div>
 	</section>
 
@@ -196,6 +204,16 @@
 	<section class="inner download" id="download" aria-labelledby="download-title">
 		<h2 id="download-title">Download</h2>
 		<div class="ways">
+			<div>
+				<h3>In your browser</h3>
+				<p>
+					Nothing to install: <a href={play} rel="external">play at rustcraft.dev/play</a>, in
+					multiplayer, with your Rustcraft account.
+				</p>
+				<p>
+					It needs WebGPU: Chrome or Edge on a computer, Firefox on Windows, or Safari 26 on a Mac.
+				</p>
+			</div>
 			<div>
 				<h3>Windows and Linux</h3>
 				<p>
@@ -465,6 +483,11 @@ paru -S rustcraft-bin</code></pre>
 		font-size: 1.2rem;
 		text-wrap: balance;
 	}
+	.hero p.needs {
+		max-width: 40rem;
+		font-size: 0.92rem;
+		color: var(--muted);
+	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
@@ -566,7 +589,7 @@ paru -S rustcraft-bin</code></pre>
 	}
 	.ways {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
 		gap: 16px;
 	}
 	.ways > div {
