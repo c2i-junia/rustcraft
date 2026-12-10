@@ -113,9 +113,40 @@ struct DraftSummary;
 #[derive(Component)]
 struct CustomNote;
 
+/// A field of the draft that Create World found wrong: from then on its error follows its value,
+/// whether keys or a phone's keyboard write it (`follow_field_errors`).
+#[derive(Component)]
+struct FollowedError {
+    /// The value its error was given for.
+    checked: String,
+    /// What is wrong with a value, `None` when nothing.
+    check: Box<dyn Fn(&str) -> Option<&'static str> + Send + Sync>,
+}
+
+impl FollowedError {
+    /// For the name field, whose name may be none of `others`.
+    fn name(checked: String, others: Vec<String>) -> Self {
+        Self {
+            checked,
+            check: Box::new(move |value| check_world_name(value, &others).err()),
+        }
+    }
+
+    /// For the seed field.
+    fn seed(checked: String) -> Self {
+        Self {
+            checked,
+            check: Box::new(|value| parse_seed(value).err()),
+        }
+    }
+}
+
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(MenuState::NewWorld), new_world_setup)
-        .add_systems(Update, show_the_draft.run_if(in_state(MenuState::NewWorld)))
+        .add_systems(
+            Update,
+            (show_the_draft, follow_field_errors).run_if(in_state(MenuState::NewWorld)),
+        )
         .add_systems(
             Update,
             cancel_on_escape
@@ -626,10 +657,10 @@ fn create_the_world(
     let Ok(draft) = drafts.single() else {
         return;
     };
-    let fail = |commands: &mut Commands, input: Entity, message: &'static str| {
+    let fail = |commands: &mut Commands, input: Entity, message: &'static str, followed| {
         commands
             .entity(input)
-            .insert(FieldError(Some(message.to_string())));
+            .insert((FieldError(Some(message.to_string())), followed));
         show_toast(
             commands,
             tr(message),
@@ -637,13 +668,25 @@ fn create_the_world(
             assets.load(FONT_PATH),
         );
     };
-    let name = match check_world_name(&value_of(&texts, draft.name), &draft.others) {
+    let typed = value_of(&texts, draft.name);
+    let name = match check_world_name(&typed, &draft.others) {
         Ok(name) => name,
-        Err(message) => return fail(&mut commands, draft.name, message),
+        Err(message) => {
+            let followed = FollowedError::name(typed, draft.others.clone());
+            return fail(&mut commands, draft.name, message, followed);
+        }
     };
-    let seed = match parse_seed(&value_of(&texts, draft.seed)) {
+    let typed = value_of(&texts, draft.seed);
+    let seed = match parse_seed(&typed) {
         Ok(seed) => seed,
-        Err(message) => return fail(&mut commands, draft.seed, message),
+        Err(message) => {
+            return fail(
+                &mut commands,
+                draft.seed,
+                message,
+                FollowedError::seed(typed),
+            );
+        }
     };
     let saves = paths.game_folder_path.join(SAVE_PATH);
     let options = NewWorldOptions {
@@ -665,14 +708,85 @@ fn create_the_world(
         }
         Err(err) => {
             error!("Could not create the world {name:?}: {err}");
-            fail(&mut commands, draft.name, create_failure(&err));
+            // another name may be made (one whose folder is not there)
+            let followed = FollowedError::name(value_of(&texts, draft.name), draft.others.clone());
+            fail(&mut commands, draft.name, create_failure(&err), followed);
         }
     }
 }
 
 /// Escape goes back to the Singleplayer screen, making nothing.
+/// Gives a field that Create World found wrong the error of its value whenever the value
+/// changes: the message goes once the value is mended, rather than staying until the next try.
+fn follow_field_errors(mut fields: Query<(&EditableText, &mut FieldError, &mut FollowedError)>) {
+    for (text, mut error, mut followed) in &mut fields {
+        let value = text.value().to_string();
+        if value == followed.checked {
+            continue;
+        }
+        let message = (followed.check)(&value).map(str::to_string);
+        if error.0 != message {
+            error.0 = message;
+        }
+        followed.checked = value;
+    }
+}
+
 fn cancel_on_escape(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<NextState<MenuState>>) {
     if keys.just_pressed(KeyCode::Escape) {
         menu.set(MenuState::Solo);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+    use crate::ui::menus::worlds::{
+        EMPTY_WORLD_NAME, INVALID_SEED, INVALID_WORLD_NAME, WORLD_EXISTS,
+    };
+
+    fn error_after_typing(world: &mut World, field: Entity, typed: &str) -> Option<String> {
+        // the value written whatever way, as the phone's keyboard writes it
+        world.entity_mut(field).insert(EditableText::new(typed));
+        world.run_system_once(follow_field_errors).unwrap();
+        world.get::<FieldError>(field).unwrap().0.clone()
+    }
+
+    #[test]
+    fn a_name_refused_by_create_world_loses_its_error_once_mended() {
+        let mut world = World::new();
+        let field = world
+            .spawn((
+                EditableText::new("a/b"),
+                FieldError(Some(INVALID_WORLD_NAME.to_string())),
+                FollowedError::name("a/b".to_string(), vec!["Base".to_string()]),
+            ))
+            .id();
+        assert_eq!(error_after_typing(&mut world, field, "Recette"), None);
+        assert_eq!(
+            error_after_typing(&mut world, field, "").as_deref(),
+            Some(EMPTY_WORLD_NAME)
+        );
+        assert_eq!(
+            error_after_typing(&mut world, field, "base").as_deref(),
+            Some(WORLD_EXISTS)
+        );
+    }
+
+    #[test]
+    fn a_seed_refused_by_create_world_loses_its_error_once_mended() {
+        let mut world = World::new();
+        let field = world
+            .spawn((
+                EditableText::new("99999999999"),
+                FieldError(Some(INVALID_SEED.to_string())),
+                FollowedError::seed("99999999999".to_string()),
+            ))
+            .id();
+        assert_eq!(error_after_typing(&mut world, field, "42"), None);
+        // past the largest seed again
+        assert!(error_after_typing(&mut world, field, "99999999999").is_some());
     }
 }
