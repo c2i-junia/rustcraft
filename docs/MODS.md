@@ -871,7 +871,7 @@ design, with its numbers, is `docs/rfcs/abyss-rim-v2.md` for the first layer and
   function of the seed, `site` (where the shaft opens, from the surface heights, the sea level
   and `terrain::reserved()`), `regions`, `column(shape, x, z, ground).cell(y)` and `fill_chunk`. Its
   `worldgen` and `gameplay` are thin wrappers around it: the first fills the chunks and answers
-  `surface`, the second answers `/locate abyss`, shows the titles of the bands, and carries out
+  `surface`, the second answers `/locate abyss`, and carries out
   what the creatures of `common::life` do (pure functions of the shape, the clock `now` and what
   each creature remembers, which the mod keeps in its state): the wyverns nesting on the needles
   and la Vieille guarding le Doigt, the swifts along the wall, the parasols out of the Veil at

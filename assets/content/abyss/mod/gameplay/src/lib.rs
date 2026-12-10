@@ -1,6 +1,5 @@
-//! The Abyss's gameplay, as the pack's `gameplay.wasm`: `/locate abyss` finds the shaft, a
-//! player who enters a band of it is shown its title, once, and the life of the precipice lives
-//! there: the swifts along the wall, the parasols out of the Veil at night, and the wyverns
+//! The Abyss's gameplay, as the pack's `gameplay.wasm`: `/locate abyss` finds the shaft, and
+//! the life of the precipice lives there: the swifts along the wall, the parasols out of the Veil at night, and the wyverns
 //! and la Vieille on their nests, after whoever breaks one of their eggs (`common::life`, whose
 //! orders this carries out). A wyvern fed `TAME_FEEDS` lantern fruits by a player is tamed for
 //! them (`mobs::tame`): it then waits where it is, out of the life of the precipice, and carries
@@ -29,12 +28,12 @@ use common::life::tortoises::{self, Tortoise};
 use common::life::weavers::{self, Spot, Weaver, Web};
 use common::life::wyverns::{self, State, Wyvern};
 use common::life::{self, Order, Seen, View, P3, PLAYER_HALF_HEIGHT, THINK_TICKS};
-use common::{Band, Box3, Shape, REACH};
+use common::{Box3, Shape, REACH};
 use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::{content, terrain};
 
-/// The ticks between two looks at where the players are: for the titles of the bands and the
-/// creatures that appear around them.
+/// The ticks between two looks at where the players are, for the creatures that appear around
+/// them.
 const LOOK_TICKS: u32 = 20;
 /// The height `/locate abyss` answers: just over the lip.
 const LOCATE_Y: i32 = 80;
@@ -56,11 +55,8 @@ const CREATURES: [&str; 9] = [
 ];
 const SUMMON_USAGE: &str = "/summon <creature of the Abyss> <x> <y> <z>";
 
-/// The Abyss's state: the bands each player was shown the title of, and what each creature
-/// remembers.
+/// The Abyss's state: what each creature remembers.
 pub struct Abyss {
-    /// For each player, the bands it entered: a bit per band (`band_bit`).
-    shown: Vec<(PlayerId, u8)>,
     /// The shape of the shaft as its creatures see it (`Shape::for_life`): the worldgen's
     /// nests, colonies, thermals and deck, worked out in `init`, which reads the world's ground.
     /// Not saved: it is a function of the seed.
@@ -216,6 +212,8 @@ fn count_around([x, y, z]: [i32; 3], radius: i32, block: BlockId, limit: u32) ->
 /// The state as it is saved: `Abyss`'s memories, the contract's records as plain numbers.
 #[derive(Serialize, Deserialize)]
 struct Saved {
+    /// The bands whose title each player was shown, while the Abyss showed them: always empty
+    /// now, and kept so that the state of a world saved before still decodes.
     shown: Vec<(PlayerId, u8)>,
     swifts: Vec<SavedSwift>,
     parasols: Vec<SavedParasol>,
@@ -349,16 +347,6 @@ fn reserved() -> Vec<Box3> {
         .collect()
 }
 
-/// The bit of `band` in the bands a player entered.
-fn band_bit(band: Band) -> u8 {
-    match band {
-        Band::Rim => 1,
-        Band::HangingWoods => 2,
-        Band::DrownedCaves => 4,
-        Band::InvertedForest => 8,
-    }
-}
-
 /// The engine's id of a mob as one number, and back.
 fn id_of(id: MobId) -> u128 {
     (u128::from(id.hi) << 64) | u128::from(id.lo)
@@ -398,42 +386,6 @@ fn players_seen() -> (Vec<PlayerId>, Vec<Seen>) {
 }
 
 impl Abyss {
-    /// Shows each player who entered a band for the first time the title of that band.
-    fn show_titles(&mut self) {
-        let site = self.shape.site;
-        for player in players::all() {
-            let Some(at) = players::position(player) else {
-                continue;
-            };
-            let Some(band) = common::band(
-                &site,
-                at.x.floor() as i32,
-                at.y.floor() as i32,
-                at.z.floor() as i32,
-            ) else {
-                continue;
-            };
-            let bit = band_bit(band);
-            let seen = match self.shown.iter_mut().find(|(id, _)| *id == player) {
-                Some((_, seen)) => seen,
-                None => {
-                    self.shown.push((player, 0));
-                    &mut self.shown.last_mut().expect("pushed above").1
-                }
-            };
-            if *seen & bit == 0 {
-                *seen |= bit;
-                let title = match band {
-                    Band::Rim => "The Rim",
-                    Band::HangingWoods => "The Hanging Woods",
-                    Band::DrownedCaves => "The Drowned Caves",
-                    Band::InvertedForest => "The Inverted Forest",
-                };
-                client::show_title(player, title, "");
-            }
-        }
-    }
-
     /// Makes the swifts, the parasols and the wyverns that the players around call for appear.
     fn people(&mut self, now: u64) {
         let (_, seen) = players_seen();
@@ -790,7 +742,6 @@ impl Gameplay for Abyss {
         );
         let shape = Shape::for_life(site, &terrain::surface_height);
         Self {
-            shown: Vec::new(),
             ring: serpents::ring(&shape),
             shape,
             swift,
@@ -848,10 +799,9 @@ impl Gameplay for Abyss {
         }
     }
 
-    /// Shows the titles of the bands, and peoples the shaft around the players.
+    /// Peoples the shaft around the players, and watches their falls.
     fn tick(&mut self, now: u64) {
         if now.is_multiple_of(u64::from(LOOK_TICKS)) {
-            self.show_titles();
             self.people(now);
         }
         self.watch_falls(now);
@@ -1095,7 +1045,7 @@ impl Gameplay for Abyss {
             })
             .collect();
         let first = Saved {
-            shown: self.shown.clone(),
+            shown: Vec::new(),
             swifts,
             parasols,
             wyverns: self.wyverns.iter().map(SavedWyvern::new).collect(),
@@ -1150,7 +1100,7 @@ impl Gameplay for Abyss {
     }
 
     /// A state that does not decode, such as one saved before the creatures, leaves the
-    /// default: the titles are shown again, and the creatures are remembered anew. One saved
+    /// default: the creatures are remembered anew. One saved
     /// before the creatures under the Veil is read without them, one saved before the webs were
     /// kept in mind without the webs, one saved before the serpent without what it knows (a
     /// warning in the log for each layout tried).
@@ -1225,7 +1175,6 @@ impl Gameplay for Abyss {
                 None => return,
             },
         };
-        self.shown = saved.shown;
         self.swifts = saved
             .swifts
             .into_iter()
