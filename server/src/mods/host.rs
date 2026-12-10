@@ -12,7 +12,8 @@ use shared::world::trade::OwnOffer;
 use shared::world::zipline::{self, LinkRefusal};
 use shared::world::{
     global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem,
-    FaceDirectionExt, ItemId, ItemStack, ItemType, MobId, PortalColor, ServerMob, SEA_LEVEL,
+    FaceDirectionExt, ItemId, ItemOrigin, ItemStack, ItemType, MobId, PortalColor, ServerMob,
+    SEA_LEVEL,
 };
 use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 
@@ -760,9 +761,10 @@ impl world::Host for HostState {
             if !self.spent.spend(Quota::DroppedStacks) {
                 return;
             }
-            self.world
-                .dropped_items
-                .spawn(DroppedItem::new(stack, at, Vec3::ZERO));
+            self.world.dropped_items.spawn(DroppedItem {
+                origin: ItemOrigin::Placed,
+                ..DroppedItem::new(stack, at, Vec3::ZERO)
+            });
         }
     }
 

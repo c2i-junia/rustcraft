@@ -8,15 +8,17 @@ use rand::Rng;
 use shared::{
     messages::{DroppedItemState, DroppedItemsUpdate, ItemRemoval, PlayerId},
     players::{
-        blocks::BrokenBlock,
+        blocks::{BrokenBlock, INTERACTION_DISTANCE},
         constants::GRAVITY,
         experience::{ORB_MERGE_RADIUS, ORB_REACH, ORB_SPEED},
         Player,
     },
     world::{
+        hostiles::line_of_sight,
+        logistics::{conveyor_under, working_funnel},
         step_dropped_item, void_y, world_position_to_chunk_position, BlockId, ChunkMap,
-        DroppedItem, DroppedItemId, ItemId, ItemStack, DROPPED_ITEM_SIZE, LIFETIME_TICKS,
-        MERGE_RADIUS, THROWN_PICKUP_DELAY_TICKS,
+        DroppedItem, DroppedItemId, ItemId, ItemOrigin, ItemStack, DROPPED_ITEM_SIZE,
+        LIFETIME_TICKS, MERGE_RADIUS, THROWN_PICKUP_DELAY_TICKS,
     },
     HALF_BLOCK,
 };
@@ -27,6 +29,20 @@ use super::data::ServerWorldMap;
 const MERGE_INTERVAL_TICKS: u64 = 10;
 /// How much farther than its own box a player reaches for items, on each side.
 const PICKUP_REACH: Vec3 = Vec3::new(1.0, 0.5, 1.0);
+/// How far from the middle of a player an item is drawn to it, in blocks.
+const ITEM_REACH: f32 = 3.0;
+/// How far from the middle of a player the items of the blocks it breaks are drawn to it, in
+/// blocks: as far as it breaks blocks, and what they pop away by.
+const MINED_REACH: f32 = INTERACTION_DISTANCE + 2.0;
+/// The age from which the items of a broken block fly to the player who broke it, in ticks: they
+/// pop out first, and leave before they fall off an edge.
+const MINED_PULL_TICKS: u32 = 2;
+/// The age until which they fly to it even with a block in between, in ticks: the player saw the
+/// block it broke, and an item that popped under the edge of a ledge slides up along it.
+const MINED_SIGHT_TICKS: u32 = 40;
+/// How fast an item flies to a player, in blocks/s: from as far as it is drawn, and what is added
+/// next to the player.
+const ITEM_SPEED: (f32, f32) = (6.0, 6.0);
 /// Most horizontal speed of an item popping out of its block, in blocks per second.
 const POP_HORIZONTAL_SPEED: f32 = 2.0;
 /// Upward speed of an item popping out of its block, in blocks per second.
@@ -179,6 +195,73 @@ impl DroppedItems {
         }
     }
 
+    /// Sends the items flying to the players they are drawn to: those of a block to the player
+    /// who broke it, within `MINED_REACH`, and any that can be picked up to the nearest player
+    /// within `ITEM_REACH`. Only a living player with room for the item and no block in between
+    /// draws it, and never one it threw itself. What lies on a conveyor or a funnel stays there, and
+    /// so does what a mod dropped.
+    pub fn attract_items(&mut self, players: &HashMap<PlayerId, Player>, chunks: &ChunkMap) {
+        for item in self.items.values_mut() {
+            if item.is_orb() || item.origin == ItemOrigin::Placed {
+                continue;
+            }
+            // How far it is, and the velocity it takes toward the player
+            let pull = |player: &Player, reach: f32| {
+                let distance = player.position.distance(item.position);
+                if distance > reach
+                    || player.is_dead()
+                    || item.origin == ItemOrigin::Thrown(player.id)
+                    || !player.inventory.has_room_for(&item.stack)
+                {
+                    return None;
+                }
+                let eyes = player.eye_position();
+                let just_mined = item.origin == ItemOrigin::Mined(player.id)
+                    && item.age_ticks < MINED_SIGHT_TICKS;
+                let seen = [player.position, eyes]
+                    .into_iter()
+                    .find(|&to| line_of_sight(chunks, item.position, to))
+                    .or(just_mined.then_some(eyes))?;
+                let near = 1.0 - distance / reach;
+                let way = (seen - item.position).normalize_or_zero();
+                Some((distance, way * (ITEM_SPEED.0 + ITEM_SPEED.1 * near)))
+            };
+            let miner = match item.origin {
+                ItemOrigin::Mined(miner) if item.age_ticks >= MINED_PULL_TICKS => {
+                    players.get(&miner)
+                }
+                _ => None,
+            };
+            let pulled = miner
+                .and_then(|miner| pull(miner, MINED_REACH))
+                .or_else(|| {
+                    if !item.can_be_picked_up() {
+                        return None;
+                    }
+                    players
+                        .values()
+                        .filter_map(|player| pull(player, ITEM_REACH))
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                });
+            if let Some((_, velocity)) = pulled.filter(|_| !is_carried(item, chunks)) {
+                item.velocity = velocity;
+                item.on_ground = false;
+            }
+        }
+    }
+
+    /// Drops the items of `broken` as `drop_block_items`, for `miner`, who broke it: they fly to
+    /// it (`attract_items`).
+    pub fn drop_mined(&mut self, broken: &BrokenBlock, miner: PlayerId, rng: &mut impl Rng) {
+        let first = self.next_id;
+        self.drop_block_items(broken, rng);
+        for id in first..self.next_id {
+            if let Some(item) = self.items.get_mut(&id) {
+                item.origin = ItemOrigin::Mined(miner);
+            }
+        }
+    }
+
     /// Drops the items of `broken` if it was harvested, and what it held if it was a chest or a
     /// furnace, at its centre, each thrown in a random direction.
     pub fn drop_block_items(&mut self, broken: &BrokenBlock, rng: &mut impl Rng) {
@@ -256,10 +339,11 @@ impl DroppedItems {
 
     /// Throws `stack`, which `player` threw out of its inventory, from the middle of its box
     /// toward where it looks, farther than `drop_from_player` does: it cannot be picked up for
-    /// `THROWN_PICKUP_DELAY_TICKS`.
+    /// `THROWN_PICKUP_DELAY_TICKS`, and never flies back to the player.
     pub fn throw_from_player(&mut self, stack: ItemStack, player: &Player) {
         self.spawn(DroppedItem {
             pickup_delay_ticks: THROWN_PICKUP_DELAY_TICKS,
+            origin: ItemOrigin::Thrown(player.id),
             ..DroppedItem::new(stack, player.position, throw_velocity(player, THROWN_SPEED))
         });
     }
@@ -377,7 +461,9 @@ impl DroppedItems {
                     .max(source.ticks_before_pickup());
                 let (nb, age) = (source.stack.nb, source.age_ticks);
                 let points = source.experience;
+                let origin = target.origin.merged(source.origin);
                 let target = self.items.get_mut(&into).expect("checked above");
+                target.origin = origin;
                 target.stack.nb += nb;
                 target.experience = target.experience.saturating_add(points);
                 // The merged stack lasts as long as the younger of the two, and waits as long
@@ -496,6 +582,14 @@ fn cell_of(position: Vec3, side: f32) -> IVec3 {
 }
 
 /// `hundredths` of a point of experience in whole points: the rest is a chance of one more.
+/// Whether `item` lies on a conveyor or a funnel, which takes it where it goes.
+fn is_carried(item: &DroppedItem, chunks: &ChunkMap) -> bool {
+    let bottom = item.position - Vec3::Y * DROPPED_ITEM_SIZE / 2.0;
+    let under = (bottom - Vec3::Y * 0.05).floor().as_ivec3();
+    item.on_ground
+        && (conveyor_under(chunks, bottom).is_some() || working_funnel(chunks, under).is_some())
+}
+
 /// The lava or the fire `item` lies in, if any: it burns there, unless it is fireproof
 /// (`ItemId::is_fireproof`). An orb never burns.
 fn burning_in(item: &DroppedItem, chunks: &ChunkMap) -> Option<BlockId> {
@@ -613,11 +707,14 @@ pub fn dropped_items_update(
     update
 }
 
-/// Draws the orbs to the players, and moves the dropped items, once per tick.
+/// Draws the orbs and the items to the players, and moves the dropped items, once per tick.
 pub fn dropped_items_physics_system(mut world_map: ResMut<ServerWorldMap>) {
     shared::perf_scope!("server.dropped_items");
     let world_map = world_map.as_mut();
     world_map.dropped_items.attract_orbs(&world_map.players);
+    world_map
+        .dropped_items
+        .attract_items(&world_map.players, &world_map.chunks);
     world_map
         .dropped_items
         .step(&world_map.chunks, shared::WORLD_TICK_SECS);
@@ -1111,6 +1208,153 @@ mod tests {
         assert!(items.is_empty());
         assert_eq!(players[&7].inventory.inner[&0], stack(ItemId::Dirt, 4));
         assert_eq!(items.take_changes().1, vec![(id, ItemRemoval::PickedUp(7))]);
+    }
+
+    /// Steps the world of `items` for `ticks`, as the systems of the server do.
+    fn live(
+        items: &mut DroppedItems,
+        players: &mut HashMap<PlayerId, Player>,
+        world: &ChunkMap,
+        ticks: u32,
+    ) {
+        for _ in 0..ticks {
+            items.attract_items(players, world);
+            items.step(world, DELTA);
+            items.pick_up(players);
+        }
+    }
+
+    fn held(player: &Player, item_id: ItemId) -> u32 {
+        player
+            .inventory
+            .inner
+            .values()
+            .filter(|stack| stack.item_id == item_id)
+            .map(|stack| stack.nb)
+            .sum()
+    }
+
+    #[test]
+    fn a_block_broken_over_the_void_ends_in_the_inventory_of_its_breaker() {
+        // A ledge the player stands at the edge of, the void east of it
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-16, 0, -16), IVec3::new(15, 79, 15));
+        world.fill_box(
+            IVec3::new(-16, 63, -16),
+            IVec3::new(0, 63, 15),
+            BlockId::Stone,
+        );
+        let feet = Vec3::new(0.7, 64.0, 0.5);
+        let (mut broken_blocks, mut lost) = (0, Vec::new());
+        for x in 1..=5 {
+            for y in 62..=67 {
+                for z in -3..=3 {
+                    let position = IVec3::new(x, y, z);
+                    let at = feet + Vec3::Y * PLAYER_HEIGHT / 2.0;
+                    let eyes = player_at(7, at)[&7].eye_position();
+                    let centre = position.as_vec3() + HALF_BLOCK;
+                    if eyes.distance(centre) > INTERACTION_DISTANCE
+                        || !line_of_sight(&world, eyes, centre)
+                    {
+                        continue;
+                    }
+                    for seed in 0..5 {
+                        let mut players = player_at(7, at);
+                        let mut items = DroppedItems::default();
+                        let broken = BrokenBlock {
+                            position,
+                            block: BlockId::Dirt,
+                            contents: None,
+                            furnace: None,
+                            harvested: true,
+                        };
+                        items.drop_mined(&broken, 7, &mut StdRng::seed_from_u64(seed));
+                        live(&mut items, &mut players, &world, 60);
+                        broken_blocks += 1;
+                        if held(&players[&7], ItemId::Dirt) == 0 {
+                            lost.push((position, seed));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(broken_blocks > 0);
+        // Almost always: one caught under the ledge now and then is no bug
+        assert!(
+            lost.len() * 50 <= broken_blocks,
+            "{} of {broken_blocks}: {lost:?}",
+            lost.len()
+        );
+    }
+
+    #[test]
+    fn an_item_flies_to_the_nearest_player_with_room_for_it() {
+        let world = floor();
+        let mut players = player_at(1, ON_FLOOR + Vec3::new(-2.6, 0.8, 0.0));
+        players.extend(player_at(2, ON_FLOOR + Vec3::new(2.3, 0.8, 0.0)));
+        let mut items = DroppedItems::default();
+        items.spawn(resting(ItemId::Dirt, 1, ON_FLOOR));
+        live(&mut items, &mut players, &world, 40);
+        assert_eq!(held(&players[&2], ItemId::Dirt), 1);
+        // The nearest has no room left: the other gets the next one
+        for slot in 0..MAX_INVENTORY_SLOTS {
+            let full = stack(ItemId::Stone, ItemId::Stone.get_max_stack());
+            let inventory = &mut players.get_mut(&2).unwrap().inventory;
+            inventory.inner.insert(slot, full);
+        }
+        items.spawn(resting(ItemId::Dirt, 1, ON_FLOOR));
+        live(&mut items, &mut players, &world, 40);
+        assert_eq!(held(&players[&1], ItemId::Dirt), 1);
+        // Neither has: it stays where it lies
+        players.remove(&1);
+        let left = items.spawn(resting(ItemId::Dirt, 1, ON_FLOOR));
+        live(&mut items, &mut players, &world, 40);
+        assert!(items.get(left).unwrap().position.distance(ON_FLOOR) < 0.01);
+    }
+
+    #[test]
+    fn no_item_is_drawn_through_a_wall_off_a_conveyor_nor_from_a_mods_generator() {
+        let mut world = floor();
+        world.fill_box(IVec3::new(1, 64, -8), IVec3::new(1, 70, 8), BlockId::Stone);
+        let mut players = player_at(7, ON_FLOOR + Vec3::new(2.3, 0.8, 0.0));
+        let mut items = DroppedItems::default();
+        let walled = items.spawn(resting(ItemId::Dirt, 1, ON_FLOOR));
+        live(&mut items, &mut players, &world, 40);
+        assert!(items.get(walled).unwrap().position.distance(ON_FLOOR) < 0.01);
+
+        let mut world = floor();
+        world.set_block(
+            IVec3::new(0, 64, 0),
+            shared::world::BlockData::new(BlockId::Conveyor, shared::world::BlockDirection::Front),
+        );
+        let mut items = DroppedItems::default();
+        let belt = ON_FLOOR + Vec3::Y * shared::world::logistics::CONVEYOR_HEIGHT;
+        let carried = items.spawn(resting(ItemId::Dirt, 1, belt));
+        items.attract_items(&players, &world);
+        assert_eq!(items.get(carried).unwrap().velocity, Vec3::ZERO);
+
+        let world = floor();
+        let mut items = DroppedItems::default();
+        let placed = items.spawn(DroppedItem {
+            origin: ItemOrigin::Placed,
+            ..resting(ItemId::Dirt, 1, ON_FLOOR)
+        });
+        live(&mut items, &mut players, &world, 40);
+        assert!(items.get(placed).unwrap().position.distance(ON_FLOOR) < 0.01);
+    }
+
+    #[test]
+    fn a_thrown_item_never_flies_back_to_its_thrower_but_to_a_friend() {
+        let world = floor();
+        let mut players = HashMap::from([(1, thrower())]);
+        let mut items = DroppedItems::default();
+        items.throw_from_player(stack(ItemId::Dirt, 1), &players[&1]);
+        live(&mut items, &mut players, &world, 200);
+        assert_eq!(held(&players[&1], ItemId::Dirt), 0);
+        let lies = items.items.values().next().unwrap().position;
+        players.extend(player_at(2, lies + Vec3::new(2.5, 0.8, 0.0)));
+        live(&mut items, &mut players, &world, 40);
+        assert_eq!(held(&players[&2], ItemId::Dirt), 1);
     }
 
     #[test]

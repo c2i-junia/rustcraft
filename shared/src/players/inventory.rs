@@ -1507,6 +1507,13 @@ fn take_craft_result(
 /// The most rounds a Shift+click on the result crafts.
 pub const MAX_CRAFT_ALL_ROUNDS: u32 = 64;
 
+impl Inventory {
+    /// Whether at least one item of `stack` fits in the inventory.
+    pub fn has_room_for(&self, stack: &ItemStack) -> bool {
+        room_for(self, stack.item_id, 0..MAX_INVENTORY_SLOTS) > 0
+    }
+}
+
 /// How many `item` the slots of `range` take: the room of its stacks, then of the empty slots.
 fn room_for(inventory: &Inventory, item: ItemId, range: Range<u32>) -> u32 {
     let max_stack = item.get_max_stack();

@@ -935,7 +935,7 @@ pub fn handle_player_inputs_system(
                 }
                 continue;
             }
-            dropped_items.drop_block_items(block, &mut rng);
+            dropped_items.drop_mined(block, player.id, &mut rng);
         }
         for &(item, nb) in &outcome.smelted {
             let points = random_points(smelting_experience(item) * nb, &mut rng);

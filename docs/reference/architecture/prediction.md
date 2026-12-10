@@ -175,6 +175,13 @@ throws it faster, out of the player's reach, and it cannot be picked up for 40 t
 (`THROWN_PICKUP_DELAY_TICKS`, 2 s, as in Minecraft) where an overflow waits 10. The delay is
 not saved: a loaded item takes the shorter one.
 
+The items fly to the players before they touch them (`DroppedItems::attract_items`): any within 3
+blocks (`ITEM_REACH`) to the nearest player, and those of a broken block to the player who broke it
+from as far as it breaks blocks (`MINED_REACH`), a fifth of a second after they pop out, before they
+fall off an edge. Only a living player with room for the item and nothing in between draws it. What
+it threw itself, what lies on a conveyor or a funnel and what a mod dropped (`ItemOrigin`) stay
+where they are.
+
 The recipes, the smelting, the fuels and the families of items are content: written in
 `assets/content/rustcraft/` (`crafting.ron`, `palette.ron`, `palette_dyes.ron`, `recipes.ron`, tried
 in the order of the files), read into `Content::crafting` (`shared/src/content/recipes.rs`)

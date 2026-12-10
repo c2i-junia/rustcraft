@@ -5,6 +5,7 @@ use bevy::math::{bounding::Aabb3d, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::gravity::Gravity;
+use crate::messages::PlayerId;
 use crate::players::{
     constants::{GRAVITY, TERMINAL_VELOCITY},
     movement::is_terrain_loaded,
@@ -39,6 +40,35 @@ const DRAG_TICK_RATE: f32 = 20.0;
 /// Steps to find, by halving, how far an item can go along an axis before it meets a block.
 const CONTACT_STEPS: u32 = 8;
 
+/// Where an item comes from, which says the players it is drawn to (`DroppedItems::attract_items`
+/// of the server).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ItemOrigin {
+    /// A mob, a dead player: drawn to whoever is near.
+    #[default]
+    Loose,
+    /// A block this player broke: drawn to it from as far as it breaks blocks.
+    Mined(PlayerId),
+    /// This player threw it out of its inventory: never drawn back to it.
+    Thrown(PlayerId),
+    /// A mod put it there, such as the drops of a generator: drawn to nobody, so that the mod
+    /// knows who takes it by who stands on it.
+    Placed,
+}
+
+impl ItemOrigin {
+    /// The origin of the stack two items of these origins merge into: a thrown one stays thrown, one a
+    /// mod put there stays its own.
+    pub fn merged(self, other: Self) -> Self {
+        match (self, other) {
+            (thrown @ Self::Thrown(_), _) | (_, thrown @ Self::Thrown(_)) => thrown,
+            (Self::Placed, _) | (_, Self::Placed) => Self::Placed,
+            _ if self == other => self,
+            _ => Self::Loose,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DroppedItem {
     pub stack: ItemStack,
@@ -63,6 +93,9 @@ pub struct DroppedItem {
     /// (`Portals::pass`). Not saved, as the portals.
     #[serde(skip)]
     pub portal_rest: Option<PortalRest>,
+    /// Where it comes from. Not saved: a loaded item is loose.
+    #[serde(skip)]
+    pub origin: ItemOrigin,
     /// The points an orb of experience is worth; 0 for an item. An orb moves, lasts and is sent
     /// as an item, but its stack means nothing.
     #[serde(default)]
@@ -84,6 +117,7 @@ impl DroppedItem {
             pickup_delay_ticks: PICKUP_DELAY_TICKS,
             passes: 0,
             portal_rest: None,
+            origin: ItemOrigin::Loose,
             experience: 0,
         }
     }
