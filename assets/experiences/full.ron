@@ -21,6 +21,7 @@
         "rustcraft:portals",
         "rustcraft:gravity",
         "rustcraft:minigames",
+        "rustcraft:disasters",
     ],
     enabled_packs: ["abyss"],
     rule_overrides: {},
