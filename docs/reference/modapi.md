@@ -25,7 +25,8 @@ How to write one: [MODS.md](../MODS.md). The Rust side of a mod uses the binding
 | [`network`](#interface-network) | 35 | The official network, on a server the hub runs as its lobby or as an instance of a game (`--realm`): sending players to a game or to the lobby, and telling the hub the phase and the results of a round. |
 | [`maps`](#interface-maps) | 11 | The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.ron` (a room, an arena, a whole small map; `/savemap` writes one from a world, `docs/MODS.md`), which the mod places in its world and puts back as they were saved, between two rounds. |
 | [`scenery`](#interface-scenery) | 8 | Things of the world that only the clients draw, seen by every player of the server (those who join later included): floating texts, portal films, marks on what can be used. |
-| [`gameplay`](#world-gameplay) | 47 | The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate, what the mobs of its kinds do, and a state kept across reloads. |
+| [`movers`](#interface-movers) | 13 | Movers: groups of blocks off the grid that glide along a path told ahead, smoothly for every client, and push the players in their way, which each client predicts exactly (a wall that sweeps an arena, a door that slides, a platform that carries). |
+| [`gameplay`](#world-gameplay) | 48 | The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate, what the mobs of its kinds do, and a state kept across reloads. |
 | [`worldgen`](#world-worldgen) | 17 | What a pack adds to the chunks the world generates: a pure function of the seed and of the chunk, run on the threads that generate them, with no access to the live world. |
 
 ## interface types
@@ -932,6 +933,24 @@ Things of the world that only the clients draw, seen by every player of the serv
 - `set-mob-interactable: func(mob: mob-id, prompt: option<lang-text>, color: u32);` — Marks a mob as something to use with a right click: a soft glow and outline when the crosshair is on it within reach, a hint under the crosshair (`[Right click] {prompt}`), and an idle cue above its head (a small bobbing mark of `color`) seen from afar. None unmarks. A mark goes with its mob when it is removed.
 - `set-block-interactable: func(pos: block-pos, prompt: option<lang-text>, color: u32);` — The same for a block (a lever, a board, a chest of the hub): glow of its faces when aimed, the hint, the idle cue above it. At most 1024 marks a mod, mobs and blocks together.
 
+## interface movers
+
+Movers: groups of blocks off the grid that glide along a path told ahead, smoothly for every client, and push the players in their way, which each client predicts exactly (a wall that sweeps an arena, a door that slides, a platform that carries). Their paths are keyed in the server's real-time ticks (`clock`, 60 a second); a change should start no earlier than `lead` ticks from now, the time every client needs to know of it before it plays it. A mover is the mod's that spawned it; at most 256 in a world, 4096 cells each.
+
+- `use types.{vec3, block-pos, block-id, player-id};`
+- `type mover-id = u32;` — The number of a mover.
+- `record mover-cell { at: block-pos, block: block-id }` — A block of a mover, at `at` from its origin.
+- `record mover-key { tick: u64, origin: vec3 }` — Where its origin is at the real-time tick `tick`: it glides in a straight line from one key to the next, and waits at the first before it and at the last after it.
+- `record squeeze { tick: u64, player: player-id, mover: mover-id }` — A player a mover pushed into a block or into another mover, at the real-time tick `tick`.
+- `clock: func() -> u64;` — The server's real-time tick, 60 a second.
+- `lead: func() -> u64;` — The ticks ahead a change should be given (250 ms).
+- `spawn: func(cells: list<mover-cell>, path: list<mover-key>) -> option<mover-id>;` — A new mover of `cells` along `path` (at most 64 keys), there from its first key; none when the path is empty, a cell is out of bounds (64 blocks from the origin) or of no block, or the world holds as many movers as it may.
+- `set-path: func(mover: mover-id, path: list<mover-key>) -> bool;` — Puts `path` in place of the keys of the mover from its first key's tick on; those before stay, so the mover should be where the new path starts (`position`). False for a mover not the mod's or an empty path.
+- `set-cells: func(mover: mover-id, %from: u64, cells: list<mover-cell>) -> bool;` — Its cells are `cells` from the tick `from` on (a door that opens, a wall with a new hole).
+- `remove: func(mover: mover-id, at: u64) -> bool;` — The mover is gone from the tick `at` (now at the earliest), then forgotten.
+- `position: func(mover: mover-id, tick: u64) -> option<vec3>;` — Where its origin is at the tick `tick`; none for a mover not the mod's.
+- `squeezed: func(since: u64) -> list<squeeze>;` — The players squeezed by the mod's movers from the tick `since` on, within the last two seconds: poll it in `tick`, from the clock of the last poll.
+
 ## world gameplay
 
 The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate, what the mobs of its kinds do, and a state kept across reloads.
@@ -950,6 +969,7 @@ The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places
 - `import network;`
 - `import maps;`
 - `import scenery;`
+- `import movers;`
 - `use network.{queue-outcome, credit, network-profile, game-info, saved-ghost, loaded-ghost};`
 - `use types.{block-pos, block-id, item-id, player-id, mob-id, mob-kind, vec3};`
 - `record use-event { pos: block-pos, block: block-id, player: player-id, held: option<item-id> }` — A right click of `player` on `block`, at `pos`, holding `held`.

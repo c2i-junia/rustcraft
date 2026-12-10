@@ -588,13 +588,18 @@ catches is pushed ahead of it, off the end.
 |---|---|
 | `platform`, `half_width`, `start`, `cell`, `region()` | the platform (`FLOOR_Y` 64, 15 long on z), 9 wide for two, 13 for three or four, 17 for more (the worldgen lays the widest, the game narrows it at the start), the players' places across its middle, and the glass gallery east of it where they wait and those out watch |
 | `Pattern`, `Wall` | a wall is a slice of blocks 4 high across the platform (Braise `orange_concrete`, Givre `light_blue_concrete`), coming from off one end: doorways (`Doors`), a low gap over a trench the game digs along the platform (`Trench`), a high gap over a yellow step it lays (`Step`), small holes one block wide, a sliding door (`Moving`), the false opening (a slot 3 wide and a block high, over no trench, and the true hole a block wide at least 4 columns away) and the Portcullis, whose door closes to the half under a Givre lintel past `PORTCULLIS_Z` |
-| `wave`, `trap`, `level`, `step_ticks`, `reachable_apart` | wave by wave: doors 3 wide and 2 high for two waves, then narrow doors and trenches, then every kind, from either end, the false openings and the twin walls (two walls `TWIN_GAP` 4 apart, the colours of both, their doors 2 or 3 columns apart) from the ninth level; a named trap every third wave from the fourth (the Portcullis, the Double Blade: two walls `BLADE_GAP` 6 apart, their doors 4 columns apart or more, the Bellows: two walls from both ends), about every 15 to 40 s. A step every 5 ticks (4 blocks a second), 4 from the fourth level, 3 from the seventh, 2 (10 blocks a second, faster than a sprint) from the thirteenth; each round starts two levels harder. The doors of two walls in a row are never farther apart than a sprint covers between them (`reachable_apart`, 80 % of a sprint) |
-| `contact`, `MARGIN`, `PUSH_SLOW_TICKS` | what the walls do to a player's box (`PLAYER_HALF_WIDTH`, `PLAYER_HEIGHT`, as the server's): one that meets it pushes it ahead (`Push`) and slows it (Slowness I for `PUSH_SLOW_TICKS`, 15 ticks, at each step: caught, it no longer runs along the wall to the hole as fast as it could), one that meets only its edge by up to `MARGIN` slides it into the hole (`Slide`), and a push into another wall crushes it (`Crushed`) |
+| `wave`, `trap`, `level`, `speed`, `reachable_apart` | wave by wave: doors 3 wide and 2 high for two waves, then narrow doors and trenches, then every kind, from either end, the false openings and the twin walls (two walls `TWIN_GAP` 4 apart, the colours of both, their doors 2 or 3 columns apart) from the ninth level; a named trap every third wave from the fourth (the Portcullis, the Double Blade: two walls `BLADE_GAP` 6 apart, their doors 4 columns apart or more, the Bellows: two walls from both ends), about every 15 to 40 s. The walls glide at an even speed (`speed`), 4 blocks a second at first, faster at each level, 5 at the fourth, 10 (faster than a sprint) from the thirteenth; each round starts two levels harder. The doors of two walls in a row are never farther apart than a sprint covers between them (`reachable_apart`, 80 % of a sprint) |
+| `from_z`, `steps_to_go`, `cells_in_slice`, `changes`, `BARS_DROP_TICKS` | a wall as a mover: the slice it sets out from and the steps to where it is gone, its blocks in its slice (rows over the floor, from the foot of its middle column), and the steps after which they change (each slide of a moving door; the bars of a Portcullis drop in `BARS_DROP_TICKS`, 12 ticks) |
 | `Mode`, `Score`, `placements`, `decided`, `sidebar` | alone one endless round, scored by the walls passed (practice: no win); two, three rounds (two won take the game), ranked by the rounds won then the time survived; more, three rounds ranked by the time survived (`ROUND_CAP_SECS`, 120 s, ends a round nobody fell from) |
 
-The engine cannot push a player: at each step the walls move a block, and the game teleports each
-player whose box the new slice meets (`players::teleport`). The walls are laid by difference (the
-blocks they leave turn to air, the new ones are set), the lane of a wave (trench, step) is laid
+Each wall is a mover (`movers`, `docs/MODS.md`): a group of blocks off the grid that glides from
+off one end of the platform to off the other on a path told at once, `movers::lead` ahead, its
+cells changed at their ticks (the slides of a moving door), the bars of a Portcullis a mover of
+their own, riding on top of the wall until they drop. The engine moves them and pushes the
+players out of their way, as each client predicts it: a wall that meets a player pushes it ahead
+and holds it back (15 % slower while pressed), one that meets only the edge of its box slides it
+into the hole, and a player pushed into a block or another wall (the Bellows, the bars of a
+Portcullis) is squeezed, which the game reads (`movers::squeezed`) to crush it. The lane of a wave (trench, step) is laid
 along the whole platform when it comes and taken away once it is gone, and a player it would bury
 is lifted onto it. A player whose feet go under `FALL_Y` is out of the round, to the gallery
 (`wall.out`, `wall.crushed`); before the walls come a fall only puts back at the place. Each wave
@@ -613,7 +618,9 @@ the platform again at its widest, as the worldgen did. Before the turn about the
 push off the platform that ended the last round plays again (`replay_secs` 3), the walls drawn
 as they swept it. `server/tests/wall_pack.rs` plays a duel
 (one in the doorway goes through, the other is pushed off and loses the round, two rounds and the
-results), a game alone, and a game alone played again on the platform laid again.
+results), a game alone, and a game alone played again on the platform laid again;
+`server/tests/movers.rs` a push predicted over a delayed link and a stalled client, and two walls
+closing on a player squeezing it.
 
 ## Collapse
 
