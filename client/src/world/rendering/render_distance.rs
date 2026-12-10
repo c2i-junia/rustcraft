@@ -94,7 +94,38 @@ pub struct VideoSettings {
 }
 
 impl Default for VideoSettings {
+    /// The settings of a first start: the game's defaults, or in a page those of the web.
     fn default() -> Self {
+        if crate::web::IS_WEB {
+            Self::web()
+        } else {
+            Self::desktop()
+        }
+    }
+}
+
+impl VideoSettings {
+    /// The render distance a page starts with: a page has one thread, which meshes the chunks
+    /// and draws them, and the chunks that come as the player moves grow with the distance.
+    pub const WEB_RENDER_DISTANCE: u32 = 8;
+
+    /// The settings a page starts with, lighter than the desktop's: its one thread pays for each
+    /// chunk drawn, again for each cascade of the shadows, and again in the depth prepass of the
+    /// higher shaders. So the distance is shorter, the sun casts no shadows, the shaders are low
+    /// (the sky, SMAA and the bloom, without the prepass) and the clouds flat. The player may
+    /// raise any of them on the Video tab.
+    pub fn web() -> Self {
+        Self {
+            render_distance: Self::WEB_RENDER_DISTANCE,
+            clouds: CloudStyle::Fast,
+            shadows: false,
+            shaders: ShaderQuality::Low,
+            ..Self::desktop()
+        }
+    }
+
+    /// The settings the desktop game starts with.
+    fn desktop() -> Self {
         let graphics = GraphicsSettings::default();
         Self {
             render_distance: DEFAULT_CHUNK_RENDER_DISTANCE_RADIUS,
@@ -340,6 +371,20 @@ mod tests {
             game_folder_path: dir.clone(),
             assets_folder_path: dir.join("assets"),
         }
+    }
+
+    /// A page starts with shaders and shadows no heavier than the desktop's, and a distance within
+    /// the bounds the player may choose: one out of them would be clamped at the start. (The
+    /// desktop's distance is shorter in a debug build.)
+    #[test]
+    fn the_web_preset_is_no_heavier_than_the_desktop_one_and_within_the_bounds() {
+        let (web, desktop) = (VideoSettings::web(), VideoSettings::desktop());
+        let mut distance = RenderDistance::default();
+        distance.set(web.render_distance);
+        assert_eq!(distance.distance, web.render_distance);
+        let rank = |quality| ShaderQuality::ALL.iter().position(|q| *q == quality);
+        assert!(rank(web.shaders) <= rank(desktop.shaders));
+        assert!(!web.shadows || desktop.shadows);
     }
 
     #[test]
