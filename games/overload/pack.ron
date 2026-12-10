@@ -1,0 +1,20 @@
+// The manifest of a game of the official network (`PackManifest`,
+// `shared/src/content/manifest.rs`): its mods are in `mod/`, built to `*.wasm`.
+(
+    schema: 1,
+    id: "overload",
+    version: "1.0.0",
+    name: (en: "Overload", fr: "Surcharge"),
+    summary: (
+        en: "Time-extend in the air: grab the energy crystals before your overload blows.",
+        fr: "Contre-la-montre aérien : attrapez les cristaux d'énergie avant que votre surcharge n'explose.",
+    ),
+    category: Minigame,
+    modapi: ">=0.3",
+    default_enabled: false,
+    requires: [(id: "rustcraft", version: ">=1.0")],
+    optional: [],
+    conflicts: [],
+    capabilities: ["worldgen", "gameplay"],
+    features: ["minigame"],
+)

@@ -5,7 +5,7 @@ step; this page is the reference: the round, the trait, the context, the bots, a
 each game of the network.
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
-`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`) is a network pack: a
+`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`) is a network pack: a
 folder of `games/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -304,7 +304,7 @@ or when it respawns if it is dead. `tell_all` and `title_all` reach every connec
 (or returns false or 0) on a host that does not have it: `launch`, `add_effect`,
 `clear_effects`, `set_cooldown`, `set_build_zones`, `teleport_facing`, `set_slot`,
 `select_slot`, `count_item`, `take_item`, `look`, `play_sound_for`, `fill`, `copy`,
-`string_zipline`, `portals` and `clear_portals` (the portals of a player's portal gun), and the texts of the language files `tell_lang`, `show_title_lang`,
+`string_zipline`, `recharge_moves`, `portals` and `clear_portals` (the portals of a player's portal gun), and the texts of the language files `tell_lang`, `show_title_lang`,
 `action_bar_lang`. A game that hands out items of its own
 registers them in its `Gameplay::init` (`reg.on_use_item`) and gets their clicks in `use_item`:
 the kit does not pass them to `Game`.
@@ -1552,6 +1552,56 @@ race of three in three lanes whose last is shut out at the first gate. No bots (
 is no order of the bots), no islet in the lobby and no entry in the hub's catalogue yet: the
 bench opens it (`just bench chambers`).
 
+## Overload
+
+Overload (`games/overload/`, Surcharge in French, 1 to 8 players) is a time-extend in the air:
+each player's overload clock counts down, and the energy crystals of an arena over the void give
+it time back. A clock that runs out blows (`overload.out.overload`), a fall into the void puts out
+(`overload.out.fell`). Alone, an endless run for the medals and the records; together, everyone
+races for the same crystals, and the last one in the air wins.
+
+| Item of `common` | What it is |
+|---|---|
+| `map`, `islands`, `paths`, `chimney`, `region()`, `start` | the arena: the hub (`HUB_Y` 64, black with a gold rim) and its campfire, whose thermal rises 24 blocks; a ring of six islands, three low ones (orange) with a campfire and three high ones with a chimney of two purple walls 12 high to kick up between; three upper islands, the gold crown off the hub's thermal; broken bridges (gaps of 2) from the hub to the low islands and arches from each high island to the next. North of it the glass box where the players wait and those out watch. The players start on a ring about the hub's campfire, facing out |
+| `Kind`, `spots`, `touches`, `captures`, `wanted`, `pick` | the crystals, lanterns: cyan (`Standard`, +2 s, 100 points) a jump over a floor, ember (`Overcharged`, +4 s, 300 points) high in a thermal, over a chimney, over the crown or over the void between two islands. A body within `REACH` of one grabs it, the nearest when several do; a crystal grabbed comes back on another spot of its kind, away from the players. 3 + 2 per player cyan ones shine, and one ember more every three levels |
+| `Clock`, `level`, `drain_us`, `Pace`, `beep`, `clock_markup` | the clock starts at 10 s (`START_MS`) and holds 15 at most (`CAP_MS`); a level of the overload every 20 s of the round (`LEVEL_SECS`, up to 10), each draining 12 % faster; the option Pace (`calm`, `normal`, `frantic`) drains at 80, 100 or 125 %. Under 3 s the clock is red, pulsing, and beeps each second |
+| `points`, `Runner`, `CHAIN_WINDOW_TICKS` | a crystal's points grow a quarter at each level, and a tenth per crystal before it on a chain (grabbed within 4 s of the one before, up to twice) |
+| `Mode`, `decided`, `placements`, `winners`, `Medal` | alone, the run ends once out, ranked by its points, a win for nobody, with a medal (bronze 1 500, silver 4 000, gold 8 000, ember 15 000); together, those in the air first by their points, then the last out first; the round ends with one left or none, or at 5 minutes (`ROUND_CAP_SECS`), the best score of those left winning |
+| `Gear`, `loadout`, `BODY` | the loadout lent, its slots locked: the Ember Wings (`elytra`) on the back, the Gust Bellows or the Dash Bracer (the option Gear) in the active slot, the Rocket Boots, the Gust Anklet, the crampon soles (the wall-kick) and the grip gloves (the mantle) in the four passive slots: the slide greaves find no slot |
+
+A crystal grabbed gives its player, besides the time and the points, every move of the air back
+at once: the fuel of the boots, the gusts of the bellows, the air jump, the air dash, the flaps
+and the wall-kicks. That is the one hook the game added to the mod API, `players.recharge-moves`
+(`Host::recharge_moves`, `shared::players::air_moves::recharge`): the server changes its movement
+state, and the client takes it with its next snapshot. The thermals are the engine's own, over
+the campfires: a glider rises in them, and a player falling over one gets its fuel back.
+
+The rules: no fight (a gust pushes no player), hunger, fall damage, mob, drop, weather (the rain
+would put the campfires out) or day cycle; the glide, the flaps, the rockets, the air jump, the
+gusts, the dash, the wall-kick and the mantle on, the slide, the grapple, the zipline, the climb,
+the ether runes, the slam, the cape off. Its ceremony: the card's goal and three rules
+(`overload.intro.*`), the bar at the top with the player's own clock (red under 3 s), alone its
+points, level and chain, together each player's points (`overload.hud.*`); over the hotbar the
+clock in its colour with the level, the chain and the points, or the crystal just grabbed
+(`overload.bar`, `overload.bar.grab`); a title at each level (`overload.level_up`); the side
+panel with the level and its drain, the players by rank with their clocks and points, and alone
+the next medal. The results give the points, alone with the medal (`overload.results.*`), and
+the hub the stats `crystals`, `overcharged`, `best_chain` and `level`; alone the verdict is Over.
+Its options: Match (a series), Pace and Gear. `Game::reset` takes the crystals away. No bots yet:
+a bot would need to fly from crystal to crystal with the rockets and the wings.
+
+The game is not in the hub's catalogue yet: the bench (`just bench overload`) and a server started
+with `--network-pack overload` play it. Adding it to the network is an entry of
+`hub/network.example.toml` and a migration as `hub/migrations/0038_orb.sql` did, and it moves the
+featured weeks of the seasons after it; the Hall of Records then shows its best score. Its native
+tests check the arena (its region, the starts, the thermals open to the sky, the bridges and
+arches walkable, the chimneys), the spots of both kinds, the grabs, the respawns, the clock, the
+levels, the beeps, the points and the chain, the standings and the medals;
+`server/tests/overload_pack.rs` checks the arena and the rules, plays a run alone (the loadout,
+a crystal that gives its time and the moves of the air back, the overload that blows, the
+results, Play again) and a round of three (the gear chosen, a fall, the last one in the air
+wins).
+
 ## The hub: Le Brasier
 
 The lobby (`games/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
@@ -1952,6 +2002,7 @@ best there.
 | The Cage (La Cage) | A duel, best of 7 rounds: pick a kit on a pedestal, then knock the other off the floor, or hold the gold centre for 8 s. |
 | The Descent (La Descente) | Together against the Abyss: go down level by level, revive each other at the brazier for half the loot, and climb back with it before the ember dies. |
 | Bed Wars (Guerre des lits) | Base against base over the void: buy at your shopkeeper with the iron and gold of your forge, bridge to the other bed and break it, then finish them before they finish you. |
+| Overload (Surcharge) | Each clock drains: race for the energy crystals of the arena with the rockets, the gusts and the wings; the last one in the air wins. |
 
 ## Seasons
 

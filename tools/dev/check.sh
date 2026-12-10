@@ -109,6 +109,9 @@ native=(
     "target/mods/network-skyway games/skyway/mod/Cargo.toml -p common"
     # The stadium, the kick-offs, the goals, the touches and the scoring of The Orb
     "target/mods/network-orb games/orb/mod/Cargo.toml -p common"
+    # The arena, the crystals and their spots, the clock, the overload, the scoring and the medals
+    # of Overload
+    "target/mods/network-overload games/overload/mod/Cargo.toml -p common"
     # The camp and the five levels of The Descent, their pickups and pads, the ember, the loot and
     # the revives
     "target/mods/network-descent games/descent/mod/Cargo.toml -p common"
