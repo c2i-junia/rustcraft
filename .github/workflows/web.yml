@@ -1,0 +1,226 @@
+name: Web
+
+# The browser game (web/play/README.md, "Deploy"), built for production at each push of main that
+# changes it and published to the release `web-builds`: one build per network protocol, the newest
+# of each. The machine of rustcraft.dev installs the one of the protocol its official server
+# speaks (deploy/systemd/rustcraft-web-update.sh), so that a change of the client alone goes out
+# once built, and a change of the protocol when the server runs it. Run by hand (Actions > Web >
+# Run workflow) on another branch, it builds the site and keeps it as an artifact of the run, and
+# publishes nothing.
+on:
+  push:
+    branches:
+      - main
+    # What the page is built from: the client and the crates it builds with, the data of its
+    # pack, the page and its scripts, the workspace's manifests and toolchain. A change of the
+    # protocol is a file of crates/protocol/changes/, so each protocol gets its build.
+    paths:
+      - 'client/**'
+      - 'shared/**'
+      - 'crates/**'
+      - 'assets/**'
+      - 'web/play/**'
+      - 'tools/dev/web-*'
+      - 'tools/dev/cargo.sh'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/setup-rust/**'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+# The runs of main wait their turn rather than cancel each other: with a push every few minutes,
+# a build that the next push cancels would never be published (GitHub keeps the newest pending
+# run)
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: web-release
+        save-cache: 'true'
+
+    - name: Add the browser's target
+      run: rustup target add wasm32-unknown-unknown
+
+    # The CLI must be the version of the wasm-bindgen crate in Cargo.lock
+    - name: Read the version of wasm-bindgen
+      id: bindgen
+      run: >-
+        echo "version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }'
+        Cargo.lock)" >> "$GITHUB_OUTPUT"
+
+    - name: Install wasm-bindgen
+      uses: taiki-e/install-action@v2
+      with:
+        tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+
+    # Ubuntu's binaryen is years behind what rustc emits: the release's, checked against its sum
+    - name: Install binaryen and brotli
+      env:
+        BINARYEN: version_134.a
+      run: |
+        sudo apt-get install -y brotli
+        archive="binaryen-$BINARYEN-x86_64-linux.tar.gz"
+        curl -fsSLO "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/$archive"
+        curl -fsSLO "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/$archive.sha256"
+        sha256sum -c "$archive.sha256"
+        sudo tar -xzf "$archive" -C /opt --wildcards '*/bin/wasm-opt' '*/lib/*'
+        rm "$archive" "$archive.sha256"
+        echo "/opt/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
+
+    - name: Build the site
+      run: tools/dev/web-build.sh --release
+
+    # version.json says what the site is: its commit, and the protocol it speaks, which the
+    # machine compares with its official server's. The machine's script counts the protocol from
+    # the files of crates/protocol/changes/ as the build does: checked here.
+    - name: Write version.json and pack the site
+      shell: bash
+      run: |
+        version=$(cargo xtask protocol --print)
+        counted=$(REPO=. deploy/systemd/rustcraft-web-update.sh --protocol-of HEAD)
+        if [ "$counted" != "$version" ]; then
+          echo "::error::rustcraft-web-update.sh counts the protocol $counted, the build $version"
+          exit 1
+        fi
+        read -r id hash <<< "$version"
+        python3 - target/web-site dist "$GITHUB_SHA" "$id" "$hash" "$(git log -1 --format=%ct)" <<'EOF'
+        import datetime, hashlib, json, os, sys, tarfile
+        site, dist, commit, protocol_id, protocol_hash, commit_time = sys.argv[1:]
+        version = {
+            "commit": commit,
+            "protocol_id": int(protocol_id),
+            "protocol_hash": protocol_hash,
+            "commit_time": int(commit_time),
+            "built_at": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        with open(os.path.join(site, "version.json"), "w") as out:
+            json.dump(version, out)
+        os.makedirs(dist)
+        key = protocol_hash.removeprefix("0x")
+        archive = os.path.join(dist, f"rustcraft-web-{key}-{commit[:12]}.tar.gz")
+
+        def owned_by_root(info):
+            info.uid = info.gid = 0
+            info.uname = info.gname = "root"
+            return info
+
+        with tarfile.open(archive, "w:gz", compresslevel=9) as tar:
+            tar.add(site, arcname=".", filter=owned_by_root)
+        data = open(archive, "rb").read()
+        version.update(
+            archive=os.path.basename(archive),
+            sha256=hashlib.sha256(data).hexdigest(),
+            size=len(data),
+        )
+        with open(os.path.join(dist, f"rustcraft-web-{key}.json"), "w") as out:
+            json.dump(version, out)
+        EOF
+        {
+          echo "### Site of ${GITHUB_SHA:0:8}, protocol $id ($hash)"
+          echo '```'
+          (cd target/web-site && ls -l)
+          (cd dist && ls -l)
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Keep the site
+      uses: actions/upload-artifact@v7
+      with:
+        name: web-site
+        path: dist/
+        retention-days: 7
+        compression-level: 0
+        if-no-files-found: error
+
+  # Apart from the build, so that the write access to the repository is never in reach of the
+  # build's scripts
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: web-builds
+      # The protocols whose newest build stays published, the newest first. A machine whose server
+      # went back further takes a build it kept.
+      KEEP: 10
+
+    steps:
+    - name: Download the site
+      uses: actions/download-artifact@v8
+      with:
+        name: web-site
+        path: dist
+
+    # The archive first, then its JSON, which the machine reads first and which names it; then
+    # the builds of the protocols past KEEP, and the archives no JSON names
+    - name: Publish it to the release web-builds
+      shell: bash
+      run: |
+        json=$(ls dist/rustcraft-web-*.json)
+        name=${json#dist/}
+        archive=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["archive"])' "$json")
+        if ! gh release view "$TAG" > /dev/null; then
+          cat > notes.md <<'EOF'
+        Not a version of the game to download: the builds of the browser game that
+        https://rustcraft.dev/play/ serves, the newest of each network protocol. The machine of
+        rustcraft.dev installs the one of its official server's protocol
+        (`deploy/systemd/rustcraft-web-update.sh`). To play in a browser, open
+        https://rustcraft.dev/play/; to install the game, take the latest release.
+        EOF
+          gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Browser game builds" --notes-file notes.md
+        fi
+        # a run of an older commit (by hand, or run again) leaves a newer build as it is
+        mkdir published
+        if gh release download "$TAG" --pattern "$name" --dir published 2> /dev/null &&
+          python3 -c 'import json, sys; old, new = (json.load(open(p)) for p in sys.argv[1:]); sys.exit(0 if old.get("commit_time", 0) > new["commit_time"] else 1)' \
+            "published/$name" "$json"; then
+          echo "A build of a newer commit of this protocol is published: left as it is"
+          exit 0
+        fi
+        gh release upload "$TAG" "dist/$archive" --clobber
+        gh release upload "$TAG" "$json" --clobber
+
+        gh release download "$TAG" --pattern 'rustcraft-web-*.json' --dir published --clobber
+        gh release view "$TAG" --json assets > assets.json
+        python3 - assets.json published "$KEEP" > stale.txt <<'EOF'
+        import json, os, sys
+        assets = json.load(open(sys.argv[1]))["assets"]
+        folder, keep = sys.argv[2], int(sys.argv[3])
+        builds = [a for a in assets if a["name"].endswith(".json")]
+        builds.sort(key=lambda a: a["updatedAt"], reverse=True)
+        kept = {a["name"] for a in builds[:keep]}
+        named = {json.load(open(os.path.join(folder, n)))["archive"] for n in kept}
+        for asset in assets:
+            if asset["name"] not in kept and asset["name"] not in named:
+                print(asset["name"])
+        EOF
+        while read -r stale; do
+          gh release delete-asset "$TAG" "$stale" --yes
+        done < stale.txt
