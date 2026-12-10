@@ -20,6 +20,7 @@ use crate::ui::hud::debug::HudRoot;
 use crate::ui::hud::effects::EffectsColumn;
 use crate::ui::hud::first_steps::FirstStepHint;
 use crate::ui::hud::progress::PlayerProgress;
+use crate::ui::menus::journal::{JournalTab, JournalTabs};
 use crate::ui::menus::pause::PauseMenu;
 use crate::ui::menus::progress::ProgressRoot;
 
@@ -61,7 +62,11 @@ fn an_achievement_earned_is_told_then_listed_with_the_others() {
         h.resize(width, height);
         h.snapshot("pause");
     }
-    h.click(&L::role(Role::Button, "Progress"));
+    let journal = L::role_lang(Role::Button, "journal.title");
+    h.click(&journal);
+    h.click(
+        &L::role_lang(Role::Tab, JournalTab::Progress.key()).within(L::marker::<JournalTabs>()),
+    );
     h.wait_for(&L::marker::<ProgressRoot>(), SCREEN);
     let earned = format!("3 of {} earned", Achievement::ALL.len());
     h.wait_for(&L::text(&earned), SCREEN);
@@ -79,7 +84,7 @@ fn an_achievement_earned_is_told_then_listed_with_the_others() {
     }
     h.press(KeyCode::Escape);
     assert!(h.find(&L::marker::<ProgressRoot>()).is_empty());
-    assert_eq!(h.focus_label().as_deref(), Some("Progress"));
+    assert!(h.is_visible(&journal), "back to the pause menu");
 
     h.world_mut().resource_mut::<CreditsDue>().0 = true;
     h.wait_for(&L::text("Blocks mined: 321"), SCREEN);
