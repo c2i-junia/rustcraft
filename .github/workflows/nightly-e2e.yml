@@ -6,7 +6,7 @@ name: Nightly E2E
 # docs/TESTING.md, "Levels".
 on:
   schedule:
-    # 02:00 UTC, before the Dev Build of 03:00
+    # 02:00 UTC, before the Nightly of 03:00
     - cron: '0 2 * * *'
   workflow_dispatch:
 

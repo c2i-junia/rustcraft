@@ -57,6 +57,9 @@ jobs:
     - name: Test the installation of the system packages
       run: .github/actions/apt-install/install-selftest.sh
 
+    - name: Test the scripts of the release
+      run: python3 tools/dev/test_release_scripts.py
+
     - name: Check the tests added
       env:
         PR_BASE: ${{ github.event.pull_request.base.sha }}
