@@ -11,8 +11,8 @@ use shared::world::rails::RailShape;
 use shared::world::trade::OwnOffer;
 use shared::world::zipline::{self, LinkRefusal};
 use shared::world::{
-    global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem, ItemId,
-    ItemStack, ItemType, MobId, ServerMob, SEA_LEVEL,
+    global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem,
+    FaceDirectionExt, ItemId, ItemStack, ItemType, MobId, PortalColor, ServerMob, SEA_LEVEL,
 };
 use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 
@@ -1357,6 +1357,29 @@ impl players::Host for HostState {
 
     fn clear_ender_chest(&mut self, player: PlayerId) {
         self.world.ender_chests.remove(&player);
+    }
+
+    fn portals(&mut self, player: PlayerId) -> Vec<players::PlacedPortal> {
+        let portals = self.world.chunks.portals();
+        [PortalColor::Blue, PortalColor::Orange]
+            .into_iter()
+            .filter_map(|color| portals.get(player, color))
+            .map(|portal| {
+                let facing = portal.face.to_ivec3();
+                players::PlacedPortal {
+                    orange: portal.color == PortalColor::Orange,
+                    anchor: block_pos(portal.anchor),
+                    facing: block_pos(facing),
+                }
+            })
+            .collect()
+    }
+
+    fn clear_portals(&mut self, player: PlayerId) -> bool {
+        let portals = self.world.chunks.portals_mut();
+        let blue = portals.remove(player, PortalColor::Blue).is_some();
+        let orange = portals.remove(player, PortalColor::Orange).is_some();
+        blue || orange
     }
 
     fn mode(&mut self, player: PlayerId) -> Option<types::GameMode> {
@@ -3698,5 +3721,50 @@ mod tests {
             }
         )
         .is_some());
+    }
+
+    #[test]
+    fn a_mod_reads_the_portals_of_a_player_and_closes_them() {
+        use shared::world::{FaceDirection, Portal};
+        let mut state = state();
+        let portal = |owner, color, y| Portal {
+            owner,
+            color,
+            anchor: IVec3::new(2, y, -3),
+            face: FaceDirection::PlusY,
+            up: FaceDirection::PlusZ,
+        };
+        assert!(players::Host::portals(&mut state, 1).is_empty());
+        assert!(
+            !players::Host::clear_portals(&mut state, 1),
+            "none to close"
+        );
+        let portals = state.world.chunks.portals_mut();
+        portals.insert(portal(1, PortalColor::Orange, 5));
+        portals.insert(portal(1, PortalColor::Blue, 9));
+        portals.insert(portal(2, PortalColor::Blue, 7));
+        portals.take_changed();
+
+        let seen = players::Host::portals(&mut state, 1);
+        let seen: Vec<(bool, IVec3, IVec3)> = seen
+            .into_iter()
+            .map(|placed| (placed.orange, ivec(placed.anchor), ivec(placed.facing)))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (false, IVec3::new(2, 9, -3), IVec3::Y),
+                (true, IVec3::new(2, 5, -3), IVec3::Y)
+            ],
+            "the blue first, facing up off a floor"
+        );
+
+        // Closed, both go and the clients are told; the other player's stays
+        assert!(players::Host::clear_portals(&mut state, 1));
+        assert!(players::Host::portals(&mut state, 1).is_empty());
+        let portals = state.world.chunks.portals_mut();
+        assert!(portals.take_changed());
+        assert!(portals.get(2, PortalColor::Blue).is_some());
+        assert!(!players::Host::clear_portals(&mut state, 1));
     }
 }

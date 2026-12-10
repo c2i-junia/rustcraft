@@ -225,7 +225,7 @@ interface %world {
 /// The players of the server. What a mod changes of a player is sent to its client with the
 /// next update of the player, at the end of the tick.
 interface players {
-  use types.{player-id, item-id, mob-id, vec3, game-mode, region, lang-text};
+  use types.{player-id, item-id, mob-id, vec3, block-pos, game-mode, region, lang-text};
 
   /// The players connected, in the order of their ids.
   all: func() -> list<player-id>;
@@ -275,6 +275,20 @@ interface players {
   /// Empties the ender chest of `player`, its own chest that every ender chest opens: a game
   /// gives a new one each round. Kept until the server stops, never saved.
   clear-ender-chest: func(player: player-id);
+  /// A portal of a player's portal gun (`portals`): blue or orange, the lower-left of the six
+  /// blocks it lies on (seen from in front of it, its up at the top), and the way it faces, a
+  /// step of one block along an axis: `(0, 1, 0)` for a portal on a floor.
+  record placed-portal {
+    orange: bool,
+    anchor: block-pos,
+    facing: block-pos,
+  }
+  /// The portals `player` placed with its portal gun, none, one or two, the blue first: a game
+  /// sees where they are, and counts them as they come.
+  portals: func(player: player-id) -> list<placed-portal>;
+  /// Closes both portals of `player`, as an emancipation grid does: they go at the end of the
+  /// tick for every client. Whether it had one.
+  clear-portals: func(player: player-id) -> bool;
   /// The game mode of `player`, if it is connected.
   mode: func(player: player-id) -> option<game-mode>;
   /// Sets the game mode of `player`; one that may not fly lands it.
