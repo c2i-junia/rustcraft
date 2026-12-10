@@ -18,7 +18,7 @@ logs in with a hub account. No solo world: a page cannot run the server.
 - **The asset pack.** Every data file the client reads, through Bevy's asset server (textures,
   sounds, music, models, fonts) or itself (content, languages, Codex, theme, experiences, the
   listings of the textures, the packs' `pack.toml`), is in one file, `assets-<hash>.pack`, which
-  `tools/dev/web-pack.py` writes from `assets/` and whose format `shared/src/web_files/pack.rs`
+  `tools/dev/web-pack.py` writes from `assets/` and whose format `crates/rc_core/src/web_files/pack.rs`
   describes (an index, then the bytes). Its paths are those under `assets/`. Left out: the mods'
   sources and builds, the packs of the official network (`games/`, beside `assets/`: their mods
   run on the servers, and the client reads them only for the bench), the icons and the credits

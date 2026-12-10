@@ -35,13 +35,13 @@ pub fn get_game_folder_paths(
 /// tools run from a checkout, and by a process started there without `--assets-folder-path`.
 /// Every such path goes through here, so that a move of the tree changes this one line.
 pub fn source_assets() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
 /// The packs of the network in the source tree, one folder each (`<pack>/pack.toml`, `mod/`):
 /// an installed game has them in `network/` of its assets folder.
 pub fn source_games() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../games")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games")
 }
 
 /// The folder of the network's packs beside the assets folder `assets`: `<assets>/network` in an

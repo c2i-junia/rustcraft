@@ -28,8 +28,9 @@ pub const PROGRAMS: [Program; 2] = [
 ];
 
 /// The folders whose `const NAME: T = value;` give the defaults their value.
-const CONSTANT_FOLDERS: [&str; 4] = [
+const CONSTANT_FOLDERS: [&str; 5] = [
     "crates/protocol/src",
+    "crates/rc_core/src",
     "shared/src",
     "server/src",
     "client/src",

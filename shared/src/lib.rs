@@ -10,18 +10,10 @@ use bevy_ecs::resource::Resource;
 pub mod channels;
 pub mod codec;
 pub mod commands;
-pub mod constants;
 pub mod content;
 pub mod features;
-pub mod gravity;
-pub mod markup;
 pub mod messages;
-pub mod park;
-pub mod paths;
-pub mod perf;
 pub mod players;
-pub mod utils;
-pub mod web_files;
 pub mod world;
 
 pub use channels::*;
@@ -30,6 +22,8 @@ pub use constants::*;
 pub use features::{ActiveFeatures, WorldManifest};
 pub use park::ServerPark;
 pub use paths::*;
+// the base under this crate, by the paths the rest of the game names it
+pub use rc_core::{constants, gravity, markup, park, paths, perf, perf_scope, utils, web_files};
 pub use rustcraft_protocol::status;
 
 use players::game_mode::GameMode;

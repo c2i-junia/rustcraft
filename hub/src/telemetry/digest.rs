@@ -622,7 +622,7 @@ fn game_code(by: &str, name: Option<&str>) -> String {
     match (by, name) {
         ("system", Some(name)) => system_file(name),
         ("zone", Some(name)) => format!(
-            "a span timed by perf_scope!(\"{name}\") (shared/src/perf.rs): \
+            "a span timed by perf_scope!(\"{name}\") (crates/rc_core/src/perf.rs): \
              grep -rn 'perf_scope!(\"{name}\"' client server shared"
         ),
         ("render", _) => "main waited for the render thread (\"wait render\", measured in \
@@ -874,7 +874,7 @@ Where the measures are taken:
   recorder (client/src/perf_report/).
 - systems: client/src/perf_report/systems.rs (Bevy's system spans); a system's name is its
   Rust path, crate::module::function.
-- timed zones: shared/src/perf.rs (perf_scope!); grep the zone's name to find its code.
+- timed zones: crates/rc_core/src/perf.rs (perf_scope!); grep the zone's name to find its code.
 - gpu and render passes: client/src/perf_report/timing.rs (GpuRing) and Bevy's
   RenderDiagnosticsPlugin.
 - server ticks, slow ticks and their work: server/src/perf.rs and server/src/perf/tick.rs

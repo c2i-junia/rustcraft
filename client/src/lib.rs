@@ -6,7 +6,6 @@
 #![recursion_limit = "256"]
 mod account;
 mod app;
-mod atomic_write;
 mod audio;
 mod bench;
 #[cfg(feature = "brp")]

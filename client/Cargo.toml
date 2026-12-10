@@ -25,6 +25,8 @@ sys-locale.workspace = true
 # The fallback of the pixel font, glyph by glyph (`ui/fonts.rs`)
 fontique.workspace = true
 shared = { path = "../shared" }
+# The files written whole or not at all (`atomic_write`)
+rc_core = { path = "../crates/rc_core" }
 # The Codex's guides and tables, and the texts they embed
 codex = { path = "../crates/codex" }
 # The certificates and the JSON types of the hub API

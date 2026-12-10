@@ -83,7 +83,7 @@ impl Spool {
             .map_or(0, |d| d.as_millis());
         let n = MADE.fetch_add(1, Ordering::Relaxed) % 1_000_000;
         let path = self.dir.join(format!("{ms:015}{n:06}.{}", item.suffix()));
-        crate::atomic_write::write_atomically(&path, bytes, true)?;
+        rc_core::atomic_write::write_atomically(&path, bytes, true)?;
         self.keep_under_cap();
         Ok(path)
     }

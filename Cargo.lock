@@ -2454,6 +2454,7 @@ dependencies = [
  "opener",
  "profiling",
  "rand 0.8.6",
+ "rc_core",
  "renetcode",
  "ring",
  "ron 0.6.6",
@@ -6034,6 +6035,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rc_core"
+version = "0.0.0"
+dependencies = [
+ "bevy",
+ "bevy_ecs",
+ "bevy_log",
+ "rustcraft-protocol",
+ "serde",
+ "tempfile",
+ "web-time",
+]
+
+[[package]]
 name = "rc_modhost"
 version = "0.0.0"
 dependencies = [
@@ -6568,6 +6582,7 @@ dependencies = [
  "lz4",
  "noise",
  "rand 0.8.6",
+ "rc_core",
  "ron 0.6.6",
  "rustcraft-protocol",
  "serde",

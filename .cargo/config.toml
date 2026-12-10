@@ -30,6 +30,11 @@ codegen-backend = "llvm"
 codegen-backend = "llvm"
 opt-level = 3
 
+# The base of `shared`, built as it is: the turns of `gravity` are in its inner loops
+[profile.dev.package.rc_core]
+codegen-backend = "llvm"
+opt-level = 3
+
 # `cargo xtask <task>`: the tasks of the repository written in Rust (tools/xtask).
 [alias]
 xtask = "run --quiet --package xtask --"

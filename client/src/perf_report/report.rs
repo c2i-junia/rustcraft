@@ -1779,14 +1779,14 @@ const GLOSSARY: &str = "
 - systems: client/src/perf_report/systems.rs (a layer of the log timing Bevy's system spans);
   where each runs (its step, the render world): read from both worlds' schedules at the extract
   (client/src/perf_report/timing.rs, stamp_extract). Zones run by the main schedule's systems:
-  shared/src/perf.rs (enter_system, told by that layer).
+  crates/rc_core/src/perf.rs (enter_system, told by that layer).
 - render load: client/src/perf_report/mod.rs (render_load: the VisibleEntities of Mesh3d of the
   player's camera, MeshTriangles of the chunk entities); meshes sent: MESH_UPLOADS in
   client/src/world/rendering/render.rs (counted when a chunk mesh is added to Assets<Mesh>, which
   the render world uploads in its next frame); ents: every entity of the main world.
 - gpu: client/src/perf_report/timing.rs (GpuRing: timestamp queries around the render graph).
 - render passes: Bevy's RenderDiagnosticsPlugin (paths render/<pass>/elapsed_gpu|elapsed_cpu).
-- timed zones: shared/src/perf.rs (perf_scope!); grep the zone's name to find its code.
+- timed zones: crates/rc_core/src/perf.rs (perf_scope!); grep the zone's name to find its code.
   report.*: the recording of this report itself (client/src/perf_report/mod.rs).
 - chunks: ClientWorldMap::blocks (client/src/world/data.rs); rcv: chunks of the
   WorldUpdate messages applied (client/src/network/world.rs, perf_report::count_message).

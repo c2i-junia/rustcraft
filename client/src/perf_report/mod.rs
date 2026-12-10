@@ -913,13 +913,13 @@ fn write_file(folder: &Path, recording: &report::Recording) -> Result<PathBuf, S
         path = folder.join(format!("{name}_{n}.txt"));
         n += 1;
     }
-    crate::atomic_write::write_atomically(&path, text.as_bytes(), false)
+    rc_core::atomic_write::write_atomically(&path, text.as_bytes(), false)
         .map_err(|e| e.to_string())?;
     // Its data, for the viewer (`just perf-viewer`); the text is the report, so a data file
     // that fails is only logged
     let data = report::json(recording).to_string();
     if let Err(error) =
-        crate::atomic_write::write_atomically(&path.with_extension("json"), data.as_bytes(), false)
+        rc_core::atomic_write::write_atomically(&path.with_extension("json"), data.as_bytes(), false)
     {
         warn!("performance report: its data for the viewer was not written: {error}");
     }

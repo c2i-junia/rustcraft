@@ -254,7 +254,7 @@ The types are those of the contract: `BlockPos`, `Vec3`, `Region` (both corners 
 `LangText`.
 
 **Colours.** A line of the side panel, its title, and the action bar colour their parts with
-tags of a fixed palette (`shared/src/markup.rs`): `{ember}`, `{gold}`, `{frost}`, `{green}`,
+tags of a fixed palette (`crates/rc_core/src/markup.rs`): `{ember}`, `{gold}`, `{frost}`, `{green}`,
 `{red}`, `{grey}` and `{white}`. A tag colours what follows it, up to the next; `{/}` goes back
 to the colour of the line: `"{ember}Braise{/} 3 - 2 {frost}Givre"`. Anything else between braces
 is text. The limits of a line (40 characters, 80 for the action bar) count what it reads, not its

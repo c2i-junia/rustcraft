@@ -1,0 +1,26 @@
+[package]
+name = "rc_core"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+
+# What every other crate of the game may lean on and that knows no block, item, player or message:
+# the constants, the folders, the files of a browser page, the clocks of the performance report,
+# the markup of the texts. `shared` gives its modules under their old paths (`shared::paths`).
+# An edit here rebuilds everything: what knows the game goes to `shared`.
+[dependencies]
+# The version of the protocol, beside the other constants
+rustcraft-protocol = { path = "../protocol" }
+# The features of `shared`
+bevy = { workspace = true, features = ["serialize"] }
+bevy_ecs.workspace = true
+bevy_log.workspace = true
+serde = { workspace = true, features = ["derive"] }
+# std::time on the desktop, the clock of the page in a browser (where std's `Instant::now` panics)
+web-time.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

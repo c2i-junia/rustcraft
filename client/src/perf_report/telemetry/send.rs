@@ -164,7 +164,7 @@ pub fn load_installation(folder: &Path, hub: &str) -> Option<Installation> {
 fn save_installation(folder: &Path, installation: &Installation) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
     let text = ron::ser::to_string(installation).map_err(std::io::Error::other)?;
-    crate::atomic_write::write_atomically(&folder.join(INSTALLATION_FILE), text.as_bytes(), true)
+    rc_core::atomic_write::write_atomically(&folder.join(INSTALLATION_FILE), text.as_bytes(), true)
 }
 
 /// The hub and how the player is known there.
@@ -271,7 +271,7 @@ fn write_last_batch(folder: &Path, gzipped: &[u8]) {
     };
     if let Ok(pretty) = serde_json::to_vec_pretty(&value) {
         let _ =
-            crate::atomic_write::write_atomically(&folder.join(LAST_BATCH_FILE), &pretty, false);
+            rc_core::atomic_write::write_atomically(&folder.join(LAST_BATCH_FILE), &pretty, false);
     }
 }
 

@@ -166,7 +166,7 @@ pub fn count_one(folder: &Path, day: &str) {
     if let Ok(text) = ron::ser::to_string(&day) {
         let _ = std::fs::create_dir_all(folder);
         let _ =
-            crate::atomic_write::write_atomically(&folder.join(DAY_FILE), text.as_bytes(), false);
+            rc_core::atomic_write::write_atomically(&folder.join(DAY_FILE), text.as_bytes(), false);
     }
 }
 

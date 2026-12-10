@@ -8,6 +8,8 @@ license.workspace = true
 ron.workspace = true
 toml.workspace = true
 rustcraft-protocol = { path = "../crates/protocol" }
+# The constants, the folders, the clocks of the performance report...: given again by this crate
+rc_core = { path = "../crates/rc_core" }
 bevy_log.workspace = true
 bevy_ecs.workspace = true
 log = { workspace = true, features = ["max_level_debug", "release_max_level_warn"] }

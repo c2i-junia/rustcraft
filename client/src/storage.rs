@@ -39,7 +39,7 @@ mod desktop {
     /// Writes `data` to the file at `path` so that it is never left half written; with
     /// `private`, readable by its owner only (`atomic_write`).
     pub fn write_atomically(path: &Path, data: &[u8], private: bool) -> io::Result<()> {
-        crate::atomic_write::write_atomically(path, data, private)
+        rc_core::atomic_write::write_atomically(path, data, private)
     }
 
     /// Removes the file at `path`: `NotFound` when there is none.
