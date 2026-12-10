@@ -1537,6 +1537,9 @@ hub.rustcraft.dev {
         root * /var/lib/rustcraft-update
         rewrite * /status.json
         header Cache-Control no-store
+        # The browser game reads it too, from rustcraft.dev; the hub answers its preflight
+        # with the CORS of the game's routes
+        header Access-Control-Allow-Origin https://rustcraft.dev
         file_server
     }
     handle {
@@ -1562,6 +1565,8 @@ requests under way at `docker stop` (`init: true` in `compose.yaml` hands it the
 both are short.
 
 Caddy gets the certificate of `hub.rustcraft.dev` by itself once the DNS record is there.
+The block of `rustcraft.dev`, the site with the browser game at `/play/`, is in
+`web/play/README.md`, "Deploy".
 `Strict-Transport-Security` makes browsers that have seen the hub never reach it over plain
 HTTP again, where a network could serve them a fake web admin login.
 
