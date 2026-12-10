@@ -31,8 +31,11 @@ Options:
   --click X,Y@T       a left click at X,Y (CSS pixels) at T seconds; repeatable
   --key KEY@T         a key at T: Enter, Escape, Tab, Backspace, ArrowUp..., F1..F12, or a
                       character; repeatable
-  --type TEXT@T       types TEXT at T; repeatable
-  --eval JS@T         evaluates JS at T (awaited) and logs its value; repeatable
+  --keydown KEY@T     presses KEY at T and holds it, until a --keyup KEY@T (walking: --keydown
+                      w@20 --keyup w@22); repeatable
+  --type TEXT@T       types TEXT at T, a key press per character; repeatable
+  --eval JS@T         evaluates JS at T (awaited, as after a click) and logs its value;
+                      repeatable
   --size WxH          the size of the page (default 1280x720)
   --headless          Chrome's own headless mode (SwiftShader)
   --chrome PATH       the browser (default: $CHROME, else google-chrome-stable, chromium)
@@ -122,7 +125,7 @@ def parse_args(argv):
             opts["shots"] = [float(t) for t in value().split(",") if t]
         elif arg == "--out":
             opts["out"] = Path(value())
-        elif arg in ("--click", "--key", "--type", "--eval"):
+        elif arg in ("--click", "--key", "--keydown", "--keyup", "--type", "--eval"):
             what, at = timed(value())
             opts["actions"].append((at, arg[2:], what))
         elif arg == "--size":
@@ -245,6 +248,7 @@ def key_events(key):
     else:
         upper = key.upper()
         code = f"Key{upper}" if upper.isalpha() else (f"Digit{key}" if key.isdigit() else "")
+        code = "Space" if key == " " else code
         dom_key, vk, text = key, ord(upper), key
     down = {"type": "keyDown" if text else "rawKeyDown", "key": dom_key, "code": code,
             "windowsVirtualKeyCode": vk, "text": text}
@@ -369,12 +373,22 @@ def main():
                             chrome.call("Input.dispatchKeyEvent", event)
                             time.sleep(0.03)
                         log(f"(key {what})")
+                    elif kind in ("keydown", "keyup"):
+                        down, up = key_events(what)
+                        chrome.call("Input.dispatchKeyEvent", down if kind == "keydown" else up)
+                        log(f"({kind} {what})")
                     elif kind == "type":
-                        chrome.call("Input.insertText", {"text": what})
+                        # a press per character: the game reads keys, not the page's input events
+                        for character in what:
+                            for event in key_events(character):
+                                chrome.call("Input.dispatchKeyEvent", event)
+                                time.sleep(0.02)
                         log(f"(type {what!r})")
                     elif kind == "eval":
                         r = chrome.call("Runtime.evaluate", {
-                            "expression": what, "awaitPromise": True, "returnByValue": True})
+                            "expression": what, "awaitPromise": True, "returnByValue": True,
+                            # as a click would: window.open opens a tab, which hides the game's
+                            "userGesture": True})
                         value = r.get("result", {}).get("result", {}).get("value")
                         log(f"EVAL {what} => {json.dumps(value)}")
                 time.sleep(0.05)
