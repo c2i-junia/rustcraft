@@ -1,8 +1,9 @@
 //! Vertigo (`games/vertigo/`), the network pack as a server of the official network runs it
 //! (`--network-pack vertigo --ephemeral --world-type void`): its worldgen lays the cube whose six
 //! faces are floors, held by gravity crystals, and its gameplay plays a shard hunt with a hub of
-//! the tests, alone and with others. The players are walked through the cube by the engine's own
-//! movement (`simulate_player_movement`), and put on the shards as their bodies would come.
+//! the tests, alone and with others. The players are walked and flung through the cube by the
+//! engine's own movement (`simulate_player_movement`), and put on the shards as their bodies
+//! would come.
 //! Its mods are built by `just build-mods vertigo`.
 
 use std::path::{Path, PathBuf};
@@ -18,11 +19,12 @@ use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::gravity::Gravity;
 use shared::messages::{NetworkAction, PlayerFrameInput};
+use shared::players::blocks::UsedItem;
 use shared::players::game_mode::GameMode;
 use shared::players::movement::simulate_player_movement;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::crystals::{select_gravity, Crystal};
-use shared::world::{Biomes, BlockId, ChunkMap, WorldGenSettings, WorldPreset, WorldRules};
+use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
 
 /// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/how-to/run-the-tests.md`).
 const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -42,6 +44,8 @@ const WALL_REACH: f32 = 10.0;
 const WAITING: Vec3 = Vec3::new(0.5, 64.0, 8.5);
 /// How far a shard's centre is caught from (`common::CATCH_RADIUS`, 1.5): well within it.
 const ON_THE_SHARD: f32 = 0.2;
+/// The pulser each player holds (`common::PULSE_ITEM`).
+const FEATHER: &str = "leap_feather";
 
 /// The folder of the pack, its mods built.
 fn vertigo_pack() -> PathBuf {
@@ -289,6 +293,58 @@ impl Game {
         );
     }
 
+    /// How many of `item` `player` has.
+    fn count(&self, player: u64, item: &str) -> u32 {
+        let item = ItemId::from_name(item).unwrap();
+        self.world_map.players[&player]
+            .inventory
+            .inner
+            .values()
+            .filter(|stack| stack.item_id == item)
+            .map(|stack| stack.nb)
+            .sum()
+    }
+
+    /// `player` looks along `look` and right clicks with its leap feather.
+    fn pulse(&mut self, player: u64, look: Vec3) {
+        let user = self.world_map.players.get_mut(&player).unwrap();
+        user.camera_transform = looking(user.position, look);
+        let used = UsedItem {
+            item: ItemId::from_name(FEATHER).unwrap(),
+            target: None,
+            against: None,
+        };
+        self.mods.use_item(player, used, &mut self.world_map);
+        assert!(self.mods.take_notices().is_empty(), "the pack still runs");
+    }
+
+    /// `player`, flung by its feather along `look`, flies with the engine's movement until it
+    /// lands: on which face, and where. The mod sees its new place on the next tick.
+    fn fly(&mut self, player: u64, look: Vec3) -> (Gravity, Vec3) {
+        let before = self.world_map.players[&player].velocity;
+        self.pulse(player, look);
+        let body = self.world_map.players.get_mut(&player).unwrap();
+        assert_ne!(body.velocity, before, "the feather flings {player}");
+        let mut walker = Walker {
+            world: &self.world_map.chunks,
+            player: body.clone(),
+        };
+        let mut left = false;
+        for _ in 0..600 {
+            walker.step(Vec3::ZERO);
+            left |= !walker.player.on_ground;
+            if left && walker.player.on_ground {
+                break;
+            }
+        }
+        assert!(left, "{player} took off");
+        walker.settle();
+        let landed = (walker.player.gravity, walker.player.position);
+        *self.world_map.players.get_mut(&player).unwrap() = walker.player;
+        self.tick(2);
+        landed
+    }
+
     /// The results the hub got, once: account, place, won, score.
     fn results(&mut self, hub: &testing::FakeHub, within: u64) -> Vec<(String, u64, bool, i64)> {
         self.tick(within);
@@ -345,6 +401,12 @@ fn inside(cell: IVec3) -> bool {
     cell.x.abs() <= HALF && cell.z.abs() <= HALF && (FLOOR_Y as i32..=CEILING_Y).contains(&cell.y)
 }
 
+/// A camera at `at` looking along `look`.
+fn looking(at: Vec3, look: Vec3) -> Transform {
+    let up = if look.y.abs() > 0.9 { Vec3::Z } else { Vec3::Y };
+    Transform::from_translation(at).looking_to(look, up)
+}
+
 /// A body walking through the cube with the engine's own movement.
 struct Walker<'a> {
     world: &'a ChunkMap,
@@ -384,17 +446,11 @@ impl<'a> Walker<'a> {
     }
 
     fn input(&mut self, toward: Vec3, jump: bool) {
-        let up = if toward.y.abs() > 0.9 {
-            Vec3::Z
+        let camera = if toward == Vec3::ZERO {
+            self.player.camera_transform
         } else {
-            Vec3::Y
+            looking(self.player.position, toward)
         };
-        let looking = if toward == Vec3::ZERO {
-            Vec3::NEG_Z
-        } else {
-            toward
-        };
-        let camera = Transform::from_translation(self.player.position).looking_to(looking, up);
         let mut inputs = bevy::platform::collections::HashSet::new();
         if toward != Vec3::ZERO {
             inputs.insert(NetworkAction::MoveForward);
@@ -621,17 +677,11 @@ fn a_hunt_alone_chains_shards_across_the_faces_for_a_medal_and_plays_again() {
     assert!(feet.x.abs() < HALF as f32 && feet.z.abs() < HALF as f32);
     assert_eq!(game.world_map.players[&1].game_mode, GameMode::Adventure);
 
-    // A few shards out, each on a face of its own, its face lit
+    // Alone, one shard out at a time, its face lit, and the leap feather in hand
     let shards = game.shards();
-    assert!(shards.len() >= 2, "{shards:?}");
-    let mut faces: Vec<IVec3> = shards
-        .iter()
-        .map(|s| s.at.floor().as_ivec3() + s.gravity.pull())
-        .collect();
-    faces.sort_by_key(|f| f.to_array());
-    faces.dedup();
-    assert_eq!(faces.len(), shards.len(), "one lit face each");
-    // where a player stands on each, the engine gives it that face's gravity
+    assert_eq!(shards.len(), 1, "one target: {shards:?}");
+    assert_eq!(game.count(1, FEATHER), 1);
+    // where a player stands on it, the engine gives it that face's gravity
     for shard in &shards {
         let stand = shard.at + shard.gravity.up() * 0.4;
         assert_eq!(
@@ -641,22 +691,21 @@ fn a_hunt_alone_chains_shards_across_the_faces_for_a_medal_and_plays_again() {
         );
     }
 
-    // Ann catches shards quickly, each on a face of another gravity than the last
+    // Ann catches shards quickly: each comes on a face of another gravity than the last
     let mut last: Option<Gravity> = None;
     let mut caught = 0;
     for _ in 0..12 {
-        let shard = game
-            .shards()
-            .into_iter()
-            .find(|s| Some(s.gravity) != last)
-            .expect("a shard of another gravity");
+        let [shard] = game.shards()[..] else {
+            panic!("one target: {:?}", game.shards());
+        };
+        assert_ne!(Some(shard.gravity), last, "the next on another gravity");
         let face = shard.at.floor().as_ivec3() + shard.gravity.pull();
         let lit = game.block(face);
         game.catch(1, shard);
         // its face is put back as it was, and a new shard comes out
         assert_ne!(game.block(face), lit, "the face is not lit any more");
         assert!(!shard_tiles().contains(&game.block(face).unwrap()));
-        assert_eq!(game.shards().len(), shards.len(), "a new one for it");
+        assert_eq!(game.shards().len(), 1, "the next one for it");
         last = Some(shard.gravity);
         caught += 1;
         game.tick(20);
@@ -723,7 +772,7 @@ fn two_hunters_share_the_cube_and_the_quick_chain_beats_the_slow_one() {
     assert_ne!(game.feet(1), game.feet(2), "apart");
     // more hunters, more shards than alone
     let out = game.shards().len();
-    assert!(out >= 3, "{out}");
+    assert!(out > 1, "{out}");
 
     // A body thrown out of the cube comes back onto its floor
     game.world_map
@@ -738,23 +787,34 @@ fn two_hunters_share_the_cube_and_the_quick_chain_beats_the_slow_one() {
         "put back: {back}"
     );
 
-    // Ann chains four sparks from face to face; Bob catches four, one every 10 s
-    let spark = |game: &Game, avoid: Option<Gravity>| {
+    // Ann chains four shards from face to face; Bob catches four sparks, one every 10 s
+    let chain = |game: &Game, avoid: Option<Gravity>| {
+        let shards = game.shards();
+        let other = |s: &&Shard| s.kind != Kind::Ember && Some(s.gravity) != avoid;
+        shards
+            .iter()
+            .filter(other)
+            .find(|s| s.kind == Kind::Spark)
+            .or_else(|| shards.iter().find(other))
+            .copied()
+            .expect("a shard of another gravity")
+    };
+    let spark = |game: &Game| {
         game.shards()
             .into_iter()
-            .find(|s| s.kind == Kind::Spark && Some(s.gravity) != avoid)
-            .expect("a spark of another gravity")
+            .find(|s| s.kind == Kind::Spark)
+            .expect("a spark")
     };
     let mut last = None;
     for _ in 0..4 {
-        let shard = spark(&game, last);
+        let shard = chain(&game, last);
         game.catch(1, shard);
         last = Some(shard.gravity);
         game.tick(10);
     }
     for _ in 0..4 {
         game.tick(10 * 20);
-        let shard = spark(&game, None);
+        let shard = spark(&game);
         game.catch(2, shard);
     }
 
@@ -797,5 +857,70 @@ fn two_hunters_share_the_cube_and_the_quick_chain_beats_the_slow_one() {
     assert_eq!(stats_of(1)["shards"], 4);
     assert_eq!(stats_of(2)["shards"], 4);
     assert!(stats_of(1)["best_combo"].as_i64() > stats_of(2)["best_combo"].as_i64());
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
+}
+
+/// The leap feather flings its player where it looks: off the floor onto a wall, across the
+/// void onto another face, up onto the ceiling, always landing on a face that holds it; it
+/// recharges a while, and at once on a catch.
+#[test]
+fn the_leap_feather_flings_a_player_across_the_void_onto_another_face() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann")]);
+    game.ready(&[1]);
+    let lands = |game: &Game, (gravity, at): (Gravity, Vec3)| {
+        let holds = select_gravity(&game.world_map.chunks, at, gravity) == gravity;
+        assert!(holds, "{at} does not hold {gravity:?}");
+        assert!(
+            at.x.abs() < HALF as f32 + 1.0 && at.z.abs() < HALF as f32 + 1.0,
+            "{at}"
+        );
+        gravity
+    };
+    // from the floor, a little up toward the east wall: onto it
+    let start = Vec3::new(0.5, FLOOR_Y, 8.5);
+    game.world_map
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .teleport(start + Vec3::Y * 0.9, Gravity::Down);
+    game.tick(2);
+    let flight = game.fly(1, Vec3::new(1.0, 0.25, 0.0).normalize());
+    assert_eq!(lands(&game, flight), Gravity::East, "onto the east wall");
+    // across the void: onto another face
+    game.tick(60);
+    let flight = game.fly(1, Vec3::new(-1.0, 0.2, 0.0).normalize());
+    let across = lands(&game, flight);
+    assert_ne!(across, Gravity::East, "off the wall: {flight:?}");
+    // from the floor away from the walls and the Prism, straight up: onto the ceiling
+    game.world_map
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .teleport(Vec3::new(7.5, FLOOR_Y + 0.9, 7.5), Gravity::Down);
+    game.tick(60);
+    let flight = game.fly(1, Vec3::Y);
+    assert_eq!(lands(&game, flight), Gravity::Up, "onto the ceiling");
+
+    // The feather recharges: a second click at once does nothing...
+    game.tick(60);
+    let still = game.world_map.players[&1].velocity;
+    game.pulse(1, Vec3::NEG_Y);
+    let flung = game.world_map.players[&1].velocity;
+    assert_ne!(flung, still, "a pulse");
+    game.pulse(1, Vec3::X);
+    assert_eq!(game.world_map.players[&1].velocity, flung, "recharging");
+    // ...but a catch recharges it at once
+    let [shard] = game.shards()[..] else {
+        panic!("one target");
+    };
+    game.catch(1, shard);
+    let before = game.world_map.players[&1].velocity;
+    game.pulse(1, shard.gravity.up());
+    assert_ne!(
+        game.world_map.players[&1].velocity, before,
+        "recharged by the catch"
+    );
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
 }

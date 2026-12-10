@@ -2,26 +2,34 @@
 //! (`docs/MINIGAMES.md`), alone or up to eight, in the cube of `common` whose six faces are
 //! floors.
 //!
-//! Shards of light are out on the faces of the cube and of the Prism, a few at once: each lights
-//! the face under it and floats its worth over it. A player catches one by touching it: its
-//! points, times the player's combo, and a new shard appears on another face, of another
-//! gravity. A catch within `COMBO_SECS` of the last on a face of another gravity steps the
-//! combo up (×1, ×2, ×3, ×5), one on the same gravity steps it down, a late one starts it over.
-//! Now and then a spark comes out gold. With the option Surges, every `SURGE_SECS` a gravity is
-//! overcharged (its shards worth double for `OVERCHARGE_SECS`) and an ember shard lights on the
-//! Prism.
+//! Shards of light are out on the faces of the cube and of the Prism: one for a player alone,
+//! who sees where the next will come, a few with others. Each lights the face under it, lies in
+//! a film of light and floats its worth over it. A player catches one by touching it, even
+//! flung past it: its points, times the player's combo, and the next comes a few seconds away
+//! on a face of another gravity. A catch within `COMBO_SECS` of the last on a face of another
+//! gravity steps the combo up (×1, ×2, ×3, ×5), one on the same gravity holds it; past the
+//! window, it drops a step, and again each window after. A bar at the top shows the window
+//! running out; from ×3 the player runs faster. Now and then a spark comes out gold. With the
+//! option Surges, every `SURGE_SECS` a gravity is overcharged (its shards worth double for
+//! `OVERCHARGE_SECS`) and an ember shard lights on the Prism.
+//!
+//! Each player holds a leap feather, its pulser: a right click flings it where it looks, off its
+//! face and across the void into another field. It recharges in a couple of seconds, at once on
+//! a catch. The mod (`Vertigo`) hands those clicks to the hunt, and the rest to the kit.
 //!
 //! The round lasts the option Time; the most points win. A player alone plays for a medal,
 //! bronze to Braise, and its best for that length of round, kept with the player.
 
 use common::{Combo, Dir, Kind, Medal, Rng, Row, Spot};
 use rustcraft_minigame_kit::{
-    loadouts, rule, Ctx, Game, GameOption, MiniGame, ResultLine, Settings, Standing,
-    TICKS_PER_SECOND,
+    loadouts, rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings,
+    Standing, TICKS_PER_SECOND,
 };
-use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::client::{BossBar, BossColour, HudEntry, RoundHud};
+use rustcraft_modapi::network::{Credit, LoadedGhost, QueueOutcome, SavedGhost};
+use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::prelude::*;
-use rustcraft_modapi::scenery::Label;
+use rustcraft_modapi::scenery::{FilmStyle, Label, PortalFilm};
 
 /// The ids of the options of the rules: the length of the round, and the surges.
 const TIME: &str = "time";
@@ -40,26 +48,52 @@ fn cell_region([x, y, z]: [i32; 3]) -> Region {
     Region { min: at, max: at }
 }
 
-/// The id of the label of the shard `id`.
+/// The ids of the scenery of the shard `id`: its worth, the film of light under it, and the
+/// glimpse of the shard that follows it.
 fn label_id(id: u32) -> String {
     format!("vertigo.shard.{id}")
 }
 
-/// A shard out.
+fn halo_id(id: u32) -> String {
+    format!("vertigo.halo.{id}")
+}
+
+fn next_id(id: u32) -> String {
+    format!("vertigo.next.{id}")
+}
+
+/// A shard out, and where the one after it comes, with what it will be.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Shard {
     id: u32,
     spot: Spot,
     kind: Kind,
+    next: Option<(Spot, Kind)>,
 }
 
-/// A player of the round.
+/// A player of the round: its points, its combo, its gravity as the crystals give it, and where
+/// its body was at the last tick.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Hunter {
     player: PlayerId,
     score: u32,
     shards: u32,
     combo: Combo,
+    gravity: Dir,
+    last_at: Option<[f32; 3]>,
+}
+
+impl Hunter {
+    fn new(player: PlayerId) -> Self {
+        Hunter {
+            player,
+            score: 0,
+            shards: 0,
+            combo: Combo::default(),
+            gravity: Dir::Down,
+            last_at: None,
+        }
+    }
 }
 
 /// The blocks the hunt lays: the faces as the worldgen laid them, and the lit faces under the
@@ -108,6 +142,8 @@ impl Things {
 #[derive(Serialize, Deserialize)]
 struct Hunt {
     things: Things,
+    /// The pulser each player holds.
+    feather: ItemId,
     /// The rules of the round: its minutes, and whether surges come.
     minutes: u32,
     surges: bool,
@@ -145,18 +181,17 @@ impl Hunt {
             .map(|(dir, _)| dir)
     }
 
-    /// Puts a shard of `kind` out on a free spot of another gravity than `avoid`, on the Prism
-    /// for an ember shard: its face lit, its worth over it.
-    fn spawn(&mut self, ctx: &mut Ctx, kind: Kind, avoid: Option<Dir>) {
-        let spots: Vec<Spot> = common::spots()
-            .into_iter()
-            .filter(|spot| kind != Kind::Ember || spot.surface.on_prism())
-            .collect();
-        let taken: Vec<Spot> = self.shards.iter().map(|shard| shard.spot).collect();
-        let players: Vec<[f32; 3]> = self.bodies(ctx).into_iter().map(|(_, at)| at).collect();
-        let Some(spot) = common::pick_spot(&mut self.rng, &spots, &taken, avoid, &players) else {
-            return;
-        };
+    /// The spots of the shards out and of those that follow them: no new one lands there.
+    fn taken(&self) -> Vec<Spot> {
+        self.shards
+            .iter()
+            .flat_map(|shard| std::iter::once(shard.spot).chain(shard.next.map(|(spot, _)| spot)))
+            .collect()
+    }
+
+    /// Puts a shard of `kind` out at `spot`: its face lit, its film, its worth over it; and,
+    /// but for an ember shard, where the next comes.
+    fn put(&mut self, ctx: &mut Ctx, spot: Spot, kind: Kind) {
         let id = self.next_id;
         self.next_id += 1;
         ctx.host
@@ -170,15 +205,80 @@ impl Hunt {
             subtitle: None,
         };
         scenery::set_label(&label_id(id), Some(&label));
-        self.shards.push(Shard { id, spot, kind });
+        let (min, max) = common::halo(&spot);
+        let film = PortalFilm {
+            min: vec3(min),
+            max: vec3(max),
+            color: kind.colour(),
+            style: match kind {
+                Kind::Spark => FilmStyle::Frost,
+                Kind::Gold => FilmStyle::Gold,
+                Kind::Ember => FilmStyle::Ember,
+            },
+        };
+        scenery::set_portal_film(&halo_id(id), Some(film));
+        self.shards.push(Shard {
+            id,
+            spot,
+            kind,
+            next: None,
+        });
+        if kind != Kind::Ember {
+            self.plan_next(self.shards.len() - 1);
+        }
     }
 
-    /// Takes the shard at `index` away: its face as it was, its label gone.
+    /// Chooses where the shard after the one at `index` comes, and what it is: a few seconds
+    /// away on a face of another gravity. A player alone sees it, dim.
+    fn plan_next(&mut self, index: usize) {
+        let from = self.shards[index].spot;
+        let taken = self.taken();
+        let spots = common::spots();
+        let next = common::pick_next(
+            &mut self.rng,
+            &spots,
+            from.centre(),
+            Some(from.surface.gravity()),
+            &taken,
+        );
+        let kind = self.next_kind();
+        let shard = &mut self.shards[index];
+        shard.next = next.map(|spot| (spot, kind));
+        if let (Some(spot), true) = (next, self.alone) {
+            let label = Label {
+                pos: vec3(spot.centre()),
+                text: client::lang("vertigo.shard.next", &[&kind.value().to_string()]),
+                color: common::NEXT_COLOUR,
+                size: 0.45,
+                max_distance: 64.0,
+                subtitle: None,
+            };
+            scenery::set_label(&next_id(shard.id), Some(&label));
+        }
+    }
+
+    /// Puts a shard of `kind` out on a free spot of another gravity than `avoid`, away from the
+    /// players, on the Prism for an ember shard.
+    fn spawn(&mut self, ctx: &mut Ctx, kind: Kind, avoid: Option<Dir>) {
+        let spots: Vec<Spot> = common::spots()
+            .into_iter()
+            .filter(|spot| kind != Kind::Ember || spot.surface.on_prism())
+            .collect();
+        let taken = self.taken();
+        let players: Vec<[f32; 3]> = self.bodies(ctx).into_iter().map(|(_, at)| at).collect();
+        if let Some(spot) = common::pick_spot(&mut self.rng, &spots, &taken, avoid, &players) {
+            self.put(ctx, spot, kind);
+        }
+    }
+
+    /// Takes the shard at `index` away: its face as it was, its worth, film and glimpse gone.
     fn remove(&mut self, ctx: &mut Ctx, index: usize) -> Shard {
         let shard = self.shards.remove(index);
         let face = shard.spot.face();
         ctx.host.fill(cell_region(face), self.things.face(face));
         scenery::set_label(&label_id(shard.id), None);
+        scenery::set_portal_film(&halo_id(shard.id), None);
+        scenery::set_label(&next_id(shard.id), None);
         shard
     }
 
@@ -188,9 +288,12 @@ impl Hunt {
         }
     }
 
-    /// A spark, now and then gold while no gold one is out.
+    /// A spark, now and then gold while no gold one is out or to come.
     fn next_kind(&mut self) -> Kind {
-        let gold_out = self.shards.iter().any(|s| s.kind == Kind::Gold);
+        let gold_out = self
+            .shards
+            .iter()
+            .any(|s| s.kind == Kind::Gold || s.next.is_some_and(|(_, kind)| kind == Kind::Gold));
         if !gold_out && self.rng.next_u64().is_multiple_of(common::GOLD_ODDS) {
             Kind::Gold
         } else {
@@ -198,20 +301,38 @@ impl Hunt {
         }
     }
 
-    /// Keeps the sparks and the gold shards out to their count.
-    fn refill(&mut self, ctx: &mut Ctx, avoid: Option<Dir>) {
+    /// Keeps the sparks and the gold shards out to their count: for a player alone, a few
+    /// seconds from it on a face of another gravity than its own; with others, anywhere away
+    /// from them.
+    fn refill(&mut self, ctx: &mut Ctx) {
         let want = common::shard_count(self.hunters.len());
         while self.shards.iter().filter(|s| s.kind != Kind::Ember).count() < want {
             let before = self.shards.len();
             let kind = self.next_kind();
-            self.spawn(ctx, kind, avoid);
+            let alone = self
+                .bodies(ctx)
+                .first()
+                .filter(|_| self.alone)
+                .map(|&(index, at)| (at, self.hunters[index].gravity));
+            match alone {
+                Some((at, gravity)) => {
+                    let spots = common::spots();
+                    let taken = self.taken();
+                    let next = common::pick_next(&mut self.rng, &spots, at, Some(gravity), &taken);
+                    if let Some(spot) = next {
+                        self.put(ctx, spot, kind);
+                    }
+                }
+                None => self.spawn(ctx, kind, None),
+            }
             if self.shards.len() == before {
                 break;
             }
         }
     }
 
-    /// The hunter `index` caught the shard at `shard`: its points, its combo, the feedback.
+    /// The hunter `index` caught the shard at `shard`: its points, its combo, its pulser
+    /// recharged, the feedback, and the shard that follows.
     fn catch(&mut self, ctx: &mut Ctx, index: usize, shard: usize) {
         let now = ctx.now();
         let shard = self.remove(ctx, shard);
@@ -224,6 +345,7 @@ impl Hunt {
         hunter.score += points;
         hunter.shards += 1;
         let player = hunter.player;
+        ctx.host.set_cooldown(player, self.feather, 0);
         let key = if overcharged {
             "vertigo.caught.overcharged"
         } else {
@@ -241,6 +363,16 @@ impl Hunt {
             Kind::Ember => ("player/level_up", 1.0),
         };
         ctx.host.play_sound_for(player, sound, 1.0, pitch);
+        // the combo in the legs: faster from the third step, faster still at the top
+        if step >= 2 {
+            let level = if step + 1 == common::MULTIPLIERS.len() {
+                2
+            } else {
+                1
+            };
+            let ticks = (common::COMBO_SECS * TICKS_PER_SECOND) as u32;
+            ctx.host.add_effect(player, Effect::Swiftness, level, ticks);
+        }
         if multiplier > before && multiplier == *common::MULTIPLIERS.last().unwrap_or(&1) {
             let title = client::lang("vertigo.combo.max", &[&multiplier.to_string()]);
             let subtitle = client::lang("vertigo.combo.max.rule", &[]);
@@ -255,8 +387,67 @@ impl Hunt {
             };
             ctx.tell_all_lang(&client::lang(key, &[&name, &points.to_string()]));
         }
-        if shard.kind != Kind::Ember {
-            self.refill(ctx, Some(gravity));
+        if shard.kind == Kind::Ember {
+            return;
+        }
+        // the one it showed, unless another shard took its place meanwhile
+        let free = |spot: &Spot| self.shards.iter().all(|s| s.spot.cell != spot.cell);
+        let next = shard.next.filter(|(spot, _)| free(spot)).or_else(|| {
+            let spots = common::spots();
+            let taken = self.taken();
+            let from = shard.spot.centre();
+            common::pick_next(&mut self.rng, &spots, from, Some(gravity), &taken)
+                .map(|spot| (spot, Kind::Spark))
+        });
+        if let Some((spot, kind)) = next {
+            self.put(ctx, spot, kind);
+        }
+    }
+
+    /// The pulser of `player`: flung where it looks, off its face, and its feather recharging.
+    fn pulse(&mut self, host: &mut dyn Host, player: PlayerId) {
+        let Some(index) = self.index_of(player) else {
+            return;
+        };
+        let Some(look) = host.look(player) else {
+            return;
+        };
+        let velocity = common::pulse(arr(look), self.hunters[index].gravity);
+        host.launch(player, vec3(velocity));
+        host.set_cooldown(player, self.feather, common::PULSE_COOLDOWN_TICKS);
+        host.play_sound_for(player, "signal/ejector", 1.0, 1.3);
+    }
+
+    /// The bar of the combo of each hunter: its multiplier over the window running out, none
+    /// once it ran out.
+    fn combo_bars(&self, ctx: &mut Ctx) {
+        let now = ctx.now();
+        let window = (common::COMBO_SECS * TICKS_PER_SECOND) as f32;
+        for hunter in &self.hunters {
+            let bar = hunter.combo.window_left(now).map(|left| {
+                let step = hunter.combo.step();
+                BossBar {
+                    title: client::lang(
+                        "vertigo.combo.bar",
+                        &[&hunter.combo.multiplier().to_string()],
+                    ),
+                    // in twentieths: sent when it changes, a few times a second
+                    fraction: (left as f32 / window * 20.0).ceil() / 20.0,
+                    colour: match step {
+                        0 | 1 => BossColour::Neutral,
+                        2 => BossColour::Givre,
+                        _ => BossColour::Braise,
+                    },
+                    music: false,
+                }
+            });
+            ctx.host.set_boss_bar(hunter.player, bar.as_ref());
+        }
+    }
+
+    fn clear_bars(&self, ctx: &mut Ctx) {
+        for hunter in &self.hunters {
+            ctx.host.set_boss_bar(hunter.player, None);
         }
     }
 
@@ -280,6 +471,7 @@ impl Hunt {
     /// The time is up: the shards go out, and a player alone is told its medal and its best.
     fn finish(&mut self, ctx: &mut Ctx) {
         self.clear_shards(ctx);
+        self.clear_bars(ctx);
         self.overcharged = None;
         if !self.alone {
             return;
@@ -362,6 +554,7 @@ impl Game for Hunt {
                 prism: block(common::PRISM_BLOCK),
                 tiles: common::SHARD_BLOCKS.map(block),
             },
+            feather: item(common::PULSE_ITEM),
             minutes: common::MINUTES_DEFAULT,
             surges: false,
             alone: false,
@@ -385,8 +578,8 @@ impl Game for Hunt {
         settings.intro_goal = "vertigo.intro.goal".to_string();
         settings.intro_rules = vec![
             rule(common::CRYSTAL_BLOCK, "vertigo.intro.faces"),
+            rule(common::PULSE_ITEM, "vertigo.intro.pulse"),
             rule(common::SHARD_BLOCKS[0], "vertigo.intro.combo"),
-            rule(common::LANE_BLOCK, "vertigo.intro.lanes"),
         ];
         settings
     }
@@ -416,15 +609,7 @@ impl Game for Hunt {
         let players = ctx.alive();
         self.alone = players.len() == 1;
         self.rng = Rng::new(ctx.now() ^ (players.len() as u64) << 32);
-        self.hunters = players
-            .iter()
-            .map(|&player| Hunter {
-                player,
-                score: 0,
-                shards: 0,
-                combo: Combo::default(),
-            })
-            .collect();
+        self.hunters = players.iter().map(|&player| Hunter::new(player)).collect();
         for (index, &player) in players.iter().enumerate() {
             let (feet, yaw) = common::start(index, players.len());
             ctx.host.teleport_facing(player, vec3(feet), yaw, 0.0);
@@ -432,6 +617,8 @@ impl Game for Hunt {
             ctx.host.set_spawn(player, Some(vec3(feet)));
             ctx.host.set_health(player, 20);
             ctx.host.set_hunger(player, 20);
+            ctx.host.set_slot(player, 0, self.feather, 1);
+            ctx.host.select_slot(player, 0);
         }
         let welcome = if self.alone {
             let bronze = Medal::Bronze.needs(self.minutes).to_string();
@@ -440,7 +627,7 @@ impl Game for Hunt {
             client::lang("vertigo.chat.welcome", &[])
         };
         ctx.tell_all_lang(&welcome);
-        self.refill(ctx, None);
+        self.refill(ctx);
     }
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
@@ -451,33 +638,50 @@ impl Game for Hunt {
             self.finish(ctx);
             return;
         }
-        // a body out of the cube comes back to the floor
+        // a body out of the cube comes back to the floor; the others take the gravity the
+        // crystals give where they are, as the engine does
         for (index, at) in self.bodies(ctx) {
-            if !common::inside(at) {
-                let player = self.hunters[index].player;
-                let (feet, yaw) = common::start(index, self.hunters.len());
-                ctx.host.teleport_facing(player, vec3(feet), yaw, 0.0);
-                ctx.host
-                    .action_bar_lang(player, &client::lang("vertigo.rescued", &[]));
+            let hunter = &mut self.hunters[index];
+            if common::inside(at) {
+                hunter.gravity = common::gravity_of(at, hunter.gravity);
+                continue;
             }
+            let player = hunter.player;
+            hunter.gravity = Dir::Down;
+            hunter.last_at = None;
+            let (feet, yaw) = common::start(index, self.hunters.len());
+            ctx.host.teleport_facing(player, vec3(feet), yaw, 0.0);
+            ctx.host
+                .action_bar_lang(player, &client::lang("vertigo.rescued", &[]));
         }
-        // the catches: each shard to the nearest player touching it
+        // the catches: each shard to the nearest player whose way this tick passed by it
+        let bodies = self.bodies(ctx);
+        let paths: Vec<([f32; 3], [f32; 3])> = bodies
+            .iter()
+            .map(|&(index, at)| common::path(self.hunters[index].last_at, at))
+            .collect();
         let mut index = 0;
         while index < self.shards.len() {
-            let bodies = self.bodies(ctx);
-            let centres: Vec<[f32; 3]> = bodies.iter().map(|&(_, at)| at).collect();
-            match common::catcher(&self.shards[index].spot, &centres) {
+            match common::catcher(&self.shards[index].spot, &paths) {
                 Some(found) => self.catch(ctx, bodies[found].0, index),
                 None => index += 1,
             }
         }
-        // the combos that ran out
+        for &(index, at) in &bodies {
+            self.hunters[index].last_at = Some(at);
+        }
+        // the combos that dropped a step
         for hunter in &mut self.hunters {
             if hunter.combo.expire(now) && ctx.is_alive(hunter.player) {
-                ctx.host
-                    .action_bar_lang(hunter.player, &client::lang("vertigo.combo.lost", &[]));
+                let multiplier = hunter.combo.multiplier().to_string();
+                ctx.host.action_bar_lang(
+                    hunter.player,
+                    &client::lang("vertigo.combo.down", &[&multiplier]),
+                );
+                ctx.host.play_sound_for(hunter.player, "ui/click", 1.0, 0.6);
             }
         }
+        self.combo_bars(ctx);
         if self.surges && common::surge_due(elapsed, self.minutes) {
             self.surge(ctx);
         }
@@ -485,7 +689,7 @@ impl Game for Hunt {
             self.overcharged = None;
         }
         // a player gone leaves its shards to the others; one come back finds them all
-        self.refill(ctx, None);
+        self.refill(ctx);
     }
 
     /// Nobody dies in the cube; if one does all the same, it comes back on the floor.
@@ -524,12 +728,14 @@ impl Game for Hunt {
     /// scores are forgotten (the bests of those alone are kept).
     fn reset(&mut self, ctx: &mut Ctx) {
         self.clear_shards(ctx);
+        self.clear_bars(ctx);
         self.hunters.clear();
         self.overcharged = None;
         self.alone = false;
     }
 
-    /// The time left, red at its end, each player's points, and the viewer's combo.
+    /// The time left, red at its end, each player's points, and the face of the shard nearest
+    /// the viewer.
     fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
         let left = common::left_ticks(ctx.elapsed_ticks(), self.minutes);
         let mut order: Vec<usize> = (0..self.hunters.len()).collect();
@@ -553,14 +759,17 @@ impl Game for Hunt {
                 }
             })
             .collect();
-        let multiplier = self
-            .index_of(viewer)
-            .map_or(1, |i| self.hunters[i].combo.multiplier());
+        let at = ctx.host.position(viewer).map(arr);
+        let nearest = self.shards.iter().min_by(|a, b| {
+            let d = |s: &Shard| at.map_or(0.0, |at| common::distance(s.spot.centre(), at));
+            d(a).total_cmp(&d(b))
+        });
+        let objective = nearest.map_or("vertigo.hud.hunt", |s| s.spot.surface.hud_key());
         Some(RoundHud {
             clock: common::clock(left),
             urgent: left <= common::URGENT_SECS * TICKS_PER_SECOND,
             entries,
-            objective: format!("vertigo.hud.combo.{multiplier}"),
+            objective: objective.to_string(),
         })
     }
 
@@ -613,4 +822,96 @@ impl Game for Hunt {
     }
 }
 
-rustcraft_modapi::gameplay!(MiniGame<Hunt>);
+/// The mod: the kit's round of `Hunt`, with the clicks of the leap feather handed to it.
+struct Vertigo {
+    kit: MiniGame<Hunt>,
+    feather: ItemId,
+}
+
+impl Gameplay for Vertigo {
+    fn init(reg: &mut Registry) -> Self {
+        let kit = <MiniGame<Hunt> as Gameplay>::init(reg);
+        let feather = item(common::PULSE_ITEM);
+        reg.on_use_item(feather);
+        Vertigo { kit, feather }
+    }
+
+    fn use_item(&mut self, event: ItemUseEvent) {
+        if event.item != self.feather {
+            Gameplay::use_item(&mut self.kit, event);
+            return;
+        }
+        let playing = self.kit.phase() == Phase::Playing
+            && self
+                .kit
+                .state()
+                .roster
+                .get(event.player)
+                .is_some_and(|member| member.alive());
+        if playing {
+            self.kit.game_mut().pulse(&mut ModHost, event.player);
+        }
+    }
+
+    fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+        Gameplay::command(&mut self.kit, name, args, player)
+    }
+
+    fn chat(&mut self, player: PlayerId, message: &str) {
+        Gameplay::chat(&mut self.kit, player, message);
+    }
+
+    fn tick(&mut self, now: u64) {
+        Gameplay::tick(&mut self.kit, now);
+    }
+
+    fn player_joined(&mut self, player: PlayerId) {
+        Gameplay::player_joined(&mut self.kit, player);
+    }
+
+    fn player_left(&mut self, player: PlayerId) {
+        Gameplay::player_left(&mut self.kit, player);
+    }
+
+    fn player_died(&mut self, player: PlayerId, killer: Option<PlayerId>) {
+        Gameplay::player_died(&mut self.kit, player, killer);
+    }
+
+    fn player_respawned(&mut self, player: PlayerId) {
+        Gameplay::player_respawned(&mut self.kit, player);
+    }
+
+    fn block_broken(&mut self, event: BlockEvent) {
+        Gameplay::block_broken(&mut self.kit, event);
+    }
+
+    fn block_placed(&mut self, event: BlockEvent) {
+        Gameplay::block_placed(&mut self.kit, event);
+    }
+
+    fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {
+        Gameplay::queue_result(&mut self.kit, player, outcome);
+    }
+
+    fn report_result(&mut self, credited: Result<Vec<Credit>, String>) {
+        Gameplay::report_result(&mut self.kit, credited);
+    }
+
+    fn ghost_saved(&mut self, course: &str, account: &str, saved: Result<SavedGhost, String>) {
+        Gameplay::ghost_saved(&mut self.kit, course, account, saved);
+    }
+
+    fn ghost_loaded(&mut self, request: u64, ghost: Result<Option<LoadedGhost>, String>) {
+        Gameplay::ghost_loaded(&mut self.kit, request, ghost);
+    }
+
+    fn save(&self) -> Vec<u8> {
+        Gameplay::save(&self.kit)
+    }
+
+    fn load(&mut self, state: &[u8]) {
+        Gameplay::load(&mut self.kit, state);
+    }
+}
+
+rustcraft_modapi::gameplay!(Vertigo);

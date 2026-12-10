@@ -406,7 +406,7 @@ fn a_body_out_of_the_shell_is_not_inside() {
 }
 
 #[test]
-fn the_combo_climbs_from_face_to_face_and_falls_on_one_face_or_when_late() {
+fn the_combo_climbs_from_face_to_face_and_holds_on_one_face() {
     let second = TICKS_PER_SECOND;
     let mut combo = Combo::default();
     assert_eq!(combo.catch(Dir::Down, 0), MULTIPLIERS[0]);
@@ -419,27 +419,45 @@ fn the_combo_climbs_from_face_to_face_and_falls_on_one_face_or_when_late() {
     }
     assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
     assert_eq!(combo.multiplier(), *MULTIPLIERS.last().unwrap());
-    // on the same face: a step down
-    let before = combo.multiplier();
-    now += second;
-    assert!(combo.catch(Dir::South, now) < before);
-    // too late: back to the first step, whatever the face
-    now += (COMBO_SECS + 1) * second;
-    assert_eq!(combo.catch(Dir::Down, now), MULTIPLIERS[0]);
-    assert_eq!(combo.best(), *MULTIPLIERS.last().unwrap(), "the best kept");
+    // on the same face, in time: held, and its window starts again
+    let top = combo.multiplier();
+    now += 5 * second;
+    assert_eq!(combo.catch(Dir::South, now), top);
+    now += 5 * second;
+    assert_eq!(combo.catch(Dir::South, now), top, "held again");
+    assert_eq!(combo.best(), top);
 }
 
 #[test]
-fn a_combo_runs_out_once_when_no_shard_follows_in_time() {
+fn a_late_combo_drops_a_step_at_each_window_and_climbs_again_from_there() {
+    let window = COMBO_SECS * TICKS_PER_SECOND;
+    let mut combo = Combo::default();
+    for (at, dir) in [(0, Dir::Down), (10, Dir::Up), (20, Dir::East)] {
+        combo.catch(dir, at);
+    }
+    let high = combo.multiplier();
+    assert!(high > MULTIPLIERS[1]);
+    assert!(combo.window_left(20 + window).is_some());
+    assert!(!combo.expire(20 + window), "not yet");
+    assert!(combo.expire(21 + window), "a step down");
+    assert!(combo.multiplier() < high && combo.multiplier() > MULTIPLIERS[0]);
+    assert!(!combo.expire(22 + window), "one step a window");
+    assert!(combo.expire(22 + 2 * window), "and another");
+    assert_eq!(combo.multiplier(), MULTIPLIERS[0]);
+    assert!(!combo.expire(10_000), "nothing left to drop");
+    assert!(!Combo::default().expire(10_000), "nothing to lose");
+    // a catch on another face soon after a drop climbs again
     let mut combo = Combo::default();
     combo.catch(Dir::Down, 0);
     combo.catch(Dir::Up, 10);
-    assert!(combo.multiplier() > MULTIPLIERS[0]);
-    assert!(!combo.expire(10 + COMBO_SECS * TICKS_PER_SECOND));
-    assert!(combo.expire(11 + COMBO_SECS * TICKS_PER_SECOND));
-    assert_eq!(combo.multiplier(), MULTIPLIERS[0]);
-    assert!(!combo.expire(1000), "once");
-    assert!(!Combo::default().expire(1000), "nothing to lose");
+    let two = combo.multiplier();
+    assert!(combo.expire(11 + window));
+    assert!(combo.catch(Dir::East, 20 + window) >= two, "climbs back");
+    // a catch long after the last drop does not climb
+    let mut combo = Combo::default();
+    combo.catch(Dir::Down, 0);
+    assert_eq!(combo.catch(Dir::Up, 10 * window), MULTIPLIERS[0]);
+    assert_eq!(combo.window_left(20 * window), None);
 }
 
 #[test]
@@ -560,26 +578,154 @@ fn a_new_shard_keeps_clear_of_the_players_when_it_can() {
 }
 
 #[test]
+fn the_next_shard_comes_a_few_seconds_away_on_a_face_of_another_gravity() {
+    let spots = spots();
+    let mut rng = Rng::new(11);
+    let mut seen = Vec::new();
+    for round in 0..600 {
+        let from = spots[(round * 53) % spots.len()];
+        let next = pick_next(
+            &mut rng,
+            &spots,
+            from.centre(),
+            Some(from.surface.gravity()),
+            &[from],
+        )
+        .unwrap();
+        assert_ne!(next.cell, from.cell);
+        assert_ne!(next.surface.gravity(), from.surface.gravity(), "{from:?}");
+        let d: f32 = (0..3)
+            .map(|i| (next.centre()[i] - from.centre()[i]).powi(2))
+            .sum::<f32>()
+            .sqrt();
+        assert!(d <= FLOW_FAR * 1.5, "{from:?} to {next:?}: {d}");
+        seen.push(next.surface);
+    }
+    // from everywhere, the chain reaches every face
+    seen.sort();
+    seen.dedup();
+    let mut faces: Vec<Surface> = spots.iter().map(|s| s.surface).collect();
+    faces.sort();
+    faces.dedup();
+    assert_eq!(seen, faces);
+    // nothing free, nothing
+    assert_eq!(
+        pick_next(&mut rng, &spots[..1], [0.0; 3], None, &spots[..1]),
+        None
+    );
+}
+
+#[test]
 fn the_nearest_player_within_reach_catches_a_shard() {
     let spot = Spot {
         cell: [0, FLOOR_Y, 0],
         surface: Surface::Floor,
     };
+    let still = |p: [f32; 3]| (p, p);
     let near = spot.stand();
     let nearer = spot.centre();
     let far = [5.0, FLOOR_Y as f32, 5.0];
-    assert_eq!(catcher(&spot, &[far]), None);
-    assert_eq!(catcher(&spot, &[far, near]), Some(1));
-    assert_eq!(catcher(&spot, &[near, nearer]), Some(1));
-    assert_eq!(catcher(&spot, &[near, near]), Some(0), "the first as near");
+    assert_eq!(catcher(&spot, &[still(far)]), None);
+    assert_eq!(catcher(&spot, &[still(far), still(near)]), Some(1));
+    assert_eq!(catcher(&spot, &[still(near), still(nearer)]), Some(1));
+    assert_eq!(
+        catcher(&spot, &[still(near), still(near)]),
+        Some(0),
+        "the first as near"
+    );
 }
 
 #[test]
-fn more_players_have_more_shards_out_within_bounds() {
+fn a_body_flung_past_a_shard_within_a_tick_catches_it() {
+    let spot = Spot {
+        cell: [0, FLOOR_Y + 1, 0],
+        surface: Surface::Wall(Dir::East),
+    };
+    let c = spot.centre();
+    // a pulse covers more than the reach of a catch in a tick, either side of the shard
+    let step = PULSE_SPEED / TICKS_PER_SECOND as f32;
+    assert!(step > CATCH_RADIUS);
+    let before = [c[0] - step / 2.0, c[1], c[2] - step / 2.0];
+    let after = [c[0] + step / 2.0, c[1], c[2] + step / 2.0];
+    assert_eq!(catcher(&spot, &[(before, after)]), Some(0));
+    // but not a way that passes wide of it
+    let wide = |p: [f32; 3]| [p[0], p[1] + 2.0 * CATCH_RADIUS, p[2]];
+    assert_eq!(catcher(&spot, &[(wide(before), wide(after))]), None);
+}
+
+#[test]
+fn a_body_put_far_away_in_a_tick_catches_only_where_it_lands() {
+    let spot = Spot {
+        cell: [0, FLOOR_Y, 0],
+        surface: Surface::Floor,
+    };
+    let c = spot.centre();
+    let far = [c[0] - 10.0, c[1], c[2]];
+    let beyond = [c[0] + 10.0, c[1], c[2]];
+    // a teleport across the shard catches nothing on the way
+    assert_eq!(catcher(&spot, &[path(Some(far), beyond)]), None);
+    assert_eq!(catcher(&spot, &[path(None, beyond)]), None);
+    // onto it, it catches
+    assert_eq!(catcher(&spot, &[path(Some(far), c)]), Some(0));
+    // a step within reach keeps its way
+    let a = [c[0] - MAX_STEP / 2.0, c[1], c[2]];
+    let b = [c[0] + MAX_STEP / 2.0, c[1], c[2]];
+    assert_eq!(path(Some(a), b), (a, b));
+}
+
+#[test]
+fn a_pulse_goes_where_the_player_looks_and_lifts_it_off_its_face() {
+    for gravity in Dir::ALL {
+        let up = gravity.up().map(|c| c as f32);
+        // looking along its face, the pulse still leaves it
+        let along = if up[1] == 0.0 {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let v = pulse(along, gravity);
+        let off: f32 = (0..3).map(|i| v[i] * up[i]).sum();
+        assert!(off > 0.0, "{gravity:?}");
+        let ahead: f32 = (0..3).map(|i| v[i] * along[i]).sum();
+        assert!(ahead > off, "mostly where it looks");
+    }
+    // fast enough to cross the cube before its fall takes it far: the time to cross the cube's
+    // width falls a third of it at most
+    let cross = (2 * HALF) as f32 / PULSE_SPEED;
+    assert!(0.5 * 30.0 * cross * cross < (2 * HALF) as f32 / 3.0);
+}
+
+#[test]
+fn the_halo_of_a_shard_lies_flat_on_its_face_in_the_air_before_it() {
+    for spot in spots() {
+        let (min, max) = halo(&spot);
+        let pull = spot.surface.gravity().pull();
+        let axis = (0..3).find(|&i| pull[i] != 0).unwrap();
+        let thin = max[axis] - min[axis];
+        for i in 0..3 {
+            assert!(min[i] < max[i]);
+            if i != axis {
+                assert!(max[i] - min[i] > thin, "{spot:?}: thinnest along the pull");
+            }
+        }
+        // within the cell of the shard, by the face
+        let cell = spot.cell[axis] as f32;
+        assert!(min[axis] > cell && max[axis] < cell + 1.0, "{spot:?}");
+        let face_side = if pull[axis] > 0 { cell + 1.0 } else { cell };
+        let gap = (min[axis] - face_side)
+            .abs()
+            .min((max[axis] - face_side).abs());
+        assert!(gap < 0.2, "{spot:?}: by the face");
+    }
+}
+
+#[test]
+fn a_player_alone_has_one_shard_and_more_players_more_within_bounds() {
     let counts: Vec<usize> = (1..=8).map(shard_count).collect();
+    assert_eq!(counts[0], 1, "alone, one target and a glimpse of the next");
     assert!(counts.windows(2).all(|w| w[0] <= w[1]));
-    assert!(counts[0] >= 2, "a player alone has a choice");
-    assert!(counts[7] < spots().len());
+    assert!(counts[1] >= 2, "two players do not fight over one");
+    assert!(counts[7] < 8, "fewer than the players: they meet");
 }
 
 /// The length of a plain line of the side panel as the kit counts it: its colour tags not

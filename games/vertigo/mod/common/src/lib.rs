@@ -85,10 +85,20 @@ pub const MINUTES_CHOICES: [u32; 3] = [2, 3, 5];
 pub const MINUTES_DEFAULT: u32 = 3;
 /// The seconds from which the clock of the bar shows red.
 pub const URGENT_SECS: u64 = 15;
-/// How near a shard's centre a player's centre catches it.
+/// How near a shard's centre a player's centre catches it, anywhere along the way it went
+/// within a tick: a body flung past a shard catches it too.
 pub const CATCH_RADIUS: f32 = 1.5;
-/// How long after a catch the next one keeps the combo.
+/// The farthest a body goes in a tick on its own (the engine's launches end at 50 blocks a
+/// second): one that went farther was put there, and catches only where it is.
+pub const MAX_STEP: f32 = 3.0;
+/// The window of the combo: a catch within it of the last steps the combo up on a face of
+/// another gravity and holds it on the same; past it, the combo drops a step, and again each
+/// window after.
 pub const COMBO_SECS: u64 = 6;
+/// How far from the shard just caught the next one appears, as the crow flies: a few seconds
+/// away on another face, so that a chain can hold its combo.
+pub const FLOW_NEAR: f32 = 8.0;
+pub const FLOW_FAR: f32 = 20.0;
 /// The multiplier of each step of the combo.
 pub const MULTIPLIERS: [u32; 4] = [1, 2, 3, 5];
 /// With the option Surges: a surge every `SURGE_SECS`, its gravity overcharged for
@@ -101,7 +111,14 @@ pub const SPAWN_CLEARANCE: f32 = 5.0;
 pub const GOLD_ODDS: u64 = 5;
 /// The points per minute of the round each medal of a player alone needs, from bronze to
 /// Braise.
-pub const MEDAL_PER_MINUTE: [u32; 4] = [120, 240, 400, 600];
+pub const MEDAL_PER_MINUTE: [u32; 4] = [150, 300, 500, 750];
+/// The leap feather, the pulser of each player: a right click flings it where it looks, at
+/// `PULSE_SPEED` blocks per second and `PULSE_LIFT` off the face it stands on; it recharges
+/// in `PULSE_COOLDOWN_TICKS`, at once on a catch.
+pub const PULSE_ITEM: &str = "leap_feather";
+pub const PULSE_SPEED: f32 = 36.0;
+pub const PULSE_LIFT: f32 = 4.0;
+pub const PULSE_COOLDOWN_TICKS: u32 = 44;
 
 /// Where a gravity pulls, named after the world's axes as `shared::gravity::Gravity`: north is
 /// -z, east is +x.
@@ -369,11 +386,16 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
     }
 }
 
+/// The crystals of the cube, made once.
+fn all_crystals() -> &'static [Crystal] {
+    static ALL: std::sync::OnceLock<Vec<Crystal>> = std::sync::OnceLock::new();
+    ALL.get_or_init(crystals)
+}
+
 /// The crystal in `at`, if one is.
 fn crystal_at(at: [i32; 3]) -> Option<Dir> {
-    static ALL: std::sync::OnceLock<Vec<Crystal>> = std::sync::OnceLock::new();
     // few enough to walk: 36 on the walls, 8 on the ceiling, 9 on the Prism
-    ALL.get_or_init(crystals)
+    all_crystals()
         .iter()
         .find(|crystal| crystal.cell == at)
         .map(|crystal| crystal.pull)
@@ -417,6 +439,21 @@ impl Surface {
             self,
             Surface::PrismTop | Surface::PrismSide(_) | Surface::PrismBottom
         )
+    }
+
+    /// The key of the line of the round's bar that points a player to a shard on it.
+    pub fn hud_key(self) -> &'static str {
+        match self {
+            Surface::Floor => "vertigo.hud.target.floor",
+            Surface::Ceiling => "vertigo.hud.target.ceiling",
+            Surface::Wall(Dir::East) => "vertigo.hud.target.east",
+            Surface::Wall(Dir::West) => "vertigo.hud.target.west",
+            Surface::Wall(Dir::South) => "vertigo.hud.target.south",
+            Surface::Wall(_) => "vertigo.hud.target.north",
+            Surface::PrismTop => "vertigo.hud.target.prism_top",
+            Surface::PrismSide(_) => "vertigo.hud.target.prism_side",
+            Surface::PrismBottom => "vertigo.hud.target.prism_bottom",
+        }
     }
 }
 
@@ -561,6 +598,9 @@ impl Kind {
     }
 }
 
+/// The colour of the glimpse of the shard that follows, dim.
+pub const NEXT_COLOUR: u32 = 0xB8C4D6;
+
 /// The points of a catch of `kind` at `multiplier`, double when its gravity is overcharged.
 pub fn points(kind: Kind, multiplier: u32, overcharged: bool) -> u32 {
     kind.value() * multiplier * if overcharged { 2 } else { 1 }
@@ -582,42 +622,49 @@ impl Combo {
         MULTIPLIERS[self.step]
     }
 
+    /// The step of its multiplier, from 0.
+    pub fn step(&self) -> usize {
+        self.step
+    }
+
     /// The highest multiplier it reached.
     pub fn best(&self) -> u32 {
         MULTIPLIERS[self.best]
     }
 
-    /// A catch at `now` on a face of `gravity`: within `COMBO_SECS` of the last one, a step up
-    /// when its gravity differs, a step down when it does not; later, back to the first step.
-    /// Returns the multiplier of the catch.
+    /// A catch at `now` on a face of `gravity`: within `COMBO_SECS` of the last one (or of the
+    /// last drop), a step up when its gravity differs, the same step when it does not; later,
+    /// the step the drops left. Returns the multiplier of the catch.
     pub fn catch(&mut self, gravity: Dir, now: u64) -> u32 {
-        self.step = match self.last {
-            Some((last, at)) if now.saturating_sub(at) <= COMBO_SECS * TICKS_PER_SECOND => {
-                if last == gravity {
-                    self.step.saturating_sub(1)
-                } else {
-                    (self.step + 1).min(MULTIPLIERS.len() - 1)
-                }
-            }
-            _ => 0,
-        };
+        let within = self.window_left(now).is_some();
+        let other = self.last_gravity() != Some(gravity);
+        if within && other {
+            self.step = (self.step + 1).min(MULTIPLIERS.len() - 1);
+        }
         self.best = self.best.max(self.step);
         self.last = Some((gravity, now));
         self.multiplier()
     }
 
-    /// Whether the combo ran out at `now`: past `COMBO_SECS` since the last catch, it is back to
-    /// the first step. True once, when it falls.
+    /// Whether the combo dropped a step at `now`: past `COMBO_SECS` since the last catch or the
+    /// last drop, it drops one, and its window starts again. True on each drop.
     pub fn expire(&mut self, now: u64) -> bool {
         match self.last {
-            Some((_, at))
+            Some((gravity, at))
                 if self.step > 0 && now.saturating_sub(at) > COMBO_SECS * TICKS_PER_SECOND =>
             {
-                self.step = 0;
+                self.step -= 1;
+                self.last = Some((gravity, now));
                 true
             }
             _ => false,
         }
+    }
+
+    /// The ticks left of the window of the last catch or drop, none past it.
+    pub fn window_left(&self, now: u64) -> Option<u64> {
+        let (_, at) = self.last?;
+        (COMBO_SECS * TICKS_PER_SECOND).checked_sub(now.saturating_sub(at))
     }
 
     /// The gravity of the last catch.
@@ -724,9 +771,14 @@ pub fn won(placement: u32, score: u32, alone: bool, minutes: u32) -> bool {
     }
 }
 
-/// How many shards are out at once for `players`.
+/// How many shards are out at once for `players`: one for a player alone, who sees where the
+/// next comes; a few more with others, so that a chain is not only the first's.
 pub fn shard_count(players: usize) -> usize {
-    (2 + players).clamp(3, 6)
+    if players <= 1 {
+        1
+    } else {
+        (1 + players / 2).clamp(2, 5)
+    }
 }
 
 /// A number generator of the round, the same for the same seed (splitmix64).
@@ -754,6 +806,11 @@ impl Rng {
             (self.next_u64() % n as u64) as usize
         }
     }
+}
+
+/// How far apart `a` and `b` are.
+pub fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    distance_squared(a, b).sqrt()
 }
 
 fn distance_squared(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -806,17 +863,117 @@ pub fn pick_spot(
     Some(*pool[rng.below(pool.len())])
 }
 
-/// Which of the `players` (by their centres) catches a shard at `spot`: the nearest within
+/// Where the shard after one at `from` appears, among `spots`: on a face of another gravity
+/// than `avoid` and with no shard on it (`taken`), `FLOW_NEAR` to `FLOW_FAR` from `from`, else
+/// nearer or farther, else anywhere of another gravity, else anywhere free. The face first,
+/// each alike, then the spot.
+pub fn pick_next(
+    rng: &mut Rng,
+    spots: &[Spot],
+    from: [f32; 3],
+    avoid: Option<Dir>,
+    taken: &[Spot],
+) -> Option<Spot> {
+    let free: Vec<&Spot> = spots
+        .iter()
+        .filter(|spot| taken.iter().all(|t| t.cell != spot.cell))
+        .collect();
+    let busy = |spot: &Spot| taken.iter().any(|t| t.surface == spot.surface);
+    let other = |spot: &Spot| Some(spot.surface.gravity()) != avoid;
+    let within = |spot: &Spot, near: f32, far: f32| {
+        let d = distance_squared(spot.centre(), from);
+        (near * near..=far * far).contains(&d)
+    };
+    let stages: [&dyn Fn(&Spot) -> bool; 4] = [
+        &|s| other(s) && !busy(s) && within(s, FLOW_NEAR, FLOW_FAR),
+        &|s| other(s) && within(s, FLOW_NEAR / 2.0, FLOW_FAR * 1.5),
+        &|s| other(s),
+        &|_| true,
+    ];
+    let pool: Vec<&Spot> = stages
+        .iter()
+        .map(|keep| free.iter().copied().filter(|s| keep(s)).collect::<Vec<_>>())
+        .find(|pool| !pool.is_empty())?;
+    let mut faces: Vec<Surface> = pool.iter().map(|spot| spot.surface).collect();
+    faces.sort();
+    faces.dedup();
+    let face = faces[rng.below(faces.len())];
+    let on_face: Vec<&Spot> = pool.into_iter().filter(|s| s.surface == face).collect();
+    Some(*on_face[rng.below(on_face.len())])
+}
+
+/// How near `point` the segment from `a` to `b` passes, squared.
+fn segment_distance_squared(point: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
+    let ab = [0, 1, 2].map(|i| b[i] - a[i]);
+    let length = ab.iter().map(|c| c * c).sum::<f32>();
+    let t = if length > 0.0 {
+        ((0..3).map(|i| (point[i] - a[i]) * ab[i]).sum::<f32>() / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    distance_squared(point, [0, 1, 2].map(|i| a[i] + ab[i] * t))
+}
+
+/// The way a body's centre went in a tick, from `last` to `now`, as it catches shards: none
+/// before, or put there from afar, only where it is.
+pub fn path(last: Option<[f32; 3]>, now: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    match last {
+        Some(last) if distance_squared(last, now) <= MAX_STEP * MAX_STEP => (last, now),
+        _ => (now, now),
+    }
+}
+
+/// Which of the players catches a shard at `spot`, by the way each body's centre went in the
+/// tick (`paths`, from where it was to where it is): the nearest whose way passes within
 /// `CATCH_RADIUS` of its centre, the first of the list among those as near.
-pub fn catcher(spot: &Spot, players: &[[f32; 3]]) -> Option<usize> {
+pub fn catcher(spot: &Spot, paths: &[([f32; 3], [f32; 3])]) -> Option<usize> {
     let centre = spot.centre();
-    players
+    paths
         .iter()
         .enumerate()
-        .map(|(i, &p)| (i, distance_squared(centre, p)))
+        .map(|(i, &(a, b))| (i, segment_distance_squared(centre, a, b)))
         .filter(|&(_, d)| d <= CATCH_RADIUS * CATCH_RADIUS)
         .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
         .map(|(i, _)| i)
+}
+
+/// The gravity of a body centred at `point`, `current` before: the engine's choice
+/// (`gravity_at`) among the crystals of the cube.
+pub fn gravity_of(point: [f32; 3], current: Dir) -> Dir {
+    gravity_at(all_crystals(), point, current)
+}
+
+/// The velocity of a pulse of a player looking along `look` (of length 1), its gravity
+/// `gravity`: along the look, and off the face it stands on.
+pub fn pulse(look: [f32; 3], gravity: Dir) -> [f32; 3] {
+    let up = gravity.up();
+    [0, 1, 2].map(|i| look[i] * PULSE_SPEED + up[i] as f32 * PULSE_LIFT)
+}
+
+/// The box of the film of light that lies on the face under a shard at `spot`: 3 blocks wide,
+/// a hair off the face.
+pub fn halo(spot: &Spot) -> ([f32; 3], [f32; 3]) {
+    let pull = spot.surface.gravity().pull();
+    let mut min = [0.0; 3];
+    let mut max = [0.0; 3];
+    for i in 0..3 {
+        let c = spot.cell[i] as f32;
+        match pull[i] {
+            0 => {
+                min[i] = c - 1.0;
+                max[i] = c + 2.0;
+            }
+            1 => {
+                min[i] = c + 0.85;
+                max[i] = c + 0.95;
+            }
+            _ => {
+                min[i] = c + 0.05;
+                max[i] = c + 0.15;
+            }
+        }
+    }
+    (min, max)
 }
 
 /// A line of the language files with its arguments, as the side panel and the chat take it
