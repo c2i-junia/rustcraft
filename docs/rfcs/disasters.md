@@ -404,6 +404,11 @@ the volumes pass shares code with the Veil, how held-light slots are extended.
   the calm voxel sea and fading at the edges of the domain; swimming and the eyes under water
   read the heightfield too.
 - The ash never falls on the cone (it striped its steps pale).
+- The lava never flows on its own within an eruption's footprint while it runs
+  (`ActiveDisasters::holds_lava`): its rivers are its flow, and lava the voxel flow had run down
+  the cone outlived the cooling, for good after a restart (the flow is not saved). When it
+  settles, its lava, crusted or not, cools at once rather than through the edit stream, and the
+  blocks still flying fall straight to the ground instead of staying in the air.
 - An engine fix came with the eruption: a meshing task re-requested before it finished never
   showed its meshes, so a group of chunks under constant edits (a growing cone) stayed invisible.
   A mesh more than 250 ms old is now shown even when a newer one is on its way

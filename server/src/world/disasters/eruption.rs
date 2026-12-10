@@ -112,6 +112,8 @@ pub struct EruptionState {
     rivers: Vec<River>,
     /// The lava it laid that has not crusted yet, and when it crusts, in seconds.
     molten: Vec<(IVec3, f32)>,
+    /// The lava it laid whose crusting was asked: the edit stream may not have laid it yet.
+    crusted: Vec<IVec3>,
     /// The layers of ash laid on each column.
     ashed: HashMap<IVec2, u8>,
     surges: Vec<Surge>,
@@ -161,6 +163,7 @@ impl EruptionState {
             lake: false,
             rivers,
             molten: Vec::new(),
+            crusted: Vec::new(),
             ashed: HashMap::new(),
             burnt: vec![0.0; surges.len()],
             surges,
@@ -168,11 +171,13 @@ impl EruptionState {
         }
     }
 
-    /// What must change for it to be settled now: the lava it laid cooled into basalt.
+    /// What must change for it to be settled now: the lava it laid cooled into basalt, that
+    /// which crusted already too, in case its crusting has not been laid yet.
     pub fn leftovers(&self) -> Vec<Patch> {
-        self.molten
-            .iter()
-            .map(|&(pos, _)| Patch {
+        let molten = self.molten.iter().map(|&(pos, _)| pos);
+        molten
+            .chain(self.crusted.iter().copied())
+            .map(|pos| Patch {
                 base: pos,
                 height: 1,
                 to: Some(BlockId::Basalt),
@@ -648,6 +653,7 @@ impl EruptionState {
 
     /// The lava whose time has come crusts into basalt.
     fn crust(&mut self, seconds: f32, edits: &mut EditStream) {
+        let crusted = &mut self.crusted;
         self.molten.retain(|&(pos, when)| {
             if seconds < when {
                 return true;
@@ -656,6 +662,7 @@ impl EruptionState {
                 .only_if(Some(BlockId::Lava))
                 .forced();
             edits.push(pos, edit);
+            crusted.push(pos);
             false
         });
     }

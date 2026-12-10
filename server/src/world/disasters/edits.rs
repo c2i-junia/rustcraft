@@ -135,6 +135,21 @@ impl EditStream {
             .collect()
     }
 
+    /// Applies `edit` at `pos` at once, outside the budget, in place of the edit of the cell
+    /// that waits: the cooling of a settled eruption, which leaves the flow no tick to spread
+    /// its lava.
+    pub fn apply_now(
+        &mut self,
+        map: &mut ServerWorldMap,
+        rules: &WorldRules,
+        pos: IVec3,
+        edit: Edit,
+        rng: &mut impl Rng,
+    ) {
+        self.pending.remove(&pos);
+        apply_edit(map, rules, pos, edit, rng);
+    }
+
     /// Applies at most `budget` edits, those nearest to a player first, and gives up the
     /// farthest beyond `MOST_PENDING`. Returns how many changed a block.
     pub fn apply(

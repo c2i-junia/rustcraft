@@ -98,11 +98,15 @@ impl Schedule {
         for pos in &cells {
             self.scheduled.remove(pos);
         }
-        // The water a disaster holds stays as it leaves it (`ActiveDisasters::holds_water`)
+        // The liquid a disaster holds stays as it leaves it (`ActiveDisasters::holds_water`,
+        // `holds_lava`)
         let held = |pos: &IVec3| {
-            self.liquid.block == BlockId::Water
-                && !chunks.disasters.is_empty()
-                && chunks.disasters.holds_water(pos.x, pos.z)
+            !chunks.disasters.is_empty()
+                && match self.liquid.block {
+                    BlockId::Water => chunks.disasters.holds_water(pos.x, pos.z),
+                    BlockId::Lava => chunks.disasters.holds_lava(pos.x, pos.z),
+                    _ => false,
+                }
         };
 
         let changes: Vec<(IVec3, FlowChange)> = cells

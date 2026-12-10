@@ -1,7 +1,7 @@
 //! The natural disasters (`server::disasters`) on a server without a network
 //! (`server::testing`): `/disaster` starts one ahead of its author, at most three at once,
-//! `stop` settles them; a tornado tears blocks off only within its footprint, never more in a
-//! tick than the edit stream's budget.
+//! `stop` settles them, leaving no lava; a tornado tears blocks off only within its footprint,
+//! never more in a tick than the edit stream's budget.
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
@@ -151,15 +151,16 @@ fn a_tornado_tears_only_within_its_footprint_and_never_beyond_the_budget_of_a_ti
     assert!(torn > 0, "the tornado tore nothing off");
 }
 
-/// The lava sources in the box around `centre`, `reach` blocks across each way.
-fn lava_sources(app: &App, centre: IVec3, reach: i32) -> usize {
+/// The cells of lava, sources and flowing, in the box around `centre`, `reach` blocks across
+/// each way.
+fn lava(app: &App, centre: IVec3, reach: i32) -> usize {
     let chunks = &map(app).chunks;
     let mut count = 0;
     for x in centre.x - reach..=centre.x + reach {
         for z in centre.z - reach..=centre.z + reach {
             for y in -16..48 {
                 let block = chunks.get_block(IVec3::new(x, y, z));
-                if block.is_some_and(|block| block.id == BlockId::Lava && block.level == 0) {
+                if block.is_some_and(|block| block.id == BlockId::Lava) {
                     count += 1;
                 }
             }
@@ -169,7 +170,7 @@ fn lava_sources(app: &App, centre: IVec3, reach: i32) -> usize {
 }
 
 #[test]
-fn an_eruption_started_at_its_peak_raises_its_cone_and_stop_cools_its_lava() {
+fn an_eruption_started_at_its_peak_raises_its_cone_and_stop_leaves_no_lava() {
     let mut app = tick_app(world(), 1);
     let power = 1;
     let probe = shared::world::disasters::DisasterSpec {
@@ -211,13 +212,15 @@ fn an_eruption_started_at_its_peak_raises_its_cone_and_stop_cools_its_lava() {
         .unwrap();
     assert!(top > spec.origin.y + 8, "the flank stands at {top} only");
     let reach = cone.base_radius as i32 + 8;
-    assert!(lava_sources(&app, spec.origin, reach) > 0, "no lava runs");
-    // settled: its lava cools at once
+    assert!(lava(&app, spec.origin, reach) > 0, "no lava runs");
+    // settled: its lava cools at once, none of it ran off on its own down the cone (the flow
+    // forgets it at a restart: it would stay molten for good)
     order(&mut app, Order::Stop);
+    assert_eq!(lava(&app, spec.origin, reach), 0, "lava left");
     for _ in 0..200 {
         app.update();
     }
-    assert_eq!(lava_sources(&app, spec.origin, reach), 0, "lava left");
+    assert_eq!(lava(&app, spec.origin, reach), 0, "lava came back");
 }
 
 #[test]

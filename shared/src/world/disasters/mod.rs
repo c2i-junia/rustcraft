@@ -299,6 +299,16 @@ impl ActiveDisasters {
         })
     }
 
+    /// Whether the voxel lava of the column (x, z) is to be held as it is, its flow stopped:
+    /// within an eruption's footprint, whose lava runs as its rivers and cools when it settles.
+    /// Lava that flowed on its own would run down the cone and outlive the cooling.
+    pub fn holds_lava(&self, x: i32, z: i32) -> bool {
+        let at = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5);
+        self.list.iter().any(|disaster| {
+            disaster.spec.kind == DisasterKind::Eruption && disaster.in_footprint(at)
+        })
+    }
+
     /// The surface of a tsunami's water over `pos` if `pos` is in it (`CurrentField::water_at`):
     /// a body there swims, an eye there is under water.
     pub fn water_at(&self, pos: Vec3) -> Option<f32> {

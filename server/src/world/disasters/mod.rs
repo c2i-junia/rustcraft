@@ -24,7 +24,7 @@ use shared::world::disasters::{
     ActiveDisaster, DisasterId, DisasterKind, DisasterSpec, DEFAULT_POWER, MAX_ACTIVE,
     MESSAGE_RANGE, POWER_MAX, POWER_MIN, STEP,
 };
-use shared::world::BlockId;
+use shared::world::{global_block_to_chunk_pos, BlockId, BlockTransparency, ChunkMap};
 
 use self::edits::{Edit, EditStream, Patch, BUDGET};
 use crate::init::{RealtimeTick, ServerLobby};
@@ -217,8 +217,15 @@ pub fn disasters_system(
             .into_iter()
             .partition(|patch| patch.loaded(map));
         for patch in &ready {
+            // lava cools at once, its waiting edits given up: the flow, which an eruption no
+            // longer holds, would spread it before the stream came to it
+            let at_once = patch.only_if == Some(BlockId::Lava);
             for (pos, edit) in patch.edits() {
-                disasters.edits.push(pos, edit);
+                if at_once {
+                    disasters.edits.apply_now(map, &rules, pos, edit, &mut rng);
+                } else {
+                    disasters.edits.push(pos, edit);
+                }
             }
         }
         if !ready.is_empty() {
@@ -579,14 +586,14 @@ fn finish(
     };
     let running = disasters.running.swap_remove(index);
     let mut rng = rand::thread_rng();
-    // the blocks still flying drop where they are
+    // the blocks still flying fall straight down
     if let Some(active) = map.chunks.disasters.get(id).cloned() {
         for (launch, flight) in &running.flights {
-            let cell = flight.position.floor().as_ivec3();
+            let landing = dropped(&map.chunks, flight.position);
             land(
                 *launch,
                 *flight,
-                Landing::Rest(cell),
+                landing,
                 &active,
                 &mut disasters.edits,
                 &mut rng,
@@ -606,6 +613,28 @@ fn finish(
         "The disaster {id:?} ends{}",
         if settled { ", settled" } else { "" }
     );
+}
+
+/// Where a block flying at `position` comes down when it falls straight from there: on the
+/// first solid block under it, as a flight lands; lost in a liquid, over unloaded land or inside
+/// a block.
+fn dropped(world: &ChunkMap, position: Vec3) -> Landing {
+    let visibility = |cell: IVec3| world.get_block(cell).map(|block| block.id.get_visibility());
+    let mut cell = position.floor().as_ivec3();
+    if visibility(cell) == Some(BlockTransparency::Solid) {
+        return Landing::Lost;
+    }
+    while cell.y > world.floor() {
+        if !world.is_chunk_loaded(global_block_to_chunk_pos(&(cell - IVec3::Y))) {
+            return Landing::Lost;
+        }
+        match visibility(cell - IVec3::Y) {
+            Some(BlockTransparency::Solid) => return Landing::Rest(cell),
+            Some(BlockTransparency::Liquid) => return Landing::Lost,
+            _ => cell -= IVec3::Y,
+        }
+    }
+    Landing::Lost
 }
 
 /// Pushes the mobs and the dropped items by the disasters' fields; the players are pushed by
@@ -720,5 +749,34 @@ fn tell_players(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_block_flying_when_its_disaster_ends_comes_down_on_the_ground_under_it() {
+        let ground = 4;
+        let mut world = ChunkMap::with_loaded_region(IVec3::new(-8, 0, -8), IVec3::new(15, 63, 15));
+        world.fill_box(
+            IVec3::new(-8, 0, -8),
+            IVec3::new(15, ground, 15),
+            BlockId::Stone,
+        );
+        world.fill_box(
+            IVec3::new(8, ground + 1, 8),
+            IVec3::new(15, ground + 1, 15),
+            BlockId::Water,
+        );
+        let high = ground as f32 + 30.5;
+        // over land it rests on the ground, not where it was in the air
+        assert_eq!(
+            dropped(&world, Vec3::new(0.5, high, 0.5)),
+            Landing::Rest(IVec3::new(0, ground + 1, 0))
+        );
+        // over water it sinks, it does not float
+        assert_eq!(dropped(&world, Vec3::new(10.5, high, 10.5)), Landing::Lost);
     }
 }
