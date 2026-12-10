@@ -184,3 +184,76 @@ saved. New items and blocks are data.
 3. **Jetpack and boots**: the two accessories end to end, the X key, HUD, effects, Codex.
 4. **The Room Without Up**: the game pack and its listing.
 5. **Polish**: in-game pictures, changelog fragment, this document's "As built", play build.
+
+## As built — lot 1 (Weight)
+
+Built on `feat/space`, 2026-12-10.
+
+**Constants** (`shared/src/players/constants.rs`): `DRIFT_WEIGHT` 0.02, `DRIFT_TOP_SPEED` 60
+blocks/s, `PUSH_SPEED` 5 blocks/s (a walk).
+
+**The one choice of a pull.** `shared::gravity::Pull { gravity, weight }`, and
+`crystals::select_pull(map, point, current) -> Pull` in `shared/src/world/crystals.rs`: a lit
+crystal's field whole (`crystal_gravity`), then the zones (`Zones::pull`), then `Pull::WORLD`.
+`select_gravity` and `body_gravity` are now its `.gravity`; `crystals::body_pull(map, centre,
+half_size) -> Pull` is the small bodies' (the world's in a liquid). Lot 2 puts the bodies' field
+in `select_pull`, between `crystal_gravity` and `map.zones().pull(..)` (the comment marks the
+place), returning `Pull { gravity: face, weight: strength × falloff }`; it must also teach the
+fast path of `body_pull` (`!has_crystals() && zones().is_empty()`) about the bodies.
+
+**The player's weight.** `Player::weight` (`f32`, `#[serde(skip)]`, not in the
+`MovementState`, never sent): `movement::weight_at(player, map)` (the `select_pull` weight at its
+centre under its gravity, 1 when its box touches a liquid) sets it at each input, in
+`move_player` before the terrain check and again after a crystal turn, and at the top of
+`move_in_frame`. A client that resumes from the server's state therefore weighs the same as the
+server (a test resumes a drifter with a stale weight of 1). `Player::drifts()` (weight under
+`DRIFT_WEIGHT`, not flying) and `Player::felt_gravity()` (`GRAVITY × weight`) are what the rest
+reads.
+
+Scaled by the weight: both halves of the gravity (`apply_vertical_velocity`, `finish_gravity`),
+the glide, `wings::ride_wind`, the dash of a lunge and its ground pull (`air_moves::dash`),
+`ether::levitate` and `lay_bridge`, the zipline's pull, the apex a mantle foresees, the grapple
+release path of the HUD, and the fall distance (`move_vertically` counts each block fallen times
+the weight: the height of a fall in the world's gravity ending at the same speed, so a fall in a
+weak field hurts as its impact speed says). Not scaled: every jump velocity (jump, jump boost,
+Spring Soles, slam bounce, bounce cap, wall-kick, air jump): at weight w a jump rises 1/w as
+high. Swimming keeps the water rules (weight 1 in a liquid). Riding keeps the mount's (the mount
+is a mob).
+
+**Drifting** (`move_in_frame`, `drift`): the walking keys give no direction, no sprint; the
+glide, the slide, the dodge, the Dash Bracer, the slam, the plunge, the Rocket Boots, the Down
+Cape, the air jump, the wall-kick, the ice axes, the ladder, the rising columns and the mantle
+are off (a slam, a plunge or a dash under way ends). The Gust Bellows still blow (their recoil
+is the one way a drifter changes its velocity in this lot, with the push-off and the grapple).
+The tiny weight under `DRIFT_WEIGHT` still pulls, whole before the move. A press of jump
+(buffered) while the box touches a block within `WALL_REACH` on any of its six sides sets the
+velocity to the look times `PUSH_SPEED` (the press is spent while held). The velocity is capped
+at `DRIFT_TOP_SPEED` along any way before the move (`move_vertically` skips its rise and fall
+caps for a drifter); what it bumps into stops the velocity into it, and a drifter is brought
+against the block it meets (`approach`, by halves of the step) so that it touches it and can
+push off. After the move: no `on_ground`, no landing (`fallen` is none), no coyote time, no fall
+distance.
+
+**Terrain.** `movement::terrain_held_by(player) -> [IVec3; 2]` and
+`is_player_terrain_loaded(player, map)`: its own chunk and the one along its gravity, or, for a
+drifter, the one along the axis it goes fastest along (its own when still). Used by
+`move_player`, the client's `local_player_is_simulated` and the server's `held_by`.
+
+**Zones.** `ZoneGravity::Weightless` (shared), `zone-gravity.weightless` in
+`crates/modapi/wit/modapi.wit` (API 0.3.0 kept, as the additions of `docs/MODS.md`'s rule;
+the packs must be rebuilt), converted in `server/src/mods/worldgen.rs`. The server now asks
+`zones` of every worldgen: a pack that lowered no column sends them in a well of no cell
+(`SkyWell::of_zones`, through `with_zones`), so they reach the clients in the same
+`AuthRegisterResponse::sky_wells`. A zone's `reach` still needs a real well (`WellColumns::of`
+keeps nothing without a lowered column).
+
+**Small bodies and mobs.** Dropped items have no gravity in a weightless zone: the air drag
+stops a thrown one where it is, and it floats. Arrows, embers, pearls and fishing floats
+(`arrow::pull_on`) fly straight. Mobs keep the world's weight (a mob brought in falls) and none
+spawns in a weightless zone (`spawning::spawn_at`).
+
+**Protocol**: `crates/protocol/changes/weightless-zones.md`. **Client cue**: none in this lot.
+
+**Deviations**: the push-off replaces the velocity rather than adding to it (a hand that grabs
+and pushes); the weight is the world's in a liquid; the walls of a drifter are approached by
+bisection, which a walker does not get.
