@@ -1,0 +1,15 @@
+# The manifest of a game of the official network (`PackManifest`,
+# `shared/src/content/manifest.rs`): its mods are in `mod/`, built to `*.wasm`.
+schema = 1
+id = "pit"
+version = "1.0.0"
+name = { en = "The Pit", fr = "La Fosse" }
+summary = { en = "Dive down a shaft of glass: slam through it, chain the combo, outrun the embers.", fr = "Plongez dans un puits de verre : pulvérisez-le, enchaînez le combo, fuyez la braise." }
+category = "Minigame"
+modapi = ">=0.3"
+default_enabled = false
+requires = [{ id = "rustcraft", version = ">=1.0" }]
+optional = []
+conflicts = []
+capabilities = ["worldgen", "gameplay"]
+features = ["minigame"]
