@@ -2624,7 +2624,7 @@
     "vertigo.chat.record": "{0} points: a new best!",
     "vertigo.chat.best": "{0} points. Your best: {1}",
     "vertigo.surge": "Surge!",
-    "vertigo.surge.rule": "{0} is overcharged: its shards are worth double. An ember shard lights on the Prism",
+    "vertigo.surge.rule": "{0} doubles its shards; an ember shard on the Prism",
     "vertigo.rescued": "Back to the floor of the cube",
     "vertigo.medal.bronze": "Bronze",
     "vertigo.medal.silver": "Silver",

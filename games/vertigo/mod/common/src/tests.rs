@@ -695,6 +695,66 @@ fn a_pulse_goes_where_the_player_looks_and_lifts_it_off_its_face() {
     assert!(0.5 * 30.0 * cross * cross < (2 * HALF) as f32 / 3.0);
 }
 
+/// The feather undershot: flung straight along the look, a player fell under the shard it
+/// aimed at. Aimed, its flight passes the shard: from the floor south of the Prism, each shard
+/// it sees clear of the Prism on the walls; from the east wall, each on the floor and the west
+/// wall. (The ceiling from the floor is past the top of a pulse, save under its fields.)
+#[test]
+fn an_aimed_pulse_flies_through_the_shard_looked_at_across_the_cube() {
+    let from_floor = [0.5, FLOOR_Y as f32 + HALF_HEIGHT, 8.5];
+    let from_east = [SHELL as f32 - HALF_HEIGHT, (FLOOR_Y + 3) as f32 + 0.5, 0.5];
+    let cases = [
+        (
+            from_floor,
+            Dir::Down,
+            vec![Dir::East, Dir::West, Dir::South],
+        ),
+        (from_east, Dir::East, vec![Dir::Down, Dir::West]),
+    ];
+    let (mut aimed, mut straight_missed) = (0, 0);
+    for (body, gravity, faces) in cases {
+        let up = gravity.up();
+        let eyes: [f32; 3] = [0, 1, 2].map(|i| body[i] + up[i] as f32 * EYES);
+        let targets = spots()
+            .into_iter()
+            .filter(|s| matches!(s.surface, Surface::Floor | Surface::Wall(_)))
+            .filter(|s| faces.contains(&s.surface.gravity()));
+        for spot in targets.step_by(3) {
+            let shard = centre(spot.cell);
+            let far = distance(eyes, shard);
+            let look = [0, 1, 2].map(|i| (shard[i] - eyes[i]) / far);
+            // a shard hidden behind the Prism, or seen just past it, is not aimed at: a body's
+            // box, and under the Prism the rise of its flight over the look (a few blocks
+            // across the cube), run into it
+            let seen = sight(body, look, gravity);
+            let grazes = (0..(far * 10.0) as u32).any(|n| {
+                let at = [0, 1, 2].map(|i| eyes[i] + look[i] * n as f32 / 10.0);
+                let across = |a: f32| a.abs() < PRISM_HALF as f32 + 2.0;
+                let rise = 3.0;
+                across(at[0])
+                    && across(at[2])
+                    && at[1] > PRISM_BOTTOM as f32 - rise
+                    && at[1] < (PRISM_TOP + 2) as f32
+            });
+            if grazes || seen.is_none_or(|seen| distance(seen, shard) > 1.0) {
+                continue;
+            }
+            let nearest = |velocity: [f32; 3]| {
+                flight(body, velocity, gravity)
+                    .into_iter()
+                    .map(|at| distance(at, shard))
+                    .fold(f32::MAX, f32::min)
+            };
+            let missed = nearest(aimed_pulse(body, look, gravity));
+            assert!(missed < CATCH_RADIUS, "{spot:?} from {body:?}: {missed}");
+            aimed += 1;
+            straight_missed += usize::from(nearest(pulse(look, gravity)) >= CATCH_RADIUS);
+        }
+    }
+    assert!(aimed > 0, "shards looked at");
+    assert!(straight_missed > 0, "some the plain pulse misses");
+}
+
 #[test]
 fn the_halo_of_a_shard_lies_flat_on_its_face_in_the_air_before_it() {
     for spot in spots() {

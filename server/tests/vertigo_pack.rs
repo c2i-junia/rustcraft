@@ -18,7 +18,7 @@ use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkIns
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::gravity::Gravity;
-use shared::messages::{NetworkAction, PlayerFrameInput};
+use shared::messages::{LangText, NetworkAction, PlayerFrameInput, RoundVerdict};
 use shared::players::blocks::UsedItem;
 use shared::players::game_mode::GameMode;
 use shared::players::movement::simulate_player_movement;
@@ -42,7 +42,9 @@ const PRISM_TOP: f32 = 80.0;
 const WALL_REACH: f32 = 10.0;
 /// Where the players wait: on the floor (`common::WAITING_SPAWN`).
 const WAITING: Vec3 = Vec3::new(0.5, 64.0, 8.5);
-/// How far a shard's centre is caught from (`common::CATCH_RADIUS`, 1.5): well within it.
+/// How far from a shard's centre a body catches it (`common::CATCH_RADIUS`).
+const CATCH_RADIUS: f32 = 1.5;
+/// Well within it.
 const ON_THE_SHARD: f32 = 0.2;
 /// The pulser each player holds (`common::PULSE_ITEM`).
 const FEATHER: &str = "leap_feather";
@@ -321,6 +323,12 @@ impl Game {
     /// `player`, flung by its feather along `look`, flies with the engine's movement until it
     /// lands: on which face, and where. The mod sees its new place on the next tick.
     fn fly(&mut self, player: u64, look: Vec3) -> (Gravity, Vec3) {
+        let (gravity, at, _) = self.fly_by(player, look);
+        (gravity, at)
+    }
+
+    /// As `fly`, with the centres of the body at each step of its flight.
+    fn fly_by(&mut self, player: u64, look: Vec3) -> (Gravity, Vec3, Vec<Vec3>) {
         let before = self.world_map.players[&player].velocity;
         self.pulse(player, look);
         let body = self.world_map.players.get_mut(&player).unwrap();
@@ -330,8 +338,10 @@ impl Game {
             player: body.clone(),
         };
         let mut left = false;
+        let mut way = Vec::new();
         for _ in 0..600 {
             walker.step(Vec3::ZERO);
+            way.push(walker.player.position);
             left |= !walker.player.on_ground;
             if left && walker.player.on_ground {
                 break;
@@ -342,7 +352,7 @@ impl Game {
         let landed = (walker.player.gravity, walker.player.position);
         *self.world_map.players.get_mut(&player).unwrap() = walker.player;
         self.tick(2);
-        landed
+        (landed.0, landed.1, way)
     }
 
     /// The results the hub got, once: account, place, won, score.
@@ -377,6 +387,16 @@ impl Game {
     }
 
     /// The stats of each result the hub got, by account.
+    /// The verdict the last results showed `player`, if any since the last call.
+    fn verdict(&mut self, player: u64) -> Option<RoundVerdict> {
+        self.mods
+            .take_verdicts()
+            .into_iter()
+            .rev()
+            .find(|(who, _)| *who == player)
+            .map(|(_, verdict)| verdict)
+    }
+
     fn stats(&self, hub: &testing::FakeHub) -> Vec<(String, serde_json::Value)> {
         let [results] = &bodies(hub, "POST /v1/network/results")[..] else {
             panic!("the results once");
@@ -725,16 +745,17 @@ fn a_hunt_alone_chains_shards_across_the_faces_for_a_medal_and_plays_again() {
     };
     assert_eq!(stats["shards"], caught);
     assert!(stats["best_combo"].as_i64().unwrap() > 1, "{stats}");
-    // a first score is a record, kept with the player
-    let told = |game: &mut Game, key: &str| {
-        game.mods
-            .take_told()
-            .into_iter()
+    // her medal shown, a first score is a record kept with her, and alone a medal is a victory
+    let told = |said: &[(u64, LangText)], key: &str| {
+        said.iter()
             .find(|(player, text)| *player == 1 && text.key == key)
-            .map(|(_, text)| text.args)
+            .map(|(_, text)| text.args.clone())
     };
-    let record = told(&mut game, "vertigo.chat.record").expect("a record");
+    let said = game.mods.take_told();
+    assert!(told(&said, "vertigo.medal.earned").is_some(), "{said:?}");
+    let record = told(&said, "vertigo.chat.record").expect("a record");
     assert_eq!(record[0], score.to_string());
+    assert_eq!(game.verdict(1), Some(RoundVerdict::Victory));
 
     // Play again, which is being ready: a new round after the intro and the countdown
     game.tick(20);
@@ -746,12 +767,16 @@ fn a_hunt_alone_chains_shards_across_the_faces_for_a_medal_and_plays_again() {
     // a round of nothing caught is no record: the best of the first is told
     game.tick(2 * 60 * 20 + 1);
     assert!(game.shards().is_empty(), "the round ended");
-    let best = told(&mut game, "vertigo.chat.best").expect("the best told");
+    let said = game.mods.take_told();
+    assert!(told(&said, "vertigo.medal.none").is_some(), "{said:?}");
+    let best = told(&said, "vertigo.chat.best").expect("the best told");
     assert_eq!(
         best[1],
         score.to_string(),
         "the best kept from the first round"
     );
+    // no medal alone is a defeat, never a draw
+    assert_eq!(game.verdict(1), Some(RoundVerdict::Defeat));
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
 }
 
@@ -893,6 +918,27 @@ fn the_leap_feather_flings_a_player_across_the_void_onto_another_face() {
     let flight = game.fly(1, Vec3::new(-1.0, 0.2, 0.0).normalize());
     let across = lands(&game, flight);
     assert_ne!(across, Gravity::East, "off the wall: {flight:?}");
+    // from the floor, a point looked at high on the west wall, across the cube: she flies
+    // by it within catching reach, not under it, onto that wall
+    game.world_map
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .teleport(start + Vec3::Y * 0.9, Gravity::Down);
+    game.tick(60);
+    let mark = Vec3::new(-HALF as f32 + 0.5, FLOOR_Y + 13.5, 3.5);
+    let eyes = start + Vec3::Y * (0.9 + 0.8);
+    let (gravity, at, way) = game.fly_by(1, (mark - eyes).normalize());
+    assert_eq!(
+        lands(&game, (gravity, at)),
+        Gravity::West,
+        "onto the west wall"
+    );
+    let by = way
+        .iter()
+        .map(|at| at.distance(mark))
+        .fold(f32::MAX, f32::min);
+    assert!(by < CATCH_RADIUS, "by the mark {mark}: {by} off");
     // from the floor away from the walls and the Prism, straight up: onto the ceiling
     game.world_map
         .players
@@ -902,6 +948,23 @@ fn the_leap_feather_flings_a_player_across_the_void_onto_another_face() {
     game.tick(60);
     let flight = game.fly(1, Vec3::Y);
     assert_eq!(lands(&game, flight), Gravity::Up, "onto the ceiling");
+
+    // From the ceiling, looking down at the floor, the compass takes her back to her start,
+    // under the floor's gravity and facing the cube, not the floor she looked at
+    game.tick(60);
+    let user = game.world_map.players.get_mut(&1).unwrap();
+    user.camera_transform = looking(user.position, Vec3::NEG_Y);
+    let compass = UsedItem {
+        item: ItemId::from_name("compass").unwrap(),
+        target: None,
+        against: None,
+    };
+    game.mods.use_item(1, compass, &mut game.world_map);
+    let back = &game.world_map.players[&1];
+    assert_eq!(back.gravity, Gravity::Down, "the floor's gravity");
+    assert_eq!(game.feet(1).y, FLOOR_Y, "on the floor");
+    let ahead = back.camera_transform.forward();
+    assert!(ahead.y.abs() < 0.1, "facing the cube, not {ahead}");
 
     // The feather recharges: a second click at once does nothing...
     game.tick(60);

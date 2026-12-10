@@ -119,6 +119,13 @@ pub const PULSE_ITEM: &str = "leap_feather";
 pub const PULSE_SPEED: f32 = 36.0;
 pub const PULSE_LIFT: f32 = 4.0;
 pub const PULSE_COOLDOWN_TICKS: u32 = 44;
+/// How far a pulse is aimed at most (`aimed_pulse`): past it, it goes along the look as it is.
+pub const AIM_REACH: f32 = 48.0;
+/// The pull of a gravity, in blocks per second squared (the engine's `GRAVITY`).
+pub const FALL: f32 = 30.0;
+/// The eyes of a player over the centre of its body, along its up (the engine's
+/// `EYE_HEIGHT`).
+pub const EYES: f32 = 0.8;
 
 /// Where a gravity pulls, named after the world's axes as `shared::gravity::Gravity`: north is
 /// -z, east is +x.
@@ -948,6 +955,121 @@ pub fn gravity_of(point: [f32; 3], current: Dir) -> Dir {
 pub fn pulse(look: [f32; 3], gravity: Dir) -> [f32; 3] {
     let up = gravity.up();
     [0, 1, 2].map(|i| look[i] * PULSE_SPEED + up[i] as f32 * PULSE_LIFT)
+}
+
+/// The point the look of a player centred at `centre`, its gravity `gravity`, meets on the
+/// cube: the first solid cell along it from its eyes, within `AIM_REACH`.
+pub fn sight(centre: [f32; 3], look: [f32; 3], gravity: Dir) -> Option<[f32; 3]> {
+    const STEP: f32 = 0.1;
+    let up = gravity.up();
+    let eyes: [f32; 3] = [0, 1, 2].map(|i| centre[i] + up[i] as f32 * EYES);
+    (0..(AIM_REACH / STEP) as u32)
+        .map(|n| [0, 1, 2].map(|i| eyes[i] + look[i] * n as f32 * STEP))
+        .find(|point| cell_at(point.map(|c| c.floor() as i32)).is_solid())
+}
+
+/// Half the width of a body (the engine's `PLAYER_WIDTH`).
+pub const HALF_WIDTH: f32 = 0.4;
+
+/// Whether the box of a body centred at `at`, its gravity `gravity` (`HALF_HEIGHT` along it,
+/// `HALF_WIDTH` across), meets a solid cell.
+fn blocked(at: [f32; 3], gravity: Dir) -> bool {
+    let pull = gravity.pull();
+    let half: [f32; 3] = [0, 1, 2].map(|i| {
+        if pull[i] == 0 {
+            HALF_WIDTH
+        } else {
+            HALF_HEIGHT
+        }
+    });
+    let low = [0, 1, 2].map(|i| (at[i] - half[i]).floor() as i32);
+    let high = [0, 1, 2].map(|i| (at[i] + half[i]).floor() as i32);
+    (low[0]..=high[0])
+        .any(|x| (low[1]..=high[1]).any(|y| (low[2]..=high[2]).any(|z| cell(x, y, z).is_solid())))
+}
+
+/// The way of a body centred at `from`, its gravity `gravity`, flung at `velocity`: its centres
+/// a frame apart, the crystals pulling it as the engine moves it, until its box meets a solid
+/// cell or it leaves the cube, for 3 seconds at most.
+pub fn flight(from: [f32; 3], velocity: [f32; 3], gravity: Dir) -> Vec<[f32; 3]> {
+    const FRAME: f32 = 0.016;
+    let (mut at, mut velocity, mut gravity) = (from, velocity, gravity);
+    let mut way = vec![at];
+    for _ in 0..(3.0 / FRAME) as u32 {
+        gravity = gravity_of(at, gravity);
+        let pull = gravity.pull().map(|c| c as f32 * FALL * FRAME / 2.0);
+        // half the pull before the move and half after it, as the engine does
+        for i in 0..3 {
+            velocity[i] += pull[i];
+            at[i] += velocity[i] * FRAME;
+            velocity[i] += pull[i];
+        }
+        way.push(at);
+        if !inside(at) || blocked(at, gravity) {
+            break;
+        }
+    }
+    way
+}
+
+/// The velocity of a pulse of a player centred at `centre`, looking along `look` (of length
+/// 1), its gravity `gravity`: as `pulse`, turned so that its flight passes nearest where the
+/// look meets the cube (`sight`), the fall on the way made up for. The point it is aimed at is
+/// moved across the look by steps that halve, to where the flight passes nearest. Where the
+/// look meets nothing, or no turn does better, along the look.
+pub fn aimed_pulse(centre: [f32; 3], look: [f32; 3], gravity: Dir) -> [f32; 3] {
+    let plain = pulse(look, gravity);
+    let Some(target) = sight(centre, look, gravity) else {
+        return plain;
+    };
+    let toward = |aim: [f32; 3]| {
+        let way = [0, 1, 2].map(|i| aim[i] - centre[i]);
+        let far = distance(way, [0.0; 3]);
+        (far > f32::EPSILON).then(|| pulse(way.map(|c| c / far), gravity))
+    };
+    let miss_of = |velocity: [f32; 3]| {
+        flight(centre, velocity, gravity)
+            .into_iter()
+            .map(|at| distance_squared(at, target))
+            .fold(f32::MAX, f32::min)
+            .sqrt()
+    };
+    // two ways across the look
+    let side = cross(
+        look,
+        if look[1].abs() < 0.9 {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        },
+    );
+    let side = side.map(|c| c / distance(side, [0.0; 3]));
+    let lift = cross(side, look);
+    let (mut aim, mut best, mut best_miss) = (target, plain, miss_of(plain));
+    let mut step = 8.0;
+    while step > 0.25 && best_miss > CATCH_RADIUS / 3.0 {
+        let tries = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
+            .map(|(a, b)| [0, 1, 2].map(|i| aim[i] + (lift[i] * a + side[i] * b) * step));
+        let better = tries
+            .into_iter()
+            .filter_map(|tried| toward(tried).map(|velocity| (tried, velocity)))
+            .map(|(tried, velocity)| (tried, velocity, miss_of(velocity)))
+            .filter(|&(.., miss)| miss < best_miss)
+            .min_by(|a, b| a.2.total_cmp(&b.2));
+        match better {
+            Some((tried, velocity, miss)) => (aim, best, best_miss) = (tried, velocity, miss),
+            None => step /= 2.0,
+        }
+    }
+    best
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// The box of the film of light that lies on the face under a shard at `spot`: 3 blocks wide,

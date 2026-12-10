@@ -2624,7 +2624,7 @@
     "vertigo.chat.record": "{0} points : nouveau record !",
     "vertigo.chat.best": "{0} points. Ton record : {1}",
     "vertigo.surge": "Surtension !",
-    "vertigo.surge.rule": "{0} est surchargé : ses éclats valent double. Un éclat de braise s’allume sur le Prisme",
+    "vertigo.surge.rule": "{0} double ses éclats ; un éclat de braise sur le Prisme",
     "vertigo.rescued": "De retour au sol du cube",
     "vertigo.medal.bronze": "Bronze",
     "vertigo.medal.silver": "Argent",

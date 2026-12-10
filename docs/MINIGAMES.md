@@ -1656,7 +1656,7 @@ the faces.
 
 | Item of `common` | What it is |
 |---|---|
-| `cell`, `region()`, `surface`, `crystals` | the cube, cells `-HALF..=HALF` (13) on x and z, from the floor (`white_concrete`, air from `FLOOR_Y` 64) to the ceiling (`purple_stained_glass`, air to `CEILING_Y` 90, a clear `glass` skylight over the Prism); each wall in a colour of its own (east red, west lime, south yellow, north blue) so that a player keeps its bearings upside down, with `black_concrete` lanes at its corners; `glowcrystal` lights in a grid; the Prism (`cyan_concrete`, 11 cells wide, `PRISM_BOTTOM` 69 to `PRISM_TOP` 79) with dark edges. Rows of three crystals on each wall, a ring of eight on the ceiling round the skylight, two on each side of the Prism and one under it, each facing the block that holds it |
+| `cell`, `region()`, `surface`, `crystals` | the cube, cells `-HALF..=HALF` on x and z (`HALF` 13: 27 cells across, its walls at `SHELL` 14), from the floor (`white_concrete`, air from `FLOOR_Y` 64) to the ceiling (`purple_stained_glass`, air to `CEILING_Y` 90, a clear `glass` skylight over the Prism); each wall in a colour of its own (east red, west lime, south yellow, north blue) so that a player keeps its bearings upside down, with `black_concrete` lanes at its corners; `glowcrystal` lights in a grid; the Prism (`cyan_concrete`, 11 cells wide, `PRISM_BOTTOM` 69 to `PRISM_TOP` 79) with dark edges. Rows of three crystals on each wall, a ring of eight on the ceiling round the skylight, two on each side of the Prism and one under it, each facing the block that holds it |
 | `gravity_at`, `Crystal::holds` | the engine's choice of gravity (`select_gravity`: the current one while a field of it holds the body's centre, else the nearest field, else down), without zones, for the tests |
 | `spots`, `Surface`, `Spot` | where a shard can be: the cells of air against a face, each with the gravity a body has there (the floor away from the walls, the walls within their fields, the ceiling's ring, the Prism's top, sides and bottom) |
 | `start`, `WAITING_SPAWN`, `inside` | the starts, on a ring on the floor facing the middle; where the players wait; whether a body is in the cube |
@@ -1664,7 +1664,7 @@ the faces.
 | `pick_next`, `shard_count` | the flow: the shard after one comes `FLOW_NEAR` to `FLOW_FAR` (8 to 20) from it, on a face of another gravity with no shard on it, loosening those when nothing fits, the face drawn first; one shard out for a player alone (who sees the next), `1 + players / 2` with others, 2 to 5 |
 | `pick_spot` | where a shard goes with no shard before it (those of several players at the start, the ember shard): a face no other shard is on, away from the players (`SPAWN_CLEARANCE`) |
 | `catcher`, `path`, `MAX_STEP` | who catches a shard: the nearest whose body's centre passed within `CATCH_RADIUS` (1.5) of its centre along the way it went in the tick, so that a body flung past catches it; a body that went farther than `MAX_STEP` (3) in a tick was put there, and catches only where it is |
-| `gravity_of`, `pulse`, `PULSE_*` | the gravity of a body, as the engine would give it (the mod follows each player's, which the API does not tell); the leap feather's fling, `PULSE_SPEED` (36) along the look and `PULSE_LIFT` (4) off the face, enough to cross the cube before the fall takes it far, recharging in `PULSE_COOLDOWN_TICKS` (2.2 s) |
+| `gravity_of`, `pulse`, `PULSE_*`, `sight`, `flight`, `aimed_pulse` | the gravity of a body, as the engine would give it (the mod follows each player's, which the API does not tell); the leap feather's fling, `PULSE_SPEED` (36) along the look and `PULSE_LIFT` (4) off the face, recharging in `PULSE_COOLDOWN_TICKS` (2.2 s); the point the look meets on the cube, a body's flight under the crystals' pulls (`FALL` 30, as the engine's gravity), and the fling turned so that its flight passes that point, the fall made up for (the aim moved across the look by steps that halve, to where the flight passes nearest) |
 | `halo`, `Surface::hud_key` | the film of light under a shard, 3 blocks wide, a hair off its face; the line of the round's bar that names the face of the shard nearest the viewer |
 | `minutes`, `over`, `surge_due`, `Medal`, `medal`, `placements`, `won`, `sidebar` | the option Time (2, 3 or 5 minutes, 3 by default); the surges, every `SURGE_SECS` (20) but at the start and the end; the medals of a player alone, bronze, silver, gold and Braise, at points per minute of round (`MEDAL_PER_MINUTE`); alone a medal wins, with others the first place with points; the side panel with the time, the viewer's combo, the overcharged gravity, each hunter's shards and points, and alone the next medal |
 
@@ -1680,13 +1680,16 @@ nearest shard, and a drop of the combo is told in the action bar with a low clic
 
 Each player holds a leap feather (`leap_feather`, slot 0), its pulser: the mod (`Vertigo`, around
 the kit's `MiniGame<Hunt>`, as Collapse's) takes its right clicks (`reg.on_use_item`) during the
-round and flings the player where it looks (`players::look`, `players::launch`), off the face it
-stands on by the gravity the mod follows; the feather recharges (`players::set_cooldown`), at once
+round and flings the player toward where it looks (`players::look`, `players::launch`), off the
+face it stands on by the gravity the mod follows, aimed so as to land where it looks (`aimed_pulse`:
+the ceiling from the floor is past the top of a fling, save under its fields); the feather recharges (`players::set_cooldown`), at once
 on a catch. A fling leaves a face's field at once, crosses the void (where no field holds a body,
 its gravity is down) and lands in another field, on another face. With
 the option Surges, every 20 s a gravity is overcharged for `OVERCHARGE_SECS` (10): its shards
 are worth double, a title says it, and an ember shard lights on the Prism. A body that leaves the
-cube is put back on the floor (`vertigo.rescued`). At the end, a player alone is told its medal,
+cube is put back on the floor (`vertigo.rescued`); one the compass of return takes back to its
+start is turned to face the cube there, as at the start, not left looking where it looked on the
+face it left. Alone, a medal is a victory and none a defeat (`Game::verdict`), never the kit's draw. At the end, a player alone is told its medal,
 its score and its best for that length of round, kept with the player (`players::data_set`,
 `best.<minutes>`). The rules: no fight, hunger, mobs, drops or fall damage, the day stands still;
 of the moves, the body's (`loadouts::BODY`), no wings, grapple, zipline, blink or climb. The
@@ -1708,14 +1711,17 @@ Its native tests check the cube shut on every side, the crystals (in the air, he
 field's shape as the engine's), each of the ways above and that standing anywhere on a face
 keeps its gravity, the spots, the starts, the combo, the shards' worth, the medals, the end of
 the round, the surges, the flow of the next shard, the catch along a body's way and not across a
-teleport, the fling, the halo and the side panel. `server/tests/vertigo_pack.rs`
+teleport, the fling and its aim (from the floor and from a wall, a flight that passes each shard
+looked at, where the plain fling falls short of some), the halo and the side panel. `server/tests/vertigo_pack.rs`
 lays the cube with the pack's worldgen, checks its crystals with the engine's
 (`Crystal::of_block`, `select_gravity`), walks a body with the engine's own movement
 (`simulate_player_movement`) along every way above, flings a player with its feather through the
-mod (onto a wall from the floor, across the cube onto the opposite wall, up onto the ceiling,
-each landing on a face that holds it; the feather recharging, at once on a catch), plays a round
-alone (one target at a time, each on another gravity than the last, the medal, the results, the
-stats, the record kept and told on the next round after `/again`) and one of two (a quick chain beats a slow hunt, a body thrown out comes back, an
+mod (onto a wall from the floor, across the cube onto the opposite wall, from the floor onto a mark
+high on the west wall within catching reach of it, up onto the ceiling, each landing on a face
+that holds it; back to the start by the compass, under the floor's gravity and facing the cube; the feather recharging, at once on a catch), plays a round
+alone (one target at a time, each on another gravity than the last, the medal and its victory,
+the results, the stats, the record kept and told on the next round after `/again`, and that
+round without a medal a defeat) and one of two (a quick chain beats a slow hunt, a body thrown out comes back, an
 ember shard with the surges). No bots yet, and the game is not yet in the hub's catalogue, the
 lobby or the Codex: the bench opens it (`just bench vertigo`).
 

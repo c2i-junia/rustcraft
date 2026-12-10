@@ -25,7 +25,7 @@ use rustcraft_minigame_kit::{
     loadouts, rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings,
     Standing, TICKS_PER_SECOND,
 };
-use rustcraft_modapi::client::{BossBar, BossColour, HudEntry, RoundHud};
+use rustcraft_modapi::client::{BossBar, BossColour, HudEntry, RoundHud, Verdict};
 use rustcraft_modapi::network::{Credit, LoadedGhost, QueueOutcome, SavedGhost};
 use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::prelude::*;
@@ -404,15 +404,32 @@ impl Hunt {
         }
     }
 
-    /// The pulser of `player`: flung where it looks, off its face, and its feather recharging.
+    /// The compass took `player` back to its start (`Game::return_point`): there it faces the
+    /// cube as at the start of the round, not where it looked on the face it left (which, kept
+    /// as the floor's gravity comes back, is mostly the floor or the ceiling), under the
+    /// floor's gravity.
+    fn returned(&mut self, host: &mut dyn Host, player: PlayerId) {
+        let Some(index) = self.index_of(player) else {
+            return;
+        };
+        let (feet, yaw) = common::start(index, self.hunters.len());
+        host.teleport_facing(player, vec3(feet), yaw, 0.0);
+        let hunter = &mut self.hunters[index];
+        hunter.gravity = Dir::Down;
+        hunter.last_at = None;
+    }
+
+    /// The pulser of `player`: flung off its face toward where it looks, aimed to get there, and
+    /// its feather recharging.
     fn pulse(&mut self, host: &mut dyn Host, player: PlayerId) {
         let Some(index) = self.index_of(player) else {
             return;
         };
-        let Some(look) = host.look(player) else {
+        let (Some(look), Some(centre)) = (host.look(player), host.position(player)) else {
             return;
         };
-        let velocity = common::pulse(arr(look), self.hunters[index].gravity);
+        let gravity = self.hunters[index].gravity;
+        let velocity = common::aimed_pulse(arr(centre), arr(look), gravity);
         host.launch(player, vec3(velocity));
         host.set_cooldown(player, self.feather, common::PULSE_COOLDOWN_TICKS);
         host.play_sound_for(player, "signal/ejector", 1.0, 1.3);
@@ -810,6 +827,20 @@ impl Game for Hunt {
         }
     }
 
+    /// Alone, a medal is a victory and none a defeat, not the kit's draw of a round nobody won;
+    /// a hunt of several keeps the kit's verdict.
+    fn verdict(&self, ctx: &Ctx, viewer: PlayerId) -> Option<Verdict> {
+        if !self.alone {
+            return None;
+        }
+        let standing = self.results(ctx).into_iter().find(|s| s.player == viewer)?;
+        Some(if standing.won {
+            Verdict::Victory
+        } else {
+            Verdict::Defeat
+        })
+    }
+
     /// The shards caught and the best combo, for the trophies and the challenges of the hub.
     fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
         let Some(hunter) = self.hunters.iter().find(|h| h.player == standing.player) else {
@@ -838,7 +869,12 @@ impl Gameplay for Vertigo {
 
     fn use_item(&mut self, event: ItemUseEvent) {
         if event.item != self.feather {
+            // the kit's compass of return: a player it moved is turned to the cube
+            let before = ModHost.position(event.player);
             Gameplay::use_item(&mut self.kit, event);
+            if self.kit.phase() == Phase::Playing && ModHost.position(event.player) != before {
+                self.kit.game_mut().returned(&mut ModHost, event.player);
+            }
             return;
         }
         let playing = self.kit.phase() == Phase::Playing

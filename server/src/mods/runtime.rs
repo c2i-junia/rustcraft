@@ -986,6 +986,24 @@ impl Pack {
         told
     }
 
+    /// The verdicts of the results waiting in the outbox, taken out of it
+    /// (`Mods::take_verdicts`).
+    pub(super) fn take_verdicts(&mut self) -> Vec<(PlayerId, shared::messages::RoundVerdict)> {
+        let outbox = &mut self.store.get().data_mut().outbox;
+        let mut verdicts = Vec::new();
+        outbox.retain(|outgoing| match outgoing {
+            Outgoing::RoundResults {
+                player,
+                view: Some(view),
+            } => {
+                verdicts.push((*player, view.verdict));
+                false
+            }
+            _ => true,
+        });
+        verdicts
+    }
+
     /// The changes of the rules the mod asked for since the last call, in order.
     pub(super) fn take_rule_sets(&mut self) -> Vec<(&'static str, bool)> {
         std::mem::take(&mut self.store.get().data_mut().rule_sets)

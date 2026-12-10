@@ -1111,6 +1111,15 @@ impl Mods {
         self.packs.iter_mut().flat_map(Pack::take_told).collect()
     }
 
+    /// The verdicts of the results the mods showed the players since the last call, in order,
+    /// for the tests of a pack. Taken out of what the server's flush would send.
+    pub fn take_verdicts(&mut self) -> Vec<(PlayerId, shared::messages::RoundVerdict)> {
+        self.packs
+            .iter_mut()
+            .flat_map(Pack::take_verdicts)
+            .collect()
+    }
+
     /// What is to be told, in the order it happened.
     pub fn take_notices(&mut self) -> Vec<Notice> {
         let mut notices = std::mem::take(&mut self.notices);
