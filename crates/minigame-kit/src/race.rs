@@ -912,9 +912,11 @@ impl Race {
             .take(MAX_ENTRIES)
             .map(|(player, run, _)| HudEntry {
                 label: ctx.name(player),
+                // the checkpoints passed out of those before the finish, as the action bar and
+                // the side panel count them; a finisher shows its time
                 value: match run.finished_ms {
                     Some(ms) => clock(ms),
-                    None => format!("{}/{}", run.checkpoint, self.finish),
+                    None => format!("{}/{}", run.checkpoint, self.finish - 1),
                 },
                 color: ctx.colour_of(player),
                 you: player == viewer,
@@ -955,7 +957,8 @@ impl Race {
     }
 }
 
-/// A line of the results: a finisher's time and its medal; the checkpoints of the others.
+/// A line of the results: a finisher's time and its medal; the checkpoints the others passed out
+/// of those before the finish, as the action bar counts them.
 pub fn result_line(medals: &Medals, standing: &Standing) -> ResultLine {
     result_line_of(medals, standing, FINISH)
 }
@@ -971,7 +974,7 @@ pub fn result_line_of(medals: &Medals, standing: &Standing, finish: usize) -> Re
                 .to_string(),
         },
         None => ResultLine {
-            score: format!("{}/{finish}", standing.score),
+            score: format!("{}/{}", standing.score, finish - 1),
             stat: "course.results.checkpoints".to_string(),
         },
     }
@@ -1063,10 +1066,15 @@ mod tests {
         let line = result_line(&medals, &standing(Some(90_000), 4));
         assert_eq!(line.stat, "minigame.results.time");
         let line = result_line(&medals, &standing(None, 2));
-        assert_eq!(
-            (line.score.as_str(), line.stat.as_str()),
-            ("2/4", "course.results.checkpoints")
-        );
+        assert_eq!(line.stat, "course.results.checkpoints");
+        // counted as the action bar counts them, out of the checkpoints before the finish
+        let going = Run {
+            checkpoint: 2,
+            reached_ms: 40_000,
+            finished_ms: None,
+        };
+        let bar = action_bar(61_250, &going, &medals);
+        assert_eq!(line.score, format!("{}/{}", bar.args[1], bar.args[2]));
     }
 
     #[test]
