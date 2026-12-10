@@ -35,6 +35,7 @@ For players and the people who run a server. The wiki and the game's Codex (F1) 
 - [Update the golden screenshots](./how-to/update-goldens.md)
 - [Hot-patch the client](./how-to/hot-reload.md) (`just hot`)
 - [Drive the game headless](./how-to/brp.md) with the Bevy Remote Protocol (`just brp`)
+- [Cut a release](./how-to/cut-a-release.md): the channels, the stable release, the nightly, the AUR
 
 ## Reference: exact, and in part generated
 
