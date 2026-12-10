@@ -81,6 +81,7 @@ impl CurrentFrameInputsExt for CurrentFrameInputs {
             inventory_actions: pending_actions,
             cast: None,
             remote_tick: None,
+            sim_tick: None,
             subtick_frac: 0,
             interpolation_ms: 0,
             predicted_block: None,

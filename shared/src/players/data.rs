@@ -532,6 +532,10 @@ pub struct Player {
     /// Not saved.
     #[serde(skip)]
     pub pace: Vec2,
+    /// Whether a mover pushes the player in this input (`pushing::push_by_movers`), which
+    /// brakes its walk (`pushing::MOVER_BRAKE`). Set again at each input. Not saved.
+    #[serde(skip)]
+    pub mover_pressed: bool,
     /// Whether the slide under way already swept a player off its feet (`fencing::Blow::Sweep`),
     /// once a slide. Only the server knows it. Not saved.
     #[serde(skip)]
@@ -1102,6 +1106,7 @@ impl Player {
             thrower: None,
             steer: Vec2::ZERO,
             pace: Vec2::ZERO,
+            mover_pressed: false,
             swept: false,
             hand_uses: Default::default(),
             mount_blows: 0,

@@ -47,6 +47,8 @@ pub struct ChunkMap {
     ziplines: Ziplines,
     /// The rising columns of the ether runes (`world::ether`), whose chunks need not be loaded.
     pub(crate) ether_columns: crate::world::ether::EtherColumns,
+    /// The movers of the world (`movers`), blocks off the grid on paths known in advance.
+    movers: crate::world::Movers,
     /// The slabs of ether bridges this map laid, which it takes away (`fade_ether_slabs`).
     pub(crate) ether_slabs: Vec<crate::world::ether::EtherSlab>,
     /// The gravity crystals of each loaded chunk that holds any, by chunk, ordered by cell.
@@ -254,6 +256,15 @@ impl ChunkMap {
 
     pub fn portals_mut(&mut self) -> &mut Portals {
         &mut self.portals
+    }
+
+    /// The movers of the world (`movers`).
+    pub fn movers(&self) -> &crate::world::Movers {
+        &self.movers
+    }
+
+    pub fn movers_mut(&mut self) -> &mut crate::world::Movers {
+        &mut self.movers
     }
 
     pub fn wells(&self) -> &WellColumns {

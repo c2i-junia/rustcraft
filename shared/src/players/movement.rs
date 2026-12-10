@@ -158,6 +158,9 @@ pub struct MovementOutcome {
     /// the server to shake what is around (`fencing::PLUNGE_RADIUS`), a mace's crush harder from
     /// higher (`fencing::crush_factor`).
     pub plunged: Option<f32>,
+    /// The mover that pushed the player into a block or into another mover in this input
+    /// (`pushing::push_by_movers`): for the server to tell the mods.
+    pub squeezed: Option<crate::world::MoverId>,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -474,6 +477,13 @@ fn move_player(
         );
         return MovementOutcome::default();
     }
+    // The movers push it out of their way and carry it, at the tick the input is simulated at
+    let push = match action.sim_tick {
+        Some(tick) => super::pushing::push_by_movers(player, world_map, tick),
+        None => super::pushing::Push::default(),
+    };
+    player.mover_pressed = push.pressed;
+    let squeezed = push.squeezed;
     // A sleeper stays in its bed, a seated player on its chair, and a rider moves with its
     // mount; a hard landing held back for a roll hurts at once
     let seated = if player.sleeping.is_some() {
@@ -502,6 +512,7 @@ fn move_player(
         player.footwork.magnetised = false;
         let held_back = player.footwork.landing.take().map(|landing| landing.fallen);
         outcome.fallen = outcome.fallen.or(held_back);
+        outcome.squeezed = squeezed;
         return outcome;
     }
     // The crystals around decide where the gravity pulls, but under the feet the magnetic boots
@@ -522,6 +533,7 @@ fn move_player(
     if regravitated.is_some() && !is_player_terrain_loaded(player, world_map) {
         return MovementOutcome {
             regravitated,
+            squeezed,
             ..default()
         };
     }
@@ -535,6 +547,7 @@ fn move_player(
         give_air_jumps_back(player);
         return MovementOutcome {
             regravitated,
+            squeezed,
             ..outcome
         };
     }
@@ -555,6 +568,7 @@ fn move_player(
     }
     MovementOutcome {
         regravitated: regravitated.or(caught),
+        squeezed,
         ..outcome
     }
 }
@@ -597,7 +611,7 @@ pub(super) fn move_in_frame(
     let roped = player.footwork.rope.is_some();
     player.weight = weight_at(player, world_map);
 
-    let world_map = &Turned::new(world_map, player.gravity);
+    let world_map = &Turned::new(world_map, player.gravity).at_tick(action.sim_tick);
     world_map.enter(player);
     // A rune is cast in the frame: a blink goes along the look turned into it
     let cast = cast_rune(player, world_map, action);
@@ -1041,6 +1055,7 @@ pub(super) fn move_in_frame(
         teched,
         splatted,
         plunged,
+        squeezed: None,
     }
 }
 
@@ -2250,6 +2265,12 @@ pub(super) fn speed(player: &Player, in_liquid: bool, in_lava: bool) -> f32 {
     };
     // and the guard, the stagger or the hitstun of the duel
     let held_back = held_back * super::fencing::speed_factor(player);
+    // and a mover pressing it (`pushing`)
+    let held_back = if player.mover_pressed {
+        held_back * super::pushing::MOVER_BRAKE
+    } else {
+        held_back
+    };
     let drawing = held_back
         * super::effects::StatusEffects::speed_factor_of(player.slowness, player.swiftness);
     let speed = if player.is_flying {

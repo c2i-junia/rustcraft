@@ -27,11 +27,39 @@ static NO_PORTALS: LazyLock<Portals> = LazyLock::new(Portals::default);
 pub struct Turned<'a> {
     pub map: &'a ChunkMap,
     pub gravity: Gravity,
+    /// The tick the movers of the world (`world::movers`) stand at for the body, which walls
+    /// it like blocks; none leaves them out.
+    tick: Option<u64>,
 }
 
 impl<'a> Turned<'a> {
     pub fn new(map: &'a ChunkMap, gravity: Gravity) -> Self {
-        Self { map, gravity }
+        Self {
+            map,
+            gravity,
+            tick: None,
+        }
+    }
+
+    /// This view with the movers of the world where they stand at `tick`
+    /// (`PlayerFrameInput::sim_tick`): a body walks against them as against blocks, and out of
+    /// one it is in.
+    pub fn at_tick(self, tick: Option<u64>) -> Self {
+        Self { tick, ..self }
+    }
+
+    /// Whether a box of `half` would meet the movers at `candidate` of the world, for a body
+    /// centred on `position` of the world: it may get out of one it is in, not deeper.
+    fn meets_movers(&self, candidate: Vec3, position: Vec3, half: Vec3) -> bool {
+        let Some(tick) = self.tick else {
+            return false;
+        };
+        let movers = self.map.movers();
+        if movers.is_empty() {
+            return false;
+        }
+        let into = movers.overlap_volume(&Aabb3d::new(candidate, half), tick);
+        into > 0.0 && into > movers.overlap_volume(&Aabb3d::new(position, half), tick) + 1e-6
     }
 
     fn is_down(&self) -> bool {
@@ -88,32 +116,34 @@ impl<'a> Turned<'a> {
     /// `check_player_collision` for `player`, whose position is in the frame, centred on
     /// `candidate` of the frame.
     pub fn collides(&self, candidate: &Vec3, player: &Player) -> bool {
-        if self.is_down() {
-            return check_player_collision(candidate, player, self.map);
-        }
-        check_box_collision(
-            &self.to_world(*candidate),
-            self.to_world(player.position),
-            player.half_size(),
-            &[],
-            self.map,
-        )
+        let (candidate, position) = (self.to_world(*candidate), self.to_world(player.position));
+        let blocked = if self.is_down() {
+            check_player_collision(&candidate, player, self.map)
+        } else {
+            check_box_collision(&candidate, position, player.half_size(), &[], self.map)
+        };
+        blocked || self.meets_movers(candidate, position, player.half_size())
     }
 
     /// Whether `hitbox`, a box of the frame, collides with a block
     /// (`ChunkMap::check_collision_box`).
     pub fn check_collision_box(&self, hitbox: &Aabb3d) -> bool {
-        if self.is_down() {
-            return self.map.check_collision_box(hitbox);
-        }
-        let (a, b) = (
-            self.to_world(hitbox.min.into()),
-            self.to_world(hitbox.max.into()),
-        );
-        self.map.check_collision_box(&Aabb3d {
-            min: a.min(b).into(),
-            max: a.max(b).into(),
-        })
+        let world = if self.is_down() {
+            *hitbox
+        } else {
+            let (a, b) = (
+                self.to_world(hitbox.min.into()),
+                self.to_world(hitbox.max.into()),
+            );
+            Aabb3d {
+                min: a.min(b).into(),
+                max: a.max(b).into(),
+            }
+        };
+        self.map.check_collision_box(&world)
+            || self
+                .tick
+                .is_some_and(|tick| self.map.movers().overlaps(&world, tick))
     }
 
     /// `is_player_in_liquid` for `player` at `position` of the frame.

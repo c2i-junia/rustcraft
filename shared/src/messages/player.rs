@@ -438,6 +438,13 @@ pub struct PlayerFrameInput {
     /// moment of the click by `subtick_frac` (`server::world::simulation::action_remote_tick`),
     /// within a limit (`server::mob::rewind`). None before the first update.
     pub remote_tick: Option<f64>,
+    /// The real-time tick of the server (`RealtimeTick`) this input is simulated at, as its
+    /// client predicts it: the movers (`world::movers`) push and stop the player where they are
+    /// at that tick, on the client and on the server alike. The server takes the client's word
+    /// within `movers::MAX_SIM_TICK_DRIFT` of its own tick (`movers::resolve_sim_tick`), and its own tick for an input without one
+    /// (a bot's, a test's, one of a client that has no state of the server yet). None before
+    /// the client knows the server's ticks.
+    pub sim_tick: Option<u64>,
     /// When, within the fixed step of this input, its first instant action happened (a click, a
     /// jump or glide press, a slide, an accessory press), in 256ths of the step from the step
     /// before (`docs/rfcs/netcode-v2.md`, §1, sub-tick): the client samples the keys and the

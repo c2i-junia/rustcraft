@@ -24,6 +24,7 @@ pub mod inventory;
 pub mod melee;
 pub mod movement;
 pub mod progress;
+pub mod pushing;
 pub mod riding;
 pub mod shield;
 pub mod simulation;
