@@ -30,32 +30,30 @@ runs:
   using: composite
   steps:
   - name: Refresh and install system dependencies
-    shell: bash
-    run: |
-      sudo rm -rf /var/lib/apt/lists/*
-      sudo apt-get update
-      sudo apt-get install -y \
-        build-essential \
-        pkg-config \
-        libasound2-dev \
-        libudev-dev \
-        libx11-dev \
-        libxcursor-dev \
-        libxi-dev \
-        libxrandr-dev \
-        libxinerama-dev \
-        libgl1-mesa-dev \
-        libegl1-mesa-dev \
-        libssl-dev \
-        libwayland-dev \
-        libdbus-1-dev \
-        cmake \
-        libfreetype6-dev \
-        libfontconfig1-dev \
-        libexpat1-dev \
-        zlib1g-dev \
-        mold \
-        clang \
+    uses: ./.github/actions/apt-install
+    with:
+      packages: |
+        build-essential
+        pkg-config
+        libasound2-dev
+        libudev-dev
+        libx11-dev
+        libxcursor-dev
+        libxi-dev
+        libxrandr-dev
+        libxinerama-dev
+        libgl1-mesa-dev
+        libegl1-mesa-dev
+        libssl-dev
+        libwayland-dev
+        libdbus-1-dev
+        cmake
+        libfreetype6-dev
+        libfontconfig1-dev
+        libexpat1-dev
+        zlib1g-dev
+        mold
+        clang
         mesa-vulkan-drivers
 
   - name: Install Rust

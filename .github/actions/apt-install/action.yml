@@ -1,0 +1,21 @@
+name: Install system packages
+description: >-
+  Installs Ubuntu packages on a runner, through a failure of its mirror: several tries, each with
+  a time limit, every other one from Ubuntu's own archive. After actions/checkout.
+
+inputs:
+  packages:
+    description: The packages to install, separated by spaces or new lines
+    required: true
+
+runs:
+  using: composite
+  steps:
+  - name: Install the packages
+    shell: bash
+    env:
+      PACKAGES: ${{ inputs.packages }}
+    # one argument per package
+    run: |
+      read -r -d '' -a packages <<< "$PACKAGES" || true
+      "$GITHUB_ACTION_PATH/install.sh" "${packages[@]}"

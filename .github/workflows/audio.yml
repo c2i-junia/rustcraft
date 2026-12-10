@@ -12,6 +12,7 @@ on:
       - 'tools/assetgen/sound_master.py'
       - 'tools/assetgen/audio_lint.py'
       - '.github/workflows/audio.yml'
+      - '.github/actions/apt-install/**'
   pull_request:
     paths:
       - 'assets/sounds/**'
@@ -19,6 +20,7 @@ on:
       - 'tools/assetgen/sound_master.py'
       - 'tools/assetgen/audio_lint.py'
       - '.github/workflows/audio.yml'
+      - '.github/actions/apt-install/**'
 
 jobs:
   audio-lint:
@@ -30,9 +32,9 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Install ffmpeg
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y ffmpeg
+      uses: ./.github/actions/apt-install
+      with:
+        packages: ffmpeg
 
     - name: Set up Python
       uses: actions/setup-python@v7

@@ -54,6 +54,9 @@ jobs:
     - name: Test the script
       run: tools/dev/test-hygiene-selftest.sh
 
+    - name: Test the installation of the system packages
+      run: .github/actions/apt-install/install-selftest.sh
+
     - name: Check the tests added
       env:
         PR_BASE: ${{ github.event.pull_request.base.sha }}
