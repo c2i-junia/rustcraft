@@ -100,9 +100,20 @@ pub fn check_built(dir: &Path) -> Result<(), String> {
 /// Why the component `file` of the pack in `dir` cannot run as the sources of the pack are
 /// today: it is missing, or older than one of its sources (`check_built`). Its imports and
 /// exports are not checked: a test may build a component for another API on purpose.
+///
+/// Only a `.wasm` is an output of the build: another file of the pack (its content, a map) is
+/// written by hand and kept by git, so its date says nothing of the mod's sources and
+/// `just build-mods` would not rewrite it. It only has to be there.
 pub fn check_component(dir: &Path, file: &str) -> Result<(), String> {
     let pack = pack_name(dir);
     let path = dir.join(file);
+    if path.extension().is_none_or(|ext| ext != "wasm") {
+        return if path.is_file() {
+            Ok(())
+        } else {
+            Err(format!("Pack {pack}: {} is missing", path.display()))
+        };
+    }
     let built = match std::fs::metadata(&path).and_then(|meta| meta.modified()) {
         Ok(built) => built,
         Err(_) => {
@@ -297,6 +308,24 @@ mod tests {
         // built again: accepted
         set_changed(&wasm, now + std::time::Duration::from_secs(1));
         check_built(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_of_the_pack_that_the_build_does_not_make_is_not_checked_against_the_sources() {
+        let (_tmp, dir) = pack_with_sources("content");
+        let content = dir.join("content.ron");
+        std::fs::write(&content, "()").unwrap();
+        let now = SystemTime::now();
+        set_changed(&content, now - std::time::Duration::from_secs(60));
+        set_changed(&dir.join("mod/Cargo.toml"), now);
+        check_component(&dir, "content.ron").unwrap();
+
+        let err = check_component(&dir, "absent.ron").unwrap_err();
+        assert!(err.contains("absent.ron"), "it names the file: {err}");
+        assert!(
+            !err.contains("build-mods"),
+            "building the mods does not make it: {err}"
+        );
     }
 
     #[test]

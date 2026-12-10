@@ -8,9 +8,9 @@ fn packs() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs")
 }
 
-/// The file `file` of the test pack `pack`, such as `gameplay.wasm`. Panics when it is not
-/// built, or older than the sources of the pack (`super::built::check_component`), with the
-/// command that builds it. Its imports and exports are not checked: some are built for another
+/// The file `file` of the test pack `pack`, such as `gameplay.wasm`. Panics when it is
+/// missing, or for a `.wasm` older than the sources of the pack (`super::built::check_component`),
+/// with the command that builds it. Its imports and exports are not checked: some are built for another
 /// API on purpose (`gameplay_old_api.wasm`).
 pub fn fixture(pack: &str, file: &str) -> PathBuf {
     let dir = packs().join(pack);
