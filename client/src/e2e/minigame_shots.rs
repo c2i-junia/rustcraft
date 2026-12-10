@@ -27,6 +27,7 @@ use super::waiting_room::spawn_pack_server_with_ops;
 use crate::camera::CameraController;
 use crate::mob::Mob;
 use crate::player::CurrentPlayerMarker;
+use crate::scenery::frost::Frozen;
 use crate::state::GameState;
 use crate::ui::hud::boss::ModBossBar;
 use crate::ui::hud::round_hud::RoundHud;
@@ -1025,8 +1026,10 @@ fn snapshot_the_orb() {
 
 /// A duel of The Room Without Up (`games/weightless/`, built by `just build-mods weightless`):
 /// the window of the room from the gallery, its card, the start held to Braise's wall, an arrow
-/// loosed at the player across, its hit, a drift off the wall, and the room from a corner. Saved
-/// with `UI_SNAPSHOTS=1`, as `weightless_*`.
+/// loosed at the player across, its hit, a drift off the wall, the room from a corner, then the
+/// first player a bot's arrow freezes, in its ice from near and from the local player's eyes,
+/// and the frost over the local screen when the local player is frozen. Saved with
+/// `UI_SNAPSHOTS=1`, as `weightless_*`.
 #[test]
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
 fn snapshot_the_room_without_up() {
@@ -1093,6 +1096,49 @@ fn snapshot_the_room_without_up() {
         Vec3::new(0.0, 101.0, 0.0),
     );
     h.snapshot("weightless_room");
+    // the first player frozen, seen at once (its ice breaks after a few seconds of the clock)
+    h.wait_until("a player frozen", Duration::from_secs(120), |w| {
+        let mut frozen = w.try_query_filtered::<(), (With<Frozen>, Without<CurrentPlayerMarker>)>();
+        frozen.as_mut().is_some_and(|q| q.iter(w).next().is_some())
+    });
+    h.frames(3);
+    let at = {
+        let world = h.world_mut();
+        let mut frozen = world
+            .query_filtered::<&GlobalTransform, (With<Frozen>, Without<CurrentPlayerMarker>)>();
+        frozen.iter(world).next().unwrap().translation()
+    };
+    let camera = |h: &mut Harness, from: Vec3| {
+        let world = h.world_mut();
+        let mut cameras = world.query_filtered::<&mut Transform, With<Overview>>();
+        *cameras.single_mut(world).unwrap() =
+            Transform::from_translation(from).looking_at(at, Vec3::Y);
+        h.frames(2);
+    };
+    let toward_middle = (Vec3::new(0.0, 101.0, 0.0) - at).normalize_or(Vec3::X);
+    camera(&mut h, at + toward_middle * 3.5 + Vec3::Y * 0.8);
+    h.snapshot("weightless_frozen");
+    // from the local player's eyes, wherever it is, its look in the frame of its gravity (the
+    // boots turn it to its wall), its plate over the frozen player
+    to_the_player(&mut h);
+    {
+        let world = h.world_mut();
+        let mut cameras = world.query::<(&GlobalTransform, &mut CameraController)>();
+        let (transform, mut controller) = cameras.single_mut(world).unwrap();
+        let way = controller.gravity.rotation().inverse() * (at - transform.translation());
+        let flat = Vec2::new(way.x, way.z).length();
+        controller.angle_x = (-way.x).atan2(-way.z);
+        controller.angle_y = (-way.y).atan2(flat);
+    }
+    h.frames(4);
+    h.snapshot("weightless_frozen_far");
+    // the local player frozen: the frost over its screen
+    h.wait_until("the local player frozen", Duration::from_secs(180), |w| {
+        let mut frozen = w.try_query_filtered::<(), (With<Frozen>, With<CurrentPlayerMarker>)>();
+        frozen.as_mut().is_some_and(|q| q.iter(w).next().is_some())
+    });
+    h.frames(6);
+    h.snapshot("weightless_frozen_self");
 }
 
 /// The feet of the player as the client draws it.

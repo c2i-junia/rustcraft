@@ -20,6 +20,7 @@ use crate::friends::here::{friend_names, is_friend};
 use crate::friends::Friends;
 use crate::i18n::tr;
 use crate::network::session::SessionOrigin;
+use crate::scenery::frost::Frozen;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::menus::profile::{level_label, PlayerLevels};
@@ -60,6 +61,8 @@ const TICK_ROW_HEIGHT: f32 = 2.0;
 const MARKER_SIZE: f32 = 8.0;
 /// The colour of the players of the local player's team, under their plates.
 const ALLY: Color = Color::srgb(0.353, 0.663, 1.0);
+/// The ground of the plate, and the diamond, of a player shut in ice: seen from across a room.
+const FROZEN: Color = Color::srgb(0.2, 0.58, 0.9);
 /// The side of the pip before the name of a friend.
 const FRIEND_PIP: f32 = 6.0;
 
@@ -123,14 +126,15 @@ pub enum Tier {
     Hidden,
 }
 
-/// What a plate shows: its tier, whether it is faded, whether it is aimed at, and the side of
-/// its player.
+/// What a plate shows: its tier, whether it is faded, whether it is aimed at, the side of its
+/// player, and whether its player is shut in ice (`scenery::frost`), which colours the plate.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlateLook {
     pub tier: Tier,
     pub faded: bool,
     pub aimed: bool,
     pub side: Side,
+    pub frozen: bool,
 }
 
 /// What the camera sees of a player, for its plate.
@@ -165,6 +169,7 @@ pub fn tier(sight: Sight) -> PlateLook {
         faded,
         aimed: sight.aimed && tier == Tier::Near,
         side: sight.side,
+        frozen: false,
     }
 }
 
@@ -338,6 +343,7 @@ pub fn player_labels_system(
         Option<&NearLabel>,
     )>,
     players: Query<&Player>,
+    frozen: Query<&Frozen>,
     me: Query<(Entity, &Player), With<CurrentPlayerMarker>>,
     now: TransformHelper,
     teams: Res<PlayerTeams>,
@@ -450,6 +456,10 @@ pub fn player_labels_system(
                 side: my_team.and(side(player)).unwrap_or_default(),
             })
         };
+        let seen = PlateLook {
+            frozen: frozen.get(label.entity).is_ok_and(|frozen| !frozen.broken),
+            ..seen
+        };
         look.set_if_neq(seen);
         if seen.tier == Tier::Hidden {
             vis.set_if_neq(Visibility::Hidden);
@@ -515,7 +525,11 @@ pub fn paint_plates_system(
             Side::Ally => Some(ALLY),
             Side::Enemy => Some(theme::danger()),
         };
-        let ground = theme::panel().with_alpha(PLATE_ALPHA * fade);
+        let ground = if look.frozen {
+            FROZEN.with_alpha(fade)
+        } else {
+            theme::panel().with_alpha(PLATE_ALPHA * fade)
+        };
         let tick = team
             .unwrap_or(theme::panel())
             .with_alpha(team.map_or(PLATE_ALPHA, |_| 1.0) * fade);
@@ -527,8 +541,12 @@ pub fn paint_plates_system(
             (parts.pip, theme::ok().with_alpha(fade)),
             (
                 parts.marker,
-                team.unwrap_or(if friend { theme::ok() } else { theme::text() })
-                    .with_alpha(fade),
+                if look.frozen {
+                    FROZEN
+                } else {
+                    team.unwrap_or(if friend { theme::ok() } else { theme::text() })
+                }
+                .with_alpha(fade),
             ),
         ] {
             if let Ok(mut ground) = grounds.get_mut(entity) {
@@ -749,6 +767,7 @@ mod tests {
                 faded: false,
                 aimed: true,
                 side: Side::None,
+                frozen: false,
             }
         );
         assert_eq!(aimed(AIMED_REACH + 1.0).tier, Tier::Hidden);

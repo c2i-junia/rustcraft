@@ -327,13 +327,13 @@ pub mod client {
 
 /// Things of the world that only the clients draw, seen by every player of the server, those
 /// who join later included: floating texts ([`set_label`]), the films of light of the portals
-/// ([`set_portal_film`]), and the marks on the mobs and blocks a right click uses
-/// ([`set_mob_interactable`], [`set_block_interactable`]). They go away when the mod stops or
-/// reloads.
+/// ([`set_portal_film`]), the marks on the mobs and blocks a right click uses
+/// ([`set_mob_interactable`], [`set_block_interactable`]), and the players shut in ice
+/// ([`set_player_frozen`]). They go away when the mod stops or reloads.
 pub mod scenery {
     pub use crate::api::scenery::{
-        set_block_interactable, set_label, set_mob_interactable, set_portal_film, FilmStyle, Label,
-        PortalFilm,
+        set_block_interactable, set_label, set_mob_interactable, set_player_frozen,
+        set_portal_film, FilmStyle, Label, PortalFilm,
     };
 }
 

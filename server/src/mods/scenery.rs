@@ -1,5 +1,5 @@
-//! What the clients draw for the mods (`scenery` of the mod API): floating labels, portal films
-//! and the marks on the mobs and blocks a right click uses. A mod's calls go through its outbox
+//! What the clients draw for the mods (`scenery` of the mod API): floating labels, portal films,
+//! the marks on the mobs and blocks a right click uses, and the players shut in ice. A mod's calls go through its outbox
 //! (`Outgoing::Scenery`) to `Scenery`, which the server keeps for its world, sends whole to each
 //! player who joins (`snapshot`) and sends again as it changes (`take_changes`). The entries of
 //! a pack go away when its mod stops, is unloaded or is put in place again by a reload.
@@ -10,8 +10,8 @@ use std::hash::Hash;
 use bevy::math::IVec3;
 use bevy::prelude::*;
 use shared::messages::{
-    FilmStyle, InteractMark, PortalFilm, SceneryChange, SceneryLabel, FILM_MAX_SIDE,
-    LABEL_MAX_DISTANCE, LABEL_MAX_SIZE, LABEL_MIN_SIZE,
+    FilmStyle, InteractMark, PlayerId, PortalFilm, SceneryChange, SceneryLabel, FILM_MAX_SIDE,
+    FROZEN_MAX_MS, LABEL_MAX_DISTANCE, LABEL_MAX_SIZE, LABEL_MIN_SIZE,
 };
 use shared::world::MobId;
 
@@ -26,6 +26,8 @@ pub const SCENERY_ID_BYTES: usize = 64;
 pub const LABELS_PER_PACK: usize = 256;
 pub const FILMS_PER_PACK: usize = 64;
 pub const MARKS_PER_PACK: usize = 1024;
+/// The players a pack draws frozen, at most.
+pub const FROZEN_PER_PACK: usize = 256;
 
 impl scenery::Host for HostState {
     fn set_label(&mut self, id: String, label: Option<scenery::Label>) {
@@ -94,6 +96,13 @@ impl scenery::Host for HostState {
             self.push_scenery(SceneryChange::BlockMark { pos, mark });
         }
     }
+
+    fn set_player_frozen(&mut self, player: PlayerId, ms: Option<u32>) {
+        if self.spent.spend(Quota::Messages) {
+            let ms = ms.map(|ms| ms.min(FROZEN_MAX_MS));
+            self.push_scenery(SceneryChange::Frozen { player, ms });
+        }
+    }
 }
 
 impl HostState {
@@ -133,13 +142,15 @@ pub struct Scenery {
     changes: Vec<SceneryChange>,
 }
 
-/// The labels and the films of a pack by their ids, and its marks.
+/// The labels and the films of a pack by their ids, its marks, and the players it draws frozen
+/// with how long.
 #[derive(Default)]
 struct PackScenery {
     labels: HashMap<String, SceneryLabel>,
     films: HashMap<String, PortalFilm>,
     mobs: HashMap<MobId, InteractMark>,
     blocks: HashMap<IVec3, InteractMark>,
+    frozen: HashMap<PlayerId, u32>,
 }
 
 impl PackScenery {
@@ -148,6 +159,7 @@ impl PackScenery {
             && self.films.is_empty()
             && self.mobs.is_empty()
             && self.blocks.is_empty()
+            && self.frozen.is_empty()
     }
 
     /// Its entries as changes that set them, their ids those of `pack`.
@@ -177,7 +189,14 @@ impl PackScenery {
                 pos,
                 mark: Some(mark.clone()),
             });
-        labels.chain(films).chain(mobs).chain(blocks)
+        let frozen = self
+            .frozen
+            .iter()
+            .map(|(&player, &ms)| SceneryChange::Frozen {
+                player,
+                ms: Some(ms),
+            });
+        labels.chain(films).chain(mobs).chain(blocks).chain(frozen)
     }
 
     /// Its entries as changes that take them away, their ids those of `pack`.
@@ -198,7 +217,11 @@ impl PackScenery {
             .blocks
             .keys()
             .map(|&pos| SceneryChange::BlockMark { pos, mark: None });
-        labels.chain(films).chain(mobs).chain(blocks)
+        let frozen = self
+            .frozen
+            .keys()
+            .map(|&player| SceneryChange::Frozen { player, ms: None });
+        labels.chain(films).chain(mobs).chain(blocks).chain(frozen)
     }
 }
 
@@ -288,6 +311,16 @@ impl Scenery {
                     SceneryChange::BlockMark { pos, mark },
                 )
             }
+            SceneryChange::Frozen { player, ms } => {
+                let was = stale
+                    .as_mut()
+                    .and_then(|stale| stale.frozen.remove(&player));
+                let changed = set(&mut entries.frozen, player, ms, FROZEN_PER_PACK);
+                (
+                    sent(changed, was, &ms),
+                    SceneryChange::Frozen { player, ms },
+                )
+            }
         };
         if changed {
             self.changes.push(change);
@@ -305,6 +338,7 @@ impl Scenery {
             stale.films.extend(entries.films);
             stale.mobs.extend(entries.mobs);
             stale.blocks.extend(entries.blocks);
+            stale.frozen.extend(entries.frozen);
         }
     }
 
@@ -470,6 +504,27 @@ mod tests {
             .iter()
             .all(|change| matches!(change, SceneryChange::Label { label: None, .. })));
         assert!(scenery.snapshot().is_empty());
+    }
+
+    #[test]
+    fn a_frozen_player_is_sent_kept_for_who_joins_and_shattered_with_its_pack() {
+        let mut scenery = Scenery::default();
+        let freeze = |player, ms| SceneryChange::Frozen { player, ms };
+        scenery.apply("weightless", freeze(4, Some(3000)));
+        scenery.apply("weightless", freeze(4, Some(3000)));
+        assert_eq!(
+            scenery.take_changes(),
+            [freeze(4, Some(3000))],
+            "frozen again as it is: nothing sent"
+        );
+        assert_eq!(scenery.snapshot(), [freeze(4, Some(3000))]);
+        scenery.apply("weightless", freeze(4, None));
+        assert_eq!(scenery.take_changes(), [freeze(4, None)]);
+        assert!(scenery.snapshot().is_empty());
+        scenery.apply("weightless", freeze(5, Some(3000)));
+        scenery.take_changes();
+        scenery.keep_packs(&[]);
+        assert_eq!(scenery.take_changes(), [freeze(5, None)]);
     }
 
     #[test]

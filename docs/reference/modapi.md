@@ -24,7 +24,7 @@ How to write one: [MODS.md](../MODS.md). The Rust side of a mod uses the binding
 | [`ghosts`](#interface-ghosts) | 15 | The ghosts of the races: the way of a player, recorded by the server once a tick, played again to chosen players as a translucent player of its skin, with no collision and no shadow, its name over it ("Ghost: Alice"), or as the player itself in a replay (`play-replay`). |
 | [`network`](#interface-network) | 35 | The official network, on a server the hub runs as its lobby or as an instance of a game (`--realm`): sending players to a game or to the lobby, and telling the hub the phase and the results of a round. |
 | [`maps`](#interface-maps) | 11 | The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.ron` (a room, an arena, a whole small map; `/savemap` writes one from a world, `docs/MODS.md`), which the mod places in its world and puts back as they were saved, between two rounds. |
-| [`scenery`](#interface-scenery) | 8 | Things of the world that only the clients draw, seen by every player of the server (those who join later included): floating texts, portal films, marks on what can be used. |
+| [`scenery`](#interface-scenery) | 9 | Things of the world that only the clients draw, seen by every player of the server (those who join later included): floating texts, portal films, marks on what can be used, players shut in ice. |
 | [`movers`](#interface-movers) | 13 | Movers: groups of blocks off the grid that glide along a path told ahead, smoothly for every client, and push the players in their way, which each client predicts exactly (a wall that sweeps an arena, a door that slides, a platform that carries). |
 | [`gameplay`](#world-gameplay) | 48 | The behaviour of a pack: commands, uses of blocks, random ticks, a timer, places to locate, what the mobs of its kinds do, and a state kept across reloads. |
 | [`worldgen`](#world-worldgen) | 17 | What a pack adds to the chunks the world generates: a pure function of the seed and of the chunk, run on the threads that generate them, with no access to the live world. |
@@ -910,9 +910,9 @@ The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.r
 
 ## interface scenery
 
-Things of the world that only the clients draw, seen by every player of the server (those who join later included): floating texts, portal films, marks on what can be used. The server keeps them for the world of the mod and sends them to each client at its join and when they change; a mod that stops or reloads takes its own away.
+Things of the world that only the clients draw, seen by every player of the server (those who join later included): floating texts, portal films, marks on what can be used, players shut in ice. The server keeps them for the world of the mod and sends them to each client at its join and when they change; a mod that stops or reloads takes its own away.
 
-- `use types.{vec3, block-pos, mob-id, lang-text};`
+- `use types.{vec3, block-pos, mob-id, player-id, lang-text};`
 - **`label`** — A text floating in the world, always facing the camera, drawn unlit (readable at night) with a dark outline, in the pixel font, readable from `max-distance` blocks (up to 256), fading out before it.
 
   ```wit
@@ -950,6 +950,7 @@ Things of the world that only the clients draw, seen by every player of the serv
 - `set-portal-film: func(id: string, film: option<portal-film>);` — Sets the film `id` (a name of the mod's choice, at most 64 bytes), or takes it away with none. At most 64 films a mod; a box wider than 64 blocks on a side is cut to it.
 - `set-mob-interactable: func(mob: mob-id, prompt: option<lang-text>, color: u32);` — Marks a mob as something to use with a right click: a soft glow and outline when the crosshair is on it within reach, a hint under the crosshair (`[Right click] {prompt}`), and an idle cue above its head (a small bobbing mark of `color`) seen from afar. None unmarks. A mark goes with its mob when it is removed.
 - `set-block-interactable: func(pos: block-pos, prompt: option<lang-text>, color: u32);` — The same for a block (a lever, a board, a chest of the hub): glow of its faces when aimed, the hint, the idle cue above it. At most 1024 marks a mod, mobs and blocks together.
+- `set-player-frozen: func(player: player-id, ms: option<u32>);` — Draws `player` frozen for every client, for `ms` (at most 60 000) from when each is told: shut in a block of ice that glows and sheds frost, its body stiff and pale, frost rushing in with a chime as it freezes; the ice cracks and shakes over its last second, then shatters. Its own player sees frost close in over its screen. None shatters it at once. Only a look: the mod holds the player as it pleases. At most 256 players a mod.
 
 ## interface movers
 

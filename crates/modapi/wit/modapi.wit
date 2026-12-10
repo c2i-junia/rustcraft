@@ -1324,11 +1324,12 @@ interface maps {
 }
 
 /// Things of the world that only the clients draw, seen by every player of the server (those who
-/// join later included): floating texts, portal films, marks on what can be used. The server
+/// join later included): floating texts, portal films, marks on what can be used, players shut
+/// in ice. The server
 /// keeps them for the world of the mod and sends them to each client at its join and when they
 /// change; a mod that stops or reloads takes its own away.
 interface scenery {
-  use types.{vec3, block-pos, mob-id, lang-text};
+  use types.{vec3, block-pos, mob-id, player-id, lang-text};
 
   /// A text floating in the world, always facing the camera, drawn unlit (readable at night)
   /// with a dark outline, in the pixel font, readable from `max-distance` blocks (up to 256),
@@ -1375,6 +1376,12 @@ interface scenery {
   /// The same for a block (a lever, a board, a chest of the hub): glow of its faces when aimed,
   /// the hint, the idle cue above it. At most 1024 marks a mod, mobs and blocks together.
   set-block-interactable: func(pos: block-pos, prompt: option<lang-text>, color: u32);
+
+  /// Draws `player` frozen for every client, for `ms` (at most 60 000) from when each is told:
+  /// shut in a block of ice that glows and sheds frost, its body stiff and pale, frost rushing in
+  /// with a chime as it freezes; the ice cracks and shakes over its last second, then shatters. Its own player sees frost close in over its screen. None shatters it at once.
+  /// Only a look: the mod holds the player as it pleases. At most 256 players a mod.
+  set-player-frozen: func(player: player-id, ms: option<u32>);
 }
 
 /// Movers: groups of blocks off the grid that glide along a path told ahead, smoothly for every

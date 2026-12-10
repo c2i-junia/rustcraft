@@ -1,11 +1,11 @@
 //! What the mods have the clients draw in the world (`scenery` of the mod API): floating labels,
-//! portal films and the marks on the mobs and blocks a right click uses. The server keeps them
-//! and sends their changes (`ServerToClientMessage::Scenery`).
+//! portal films, the marks on the mobs and blocks a right click uses, and the players drawn
+//! frozen. The server keeps them and sends their changes (`ServerToClientMessage::Scenery`).
 
 use bevy::math::{IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
-use super::LangText;
+use super::{LangText, PlayerId};
 use crate::world::MobId;
 
 /// The farthest a label is seen from, in blocks.
@@ -15,9 +15,11 @@ pub const LABEL_MIN_SIZE: f32 = 0.1;
 pub const LABEL_MAX_SIZE: f32 = 16.0;
 /// The longest side of the box of a portal film, in blocks.
 pub const FILM_MAX_SIDE: f32 = 64.0;
+/// The longest a player is drawn frozen, in ms.
+pub const FROZEN_MAX_MS: u32 = 60_000;
 
-/// A change of the scenery: a label, a film or a mark set, or taken away with `None`. A label
-/// and a film are named `<pack>/<id>`, the id the mod chose.
+/// A change of the scenery: a label, a film, a mark or a frozen player set, or taken away with
+/// `None`. A label and a film are named `<pack>/<id>`, the id the mod chose.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum SceneryChange {
     Label {
@@ -36,6 +38,9 @@ pub enum SceneryChange {
         pos: IVec3,
         mark: Option<InteractMark>,
     },
+    /// The player drawn frozen, shut in ice, for `ms` from when the client is told; `None`
+    /// shatters the ice.
+    Frozen { player: PlayerId, ms: Option<u32> },
 }
 
 /// A text floating in the world, facing the camera, unlit, with a dark outline: its centre, its

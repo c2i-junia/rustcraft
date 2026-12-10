@@ -1,18 +1,19 @@
 //! What the mods have the clients draw in the world (`scenery` of the mod API): floating labels
-//! (`labels`), the films of light of the portals (`films`), and the marks on the mobs and blocks
-//! a right click uses (`marks`), and the veil over the screen of a player standing in a film
+//! (`labels`), the films of light of the portals (`films`), the marks on the mobs and blocks a
+//! right click uses (`marks`), the players shut in ice (`frost`), and the veil over the screen of a player standing in a film
 //! (`veil`). The server sends all of it at the join, then what changes
 //! (`ServerToClientMessage::Scenery`), kept here; each part draws it from this resource.
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use shared::messages::{InteractMark, PortalFilm, SceneryChange, SceneryLabel};
+use shared::messages::{InteractMark, PlayerId, PortalFilm, SceneryChange, SceneryLabel};
 use shared::world::MobId;
 
 use crate::state::GameState;
 
 pub mod films;
+pub mod frost;
 pub mod labels;
 pub mod marks;
 pub mod veil;
@@ -24,6 +25,8 @@ pub struct Scenery {
     pub films: HashMap<String, PortalFilm>,
     pub mobs: HashMap<MobId, InteractMark>,
     pub blocks: HashMap<IVec3, InteractMark>,
+    /// The players drawn frozen, and for how long, in ms.
+    pub frozen: HashMap<PlayerId, u32>,
 }
 
 impl Scenery {
@@ -35,6 +38,7 @@ impl Scenery {
                 SceneryChange::Film { id, film } => set(&mut self.films, id, film),
                 SceneryChange::MobMark { mob, mark } => set(&mut self.mobs, mob, mark),
                 SceneryChange::BlockMark { pos, mark } => set(&mut self.blocks, pos, mark),
+                SceneryChange::Frozen { player, ms } => set(&mut self.frozen, player, ms),
             }
         }
     }
@@ -68,6 +72,7 @@ pub fn scenery_plugin(app: &mut App) {
         .add_systems(OnExit(GameState::Game), forget_scenery);
     labels::plugin(app);
     films::plugin(app);
+    frost::plugin(app);
     marks::plugin(app);
     veil::plugin(app);
 }
