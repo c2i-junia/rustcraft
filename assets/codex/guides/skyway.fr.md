@@ -6,8 +6,9 @@ La Haute Voie (*The Skyway*) est une course du réseau officiel pour 1 à 16 jou
 ## La course
 
 - Cours du départ doré jusqu’à l’arrivée dorée. Les plateformes bleu clair sont les points de passage : une chute te ramène au dernier atteint, avec son équipement.
+- Entre deux points de passage, chaque section a des points de reprise, des carrés de béton bleu clair dans le sol de la ligne normale : atteins-en un et une chute t’y ramène. Un point de reprise ne change ni ton équipement, ni ta place, ni les portes.
 - Chaque section a deux lignes de son départ à son point de passage : la ligne normale, de la couleur de la section, et la ligne experte, en violet, plus dure et plus rapide.
-- Une manche dure 4 minutes au plus. Pas de combat, pas de faim, pas de dégâts de chute, et rien à construire ni à casser.
+- Une manche dure 10 minutes au plus. Pas de combat, pas de faim, pas de dégâts de chute, et rien à construire ni à casser.
 - Une manche donne 2 éclats à chaque joueur, 5 de plus pour une arrivée, et 10 de plus pour le meilleur temps de la manche.
 
 ## Les sections et l’équipement
@@ -32,7 +33,7 @@ La Haute Voie (*The Skyway*) est une course du réseau officiel pour 1 à 16 jou
 
 ## Le parcours avancé
 
-Pendant que tu attends la manche, choisis l’option **Parcours** : *Classique*, le parcours du mois, ou *Avancé*, un parcours bien plus long qui ne change jamais. Il a treize étapes, douze points de passage et l’arrivée, et chaque étape te prête son propre équipement et demande ses mouvements ; le titre d’une étape te dit ce qu’elle prête et comment t’en servir. Une manche du parcours avancé dure 20 minutes au plus, et il a ses propres records, fantômes et médailles.
+Pendant que tu attends la manche, choisis l’option **Parcours** : *Classique*, le parcours du mois, ou *Avancé*, un parcours bien plus long qui ne change jamais. Il a treize étapes, douze points de passage et l’arrivée, et chaque étape te prête son propre équipement et demande ses mouvements ; le titre d’une étape te dit ce qu’elle prête et comment t’en servir. Une manche du parcours avancé dure 40 minutes au plus, et il a ses propres records, fantômes et médailles.
 
 | Étape | Ton équipement | Ses mouvements |
 |---|---|---|

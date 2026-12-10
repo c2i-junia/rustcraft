@@ -9,7 +9,7 @@
 //! asks for as a [`Feat`], which the tests check against the physics of the moves
 //! (`docs/rfcs/mobility.md`); the map is then cut to what it holds.
 
-use super::{Map, CHECKPOINT, COLOURS, GOLD, SECTIONS};
+use super::{Map, CHECKPOINT, COLOURS, GOLD, REST, SECTIONS};
 
 /// The width of the modules across the course (z), and the row of their centre: the row the
 /// runner comes in on and the checkpoint's.
@@ -283,6 +283,26 @@ impl Build {
     pub(crate) fn run(&mut self, walk: &mut Walk, n: i32) {
         self.floor(walk.block, [walk.x, walk.x + n - 1], walk.level, walk.rows);
         walk.x += n;
+    }
+
+    /// A rest on the first three of the last `n` columns `walk` ran (`rest_at`).
+    pub(crate) fn rest(&mut self, walk: &Walk, n: i32) {
+        self.rest_at([walk.x - n, walk.level, walk.mid()]);
+    }
+
+    /// A rest, where a fall further on takes back to: the three by three blocks of floor east of
+    /// `west` (its middle row), already laid, in the rests' colour, and the next `rest_<n>` mark
+    /// over their middle. No block is added, so the lines are run as without it.
+    pub(crate) fn rest_at(&mut self, west: [i32; 3]) {
+        let [x, y, z] = west;
+        for at in (x..x + 3).flat_map(|x| (z - 1..=z + 1).map(move |z| [x, y, z])) {
+            assert!(self.map.get(at).is_some(), "a rest on no floor: {at:?}");
+            self.map.set(at, Some(REST));
+        }
+        let n = (1..)
+            .find(|n| !self.map.marks.contains_key(&format!("rest_{n}")))
+            .expect("few rests");
+        self.map.mark(&format!("rest_{n}"), [x + 1, y + 1, z]);
     }
 
     /// `n` empty columns crossed by `jump`, to a floor `rise` higher.
@@ -559,6 +579,7 @@ fn piste_hurdles() -> Module {
     build.run(&mut normal, 6);
     build.up(&mut normal);
     build.run(&mut normal, 6);
+    build.rest(&normal, 6);
     build.gap(&mut normal, 4, 0, Jump::Long);
     build.run(&mut normal, 6);
     build.up(&mut normal);
@@ -589,6 +610,7 @@ fn piste_terraces() -> Module {
     build.run(&mut normal, 6);
     build.up(&mut normal);
     build.run(&mut normal, 6);
+    build.rest(&normal, 6);
     build.gap(&mut normal, 4, 0, Jump::Long);
     build.run(&mut normal, 6);
     build.up(&mut normal);
@@ -626,6 +648,7 @@ fn piste_chute() -> Module {
     let [mut normal, mut expert] = lines;
     build.down(&mut normal, 4);
     build.run(&mut normal, 6);
+    build.rest(&normal, 6);
     build.gap(&mut normal, 4, 0, Jump::Long);
     build.run(&mut normal, 6);
     build.gap(&mut normal, 4, 0, Jump::Long);
@@ -652,6 +675,7 @@ fn cheminee_flue() -> Module {
     build.run(&mut normal, 2);
     build.chimney(&mut normal, &[4, 4, 4]);
     build.run(&mut normal, 5);
+    build.rest(&normal, 5);
     build.faces(&mut normal, ICE, &[9, 9]);
     let mut expert = build.walk(Line::Expert, 0);
     build.run(&mut expert, 2);
@@ -669,6 +693,7 @@ fn cheminee_icefall() -> Module {
     build.run(&mut normal, 2);
     build.faces(&mut normal, ICE, &[10, 10]);
     build.run(&mut normal, 3);
+    build.rest(&normal, 3);
     build.chimney(&mut normal, &[4, 3, 3]);
     let mut expert = build.walk(Line::Expert, 0);
     build.run(&mut expert, 2);
@@ -688,6 +713,8 @@ fn cheminee_steps() -> Module {
     build.run(&mut normal, 2);
     build.faces(&mut normal, ICE, &[8]);
     build.run(&mut normal, 2);
+    // on the top of the face too
+    build.rest(&normal, 3);
     build.chimney(&mut normal, &[4, 4]);
     build.run(&mut normal, 2);
     build.faces(&mut normal, ICE, &[6]);
@@ -763,6 +790,7 @@ fn iles_swings() -> Module {
         },
     );
     islet(&mut build, orange, [18, 26], 10, NORMAL);
+    build.rest_at([19, 10, MID]);
     build.anchor([32, 17, MID], orange);
     build.note(
         &normal,
@@ -822,6 +850,7 @@ fn iles_bounces() -> Module {
         .fill([22, 18, NORMAL[0]], [28, 23, NORMAL[1]], orange);
     build.floor(orange, [22, 28], 24, NORMAL);
     build.lip(22, 24, NORMAL);
+    build.rest_at([24, 24, MID]);
     build.note(
         &normal,
         Feat::Vault {
@@ -892,6 +921,7 @@ fn iles_archipelago() -> Module {
         );
     }
     islet(&mut build, orange, [38, 43], 10, NORMAL);
+    build.rest_at([39, 10, MID]);
     let ez = expert.mid();
     build.anchor([12, 18, ez], EXPERT_BLOCK);
     build.note(
@@ -951,6 +981,7 @@ fn vol_spire() -> Module {
     build.run(&mut normal, 1);
     build.faces(&mut normal, red(), &[8, 8]);
     build.run(&mut normal, 2);
+    build.rest(&normal, 3);
     let mut expert = build.walk(Line::Expert, 0);
     build.run(&mut expert, 1);
     build.faces(&mut expert, EXPERT_BLOCK, &[9]);
@@ -986,6 +1017,7 @@ fn vol_thermals() -> Module {
     build.run(&mut normal, 1);
     build.chimney(&mut normal, &[4, 4, 4]);
     build.run(&mut normal, 2);
+    build.rest(&normal, 3);
     let mut expert = build.walk(Line::Expert, 6);
     build.run(&mut expert, 1);
     build.chimney(&mut expert, &[5]);
@@ -1024,6 +1056,7 @@ fn vol_canyon() -> Module {
     build.run(&mut normal, 1);
     build.faces(&mut normal, red(), &[12, 6]);
     build.run(&mut normal, 2);
+    build.rest(&normal, 3);
     let expert = build.walk(Line::Expert, 0);
     let ez = expert.mid();
     // a purple rim around the mushroom, level with the fork, to jump onto it from

@@ -111,7 +111,7 @@ const COURSE_80: Course = Course {
 /// The feet of a player in the box at the spawn, where the players wait and those out watch.
 const BOX: Vec3 = Vec3::new(0.5, 65.0, 0.5);
 /// The longest a round lasts (`common::TIME_LIMIT_SECS`).
-const TIME_LIMIT_SECS: u64 = 4 * 60;
+const TIME_LIMIT_SECS: u64 = 10 * 60;
 
 /// The folder of the pack, its mods built.
 fn skyway_pack() -> PathBuf {
@@ -443,6 +443,14 @@ fn check_map(game: &Game, course: &Course) {
     }
 }
 
+/// The feet on the first rest of the module `name` laid past a checkpoint whose feet are
+/// `checkpoint`: its `start` mark is against the pad, two blocks from its middle.
+fn rest_after(checkpoint: Vec3, name: &str) -> Vec3 {
+    let path = skyway_pack().join("maps").join(format!("{name}.ron"));
+    let map = SavedMap::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    checkpoint + Vec3::X * 2.0 + (map.marks["rest_1"] - map.marks["start"]).as_vec3()
+}
+
 /// A point under the fall line of the section after the checkpoint `index` of `course`, along
 /// the way.
 fn fallen(course: &Course, index: usize) -> Vec3 {
@@ -613,6 +621,20 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
     let footwork = &game.world_map.players[&1].footwork;
     assert_eq!((footwork.climb_spent_ms, footwork.flaps), (0, 0));
 
+    // A rest half way to the second checkpoint: a fall takes her back there, with the same kit
+    // and no checkpoint more; going back over the checkpoint changes nothing
+    let rest = rest_after(points[1], "cheminee-0");
+    game.put(1, rest);
+    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&rest));
+    game.put(1, points[1]);
+    game.put(1, fallen(course, 1));
+    assert_eq!(game.feet(1), rest, "back on the rest");
+    assert_eq!(game.kit(1), (vec![axe], None, None));
+    // Bob, who has not reached the first checkpoint, gets nothing from that rest
+    game.put(2, rest);
+    assert_eq!(game.world_map.mod_spawns.get(&2), Some(&points[0]));
+    game.put(2, points[0]);
+
     // Bob, still at the start, picks up a grapple another threw: taken back at once
     game.world_map
         .players
@@ -632,6 +654,8 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
     game.put(1, points[2]);
     assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[2]));
     assert_eq!(game.kit(1), (vec![axe], Some(grapple), None));
+    game.put(1, fallen(course, 2));
+    assert_eq!(game.feet(1), points[2], "the rest before it is forgotten");
 
     // The third: the Ember Wings, on the back
     game.tick(20, 1);
@@ -672,7 +696,7 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
         "Bob still runs"
     );
 
-    // The time is up after 4 minutes: the round ends, its results sent once
+    // The time is up: the round ends, its results sent once
     game.tick(TIME_LIMIT_SECS * 20 / 200, 200);
     let start = Instant::now();
     while hub.requests("POST /v1/network/results").is_empty() {

@@ -59,6 +59,8 @@ fn pier(build: &mut Build, normal: &mut Walk) {
     normal.x = to[0];
     normal.level = to[1];
     build.run(normal, 22);
+    // where the glide lands
+    build.rest(normal, 7);
     wall(build, normal, 4);
     build.run(normal, 4);
     lamps(build, normal, normal.x - 1);
@@ -109,6 +111,7 @@ fn hearth_climb(build: &mut Build, normal: &mut Walk) -> [i32; 2] {
         normal.level,
         [NORMAL[0], EXPERT[1]],
     );
+    build.rest_at([normal.x + 1, normal.level, MID]);
     normal.x += 16;
     lamps(build, normal, normal.x - 1);
     terrace
@@ -167,6 +170,7 @@ fn gates(build: &mut Build, normal: &mut Walk) {
     normal.x = to[0];
     normal.level = to[1];
     build.run(normal, 12);
+    build.rest(normal, 12);
 }
 
 /// The launch: off the end of the pad, four blocks down, a long field of mushroom caps, which

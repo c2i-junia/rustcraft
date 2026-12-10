@@ -34,6 +34,7 @@ pub(super) fn build() -> Module {
     zip(&mut build, &normal, "", first, floating);
     // 2. the relay: the second cable from a mast at its east end, over a perch
     islet(&mut build, [34, 45], 26);
+    build.rest_at([36, 26, MID]);
     let relay = mast(&mut build, 44, 26);
     let end = [70, 21, ROW];
     build.map.set(end, Some(POST));
@@ -52,6 +53,7 @@ pub(super) fn build() -> Module {
     // landing; the expert line lets go of the third on its way and hooks a purple anchor up and
     // across, which flings it onto its strip of the landing
     islet(&mut build, [77, 82], 11);
+    build.rest_at([78, 11, MID]);
     let anchor = [90, 20, MID];
     build.anchor(anchor, build.colour);
     build.note(

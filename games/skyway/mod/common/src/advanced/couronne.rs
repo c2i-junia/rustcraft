@@ -72,6 +72,7 @@ fn body(build: &mut Build, normal: &mut Walk) {
     build.run(normal, 3);
     build.chimney(normal, &[4]);
     build.run(normal, 4);
+    build.rest(normal, 4);
 }
 
 /// `n` empty columns on the level, too wide for a long jump alone: the air jump at its top
@@ -117,6 +118,7 @@ fn hooks(build: &mut Build, normal: &mut Walk) -> [i32; 2] {
     normal.x = to[0];
     normal.level = to[1];
     islet(build, [to[0], to[0] + 7], to[1], [NORMAL[0], EXPERT[1]]);
+    build.rest_at([to[0] + 2, to[1], MID]);
     normal.x += 8;
     [to[0], to[1]]
 }
@@ -154,6 +156,7 @@ fn cliff(build: &mut Build, normal: &mut Walk) {
     normal.level += 7;
     build.run(normal, 11);
     build.lip(x, normal.level, NORMAL);
+    build.rest_at([x + 4, normal.level, MID]);
     build.note(
         normal,
         Feat::Vault {

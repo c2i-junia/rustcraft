@@ -77,6 +77,7 @@ fn slingshot(build: &mut Build, normal: &Walk) {
         },
     );
     islet(build, [60, 76], 15, NORMAL);
+    build.rest_at([62, 15, MID]);
 }
 
 /// The chain: four anchors sixteen apart, each hooked from the top of the swing on the one
@@ -105,6 +106,7 @@ fn chain(build: &mut Build, normal: &Walk) {
         );
     }
     islet(build, [156, 163], 24, NORMAL);
+    build.rest_at([157, 24, MID]);
 }
 
 /// A swing steered aside: the anchor hangs over the line, the islet past it lies off to the

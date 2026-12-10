@@ -6,8 +6,9 @@ The Skyway (*La Haute Voie*) is a race of the official network for 1 to 16 playe
 ## The race
 
 - Run from the gold start to the gold finish. The light blue pads are the checkpoints: a fall takes you back to the last one you reached, with its gear.
+- Between two checkpoints, each section has rests, squares of light blue concrete in the floor of the normal line: reach one and a fall brings you back there instead. A rest changes neither your gear, nor your place, nor the gates.
 - Each section has two lines from its start to its checkpoint: the normal line, in the section's colour, and the expert line, in purple, harder and faster.
-- A round lasts 4 minutes at most. There is no fight, no hunger and no fall damage, and nothing to build or break.
+- A round lasts 10 minutes at most. There is no fight, no hunger and no fall damage, and nothing to build or break.
 - A round gives 2 shards to each player, 5 more for a finish, and 10 more for the round's best time.
 
 ## The sections and the gear
@@ -32,7 +33,7 @@ The Skyway (*La Haute Voie*) is a race of the official network for 1 to 16 playe
 
 ## The advanced route
 
-While you wait for the round, choose the **Route** option: *Classic*, the course of the month, or *Advanced*, a far longer route that never changes. It has thirteen stages, twelve checkpoints and the finish, and each stage lends you its own gear and asks for its moves; the title of a stage tells you what it lends and how to use it. A round of the advanced route lasts 20 minutes at most, and it has its own records, ghosts and medals.
+While you wait for the round, choose the **Route** option: *Classic*, the course of the month, or *Advanced*, a far longer route that never changes. It has thirteen stages, twelve checkpoints and the finish, and each stage lends you its own gear and asks for its moves; the title of a stage tells you what it lends and how to use it. A round of the advanced route lasts 40 minutes at most, and it has its own records, ghosts and medals.
 
 | Stage | Your gear | Its moves |
 |---|---|---|

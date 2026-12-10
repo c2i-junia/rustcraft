@@ -170,6 +170,47 @@ fn each_module_starts_open_and_ends_on_its_checkpoint() {
     }
 }
 
+#[test]
+fn each_module_has_a_rest_on_open_floor_between_its_start_and_its_checkpoint() {
+    let courses = [Course::advanced()]
+        .into_iter()
+        .chain((0..LAYOUTS).map(Course::of_layout));
+    for course in courses {
+        for section in 0..course.finish() {
+            let name = &course.modules[section].name;
+            let rests = course.rests(section);
+            assert!(!rests.is_empty(), "{name}: no rest");
+            let mut west = course.checkpoint(section);
+            for (index, rest) in rests.iter().enumerate() {
+                // its own zone: past the one before, short of the next checkpoint
+                let gap = rest.centre[0] - west.centre[0];
+                assert!(gap > west.half + rest.half + 2, "{name}: rest {index}");
+                west = *rest;
+                let top = rest.top();
+                assert_eq!(course.rest_at(top, section), Some(index), "{name}");
+                assert_eq!(course.rest_respawn(section, index), top, "{name}");
+                assert_eq!(course.checkpoint_at(top), None, "{name}");
+                assert!(!course.fallen(top, section), "{name}");
+            }
+            let end = course.checkpoint(section + 1);
+            assert!(end.centre[0] - west.centre[0] > end.half + west.half + 2);
+        }
+        assert!(course.rests(course.finish()).is_empty());
+    }
+    for (name, module) in every_module() {
+        let marks = &module.map.marks;
+        for (mark, &[x, y, z]) in marks.iter().filter(|(mark, _)| mark.starts_with("rest_")) {
+            for (dx, dz) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (dx, dz))) {
+                let floor = module.map.get([x + dx, y - 1, z + dz]);
+                assert_eq!(floor, Some(REST), "{name}: {mark}");
+            }
+            for up in 0..2 {
+                assert_eq!(module.map.get([x, y + up, z]), None, "{name}: {mark}");
+            }
+        }
+    }
+}
+
 /// The checks of every module: it starts open on its centre row, ends on its checkpoint (the
 /// finish when `last`) at its east face, its marks in its box, in `colour`.
 fn starts_open_and_ends(name: &str, module: &Module, colour: &str, last: bool) {

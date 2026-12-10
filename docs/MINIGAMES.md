@@ -1140,6 +1140,7 @@ fall damage, adventure, a death eliminates no one, gates for a race of three or 
 |---|---|
 | `modules::build(section, variant)`, `TITLES`, `VARIANTS` | the twelve modules, three per section: La Piste (slides, long jumps, mantles, rolls), La Cheminée (chimneys climbed by kicks, ice), Les Îles crochets (swings from anchors, bounce mushrooms, a zipline), Le Grand Vol (a glide over braziers and ember rings). Each is 13 blocks wide, its **normal** line on rows 5 to 7 in the section's colour, its **expert** line on rows 9 to 11 in `purple_concrete`, both from its `start` mark to its `checkpoint` mark; `Module::feats` lists each move of each line with its cells |
 | `Course::new(variants)`, `Course::of_layout(n)`, `layout()` | a course: the four modules lined up east of the gold start, each `start` against the pad before it; `layout = piste + 3·cheminee + 9·iles + 27·vol` (0 to 80) names it, its records and ghosts (`skyway-00` to `skyway-80`) |
+| `Course::rests(k)`, `Build::rest`, `REST` | the rests of the section `k`, one or more on its normal line: three by three blocks of its floor in `light_blue_concrete` with a mark `rest_<n>` over them, where a fall past them takes back to (`Track::rest_at`). A rest counts for no rank, gate, score or gear, and adds no block: the runs, the medals, the records and the ghosts are the same with or without it. `skyway_runs.rs` checks that a runner put back on each one, standing, can run on to the checkpoint |
 | `kit(checkpoint)`, `Gear`, `given_at`, `body(checkpoint)`, `loadout(checkpoint)` | the gear of each checkpoint: nothing at the start, the ice axes (a passive slot) from the first, the chain grapple (the active slot) from the second, the wings (the back) from the third; lent with the accessories of the body (grip gloves, slide greaves, crampon soles, and the knee pads until the axes take their slot) as one loadout, the accessory slots locked (`players::lock_accessories`); a fall gives it again. `server/tests/skyway_runs.rs` lends its runner the same |
 | `layout_of_month(month)`, `month_of`, `round_layout` | the course of the month, the same on every server (December 2026 `skyway-53`, January 2027 `skyway-12`), and the course of a round: the month's unless an operator forced one |
 | `medals(variants)`, `runs::RUNS`, `reference_ms` | the medals of a course from its reference runs (below) |
@@ -1184,7 +1185,7 @@ and the slowest bronze 89 s.
 the classic course of the month, or the advanced route, always the same, laid for good at setup
 in a lane of its own north of the classic one (`ADVANCED_START`, z −24). It has thirteen
 sections, one module each (`common/src/advanced/<name>.rs`, saved as
-`maps/adv-<nn>-<name>.ron`), twelve checkpoints and the finish, a round of 20 minutes at most
+`maps/adv-<nn>-<name>.ron`), twelve checkpoints and the finish, a round of 40 minutes at most
 (`ADVANCED_TIME_LIMIT_SECS`), and records and ghosts of its own (`skyway-advanced`). Each stage
 lends its own gear (`Stage::loadout`, locked as the classic kit, given again after a fall) and
 asks for its moves: the body, the spring soles, the gust anklet, the dash bracer, the chain

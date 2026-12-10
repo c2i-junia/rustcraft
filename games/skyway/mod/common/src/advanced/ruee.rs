@@ -33,12 +33,15 @@ pub(super) fn build() -> Module {
         aslant(&mut build, &mut normal, 7, rows);
     }
     build.run(&mut normal, 2);
+    // on the last islet aslant too
+    build.rest(&normal, 7);
     dash_gap(&mut build, &mut normal, 11, 0);
     build.run(&mut normal, 5);
     side_wall(&mut build, &mut normal, 13, 2, [NORMAL[0] - 1, NORMAL[0]]);
     build.run(&mut normal, 5);
     dash_gap(&mut build, &mut normal, 9, 3);
     build.run(&mut normal, 5);
+    build.rest(&normal, 5);
     geyser(&mut build, &mut normal, 3, 18, 7);
     build.run(&mut normal, 5);
     dash_gap(&mut build, &mut normal, 11, -7);

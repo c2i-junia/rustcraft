@@ -361,7 +361,8 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   - Over the 81 courses, N is 44.6 to 51.8 s, E 38.4 to 46.6 s, and the ember 38.5 to 47 s.
     A native test checks every course: its medals strictly in order, multiples of 500, the
     ember right at E, silver over N, and twice the bronze within the time limit.
-  - **The time limit** is 4 minutes for every course (`TIME_LIMIT_SECS`; The Maze has 5).
+  - **The time limit** is 10 minutes for every course (`TIME_LIMIT_SECS`; The Maze has 5), 4
+    until 2026-12-10: too short for those who learn the course.
     The slowest bronze is 90.5 s.
   - Examples:
 
@@ -548,7 +549,8 @@ air), or a `ZipHook` leaving from it.
 - **The choice.** The waiting room's option `route` (`Route`, `skyway.option.route`): Classic,
   the month's course, or Advanced. The advanced route is laid once at setup in a lane of its own
   north of the classic course (`ADVANCED_START`, z −24) and never changes; its records and
-  ghosts are `skyway-advanced`; a round of it lasts 20 minutes at most.
+  ghosts are `skyway-advanced`; a round of it lasts 40 minutes at most (20
+  until 2026-12-10).
 - **The stages.** Thirteen modules (`common/src/advanced/<name>.rs`, `maps/adv-<nn>-<name>.ron`),
   one per section, twelve light blue checkpoints and the gold finish. Each `Stage` names its
   colour, its loadout (locked in the accessory slots, given again on a fall), the pieces its line
@@ -630,7 +632,7 @@ air), or a `ZipHook` leaving from it.
 - **No expert line** on Les Crochets and La Lumière.
 - **The times are the tool's.** The runs are tool-assisted and brisk (about 20 s a stage on
   the normal lines): a first run of the route takes far longer than its bronze (7:27.5), and a
-  round of 20 minutes ranks those still on it by how far they went.
+  round of 40 minutes ranks those still on it by how far they went.
 - **The jump buffer.** Holding Jump through a landing jumps again; the runs avoid it, the game
   is unchanged.
 - **Cost.** The advanced route's thirteen maps are 1.1 million cells, laid once at setup and
@@ -638,3 +640,17 @@ air), or a `ZipHook` leaving from it.
   every round spent over half of a tick's quota of saved maps, and a `/skyway <n>` in the same
   tick then failed to lay its course.
 - **The École** does not train the moves of the advanced route's accessories.
+
+## Rests (2026-12-10)
+
+Players asked for more time and more checkpoints. A checkpoint more in a section would shift the
+gear, the gates, the score and the title of every section after it, so each section has **rests**
+instead: places on its normal line, between its two checkpoints, where a fall past them takes back
+to. One on each classic module, one to three on each stage of the advanced route, after its
+hardest moves. They recolour blocks of the floor and add none, so that the runs, the medals, the
+records and the ghosts stay. The race of the kit knows them by `Track::rest_at`, which The Maze
+and The Chambers leave out.
+
+`skyway_runs.rs` checks that the normal run goes over each rest, and that a runner standing on it
+reaches the checkpoint: by a sprint, then the inputs of the normal run from there, or by the inputs
+`from_rest` of the module's runs where the normal run flies over the rest too fast (L'Envol).

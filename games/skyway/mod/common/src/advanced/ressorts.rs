@@ -93,6 +93,7 @@ pub(super) fn build() -> Module {
     build.run(&mut normal, 4);
     spring(&mut build, &mut normal, 0, 4);
     build.run(&mut normal, 4);
+    build.rest(&normal, 4);
     spring(&mut build, &mut normal, 6, 0);
     build.run(&mut normal, 2);
     spring(&mut build, &mut normal, 6, 0);
@@ -111,6 +112,7 @@ pub(super) fn build() -> Module {
     build.run(&mut both, 9);
     build.gap(&mut both, 4, 0, Jump::Long);
     build.run(&mut both, 8);
+    build.rest_at([both.x - 5, both.level, MID]);
     spring(&mut build, &mut both, 3, 4);
     build.run(&mut both, 4);
     bounce(&mut build, &mut both, 6, 5, 4, 5);

@@ -69,9 +69,9 @@ const FINISH_HALF: i32 = 2;
 
 /// The longest a round lasts, in seconds: then the players still on the course are ranked by
 /// how far they went. Over twice the bronze time of every course (the tests check it).
-pub const TIME_LIMIT_SECS: u64 = 4 * 60;
+pub const TIME_LIMIT_SECS: u64 = 10 * 60;
 /// The same, on the advanced route.
-pub const ADVANCED_TIME_LIMIT_SECS: u64 = 20 * 60;
+pub const ADVANCED_TIME_LIMIT_SECS: u64 = 40 * 60;
 
 /// The two routes of the Skyway, which the players of the waiting room choose (the option
 /// [`Route::OPTION`]): the classic course of the month, four sections, or the advanced route,
@@ -141,6 +141,9 @@ const PLAYER_WIDTH: f32 = 0.8;
 /// The blocks of the course, as the content names them.
 pub const GOLD: &str = "gold_block";
 pub const CHECKPOINT: &str = "light_blue_wool";
+/// The block of the rests, the places between two checkpoints a fall takes back to: the
+/// checkpoints' blue, in concrete.
+pub const REST: &str = "light_blue_concrete";
 pub const GLASS: &str = "glass";
 /// The colours of the sections, easy to hard: lime, yellow, orange, red.
 pub const COLOURS: [&str; SECTIONS] = ["lime_wool", "yellow_wool", "orange_wool", "red_wool"];
@@ -502,6 +505,17 @@ impl Placed {
         self.marks.get(name).copied()
     }
 
+    /// Its rests, along its normal line: the marks `rest_1`, `rest_2`...
+    pub fn rests(&self) -> Vec<Pad> {
+        (1..)
+            .map_while(|n| self.at(&format!("rest_{n}")))
+            .map(|[x, y, z]| Pad {
+                centre: [x, y - 1, z],
+                half: CHECKPOINT_HALF,
+            })
+            .collect()
+    }
+
     /// Whether the cell `at` is in its box.
     pub fn contains(&self, at: [i32; 3]) -> bool {
         (0..3).all(|axis| {
@@ -642,6 +656,11 @@ impl Course {
         self.pads[index.min(self.finish())]
     }
 
+    /// The rests of the section after the checkpoint `index`, none past the finish.
+    pub fn rests(&self, index: usize) -> Vec<Pad> {
+        self.modules.get(index).map_or(Vec::new(), Placed::rests)
+    }
+
     /// The posts of the ziplines to string, top first, in the world: each pair of marks
     /// `zip_top`/`zip_bottom`, or `zip_top_<n>`/`zip_bottom_<n>`, of a module.
     pub fn ziplines(&self) -> Vec<([i32; 3], [i32; 3])> {
@@ -757,6 +776,19 @@ impl Track for Course {
 
     fn respawn(&self, checkpoint: usize) -> [f32; 3] {
         self.checkpoint(checkpoint).top()
+    }
+
+    fn rest_at(&self, at: [f32; 3], checkpoint: usize) -> Option<usize> {
+        self.rests(checkpoint)
+            .iter()
+            .position(|rest| rest.zone_holds(at))
+    }
+
+    fn rest_respawn(&self, checkpoint: usize, rest: usize) -> [f32; 3] {
+        self.rests(checkpoint)
+            .get(rest)
+            .unwrap_or(&self.checkpoint(checkpoint))
+            .top()
     }
 
     /// Spread on the start, each in the middle of a block, in rows across the way.

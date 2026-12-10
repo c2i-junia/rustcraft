@@ -11,68 +11,68 @@ pub const RUN_TICK_MS: u64 = 16;
 pub const REFERENCES: [[Reference; 3]; 4] = [
     [
         Reference {
-            map: 0x8ffea3b46d8de7a6,
+            map: 0x6a3676a28b3c58df,
             normal: 440,
             expert: 434,
         },
         Reference {
-            map: 0x5d41e17994e7f690,
+            map: 0x39a8b0d778257803,
             normal: 471,
             expert: 395,
         },
         Reference {
-            map: 0x47952c41968f17c2,
+            map: 0x4c869e383a5af145,
             normal: 442,
             expert: 383,
         },
     ],
     [
         Reference {
-            map: 0x0d4816ddc3b11913,
+            map: 0x1c3adb78cc6e5402,
             normal: 893,
             expert: 743,
         },
         Reference {
-            map: 0xdae99285531e72b1,
+            map: 0x0fb97146bd05dcf7,
             normal: 856,
             expert: 727,
         },
         Reference {
-            map: 0x2ccf7ae45cfc4846,
+            map: 0x3e4ccbbf393b0f20,
             normal: 826,
             expert: 729,
         },
     ],
     [
         Reference {
-            map: 0xd7e4de8fb6ce4006,
+            map: 0xdf213be4b1158246,
             normal: 722,
             expert: 626,
         },
         Reference {
-            map: 0x1ca310cf1b223250,
+            map: 0x89ea027b0552296f,
             normal: 810,
             expert: 762,
         },
         Reference {
-            map: 0x868137f2411aaa57,
+            map: 0x9025cbbbd0a83122,
             normal: 777,
             expert: 618,
         },
     ],
     [
         Reference {
-            map: 0x3fee91e5f420881d,
+            map: 0x3d1bc9159649cc5b,
             normal: 756,
             expert: 619,
         },
         Reference {
-            map: 0x90bc9394a54ccb9b,
+            map: 0xb7976c34a37dcec7,
             normal: 797,
             expert: 659,
         },
         Reference {
-            map: 0x572401232d4cb44e,
+            map: 0x4377389e3e99d8b3,
             normal: 879,
             expert: 503,
         },
@@ -83,67 +83,67 @@ pub const REFERENCES: [[Reference; 3]; 4] = [
 /// run took (the normal run's again for a module with no expert line).
 pub const ADVANCED_REFERENCES: [Reference; 13] = [
     Reference {
-        map: 0xbc1d6c78924695b0,
+        map: 0x263f658ad662e337,
         normal: 499,
         expert: 475,
     },
     Reference {
-        map: 0x6dcad2eeefaf3170,
+        map: 0x8f1d772e32dfc685,
         normal: 1303,
         expert: 1065,
     },
     Reference {
-        map: 0xc00c738ae6c15109,
+        map: 0x6b17c0ba88d82ea6,
         normal: 1223,
         expert: 1102,
     },
     Reference {
-        map: 0x3ec9b8971e0aaa92,
+        map: 0xe7027b5e6b42fcde,
         normal: 1192,
         expert: 1053,
     },
     Reference {
-        map: 0x8391227ab9f72b4e,
+        map: 0x61a912152a0b4034,
         normal: 1287,
         expert: 1287,
     },
     Reference {
-        map: 0x6ac1b048e9ed322d,
+        map: 0x884871353a9a0e62,
         normal: 880,
         expert: 611,
     },
     Reference {
-        map: 0x8af3470712a6bdf6,
+        map: 0xbcef2741f2c69494,
         normal: 1286,
         expert: 1014,
     },
     Reference {
-        map: 0x5f772b1090c01f2a,
+        map: 0xc07ab8a161798d89,
         normal: 1267,
         expert: 1003,
     },
     Reference {
-        map: 0x3c3c5b609cfbdab4,
+        map: 0xee54ee71156a686e,
         normal: 1503,
         expert: 1183,
     },
     Reference {
-        map: 0x977b217174ea95da,
+        map: 0x6b257448046c3874,
         normal: 1478,
         expert: 1478,
     },
     Reference {
-        map: 0x988fe4dcb6909859,
+        map: 0x7e29a9dfe5c41c1e,
         normal: 908,
         expert: 793,
     },
     Reference {
-        map: 0x6c5c43f05a7f3464,
+        map: 0x57704584158d2ff6,
         normal: 1449,
         expert: 1234,
     },
     Reference {
-        map: 0xc8754154aa2f6f29,
+        map: 0x49f5061724a16576,
         normal: 1320,
         expert: 1104,
     },

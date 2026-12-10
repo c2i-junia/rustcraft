@@ -23,6 +23,7 @@ pub(super) fn build() -> Module {
     build.run(&mut normal, 3);
     build.chimney(&mut normal, &[4]);
     build.run(&mut normal, 5);
+    build.rest(&normal, 5);
     build.down(&mut normal, 4);
     build.run(&mut normal, 6);
     build.gap(&mut normal, 4, 0, Jump::Long);

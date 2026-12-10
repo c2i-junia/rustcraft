@@ -67,6 +67,7 @@ fn tall_cliff(build: &mut Build) {
     build
         .map
         .fill([60, 46, NORMAL[0]], [60, 46, NORMAL[1]], GLOW);
+    build.rest_at([62, 46, MID]);
 }
 
 /// The curtain: a wall of rock hanging in the void past the cliff, out of the chain's reach,
@@ -79,6 +80,7 @@ fn curtain(build: &mut Build) {
         .fill([86, 45, MID - 2], [87, 50, MID + 2], build.colour);
     light(build, [90, 46, MID]);
     islet(build, [113, 127], 45, NORMAL);
+    build.rest_at([115, 45, MID]);
 }
 
 /// The slingshot: a light twenty-five blocks off, pulled toward from the end of the islet and
@@ -87,6 +89,7 @@ fn curtain(build: &mut Build) {
 fn slingshot(build: &mut Build) {
     light(build, [150, 56, MID]);
     islet(build, [150, 166], 38, NORMAL);
+    build.rest_at([154, 38, MID]);
 }
 
 /// Two lights over the widest void: the first hooked on a jump off the islet, the second

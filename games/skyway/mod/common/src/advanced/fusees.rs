@@ -56,9 +56,11 @@ pub(super) fn build() -> Module {
     build.run(&mut normal, 4);
     wall(&mut build, &mut normal, 5);
     build.run(&mut normal, 4);
+    build.rest(&normal, 4);
     pad(&mut build, &mut normal, 9, 0, 4);
     pad(&mut build, &mut normal, 11, -3, 4);
     pad(&mut build, &mut normal, 8, 3, 4);
+    build.rest(&normal, 4);
     pad(&mut build, &mut normal, 16, 0, 4);
     build.up(&mut normal);
     build.run(&mut normal, 3);

@@ -65,6 +65,10 @@ struct RunsFile {
     normal: Vec<Step>,
     #[serde(default)]
     expert: Vec<Step>,
+    /// By the number of a rest, how a runner standing on it gets to the checkpoint, where the
+    /// normal run flies over it too fast for its inputs to do.
+    #[serde(default)]
+    from_rest: BTreeMap<usize, Vec<Step>>,
 }
 
 /// A step of a run: `ticks` inputs with `keys` held (letters, spaces ignored: `W` forward, `S`
@@ -106,6 +110,8 @@ struct Laid {
     /// The feet on the `start` mark, and the centre column and height of the checkpoint's top.
     start: Vec3,
     checkpoint: Vec3,
+    /// The feet on each of its rests, in their order.
+    rests: Vec<Vec3>,
     /// The height under which the runner fell.
     fall_y: f32,
     /// The FNV-1a hash of the map's file, which `common` checks against the module it builds.
@@ -197,6 +203,10 @@ fn lay_named(name: &str, section: Option<usize>) -> Laid {
         world,
         start: cell(mark("start").expect("a start")),
         checkpoint: cell(mark("checkpoint").expect("a checkpoint")),
+        rests: (1..)
+            .map_while(|n| mark(&format!("rest_{n}")))
+            .map(cell)
+            .collect(),
         fall_y: ORIGIN.y as f32 - FALL_MARGIN,
         hash: fingerprint(&text),
     }
@@ -604,6 +614,152 @@ fn every_module_is_run_through_on_both_lines_in_its_reference_time() {
             file.display()
         );
     }
+}
+
+/// An input of a run: the keys held, the look and the hotbar slot.
+type Held = (Vec<NetworkAction>, (f32, f32), u32);
+
+/// The inputs of `steps`, one by one.
+fn inputs(steps: &[Step]) -> Vec<Held> {
+    let (mut look, mut slot) = ((0.0, 0.0), 0);
+    let mut all = Vec::new();
+    for step in steps {
+        look = step.look.unwrap_or(look);
+        slot = step.slot.unwrap_or(slot);
+        let held = (actions(&step.keys), look, slot);
+        all.extend((0..step.ticks).map(|_| held.clone()));
+    }
+    all
+}
+
+/// Plays `inputs` on `laid` from where `player` stands, until it reaches the checkpoint or falls:
+/// whether it reached it, and after each input its feet and whether it was on the ground.
+fn play<'a>(
+    laid: &mut Laid,
+    player: &mut Player,
+    inputs: impl Iterator<Item = &'a Held>,
+) -> (bool, Vec<(Vec3, bool)>) {
+    let mut way = Vec::new();
+    let mut jump_held = false;
+    for (tick, (held, look, slot)) in (1..).zip(inputs) {
+        let mut input = PlayerFrameInput {
+            time_ms: tick * RUN_TICK_MS,
+            delta_ms: RUN_TICK_MS,
+            inputs: held.iter().cloned().collect(),
+            camera: camera(*look),
+            hotbar_slot: *slot,
+            ..Default::default()
+        };
+        let jump = held.contains(&NetworkAction::JumpOrFlyUp);
+        if jump && !jump_held {
+            input.inputs.insert(NetworkAction::Glide);
+        }
+        jump_held = jump;
+        simulate_player_actions(player, &mut laid.world, &input, CallerType::Server);
+        let feet = player.position - Vec3::Y * (PLAYER_HEIGHT / 2.0);
+        way.push((feet, player.on_ground));
+        if in_zone(feet, laid.checkpoint, laid.half) {
+            return (true, way);
+        }
+        if feet.y < laid.fall_y {
+            break;
+        }
+    }
+    (false, way)
+}
+
+/// Where a run treads the ground, from its first to its last step on each floor, in the blocks of
+/// the module: what to read to move a rest.
+fn floors(way: &[(Vec3, bool)]) -> String {
+    let treads = way.chunk_by(|a, b| a.1 == b.1 && (a.0.y - b.0.y).abs() < 0.1);
+    let long = treads.filter(|tread| tread[0].1 && tread.len() > 5);
+    long.map(|tread| {
+        let [from, to] = [tread[0].0, tread[tread.len() - 1].0].map(|at| at - ORIGIN.as_vec3());
+        format!("{from:.1}..{to:.1}")
+    })
+    .collect::<Vec<_>>()
+    .join(" ")
+}
+
+/// A fall that takes back to a rest never leaves a runner stuck there: the normal run goes over
+/// each rest of its module, and from a standing start on it, with the loadout of the section, a
+/// sprint forward then the rest of the run's inputs reach the checkpoint, or the inputs recorded
+/// from that rest (`from_rest`) do.
+#[test]
+fn a_runner_back_on_a_rest_can_run_on_to_the_checkpoint() {
+    let _content = install_content();
+    let only = std::env::var("SKYWAY_ONLY").ok();
+    let classic = (0..SECTIONS.len()).flat_map(|s| (0..VARIANTS).map(move |v| lay(s, v)));
+    let advanced = advanced_names().into_iter().map(|n| lay_named(&n, None));
+    let mut failures = Vec::new();
+    for mut laid in classic.chain(advanced) {
+        if only.as_ref().is_some_and(|only| *only != laid.name) {
+            continue;
+        }
+        let path = pack().join("runs").join(format!("{}.ron", laid.name));
+        let text = std::fs::read_to_string(&path).unwrap();
+        let runs: RunsFile = ron::from_str(&format!("#![enable(implicit_some)]\n{text}")).unwrap();
+        let kit = runs.kit.as_deref();
+        let run = inputs(&runs.normal);
+        let (mut player, _) = runner(&laid, kit);
+        let (reached, way) = play(&mut laid, &mut player, run.iter());
+        assert!(reached, "{}: the normal run", laid.name);
+        assert!(!laid.rests.is_empty(), "{}: no rest", laid.name);
+        let sprint: Held = (actions("W R"), (0.0, 0.0), 0);
+        for (number, rest) in (1..).zip(laid.rests.clone()) {
+            if !way.iter().any(|&(feet, _)| in_zone(feet, rest, 1)) {
+                failures.push(format!(
+                    "{}: the run misses the rest {}, it treads {}",
+                    laid.name,
+                    rest - ORIGIN.as_vec3(),
+                    floors(&way)
+                ));
+                continue;
+            }
+            // where the run is on the same floor, past the middle of the rest, or past it where
+            // its keys change: the runner gets there by a sprint, then goes on as the run did
+            let joins: Vec<usize> = (0..way.len().min(run.len() - 1))
+                .filter(|&tick| {
+                    let (feet, on_ground) = way[tick];
+                    let ahead = feet.x - rest.x;
+                    let floor = on_ground && (feet.y - rest.y).abs() < 0.1 && ahead < 8.0;
+                    ahead >= 0.0 && (floor || (ahead < 40.0 && run[tick] != run[tick + 1]))
+                })
+                .collect();
+            let start = laid.start;
+            if let Some(steps) = runs.from_rest.get(&number) {
+                laid.start = rest;
+                let (mut player, _) = runner(&laid, kit);
+                let (reached, _) = play(&mut laid, &mut player, inputs(steps).iter());
+                laid.start = start;
+                if !reached {
+                    failures.push(format!("{}: the run from the rest {number}", laid.name));
+                }
+                continue;
+            }
+            // a runner places itself on the rest to take its run-up
+            let goes_on = [0.0, 0.03, 0.06, -0.5, 0.5].iter().any(|step| {
+                laid.start = rest + Vec3::X * step;
+                joins.iter().any(|&join| {
+                    (0..200).any(|wait| {
+                        let (mut player, _) = runner(&laid, kit);
+                        let first = std::iter::repeat_n(&sprint, wait);
+                        play(&mut laid, &mut player, first.chain(&run[join + 1..])).0
+                    })
+                })
+            });
+            laid.start = start;
+            if !goes_on {
+                failures.push(format!(
+                    "{}: stuck on the rest {}, the run treads {}",
+                    laid.name,
+                    rest - ORIGIN.as_vec3(),
+                    floors(&way)
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
 /// The zipline of each Îles module is caught as the Codex says: a runner standing on the high

@@ -30,6 +30,7 @@ pub(super) fn build() -> Module {
     curtain(&mut build, &normal, normal.x + 2);
     void(&mut build, &mut normal, 5, 11);
     build.run(&mut normal, 10);
+    build.rest(&normal, 10);
     for _ in 0..3 {
         normal.x += 3;
         normal.level -= 5;
@@ -40,6 +41,7 @@ pub(super) fn build() -> Module {
     geyser(&mut build, &normal, 4, 8);
     void(&mut build, &mut normal, 21, 2);
     build.run(&mut normal, 12);
+    build.rest(&normal, 12);
     build.down(&mut normal, 5);
     lamps(&mut build, &normal, normal.x);
     build.run(&mut normal, 12);

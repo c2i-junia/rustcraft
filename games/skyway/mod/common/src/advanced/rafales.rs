@@ -31,12 +31,14 @@ pub(super) fn build() -> Module {
     }
     air_gap(&mut build, &mut normal, 5, 1);
     build.run(&mut normal, 6);
+    build.rest(&normal, 6);
     air_gap(&mut build, &mut normal, 8, 0);
     build.run(&mut normal, 4);
     side_wall(&mut build, &mut normal, 9);
     build.run(&mut normal, 5);
     wall(&mut build, &mut normal, 4);
     build.run(&mut normal, 4);
+    build.rest(&normal, 4);
     air_gap(&mut build, &mut normal, 9, -6);
     build.run(&mut normal, 4);
     geyser(&mut build, &mut normal, 7, 19, 11);

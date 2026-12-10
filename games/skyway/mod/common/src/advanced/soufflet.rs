@@ -36,11 +36,13 @@ pub(super) fn build() -> Module {
         build.run(&mut normal, 5);
     }
     build.run(&mut normal, 10);
+    build.rest(&normal, 10);
     void(&mut build, &mut normal, 8, 0);
     wall(&mut build, &mut normal, 4);
     build.run(&mut normal, 14);
     tube(&mut build, &mut normal, 24, -6);
     build.run(&mut normal, 16);
+    build.rest(&normal, 16);
     build.gap(&mut normal, 4, 0, Jump::Long);
     build.run(&mut normal, 5);
     build.up(&mut normal);

@@ -48,4 +48,12 @@
         (ticks: 60, keys: "W"),
         (ticks: 600, keys: "W", look: (0, -50)),
     ],
+    from_rest: {
+        3: [
+            (ticks: 190, keys: "W R"),
+            (ticks: 1, keys: "W J"),
+            (ticks: 20, keys: "W"),
+            (ticks: 900, keys: "W", look: (0, -10)),
+        ],
+    },
 )

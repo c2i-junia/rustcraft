@@ -26,6 +26,7 @@ pub(super) fn build() -> Module {
     build.run(&mut normal, 4);
     leap(&mut build, &mut normal, 5);
     build.run(&mut normal, 3);
+    build.rest(&normal, 3);
     build.flue(&mut normal, 6);
     build.run(&mut normal, 3);
     overhung(&mut build, &mut normal, 4);

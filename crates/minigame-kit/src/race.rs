@@ -1,7 +1,8 @@
 //! The bookkeeping of a race against the clock, shared by The Maze (`games/course/`) and
 //! The Skyway (`games/skyway/`): from a start through checkpoints to a finish (three by
 //! default, [`SECTIONS`] sections; a track may have more, [`Track::finish`]), a fall taking a
-//! runner back to its last checkpoint. The game says where its checkpoints are and when
+//! runner back to its last checkpoint, or to a rest past it where the track has some
+//! ([`Track::rest_at`]). The game says where its checkpoints are and when
 //! a runner fell ([`Track`]); [`Race`] does the rest:
 //!
 //! - each runner's progress, its time once it finished, and the medal of its time ([`Medals`]);
@@ -338,6 +339,20 @@ pub trait Track {
         let _ = lane;
         self.respawn(checkpoint)
     }
+    /// The rest of the section after `checkpoint` whose zone the feet `at` are in, if any, the
+    /// first one of the section 0. A rest is only a nearer place to go back to after a fall: it
+    /// counts for no rank, gate, score, time or ghost, and the game gives nothing there. None by
+    /// default: a track without rests.
+    fn rest_at(&self, at: [f32; 3], checkpoint: usize) -> Option<usize> {
+        let _ = (at, checkpoint);
+        None
+    }
+    /// Where a runner that reached the rest `rest` of the section after `checkpoint` goes back to
+    /// once it fell.
+    fn rest_respawn(&self, checkpoint: usize, rest: usize) -> [f32; 3] {
+        let _ = rest;
+        self.respawn(checkpoint)
+    }
     /// Whether a round of `runners` records their runs and plays them ghosts. True by default;
     /// a track that gives each runner a lane of its own says false for a race of several, where
     /// a run recorded in one lane would play in another.
@@ -354,7 +369,8 @@ pub enum Moment {
     /// told it its time, and at the finish showed its medal; the title of a checkpoint is the
     /// game's.
     Reached { player: PlayerId, checkpoint: usize },
-    /// It fell, and was taken back to `checkpoint`, its last.
+    /// It fell, and was taken back to `checkpoint`, its last, or to a rest past it
+    /// ([`Track::rest_at`]).
     Fell { player: PlayerId, checkpoint: usize },
 }
 
@@ -372,9 +388,22 @@ struct Progress {
     falls: u32,
     /// Its lane: its rank among the starts of the round ([`Track::lane_respawn`]).
     lane: usize,
+    /// The rests it reached past its checkpoint, the farthest counted from 1: 0 for none
+    /// ([`Track::rest_at`]).
+    #[serde(default)]
+    rest: usize,
 }
 
 impl Progress {
+    /// Where it goes back to once it fell: its farthest rest past its checkpoint, else its
+    /// checkpoint.
+    fn back(&self, track: &dyn Track) -> [f32; 3] {
+        match self.rest.checked_sub(1) {
+            Some(rest) => track.rest_respawn(self.checkpoint, rest),
+            None => track.lane_respawn(self.lane, self.checkpoint),
+        }
+    }
+
     fn run(&self) -> Run {
         Run {
             checkpoint: self.checkpoint,
@@ -702,6 +731,7 @@ impl Race {
                     let entry = self.get_mut(player);
                     entry.checkpoint = index;
                     entry.reached_ms = now;
+                    entry.rest = 0;
                     changed = true;
                     let back = track.lane_respawn(progress.lane, index);
                     ctx.host.set_spawn(player, Some(vec3(back)));
@@ -745,10 +775,19 @@ impl Race {
                     });
                 }
             }
-            let progress = self.get(player);
+            let mut progress = self.get(player);
+            let rest = track.rest_at(feet, progress.checkpoint);
+            if let Some(rest) = rest.filter(|&rest| rest >= progress.rest) {
+                progress.rest = rest + 1;
+                self.get_mut(player).rest = progress.rest;
+                let back = vec3(progress.back(track));
+                ctx.host.set_spawn(player, Some(back));
+                ctx.host
+                    .tell_lang(player, &lang("minigame.race.chat.rest", &[]));
+                ctx.host.play_sound_for(player, "ui/click", 1.0, 1.4);
+            }
             if track.fallen(feet, progress.checkpoint) {
-                let back = track.lane_respawn(progress.lane, progress.checkpoint);
-                ctx.host.teleport(player, vec3(back));
+                ctx.host.teleport(player, vec3(progress.back(track)));
                 self.get_mut(player).falls += 1;
                 moments.push(Moment::Fell {
                     player,
