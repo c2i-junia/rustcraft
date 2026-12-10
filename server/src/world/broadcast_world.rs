@@ -279,7 +279,8 @@ pub fn broadcast_world_state(
         let render_distance = world_map.render_distances.get(player.id);
         let reach = ChunkReach::of_player(player, render_distance, chunks.portals())
             .heading(world_map.headings.of(player.id))
-            .wells(chunks.wells());
+            .wells(chunks.wells())
+            .bodies(chunks.bodies());
         let mobs_scope = shared::perf::scope("server.broadcast.mobs");
         let columns = columns.get_or_insert_with(|| MobColumns::of(&world_map.mobs));
         let news = mob_news(

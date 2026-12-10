@@ -58,6 +58,7 @@ pub(super) fn unload_far_chunks(world_map: &mut ServerWorldMap) -> usize {
                 world_map.chunks.portals(),
             )
             .wells(world_map.chunks.wells())
+            .bodies(world_map.chunks.bodies())
         })
         .chain(world_map.spawn_reach())
         .collect();

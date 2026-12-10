@@ -351,7 +351,9 @@ impl ChunkLoader {
         let reaches: Vec<ChunkReach> = players
             .into_iter()
             .map(|(&id, player)| {
-                ChunkReach::of_player(player, radius(id), chunks.portals()).wells(chunks.wells())
+                ChunkReach::of_player(player, radius(id), chunks.portals())
+                    .wells(chunks.wells())
+                    .bodies(chunks.bodies())
             })
             .collect();
         let behind = broadcast_world::behind_portals(&reaches);
@@ -456,6 +458,8 @@ pub fn load_generator(
         None => WorldGenerator::new(seed),
     };
     let bottom = generator.underground().bottom();
+    // the sky islets, whose gravity the simulation reads
+    chunks.set_bodies(generator.bodies().clone());
     let mut mods = mods;
     let worldgen = mods.as_mut().and_then(|mods| {
         let terrain = generator.terrain().clone();
@@ -637,7 +641,8 @@ pub fn handle_player_inputs_system(
                     player.id,
                     ChunkReach::of_player(player, distance, chunks.portals())
                         .heading(headings.of(player.id))
-                        .wells(chunks.wells()),
+                        .wells(chunks.wells())
+                        .bodies(chunks.bodies()),
                 )
             })
             .collect();

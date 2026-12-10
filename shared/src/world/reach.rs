@@ -211,7 +211,15 @@ pub struct ChunkReach {
     pub heading: Option<u8>,
     /// The columns of the sky wells near enough to reach farther up and down (`wells`).
     wells: WellColumns,
+    /// The boxes of chunks of the bodies near enough to be reached up or down beyond the
+    /// vertical render distance (`bodies`), lowest and highest corners.
+    bodies: Arc<[(IVec3, IVec3)]>,
 }
+
+/// How far above and below its player, in chunks, the chunks of a body within its render
+/// distance across are reached at least, whatever the render distance (`ChunkReach::bodies`):
+/// from the sea, past the highest sky islet.
+pub const BODY_VERTICAL_REACH: i32 = 16;
 
 impl ChunkReach {
     pub fn new(center: IVec3, distance: i32, portals: &Portals) -> Self {
@@ -249,6 +257,7 @@ impl ChunkReach {
             approach: PORTAL_APPROACH_RADIUS,
             heading: None,
             wells: WellColumns::default(),
+            bodies: Arc::from([]),
         }
     }
 
@@ -285,13 +294,42 @@ impl ChunkReach {
         self
     }
 
+    /// This reach, going up and down to the chunks of the bodies (the sky islets) whose
+    /// columns lie within the render distance, as far as `BODY_VERTICAL_REACH` or the render
+    /// distance, whichever is farther: an islet at the clouds is seen from the ground under
+    /// it and around it, which the vertical render distance alone does not reach.
+    pub fn bodies(mut self, bodies: &crate::world::Bodies) -> Self {
+        let up = self.distance.max(BODY_VERTICAL_REACH) + MAX_REACH_MARGIN;
+        let vertical = vertical_render_distance(self.distance);
+        let center = self.center;
+        let boxes: Vec<(IVec3, IVec3)> = bodies
+            .chunk_boxes_near(center.xz(), self.distance + MAX_REACH_MARGIN)
+            .into_iter()
+            // those with some chunk past the vertical render distance, within reach up or down
+            .filter(|(low, high)| {
+                low.y <= center.y + up
+                    && high.y >= center.y - up
+                    && (high.y > center.y + vertical || low.y < center.y - vertical)
+            })
+            .collect();
+        self.bodies = boxes.into();
+        self
+    }
+
+    /// Whether `chunk` is in the box of a body this reach goes to (`bodies`).
+    fn in_body(&self, chunk: IVec3) -> bool {
+        self.bodies
+            .iter()
+            .any(|(low, high)| chunk.cmpge(*low).all() && chunk.cmple(*high).all())
+    }
+
     /// The offsets from `center` of the chunks within the render distance, in the order they
     /// are loaded and sent: nearest first, those ahead before those behind along the heading
-    /// (`heading_offsets`), those of the sky wells beyond the vertical render distance among
-    /// them (`wells`).
+    /// (`heading_offsets`), those of the sky wells and of the bodies beyond the vertical render
+    /// distance among them (`wells`, `bodies`).
     pub fn offsets(&self) -> Arc<[IVec3]> {
         let plain = crate::world::heading_offsets(self.distance, self.heading);
-        if self.wells == WellColumns::default() {
+        if self.wells == WellColumns::default() && self.bodies.is_empty() {
             return plain;
         }
         well_offsets(self, plain)
@@ -324,7 +362,9 @@ impl ChunkReach {
         let gap = (chunk - self.center).abs();
         gap.x.max(gap.z) <= self.distance + margin
             && (gap.y <= vertical_render_distance(self.distance) + margin
-                || (gap.y <= self.distance + margin && self.wells.holds(chunk)))
+                || (gap.y <= self.distance + margin && self.wells.holds(chunk))
+                || (gap.y <= self.distance.max(BODY_VERTICAL_REACH) + margin
+                    && self.in_body(chunk)))
     }
 
     /// Whether the portal in the chunk `portal` is approached (`approaching`); with a `margin`,
@@ -497,18 +537,19 @@ impl ChunkReach {
 /// another chunk.
 const WELL_OFFSETS_KEPT: usize = 8;
 
-/// The offsets of `reach` (`ChunkReach::offsets`) near the sky wells: `plain`, those of its render
-/// distance and heading, with those of the well columns beyond its vertical render distance
-/// merged in, in the same order (`heading_key`). A few lists are kept, the last used first: each
-/// reach asks for its own on every tick.
+/// The offsets of `reach` (`ChunkReach::offsets`) near the sky wells and the bodies: `plain`,
+/// those of its render distance and heading, with those of the well columns and of the boxes of
+/// the bodies beyond its vertical render distance merged in, in the same order (`heading_key`).
+/// A few lists are kept, the last used first: each reach asks for its own on every tick.
 fn well_offsets(reach: &ChunkReach, plain: Arc<[IVec3]>) -> Arc<[IVec3]> {
-    type Key = (IVec3, i32, Option<u8>, WellColumns);
+    type Key = (IVec3, i32, Option<u8>, WellColumns, Arc<[(IVec3, IVec3)]>);
     static KEPT: LazyLock<Mutex<Vec<(Key, Arc<[IVec3]>)>>> = LazyLock::new(Default::default);
     let key: Key = (
         reach.center,
         reach.distance,
         reach.heading,
         reach.wells.clone(),
+        reach.bodies.clone(),
     );
     let lock = || KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     {
@@ -524,7 +565,7 @@ fn well_offsets(reach: &ChunkReach, plain: Arc<[IVec3]>) -> Arc<[IVec3]> {
     let distance = reach.distance;
     let vertical = vertical_render_distance(distance);
     let center = reach.center;
-    let deep: Vec<IVec3> = reach
+    let mut deep: Vec<IVec3> = reach
         .wells
         .columns()
         .filter(|(column, _)| (*column - center.xz()).abs().max_element() <= distance)
@@ -536,6 +577,19 @@ fn well_offsets(reach: &ChunkReach, plain: Arc<[IVec3]>) -> Arc<[IVec3]> {
                 .map(move |y| IVec3::new(column.x, y, column.y) - center)
         })
         .collect();
+    let up = distance.max(BODY_VERTICAL_REACH);
+    for (low, high) in reach.bodies.iter() {
+        for x in low.x.max(center.x - distance)..=high.x.min(center.x + distance) {
+            for z in low.z.max(center.z - distance)..=high.z.min(center.z + distance) {
+                for y in low.y.max(center.y - up)..=high.y.min(center.y + up) {
+                    let offset = IVec3::new(x, y, z) - center;
+                    if offset.y.abs() > vertical {
+                        deep.push(offset);
+                    }
+                }
+            }
+        }
+    }
     let direction = reach.heading.map(heading_direction);
     let key_of = |offset: IVec3| heading_key_along(offset, direction);
     let mut deep: Vec<((bool, u32), IVec3)> = deep
@@ -543,6 +597,8 @@ fn well_offsets(reach: &ChunkReach, plain: Arc<[IVec3]>) -> Arc<[IVec3]> {
         .map(|offset| (key_of(offset), offset))
         .collect();
     deep.sort_by_key(|(key, offset)| (*key, offset.to_array()));
+    // a well's column and a body's box may share chunks
+    deep.dedup_by_key(|(_, offset)| *offset);
     let mut merged = Vec::with_capacity(plain.len() + deep.len());
     let mut deep = deep.into_iter().peekable();
     for (index, &offset) in plain.iter().enumerate() {
@@ -1246,6 +1302,60 @@ mod tests {
                 heading_key_along(pair[0], direction) <= heading_key_along(pair[1], direction)
             }));
         }
+    }
+
+    /// A body of half size 18 at the clouds, round the cell (8, 220, 8).
+    fn islet() -> crate::world::Bodies {
+        crate::world::Bodies::new(vec![crate::world::Body {
+            centre: IVec3::new(8, 220, 8),
+            half: 18.0,
+            strength: 0.5,
+        }])
+    }
+
+    #[test]
+    fn the_chunks_of_a_body_over_the_ground_are_reached_whole_and_sent_once() {
+        let bodies = islet();
+        // on the ground under it and beside it, at the smallest render distances too
+        for (center, distance) in [
+            (IVec3::new(0, 4, 0), 4),
+            (IVec3::new(3, 4, -2), 8),
+            (IVec3::new(0, 4, 0), 16),
+            (IVec3::new(-2, 8, 1), 32),
+        ] {
+            let reach = ChunkReach::new(center, distance, &Portals::default()).bodies(&bodies);
+            let (low, high) = bodies.chunk_boxes_near(center.xz(), distance)[0];
+            let offsets = reach.offsets();
+            for x in low.x..=high.x {
+                for y in low.y..=high.y {
+                    for z in low.z..=high.z {
+                        let chunk = IVec3::new(x, y, z);
+                        if (chunk - center).xz().abs().max_element() > distance {
+                            continue;
+                        }
+                        assert!(reach.within(chunk, 0), "{center} {distance} {chunk}");
+                        let sent = offsets.iter().filter(|&&o| center + o == chunk).count();
+                        assert_eq!(sent, 1, "{center} {distance} {chunk}");
+                    }
+                }
+            }
+            // and every chunk sent is within the reach, each once
+            let mut seen = std::collections::HashSet::new();
+            for offset in offsets.iter() {
+                assert!(reach.within(center + *offset, 0));
+                assert!(seen.insert(*offset));
+            }
+        }
+    }
+
+    #[test]
+    fn a_reach_far_from_the_bodies_is_as_without_them() {
+        let bodies = islet();
+        let far = ChunkReach::new(IVec3::new(60, 4, 0), 12, &Portals::default());
+        assert_eq!(far.clone().bodies(&bodies), far);
+        // deep under it, farther than a body is reached
+        let deep = ChunkReach::new(IVec3::new(0, -20, 0), 4, &Portals::default());
+        assert_eq!(deep.clone().bodies(&bodies), deep);
     }
 
     #[test]
