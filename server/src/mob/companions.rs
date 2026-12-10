@@ -101,13 +101,14 @@ impl Pack {
 }
 
 /// Whether a wolf may hunt `prey`: neither a tamed animal, a villager, a projectile, a vehicle,
-/// the boss nor a guardian, which fight in their halls.
+/// the boss nor a guardian, which fight in their halls, nor a giant.
 pub fn may_hunt(prey: &ServerMob) -> bool {
     !(prey.kind.is_animal() && prey.owner.is_some())
         && !prey.kind.is_villager()
         && !prey.kind.is_projectile()
         && !prey.kind.is_vehicle()
         && !prey.kind.is_unique()
+        && !prey.kind.is_giant()
 }
 
 /// Whether `mob` is a wolf of `owner` ready to fight: tamed by it, grown up and standing.

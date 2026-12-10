@@ -1682,16 +1682,17 @@ pub fn drinks_blood(item: ItemId) -> bool {
 
 /// The player `striker` takes `damage` points of health from `mob`, which may be hurt
 /// (`ServerMob::hurt_ticks`), and throws it back at the horizontal velocity `push`: a hostile
-/// turns on the striker, an animal flees from it. Returns whether the mob dies: a boss or a
-/// guardian is ended by its own system (`boss::step`, `guardians::step`), which drops what it
-/// leaves.
+/// or a giant turns on the striker, an animal flees from it. A stunned behemoth takes it twice
+/// (`giants::blow_on`). Returns whether the mob dies: a boss, a guardian or a giant is ended
+/// by its own system (`boss::step`, `guardians::step`, `giants::giants_system`), which drops
+/// what it leaves.
 pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) -> bool {
     // Nothing hurts an orb of ether: a blow pushes it
     if mob.kind.is_orb() {
         super::orb::struck(mob, striker, push + Vec3::Y * KNOCK_SPEED);
         return false;
     }
-    mob.damage += damage;
+    mob.damage += super::giants::blow_on(mob, damage);
     mob.hurt_ticks = MOB_INVULNERABILITY_TICKS;
     // A plain blow, unless the striker says otherwise
     mob.struck = None;
@@ -1700,15 +1701,15 @@ pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) ->
         mob.velocity = push + Vec3::Y * KNOCK_SPEED;
         mob.on_ground = false;
     }
-    if mob.kind.is_hostile() {
+    if mob.kind.is_hostile() || mob.kind.is_giant() {
+        // A giant does not run away: it fights the striker (`giants`)
         super::hostile::provoke(mob, striker);
-    } else if !mob.kind.is_giant() {
-        // A giant does not run away: it goes on with what it does (`giants`)
+    } else {
         mob.action = MobAction::Flee;
         mob.action_ticks = FLEE_TICKS;
         mob.target = MobTarget::Player(striker);
     }
-    mob.damage >= mob.max_health() && !mob.kind.is_unique()
+    mob.damage >= mob.max_health() && !mob.kind.is_unique() && !mob.kind.is_giant()
 }
 
 /// Drops `drops` where a mob was.

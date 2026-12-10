@@ -293,7 +293,8 @@ pub fn tick_hexes(map: &mut ServerWorldMap, rng: &mut impl Rng) {
         };
         mob.damage += 1;
         map.changed_mobs.insert(id);
-        if mob.damage >= mob.max_health() && !mob.kind.is_unique() {
+        // a giant falls dead by its own system (`mob::giants`)
+        if mob.damage >= mob.max_health() && !mob.kind.is_unique() && !mob.kind.is_giant() {
             let striker = match mob.target {
                 shared::world::MobTarget::Player(player) => player,
                 _ => 0,

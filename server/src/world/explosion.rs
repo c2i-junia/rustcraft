@@ -295,11 +295,12 @@ pub fn explode(
         }
         mob.damage += damage;
         mob.hurt_ticks = crate::mob::combat::MOB_INVULNERABILITY_TICKS;
-        if !mob.kind.is_boss() {
+        // a giant goes where its own system moves it, and falls dead by it (`mob::giants`)
+        if !mob.kind.is_boss() && !mob.kind.is_giant() {
             mob.velocity = blast_push(centre, mob.position, hit);
             mob.on_ground = false;
         }
-        if mob.damage >= mob.max_health() && !mob.kind.is_unique() {
+        if mob.damage >= mob.max_health() && !mob.kind.is_unique() && !mob.kind.is_giant() {
             let (drops, position) = (crate::mob::combat::loot(mob, rng), mob.position);
             let points = mob.experience();
             crate::mob::combat::drop_loot(&mut map.dropped_items, drops, position);

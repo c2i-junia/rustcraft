@@ -1,12 +1,15 @@
 //! What the giants break as they go (`docs/rfcs/giants.md`, Crush): the blocks a foot comes
 //! down on and its leg goes through (`footfall`), the plants, leaves and wood its body walks
-//! into (`body`). What a giant may break grows with its size (`crushed_from`); nothing drops.
-//! The cells are queued (`Backlog`) and at most `CRUSH_CELLS_PER_TICK` of them change in a tick
-//! for all the giants together, the rest on the next ticks.
+//! into (`body`), and in a fight what a slam, a fist or a charge goes through (`ball`, `boxed`).
+//! What a giant may break grows with its size (`crushed_from`); nothing drops. The fires of a
+//! wyrm's breath (`ignite`) and the stones of a titan's cairn (`place`) go the same way. The
+//! cells are queued (`Backlog`) and at most `CRUSH_CELLS_PER_TICK` of them change in a tick for
+//! all the giants together, the rest on the next ticks.
 
 use std::collections::VecDeque;
 
-use bevy::math::{IVec3, Vec3};
+use bevy::math::{IVec3, Quat, Vec3};
+use shared::world::fire::fire_can_stay;
 use shared::world::{BlockData, BlockDirection, BlockHitbox, BlockId, ChunkMap, ToolKind};
 
 /// The most cells the giants change in a tick, all of them together.
@@ -67,6 +70,11 @@ enum Change {
     Break(f32),
     /// Grass trodden into dirt.
     Tread,
+    /// Set alight: a fire in the cell, if it is empty or holds a plant, and a fire stays there.
+    Ignite,
+    /// Filled with this block, if it is empty or holds what any giant goes through, and no
+    /// player stands in it.
+    Place(BlockId),
 }
 
 /// The cells the giants are to change, in the order they came, carried from tick to tick.
@@ -97,19 +105,49 @@ impl Backlog {
 
     /// Changes the first `CRUSH_CELLS_PER_TICK` cells, but those `kept` keeps (the cells of the
     /// portals, the shields against the blasts) and those that changed since into what the
-    /// giant may not break. Returns how many it changed.
-    pub fn run(&mut self, chunks: &mut ChunkMap, kept: impl Fn(IVec3) -> bool) -> usize {
+    /// giant may not break; a block is placed in no cell `occupied` says a player stands in.
+    /// Returns how many it changed.
+    pub fn run(
+        &mut self,
+        chunks: &mut ChunkMap,
+        kept: impl Fn(IVec3) -> bool,
+        occupied: impl Fn(IVec3) -> bool,
+    ) -> usize {
         let mut changed = 0;
         for _ in 0..CRUSH_CELLS_PER_TICK.min(self.cells.len()) {
             let Some((cell, change)) = self.cells.pop_front() else {
                 break;
             };
-            let Some(block) = chunks.get_block(cell).map(|block| block.id) else {
-                continue;
-            };
             if kept(cell) {
                 continue;
             }
+            let block = chunks.get_block(cell).map(|block| block.id);
+            // the changes that fill a cell want it empty, or holding a plant
+            let free = block.is_none_or(|block| {
+                is_soft(block) && matches!(block.get_hitbox(), BlockHitbox::None)
+            });
+            match change {
+                Change::Ignite => {
+                    if free && block != Some(BlockId::Fire) && fire_can_stay(chunks, cell) {
+                        chunks
+                            .set_block(cell, BlockData::new(BlockId::Fire, BlockDirection::Front));
+                        changed += 1;
+                    }
+                    continue;
+                }
+                Change::Place(placed) => {
+                    let room = free || block.is_some_and(is_soft);
+                    if room && !occupied(cell) {
+                        chunks.set_block(cell, BlockData::new(placed, BlockDirection::Front));
+                        changed += 1;
+                    }
+                    continue;
+                }
+                Change::Break(_) | Change::Tread => {}
+            }
+            let Some(block) = block else {
+                continue;
+            };
             match change {
                 Change::Break(size) => {
                     if crushed_from(block).is_some_and(|from| from <= size) {
@@ -124,9 +162,20 @@ impl Backlog {
                         changed += 1;
                     }
                 }
+                Change::Ignite | Change::Place(_) => {}
             }
         }
         changed
+    }
+
+    /// Sets `cell` alight when its turn comes (`Change::Ignite`).
+    pub fn ignite(&mut self, cell: IVec3) {
+        self.push(cell, Change::Ignite);
+    }
+
+    /// Fills `cell` with `block` when its turn comes (`Change::Place`).
+    pub fn place(&mut self, cell: IVec3, block: BlockId) {
+        self.push(cell, Change::Place(block));
     }
 }
 
@@ -211,6 +260,92 @@ pub fn body(chunks: &ChunkMap, backlog: &mut Backlog, (low, high): (Vec3, Vec3),
             }
         }
     }
+}
+
+/// Whether a giant of `size` crushes the block of `cell`: there is one, and its size breaks it.
+fn crushes(chunks: &ChunkMap, cell: IVec3, size: f32) -> bool {
+    chunks
+        .get_block(cell)
+        .and_then(|block| crushed_from(block.id))
+        .is_some_and(|from| from <= size)
+}
+
+/// A blow of a giant of `size` fills the ball of `radius` about `centre`: what its size breaks in
+/// it is crushed (`crushed_from`), soil and stone as well as the plants: the crater of a slam,
+/// the way of a fist.
+pub fn ball(chunks: &ChunkMap, backlog: &mut Backlog, centre: Vec3, radius: f32, size: f32) {
+    let reach = radius.ceil() as i32;
+    let base = centre.floor().as_ivec3();
+    for dx in -reach..=reach {
+        for dy in -reach..=reach {
+            for dz in -reach..=reach {
+                let cell = base + IVec3::new(dx, dy, dz);
+                let off = cell.as_vec3() + Vec3::splat(0.5) - centre;
+                if off.length_squared() <= radius * radius && crushes(chunks, cell, size) {
+                    backlog.push(cell, Change::Break(size));
+                }
+            }
+        }
+    }
+}
+
+/// A box turned about the vertical: its centre, its turn, and its half sizes along its own
+/// axes (its left, up and front).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    pub centre: Vec3,
+    pub rotation: Quat,
+    pub half: Vec3,
+}
+
+impl Region {
+    /// The cells whose centre lies inside it.
+    pub fn cells(&self) -> impl Iterator<Item = IVec3> + '_ {
+        let reach = (self.half.x.powi(2) + self.half.z.powi(2)).sqrt();
+        let extent = Vec3::new(reach, self.half.y, reach);
+        let (low, high) = (
+            (self.centre - extent).floor().as_ivec3(),
+            (self.centre + extent).floor().as_ivec3(),
+        );
+        let inverse = self.rotation.inverse();
+        (low.x..=high.x).flat_map(move |x| {
+            (low.z..=high.z).flat_map(move |z| {
+                (low.y..=high.y).filter_map(move |y| {
+                    let cell = IVec3::new(x, y, z);
+                    let local = inverse * (cell.as_vec3() + Vec3::splat(0.5) - self.centre);
+                    (local.abs().cmple(self.half).all()).then_some(cell)
+                })
+            })
+        })
+    }
+
+    /// Whether `point` lies inside it, or within `margin` of it.
+    pub fn holds(&self, point: Vec3, margin: f32) -> bool {
+        let local = self.rotation.inverse() * (point - self.centre);
+        local.abs().cmple(self.half + Vec3::splat(margin)).all()
+    }
+}
+
+/// A giant of `size` drives through `region`: what its size breaks in it is crushed
+/// (`crushed_from`), the road of a charge.
+pub fn boxed(chunks: &ChunkMap, backlog: &mut Backlog, region: &Region, size: f32) {
+    for cell in region.cells() {
+        if crushes(chunks, cell, size) {
+            backlog.push(cell, Change::Break(size));
+        }
+    }
+}
+
+/// Whether `region` holds a block that stops a giant of `size`: one that holds a body up and
+/// that its size does not break (`crushed_from`), as the bedrock, a chest, or stone for a small
+/// one.
+pub fn stops(chunks: &ChunkMap, region: &Region, size: f32) -> bool {
+    region.cells().any(|cell| {
+        chunks.get_block(cell).is_some_and(|block| {
+            !matches!(block.id.get_hitbox(), BlockHitbox::None)
+                && crushed_from(block.id).is_none_or(|from| from > size)
+        })
+    })
 }
 
 #[cfg(test)]
