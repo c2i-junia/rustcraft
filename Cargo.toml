@@ -116,6 +116,16 @@ inherits = "release"
 incremental = true
 codegen-units = 256
 
+# The browser game served at rustcraft.dev/play (`tools/dev/web-build.sh --dist`, which the CI
+# runs): the whole program optimized as one, without the names of its functions (76 MB of the
+# `play` build's 201 MB module), 85 MB once through wasm-opt (web/play/README.md). An hour to
+# build; `just web` builds the `play` profile.
+[profile.web-release]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
+
 [workspace.lints.clippy]
 type_complexity = "allow"
 too_many_arguments = "allow"

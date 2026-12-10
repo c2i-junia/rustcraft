@@ -43,7 +43,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # The `web-release` profile links the whole game with LTO, in one codegen unit: 66 min from
+    # nothing on 4 jobs of a desktop, about 40 of them for the last crate and its link
+    timeout-minutes: 180
 
     steps:
     - name: Checkout code
@@ -87,7 +89,7 @@ jobs:
         echo "/opt/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
 
     - name: Build the site
-      run: tools/dev/web-build.sh --release
+      run: tools/dev/web-build.sh --dist
 
     # version.json says what the site is: its commit, and the protocol it speaks, which the
     # machine compares with its official server's. The machine's script counts the protocol from

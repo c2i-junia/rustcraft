@@ -229,8 +229,8 @@ bench-rim *args:
     tools/bench-rim/bench.sh {{args}}
 
 # The game in a browser page (web/play/README.md): builds the site into target/web-site (the
-# `play` profile; `--release` for a release), then serves it on a free port of 127.0.0.1 until
-# Ctrl+C. Open the address it prints in Chrome (WebGPU).
+# `play` profile; `--release` for a release, `--dist` for the build of rustcraft.dev), then serves
+# it on a free port of 127.0.0.1 until Ctrl+C. Open the address it prints in Chrome (WebGPU).
 web *args:
     tools/dev/web-build.sh {{args}}
     python3 tools/dev/web-serve.py

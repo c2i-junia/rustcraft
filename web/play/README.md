@@ -85,13 +85,33 @@ logs in with a hub account. No solo world: a page cannot run the server.
     rustup target add wasm32-unknown-unknown       # once
     just web                 # tools/dev/web-build.sh, then serves target/web-site on 127.0.0.1
     just web --release       # a release build
+    just web --dist          # the build of rustcraft.dev/play ("Deploy"): slow
     just web-check           # cargo check for wasm32: what `just prepush` and the CI run
 
-`tools/dev/web-build.sh [--release] [--out DIR]` writes a site folder (default
+`tools/dev/web-build.sh [--release | --dist] [--out DIR]` writes a site folder (default
 `target/web-site/`): `index.html`, the module `rustcraft-<hash>.wasm` with its glue
 `rustcraft-<hash>.js`, the pack `assets-<hash>.pack`, and the icon and pictures of the page. Its
 links are relative: serve the folder under any path (`/play/`). The hashed files can be cached
 for good; `index.html` must not be.
+
+`--dist` makes the build that rustcraft.dev serves, as the CI does ("Deploy"): the `web-release`
+profile of `Cargo.toml` (the release's, with the whole program optimized at its link, `lto =
+"fat"`, in one codegen unit, and stripped of the names of its functions), the module optimized
+again by binaryen's `wasm-opt -O2`, and a brotli (`-q 11`) and a gzip (`-9`) copy of the module,
+its glue and the pack beside them, which Caddy serves. It needs `wasm-opt` (binaryen 134, which
+the CI installs) and `brotli`, and time: 66 min from nothing on 4 jobs, about 40 of them for the
+game's crate and its link, then 4 min for the rest. Measured on 2026-12-10:
+
+| File                       | Built   | Brotli  | Gzip    |
+| -------------------------- | ------- | ------- | ------- |
+| `rustcraft-<hash>.wasm`    | 85.0 MB | 12.2 MB | 21.0 MB |
+| `assets-<hash>.pack`       | 36.5 MB | 15.4 MB | 17.3 MB |
+| `rustcraft-<hash>.js`      | 190 kB  | 23 kB   | 28 kB   |
+
+A browser downloads 27.7 MB of the page, the first time, where the `play` build's module alone is
+201 MB. `wasm-opt -O2` takes the module from 90 to 85 MB and its frames in the menu from 3.9 to
+3.7 ms in Chrome, for 0.2 MB more with brotli; `-Os` made it 82 MB, no faster and no smaller
+once compressed (`tools/dev/web-build.sh`).
 
 `tools/dev/web-serve.py [SITE]` serves a site on 127.0.0.1 (a secure context, as WebGPU needs).
 Open it in Chrome; on Linux with NVIDIA, start Chrome with
