@@ -162,9 +162,17 @@ check-content *args:
     cargo run --quiet --package server --bin server -- \
         --assets-folder-path {{justfile_directory()}}/assets --check-content {{args}}
 
+# The generators of the assets (`tools/assetgen/`, a uv project): `just assetgen list`, `just assetgen
+# run <target>...`, `just assetgen check` (what assets/ and tools/assetgen/assetgen/manifest.toml
+# disagree on, without running anything), `audio-lint`, `sound-master`. Needs uv; uv fetches the
+# pinned numpy, scipy, Pillow and fontTools (uv.lock) on the first run.
+assetgen *args:
+    nice -n 19 uv run --quiet --project tools/assetgen assetgen {{args}}
+
 # Checks the sounds and the music of assets/ (`tools/assetgen/audio_lint.py`): each true peak under its
 # family's ceiling, and no harsh 2-5 kHz band. Needs ffmpeg, and a Python with numpy and scipy
-# (`PYTHON=... just audio-lint`). Extra arguments: `--tsv FILE` (every measure), path prefixes.
+# (`PYTHON=... just audio-lint`, or `just assetgen audio-lint`, which brings its own). Extra
+# arguments: `--tsv FILE` (every measure), path prefixes.
 audio-lint *args:
     nice -n 19 "${PYTHON:-python3}" tools/assetgen/audio_lint.py {{args}}
 

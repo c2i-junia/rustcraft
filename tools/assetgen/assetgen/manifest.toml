@@ -1,0 +1,1315 @@
+# What each generator of tools/assetgen/ writes under assets/: `assetgen list`, `run`, `check`
+# (tools/assetgen/assetgen/cli.py, docs/how-to/add-a-block.md).
+#
+# A target is a script's name without `generate_` and `.py` (`script` names it otherwise). Keys:
+#   kind     texture, sound, music, model, font or icon
+#   runner   "python" (the default: the project's Python, from the root of the repository) or
+#            "blender" (`blender --background --factory-startup --python SCRIPT -- ARGS`)
+#   needs    the arguments it cannot run without (`assetgen run TARGET -- ARGS`)
+#   uses     what else it needs: a program, the network, the git history
+#   note     what to know before running it (what it draws apart from the files committed)
+#   outputs  the files it writes, from the root: a path, or a glob (`*` inside one folder) where
+#            the whole folder is that target's
+#
+# The lists were taken by running every generator in a copy of the repository and recording what
+# it wrote (by reading the script for those that need a pack fetched by hand or the git history).
+# A generator changed to write another file gets it here in the same commit.
+#
+# Not targets: the modules the generators share (sound_master.py, audio_lint.py, the
+# abyss_creatures/ parts and the abyss_life/ prototype the Abyss creatures are drawn from), and
+# the scripts of [archived].
+
+# The folders whose every file a target should write: `check` names the others. The folders of
+# textures are not here: most of their files are Pixel Perfection's, taken as they are
+# (docs/ASSETS.md).
+[covered]
+folders = ["assets/sounds", "assets/music", "assets/models/animated", "assets/graphics/skins", "assets/icons"]
+
+# Scripts run once, kept for the record, never run again.
+[archived]
+"archive/abyss_concept/" = "the concept model and renders of the Abyss's first layer (docs/rfcs/abyss-rim-v2.md); its shots are in site/shots/"
+
+[targets.abyss_creatures]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/AbyssMatriarch.glb",
+    "assets/models/animated/AbyssParasol.glb",
+    "assets/models/animated/AbyssProwler.glb",
+    "assets/models/animated/AbyssSerpent.glb",
+    "assets/models/animated/AbyssSnatcher.glb",
+    "assets/models/animated/AbyssSwift.glb",
+    "assets/models/animated/AbyssTortoise.glb",
+    "assets/models/animated/AbyssWeaver.glb",
+    "assets/models/animated/AbyssWyvern.glb",
+]
+
+[targets.abyss_sounds]
+kind = "sound"
+outputs = [
+    "assets/sounds/mob/abyss_matriarch/cry1.ogg",
+    "assets/sounds/mob/abyss_matriarch/cry2.ogg",
+    "assets/sounds/mob/abyss_matriarch/hurt.ogg",
+    "assets/sounds/mob/abyss_parasol/cry1.ogg",
+    "assets/sounds/mob/abyss_parasol/cry2.ogg",
+    "assets/sounds/mob/abyss_parasol/hurt.ogg",
+    "assets/sounds/mob/abyss_prowler/cry1.ogg",
+    "assets/sounds/mob/abyss_prowler/cry2.ogg",
+    "assets/sounds/mob/abyss_prowler/hurt.ogg",
+    "assets/sounds/mob/abyss_serpent/cry1.ogg",
+    "assets/sounds/mob/abyss_serpent/cry2.ogg",
+    "assets/sounds/mob/abyss_serpent/hurt.ogg",
+    "assets/sounds/mob/abyss_snatcher/cry1.ogg",
+    "assets/sounds/mob/abyss_snatcher/cry2.ogg",
+    "assets/sounds/mob/abyss_snatcher/hurt.ogg",
+    "assets/sounds/mob/abyss_swift/cry1.ogg",
+    "assets/sounds/mob/abyss_swift/cry2.ogg",
+    "assets/sounds/mob/abyss_swift/hurt.ogg",
+    "assets/sounds/mob/abyss_tortoise/cry1.ogg",
+    "assets/sounds/mob/abyss_tortoise/cry2.ogg",
+    "assets/sounds/mob/abyss_tortoise/hurt.ogg",
+    "assets/sounds/mob/abyss_weaver/cry1.ogg",
+    "assets/sounds/mob/abyss_weaver/cry2.ogg",
+    "assets/sounds/mob/abyss_weaver/hurt.ogg",
+    "assets/sounds/mob/abyss_wyvern/cry1.ogg",
+    "assets/sounds/mob/abyss_wyvern/cry2.ogg",
+    "assets/sounds/mob/abyss_wyvern/hurt.ogg",
+]
+
+[targets.abyss_textures]
+script = "abyss_textures.py"
+kind = "texture"
+uses = "fetches Pixel Perfection from GitHub into $ABYSS_PP (/tmp/abyss_pp)"
+outputs = [
+    "assets/graphics/base_textures/blocks/AbyssBracket.png",
+    "assets/graphics/base_textures/blocks/AbyssBracketBottom.png",
+    "assets/graphics/base_textures/blocks/AbyssBracketTop.png",
+    "assets/graphics/base_textures/blocks/AbyssCliffBeard.png",
+    "assets/graphics/base_textures/blocks/AbyssGlyph.png",
+    "assets/graphics/base_textures/blocks/AbyssLanternFruitPod.png",
+    "assets/graphics/base_textures/blocks/AbyssLeaningLeaves.png",
+    "assets/graphics/base_textures/blocks/AbyssLeaningLog.png",
+    "assets/graphics/base_textures/blocks/AbyssLeaningLogTop.png",
+    "assets/graphics/base_textures/blocks/AbyssLeaningPlanks.png",
+    "assets/graphics/base_textures/blocks/AbyssNest.png",
+    "assets/graphics/base_textures/blocks/AbyssNestTop.png",
+    "assets/graphics/base_textures/blocks/AbyssPlume.png",
+    "assets/graphics/base_textures/blocks/AbyssTortoiseEgg.png",
+    "assets/graphics/base_textures/blocks/AbyssVeilJelly.png",
+    "assets/graphics/base_textures/blocks/AbyssWeb.png",
+    "assets/graphics/base_textures/blocks/AbyssWyvernEgg.png",
+    "assets/graphics/base_textures/items/AbyssClimbingClaws.png",
+    "assets/graphics/base_textures/items/AbyssLanternFruit.png",
+    "assets/graphics/base_textures/items/AbyssParasolSilk.png",
+    "assets/graphics/base_textures/items/AbyssProwlerClaw.png",
+    "assets/graphics/base_textures/items/AbyssSerpentScale.png",
+    "assets/graphics/base_textures/items/AbyssTortoiseEgg.png",
+    "assets/graphics/base_textures/items/AbyssWeaverSilk.png",
+    "assets/graphics/base_textures/items/AbyssWyvernScale.png",
+]
+
+[targets.accent_font]
+kind = "font"
+note = "fontTools stamps the date: the bytes differ at each run"
+outputs = [
+    "assets/fonts/RustCraftAccents.ttf",
+]
+
+[targets.accessory_slots]
+kind = "texture"
+outputs = [
+    "assets/graphics/hud/slot_active.png",
+    "assets/graphics/hud/slot_back.png",
+    "assets/graphics/hud/slot_locked.png",
+    "assets/graphics/hud/slot_passive.png",
+]
+
+[targets.air_accessories]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/AnvilHeels.png",
+    "assets/graphics/base_textures/items/DashBracer.png",
+    "assets/graphics/base_textures/items/DownCape.png",
+    "assets/graphics/base_textures/items/GustAnklet.png",
+    "assets/graphics/base_textures/items/GustBellows.png",
+    "assets/graphics/base_textures/items/GustFeather.png",
+    "assets/graphics/base_textures/items/RocketBoots.png",
+    "assets/graphics/base_textures/items/SpringSoles.png",
+    "assets/graphics/hud/rocket_fuel.png",
+]
+
+[targets.alchemy_textures]
+kind = "texture"
+needs = "the textures folder of Pixel Perfection CE (holding item/, block/, mob_effect/)"
+outputs = [
+    "assets/graphics/base_textures/blocks/Alembic.png",
+    "assets/graphics/base_textures/blocks/AlembicTop.png",
+    "assets/graphics/base_textures/items/Alembic.png",
+    "assets/graphics/base_textures/items/FireResistancePotion.png",
+    "assets/graphics/base_textures/items/GlassVial.png",
+    "assets/graphics/base_textures/items/GnawerFang.png",
+    "assets/graphics/base_textures/items/HealingPotion.png",
+    "assets/graphics/base_textures/items/NeutralBase.png",
+    "assets/graphics/base_textures/items/NightVisionPotion.png",
+    "assets/graphics/base_textures/items/RegenerationPotion.png",
+    "assets/graphics/base_textures/items/SplashPoisonPotion.png",
+    "assets/graphics/base_textures/items/SplashSlownessPotion.png",
+    "assets/graphics/base_textures/items/SplashWeaknessPotion.png",
+    "assets/graphics/base_textures/items/StrengthPotion.png",
+    "assets/graphics/base_textures/items/SwiftnessPotion.png",
+    "assets/graphics/base_textures/items/WaterBreathingPotion.png",
+    "assets/graphics/base_textures/items/WaterVial.png",
+    "assets/graphics/hud/effect_fireresistance.png",
+    "assets/graphics/hud/effect_healing.png",
+    "assets/graphics/hud/effect_jumpboost.png",
+    "assets/graphics/hud/effect_nightvision.png",
+    "assets/graphics/hud/effect_strength.png",
+    "assets/graphics/hud/effect_swiftness.png",
+    "assets/graphics/hud/effect_waterbreathing.png",
+]
+
+[targets.animals]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Cat.glb",
+    "assets/models/animated/Chicken.glb",
+    "assets/models/animated/Cow.glb",
+    "assets/models/animated/Donkey.glb",
+    "assets/models/animated/Fox.glb",
+    "assets/models/animated/Goat.glb",
+    "assets/models/animated/Horse.glb",
+    "assets/models/animated/HorseBlack.glb",
+    "assets/models/animated/HorseChestnut.glb",
+    "assets/models/animated/HorseDun.glb",
+    "assets/models/animated/HorseGrey.glb",
+    "assets/models/animated/HorseWhite.glb",
+    "assets/models/animated/Mule.glb",
+    "assets/models/animated/Pig.glb",
+    "assets/models/animated/Rabbit.glb",
+    "assets/models/animated/Wolf.glb",
+]
+
+[targets.app_icon]
+kind = "icon"
+uses = "rsvg-convert"
+outputs = [
+    "assets/icons/hicolor/128x128/apps/rustcraft.png",
+    "assets/icons/hicolor/16x16/apps/rustcraft.png",
+    "assets/icons/hicolor/24x24/apps/rustcraft.png",
+    "assets/icons/hicolor/256x256/apps/rustcraft.png",
+    "assets/icons/hicolor/32x32/apps/rustcraft.png",
+    "assets/icons/hicolor/48x48/apps/rustcraft.png",
+    "assets/icons/hicolor/512x512/apps/rustcraft.png",
+    "assets/icons/hicolor/64x64/apps/rustcraft.png",
+    "assets/icons/hicolor/scalable/apps/rustcraft.svg",
+]
+
+[targets.armour]
+kind = "texture"
+outputs = [
+    "assets/graphics/armour/Bronze.png",
+    "assets/graphics/armour/Diamond.png",
+    "assets/graphics/armour/Iron.png",
+    "assets/graphics/armour/Leather.png",
+    "assets/graphics/base_textures/items/BronzeBoots.png",
+    "assets/graphics/base_textures/items/BronzeChestplate.png",
+    "assets/graphics/base_textures/items/BronzeHelmet.png",
+    "assets/graphics/base_textures/items/BronzeLeggings.png",
+    "assets/graphics/base_textures/items/DiamondBoots.png",
+    "assets/graphics/base_textures/items/DiamondChestplate.png",
+    "assets/graphics/base_textures/items/DiamondHelmet.png",
+    "assets/graphics/base_textures/items/DiamondLeggings.png",
+    "assets/graphics/base_textures/items/IronBoots.png",
+    "assets/graphics/base_textures/items/IronChestplate.png",
+    "assets/graphics/base_textures/items/IronHelmet.png",
+    "assets/graphics/base_textures/items/IronLeggings.png",
+    "assets/graphics/base_textures/items/LeatherBoots.png",
+    "assets/graphics/base_textures/items/LeatherChestplate.png",
+    "assets/graphics/base_textures/items/LeatherHelmet.png",
+    "assets/graphics/base_textures/items/LeatherLeggings.png",
+    "assets/graphics/hud/armour_empty.png",
+    "assets/graphics/hud/armour_full.png",
+    "assets/graphics/hud/armour_half.png",
+    "assets/graphics/hud/slot_boots.png",
+    "assets/graphics/hud/slot_chestplate.png",
+    "assets/graphics/hud/slot_helmet.png",
+    "assets/graphics/hud/slot_leggings.png",
+]
+
+[targets.beds]
+kind = "texture"
+needs = "the textures folder of Pixel Perfection CE (holding entity/bed/ and item/)"
+outputs = [
+    "assets/graphics/base_textures/blocks/BedBottom.png",
+    "assets/graphics/base_textures/blocks/BedLeg.png",
+    "assets/graphics/base_textures/blocks/BedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/BedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/BedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/BedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/BlackBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/BlackBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/BlackBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/BlackBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/BlueBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/BlueBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/BlueBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/BlueBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/BrownBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/BrownBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/BrownBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/BrownBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/CyanBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/CyanBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/CyanBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/CyanBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/GrayBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/GrayBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/GrayBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/GrayBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/GreenBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/GreenBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/GreenBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/GreenBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/LightBlueBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/LightBlueBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/LightBlueBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/LightBlueBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/LightGrayBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/LightGrayBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/LightGrayBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/LightGrayBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/LimeBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/LimeBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/LimeBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/LimeBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/MagentaBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/MagentaBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/MagentaBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/MagentaBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/OrangeBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/OrangeBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/OrangeBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/OrangeBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/PinkBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/PinkBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/PinkBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/PinkBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/PurpleBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/PurpleBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/PurpleBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/PurpleBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/WhiteBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/WhiteBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/WhiteBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/WhiteBedrollHeadTop.png",
+    "assets/graphics/base_textures/blocks/YellowBedrollFootSides.png",
+    "assets/graphics/base_textures/blocks/YellowBedrollFootTop.png",
+    "assets/graphics/base_textures/blocks/YellowBedrollHeadSides.png",
+    "assets/graphics/base_textures/blocks/YellowBedrollHeadTop.png",
+    "assets/graphics/base_textures/items/Bedroll.png",
+    "assets/graphics/base_textures/items/BlackBedroll.png",
+    "assets/graphics/base_textures/items/BlueBedroll.png",
+    "assets/graphics/base_textures/items/BrownBedroll.png",
+    "assets/graphics/base_textures/items/CyanBedroll.png",
+    "assets/graphics/base_textures/items/GrayBedroll.png",
+    "assets/graphics/base_textures/items/GreenBedroll.png",
+    "assets/graphics/base_textures/items/LightBlueBedroll.png",
+    "assets/graphics/base_textures/items/LightGrayBedroll.png",
+    "assets/graphics/base_textures/items/LimeBedroll.png",
+    "assets/graphics/base_textures/items/MagentaBedroll.png",
+    "assets/graphics/base_textures/items/OrangeBedroll.png",
+    "assets/graphics/base_textures/items/PinkBedroll.png",
+    "assets/graphics/base_textures/items/PurpleBedroll.png",
+    "assets/graphics/base_textures/items/WhiteBedroll.png",
+    "assets/graphics/base_textures/items/YellowBedroll.png",
+]
+
+[targets.bedwars_items]
+kind = "texture"
+needs = "Pixel Perfection's item/ folder (golden_apple, fire_charge, feather, egg), or --drawn for the icons that need none"
+outputs = [
+    "assets/graphics/base_textures/items/BedBug.png",
+    "assets/graphics/base_textures/items/BridgeEgg.png",
+    "assets/graphics/base_textures/items/CompactTower.png",
+    "assets/graphics/base_textures/items/DreamDefender.png",
+    "assets/graphics/base_textures/items/Fireball.png",
+    "assets/graphics/base_textures/items/GoldenApple.png",
+    "assets/graphics/base_textures/items/LeapFeather.png",
+    "assets/graphics/base_textures/items/MagicMilk.png",
+    "assets/graphics/base_textures/items/PopUpTower.png",
+]
+
+[targets.bestiary]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Brinefang.glb",
+    "assets/models/animated/Dunelurker.glb",
+    "assets/models/animated/FrostShard.glb",
+    "assets/models/animated/Gloomborer.glb",
+    "assets/models/animated/Hushstalker.glb",
+    "assets/models/animated/Rimeback.glb",
+    "assets/models/animated/Snatchling.glb",
+]
+
+[targets.bestiary_sounds]
+kind = "sound"
+outputs = [
+    "assets/sounds/mob/brinefang/*.ogg",
+    "assets/sounds/mob/dunelurker/*.ogg",
+    "assets/sounds/mob/frost_shard/cry1.ogg",
+    "assets/sounds/mob/gloomborer/*.ogg",
+    "assets/sounds/mob/hushstalker/*.ogg",
+    "assets/sounds/mob/rimeback/*.ogg",
+    "assets/sounds/mob/snatchling/*.ogg",
+]
+
+[targets.boat]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Boat.glb",
+]
+
+[targets.bobber]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Bobber.glb",
+]
+
+[targets.body_accessories]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/CramponSoles.png",
+    "assets/graphics/base_textures/items/GripGloves.png",
+    "assets/graphics/base_textures/items/KneePads.png",
+    "assets/graphics/base_textures/items/SlideGreaves.png",
+]
+
+[targets.boss]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/EmberHeart.png",
+    "assets/graphics/base_textures/items/DepthsCompass.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw1.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw10.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw11.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw12.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw13.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw14.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw15.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw16.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw2.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw3.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw4.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw5.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw6.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw7.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw8.png",
+    "assets/graphics/base_textures/items/DepthsCompass_Draw9.png",
+]
+
+[targets.bow]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/Arrow.png",
+    "assets/graphics/base_textures/items/Bow.png",
+    "assets/graphics/base_textures/items/Bow_Draw1.png",
+    "assets/graphics/base_textures/items/Bow_Draw2.png",
+    "assets/graphics/base_textures/items/Bow_Draw3.png",
+]
+
+[targets.buckles]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/EmberBuckle.png",
+    "assets/graphics/base_textures/items/IronBuckle.png",
+]
+
+[targets.caverns]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Glintfin.glb",
+    "assets/models/animated/Mossback.glb",
+    "assets/models/animated/Shardling.glb",
+    "assets/models/animated/Shoalback.glb",
+    "assets/models/animated/Slagcrawler.glb",
+]
+
+[targets.caverns_textures]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/CaveVine.png",
+    "assets/graphics/base_textures/blocks/CrystalCluster.png",
+    "assets/graphics/base_textures/blocks/Geodestone.png",
+    "assets/graphics/base_textures/blocks/Glowcrystal.png",
+    "assets/graphics/base_textures/blocks/Moss.png",
+    "assets/graphics/base_textures/items/CrystalShard.png",
+    "assets/graphics/base_textures/items/TreasureMap.png",
+]
+
+[targets.chest_inside]
+kind = "texture"
+needs = "Pixel Perfection CE's entity/chest/normal.png"
+outputs = [
+    "assets/graphics/base_textures/blocks/ChestInside.png",
+    "assets/graphics/base_textures/blocks/ChestInsideLeft.png",
+    "assets/graphics/base_textures/blocks/ChestInsideRight.png",
+    "assets/graphics/base_textures/blocks/ChestLidInside.png",
+    "assets/graphics/base_textures/blocks/ChestLidInsideLeft.png",
+    "assets/graphics/base_textures/blocks/ChestLidInsideRight.png",
+]
+
+[targets.combat_gear]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/Bolt.png",
+    "assets/graphics/base_textures/items/Dagger.png",
+    "assets/graphics/base_textures/items/Mace.png",
+    "assets/graphics/base_textures/items/Shield.png",
+    "assets/graphics/base_textures/items/ThrowingAxe.png",
+    "assets/graphics/hud/slot_shield.png",
+]
+
+[targets.default]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/_Default.png",
+    "assets/graphics/custom_textures/blocks/_Default.png",
+    "assets/graphics/custom_textures/items/_Default.png",
+]
+
+[targets.ember_wings]
+kind = "texture"
+outputs = [
+    "assets/graphics/armour/EmberWings.png",
+    "assets/graphics/armour/EmberWings_glow.png",
+    "assets/graphics/armour/StormWings.png",
+    "assets/graphics/armour/StormWings_glow.png",
+    "assets/graphics/armour/VeilWings.png",
+    "assets/graphics/armour/VeilWings_glow.png",
+    "assets/graphics/base_textures/items/Elytra.png",
+    "assets/graphics/base_textures/items/StormWings.png",
+    "assets/graphics/base_textures/items/VeilWings.png",
+    "assets/graphics/hud/flap.png",
+    "assets/graphics/hud/storm_charge.png",
+]
+
+[targets.emberforged]
+kind = "texture"
+needs = "Pixel Perfection's item/fire_charge.png"
+outputs = [
+    "assets/graphics/armour/Emberforged.png",
+    "assets/graphics/base_textures/items/EmberforgedAxe.png",
+    "assets/graphics/base_textures/items/EmberforgedBoots.png",
+    "assets/graphics/base_textures/items/EmberforgedChestplate.png",
+    "assets/graphics/base_textures/items/EmberforgedHelmet.png",
+    "assets/graphics/base_textures/items/EmberforgedHoe.png",
+    "assets/graphics/base_textures/items/EmberforgedLeggings.png",
+    "assets/graphics/base_textures/items/EmberforgedPickaxe.png",
+    "assets/graphics/base_textures/items/EmberforgedShovel.png",
+    "assets/graphics/base_textures/items/EmberforgedSword.png",
+    "assets/graphics/base_textures/items/MotherEmber.png",
+]
+
+[targets.engraving_table]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/EngravingTable.png",
+    "assets/graphics/base_textures/blocks/EngravingTableTop.png",
+]
+
+[targets.ether]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/EtherSlab.png",
+    "assets/graphics/base_textures/items/EtherBridgeRune.png",
+    "assets/graphics/base_textures/items/EtherShard.png",
+    "assets/graphics/base_textures/items/EtherStepRune.png",
+    "assets/graphics/base_textures/items/LightTether.png",
+    "assets/graphics/base_textures/items/RisingColumnRune.png",
+]
+
+[targets.ether_orb]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/EtherOrb.glb",
+]
+
+[targets.farm_items]
+kind = "texture"
+uses = "curl and ImageMagick; fetches Pixel Perfection CE from GitHub"
+note = "run on 2026-12-10 (ImageMagick 7), it drew AppleLeaves, AppleSapling and FriedEgg apart from the ones committed"
+outputs = [
+    "assets/graphics/base_textures/blocks/AppleLeaves.png",
+    "assets/graphics/base_textures/blocks/AppleSapling.png",
+    "assets/graphics/base_textures/items/Apple.png",
+    "assets/graphics/base_textures/items/ApplePie.png",
+    "assets/graphics/base_textures/items/BerrySalad.png",
+    "assets/graphics/base_textures/items/Bowl.png",
+    "assets/graphics/base_textures/items/CakeBatter.png",
+    "assets/graphics/base_textures/items/CocoaCake.png",
+    "assets/graphics/base_textures/items/Compost.png",
+    "assets/graphics/base_textures/items/Egg.png",
+    "assets/graphics/base_textures/items/FishChowder.png",
+    "assets/graphics/base_textures/items/FishingRod.png",
+    "assets/graphics/base_textures/items/FriedEgg.png",
+    "assets/graphics/base_textures/items/GrilledEel.png",
+    "assets/graphics/base_textures/items/GrilledGlowfin.png",
+    "assets/graphics/base_textures/items/GrilledPerch.png",
+    "assets/graphics/base_textures/items/GrilledPike.png",
+    "assets/graphics/base_textures/items/GrilledRoach.png",
+    "assets/graphics/base_textures/items/MushroomSoup.png",
+    "assets/graphics/base_textures/items/RawEel.png",
+    "assets/graphics/base_textures/items/RawGlowfin.png",
+    "assets/graphics/base_textures/items/RawPerch.png",
+    "assets/graphics/base_textures/items/RawPie.png",
+    "assets/graphics/base_textures/items/RawPike.png",
+    "assets/graphics/base_textures/items/RawRoach.png",
+    "assets/graphics/base_textures/items/Stew.png",
+]
+
+[targets.feature_sounds]
+kind = "sound"
+outputs = [
+    "assets/sounds/alchemy/*.ogg",
+    "assets/sounds/armour/*.ogg",
+    "assets/sounds/boat/hit.ogg",
+    "assets/sounds/boat/paddle.ogg",
+    "assets/sounds/bow/*.ogg",
+    "assets/sounds/combat/*.ogg",
+    "assets/sounds/fishing/bite.ogg",
+    "assets/sounds/fishing/cast.ogg",
+    "assets/sounds/fishing/reel.ogg",
+    "assets/sounds/furniture/frame.ogg",
+    "assets/sounds/furniture/sit.ogg",
+    "assets/sounds/gravity/hum.ogg",
+    "assets/sounds/gravity/turn.ogg",
+    "assets/sounds/liquid/mob_splash.ogg",
+    "assets/sounds/mob/*.ogg",
+    "assets/sounds/mob/cartographer/cry1.ogg",
+    "assets/sounds/mob/cartographer/cry2.ogg",
+    "assets/sounds/mob/cartographer/hurt.ogg",
+    "assets/sounds/mob/farmer/cry1.ogg",
+    "assets/sounds/mob/farmer/cry2.ogg",
+    "assets/sounds/mob/farmer/hurt.ogg",
+    "assets/sounds/mob/fisher/cry1.ogg",
+    "assets/sounds/mob/fisher/cry2.ogg",
+    "assets/sounds/mob/fisher/hurt.ogg",
+    "assets/sounds/mob/glintfin/cry1.ogg",
+    "assets/sounds/mob/glintfin/cry2.ogg",
+    "assets/sounds/mob/glintfin/hurt.ogg",
+    "assets/sounds/mob/healer/cry1.ogg",
+    "assets/sounds/mob/healer/cry2.ogg",
+    "assets/sounds/mob/healer/hurt.ogg",
+    "assets/sounds/mob/librarian/cry1.ogg",
+    "assets/sounds/mob/librarian/cry2.ogg",
+    "assets/sounds/mob/librarian/hurt.ogg",
+    "assets/sounds/mob/mason/cry1.ogg",
+    "assets/sounds/mob/mason/cry2.ogg",
+    "assets/sounds/mob/mason/hurt.ogg",
+    "assets/sounds/mob/mossback/cry1.ogg",
+    "assets/sounds/mob/mossback/cry2.ogg",
+    "assets/sounds/mob/mossback/hurt.ogg",
+    "assets/sounds/mob/shardling/*.ogg",
+    "assets/sounds/mob/shepherd/cry1.ogg",
+    "assets/sounds/mob/shepherd/cry2.ogg",
+    "assets/sounds/mob/shepherd/hurt.ogg",
+    "assets/sounds/mob/shoalback/cry1.ogg",
+    "assets/sounds/mob/shoalback/cry2.ogg",
+    "assets/sounds/mob/shoalback/hurt.ogg",
+    "assets/sounds/mob/slagcrawler/*.ogg",
+    "assets/sounds/mob/smith/cry1.ogg",
+    "assets/sounds/mob/smith/cry2.ogg",
+    "assets/sounds/mob/smith/hurt.ogg",
+    "assets/sounds/player/air_jump.ogg",
+    "assets/sounds/player/axe_bite.ogg",
+    "assets/sounds/player/bounce.ogg",
+    "assets/sounds/player/dash_whoosh.ogg",
+    "assets/sounds/player/eat1.ogg",
+    "assets/sounds/player/eat2.ogg",
+    "assets/sounds/player/eat3.ogg",
+    "assets/sounds/player/ember_dive.ogg",
+    "assets/sounds/player/ether_bridge.ogg",
+    "assets/sounds/player/ether_slab_fade.ogg",
+    "assets/sounds/player/ether_step.ogg",
+    "assets/sounds/player/grapple_hook.ogg",
+    "assets/sounds/player/grapple_reel.ogg",
+    "assets/sounds/player/grapple_release.ogg",
+    "assets/sounds/player/grapple_throw.ogg",
+    "assets/sounds/player/gust_bellows.ogg",
+    "assets/sounds/player/level_up.ogg",
+    "assets/sounds/player/mount_wingbeat.ogg",
+    "assets/sounds/player/orb1.ogg",
+    "assets/sounds/player/orb2.ogg",
+    "assets/sounds/player/orb3.ogg",
+    "assets/sounds/player/rising_column.ogg",
+    "assets/sounds/player/rocket_cough.ogg",
+    "assets/sounds/player/rocket_ignite.ogg",
+    "assets/sounds/player/rocket_roar.ogg",
+    "assets/sounds/player/slam_thud.ogg",
+    "assets/sounds/player/spring_creak.ogg",
+    "assets/sounds/player/spring_jump.ogg",
+    "assets/sounds/player/storm_charged.ogg",
+    "assets/sounds/player/storm_dash.ogg",
+    "assets/sounds/player/veil_hover.ogg",
+    "assets/sounds/player/wind_river.ogg",
+    "assets/sounds/player/wing_flap.ogg",
+    "assets/sounds/player/zipline_whirr.ogg",
+    "assets/sounds/signal/click.ogg",
+    "assets/sounds/signal/ejector.ogg",
+    "assets/sounds/signal/ram.ogg",
+    "assets/sounds/ui/achievement.ogg",
+    "assets/sounds/ui/anvil_open.ogg",
+    "assets/sounds/ui/anvil_use.ogg",
+    "assets/sounds/ui/boss_bar.ogg",
+    "assets/sounds/ui/credits.ogg",
+    "assets/sounds/ui/depth.ogg",
+    "assets/sounds/ui/enchant.ogg",
+    "assets/sounds/ui/enchant_refused.ogg",
+    "assets/sounds/ui/engraving_open.ogg",
+    "assets/sounds/ui/skin_import.ogg",
+    "assets/sounds/ui/trade_done.ogg",
+    "assets/sounds/ui/trade_open.ogg",
+    "assets/sounds/ui/trade_refused.ogg",
+    "assets/sounds/ui/victory.ogg",
+]
+
+[targets.fireball]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Fireball.glb",
+]
+
+[targets.furniture]
+kind = "texture"
+note = "its bedroll icons are overwritten by beds, which runs after it"
+outputs = [
+    "assets/graphics/base_textures/blocks/BlackBanner.png",
+    "assets/graphics/base_textures/blocks/BlackBedroll.png",
+    "assets/graphics/base_textures/blocks/BlackLantern.png",
+    "assets/graphics/base_textures/blocks/BlueBanner.png",
+    "assets/graphics/base_textures/blocks/BlueBedroll.png",
+    "assets/graphics/base_textures/blocks/BlueLantern.png",
+    "assets/graphics/base_textures/blocks/BrownBanner.png",
+    "assets/graphics/base_textures/blocks/BrownBedroll.png",
+    "assets/graphics/base_textures/blocks/BrownLantern.png",
+    "assets/graphics/base_textures/blocks/CyanBanner.png",
+    "assets/graphics/base_textures/blocks/CyanBedroll.png",
+    "assets/graphics/base_textures/blocks/CyanLantern.png",
+    "assets/graphics/base_textures/blocks/DawnPainting.png",
+    "assets/graphics/base_textures/blocks/FlowerPot.png",
+    "assets/graphics/base_textures/blocks/ForestPainting.png",
+    "assets/graphics/base_textures/blocks/ForestPaintingRight.png",
+    "assets/graphics/base_textures/blocks/GrayBanner.png",
+    "assets/graphics/base_textures/blocks/GrayBedroll.png",
+    "assets/graphics/base_textures/blocks/GrayLantern.png",
+    "assets/graphics/base_textures/blocks/GreenBanner.png",
+    "assets/graphics/base_textures/blocks/GreenBedroll.png",
+    "assets/graphics/base_textures/blocks/GreenLantern.png",
+    "assets/graphics/base_textures/blocks/HarbourPainting.png",
+    "assets/graphics/base_textures/blocks/ItemFrame.png",
+    "assets/graphics/base_textures/blocks/LightBlueBanner.png",
+    "assets/graphics/base_textures/blocks/LightBlueBedroll.png",
+    "assets/graphics/base_textures/blocks/LightBlueLantern.png",
+    "assets/graphics/base_textures/blocks/LightGrayBanner.png",
+    "assets/graphics/base_textures/blocks/LightGrayBedroll.png",
+    "assets/graphics/base_textures/blocks/LightGrayLantern.png",
+    "assets/graphics/base_textures/blocks/LimeBanner.png",
+    "assets/graphics/base_textures/blocks/LimeBedroll.png",
+    "assets/graphics/base_textures/blocks/LimeLantern.png",
+    "assets/graphics/base_textures/blocks/MagentaBanner.png",
+    "assets/graphics/base_textures/blocks/MagentaBedroll.png",
+    "assets/graphics/base_textures/blocks/MagentaLantern.png",
+    "assets/graphics/base_textures/blocks/MeadowPainting.png",
+    "assets/graphics/base_textures/blocks/OrangeBanner.png",
+    "assets/graphics/base_textures/blocks/OrangeBedroll.png",
+    "assets/graphics/base_textures/blocks/OrangeLantern.png",
+    "assets/graphics/base_textures/blocks/PinkBanner.png",
+    "assets/graphics/base_textures/blocks/PinkBedroll.png",
+    "assets/graphics/base_textures/blocks/PinkLantern.png",
+    "assets/graphics/base_textures/blocks/PurpleBanner.png",
+    "assets/graphics/base_textures/blocks/PurpleBedroll.png",
+    "assets/graphics/base_textures/blocks/PurpleLantern.png",
+    "assets/graphics/base_textures/blocks/RedBanner.png",
+    "assets/graphics/base_textures/blocks/RedLantern.png",
+    "assets/graphics/base_textures/blocks/SeascapePainting.png",
+    "assets/graphics/base_textures/blocks/SeascapePaintingRight.png",
+    "assets/graphics/base_textures/blocks/StillLifePainting.png",
+    "assets/graphics/base_textures/blocks/ValleyPainting.png",
+    "assets/graphics/base_textures/blocks/ValleyPaintingRight.png",
+    "assets/graphics/base_textures/blocks/WhiteBanner.png",
+    "assets/graphics/base_textures/blocks/WhiteBedroll.png",
+    "assets/graphics/base_textures/blocks/WhiteLantern.png",
+    "assets/graphics/base_textures/blocks/YellowBanner.png",
+    "assets/graphics/base_textures/blocks/YellowBedroll.png",
+    "assets/graphics/base_textures/blocks/YellowLantern.png",
+    "assets/graphics/base_textures/items/AcaciaChair.png",
+    "assets/graphics/base_textures/items/AcaciaTable.png",
+    "assets/graphics/base_textures/items/BlackBanner.png",
+    "assets/graphics/base_textures/items/BlackBedroll.png",
+    "assets/graphics/base_textures/items/BlackCarpet.png",
+    "assets/graphics/base_textures/items/BlueBanner.png",
+    "assets/graphics/base_textures/items/BlueBedroll.png",
+    "assets/graphics/base_textures/items/BlueCarpet.png",
+    "assets/graphics/base_textures/items/BrownBanner.png",
+    "assets/graphics/base_textures/items/BrownBedroll.png",
+    "assets/graphics/base_textures/items/BrownCarpet.png",
+    "assets/graphics/base_textures/items/CyanBanner.png",
+    "assets/graphics/base_textures/items/CyanBedroll.png",
+    "assets/graphics/base_textures/items/CyanCarpet.png",
+    "assets/graphics/base_textures/items/GrayBanner.png",
+    "assets/graphics/base_textures/items/GrayBedroll.png",
+    "assets/graphics/base_textures/items/GrayCarpet.png",
+    "assets/graphics/base_textures/items/GreenBanner.png",
+    "assets/graphics/base_textures/items/GreenBedroll.png",
+    "assets/graphics/base_textures/items/GreenCarpet.png",
+    "assets/graphics/base_textures/items/JungleChair.png",
+    "assets/graphics/base_textures/items/JungleTable.png",
+    "assets/graphics/base_textures/items/LightBlueBanner.png",
+    "assets/graphics/base_textures/items/LightBlueBedroll.png",
+    "assets/graphics/base_textures/items/LightBlueCarpet.png",
+    "assets/graphics/base_textures/items/LightGrayBanner.png",
+    "assets/graphics/base_textures/items/LightGrayBedroll.png",
+    "assets/graphics/base_textures/items/LightGrayCarpet.png",
+    "assets/graphics/base_textures/items/LimeBanner.png",
+    "assets/graphics/base_textures/items/LimeBedroll.png",
+    "assets/graphics/base_textures/items/LimeCarpet.png",
+    "assets/graphics/base_textures/items/MagentaBanner.png",
+    "assets/graphics/base_textures/items/MagentaBedroll.png",
+    "assets/graphics/base_textures/items/MagentaCarpet.png",
+    "assets/graphics/base_textures/items/OakChair.png",
+    "assets/graphics/base_textures/items/OakTable.png",
+    "assets/graphics/base_textures/items/OrangeBanner.png",
+    "assets/graphics/base_textures/items/OrangeBedroll.png",
+    "assets/graphics/base_textures/items/OrangeCarpet.png",
+    "assets/graphics/base_textures/items/PinkBanner.png",
+    "assets/graphics/base_textures/items/PinkBedroll.png",
+    "assets/graphics/base_textures/items/PinkCarpet.png",
+    "assets/graphics/base_textures/items/PurpleBanner.png",
+    "assets/graphics/base_textures/items/PurpleBedroll.png",
+    "assets/graphics/base_textures/items/PurpleCarpet.png",
+    "assets/graphics/base_textures/items/RedBanner.png",
+    "assets/graphics/base_textures/items/RedCarpet.png",
+    "assets/graphics/base_textures/items/SpruceChair.png",
+    "assets/graphics/base_textures/items/SpruceTable.png",
+    "assets/graphics/base_textures/items/WhiteBanner.png",
+    "assets/graphics/base_textures/items/WhiteBedroll.png",
+    "assets/graphics/base_textures/items/WhiteCarpet.png",
+    "assets/graphics/base_textures/items/WidePainting.png",
+    "assets/graphics/base_textures/items/WillowChair.png",
+    "assets/graphics/base_textures/items/WillowTable.png",
+    "assets/graphics/base_textures/items/YellowBanner.png",
+    "assets/graphics/base_textures/items/YellowBedroll.png",
+    "assets/graphics/base_textures/items/YellowCarpet.png",
+]
+
+[targets.gloomrock]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/CobbledGloomrock.png",
+    "assets/graphics/base_textures/blocks/Gloomrock.png",
+]
+
+[targets.grapple]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/ChainGrapple.png",
+]
+
+[targets.gravity_crystal]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/GravityCrystal.png",
+    "assets/graphics/base_textures/blocks/GravityCrystalOut.png",
+    "assets/graphics/base_textures/items/GravityCrystal.png",
+]
+
+[targets.guardian_sounds]
+kind = "sound"
+outputs = [
+    "assets/sounds/mob/dunecaller/*.ogg",
+    "assets/sounds/mob/hollow_king/*.ogg",
+    "assets/sounds/mob/iron_castellan/*.ogg",
+    "assets/sounds/mob/obsidian_sentinel/*.ogg",
+    "assets/sounds/mob/thornwarden/*.ogg",
+    "assets/sounds/mob/tidecaller/*.ogg",
+]
+
+[targets.guardians]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/HollowKing.glb",
+    "assets/models/animated/ObsidianSentinel.glb",
+    "assets/models/animated/Thornwarden.glb",
+]
+
+[targets.hostiles]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Arrow.glb",
+    "assets/models/animated/Bramble.glb",
+    "assets/models/animated/Cinderling.glb",
+    "assets/models/animated/Drowner.glb",
+    "assets/models/animated/Ember.glb",
+    "assets/models/animated/EmberMother.glb",
+    "assets/models/animated/Gnawer.glb",
+    "assets/models/animated/GustOwl.glb",
+    "assets/models/animated/Roller.glb",
+    "assets/models/animated/Stumpling.glb",
+]
+
+[targets.ice_axe]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/IceAxe.png",
+]
+
+[targets.large_chest]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/ChestBackLeft.png",
+    "assets/graphics/base_textures/blocks/ChestBackRight.png",
+    "assets/graphics/base_textures/blocks/ChestLeft.png",
+    "assets/graphics/base_textures/blocks/ChestRight.png",
+    "assets/graphics/base_textures/blocks/ChestSide.png",
+    "assets/graphics/base_textures/blocks/ChestTopOpenLeft.png",
+    "assets/graphics/base_textures/blocks/ChestTopOpenRight.png",
+]
+
+[targets.logistics]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/Conveyor.anim.ron",
+    "assets/graphics/base_textures/blocks/Conveyor.png",
+    "assets/graphics/base_textures/blocks/ConveyorSide.png",
+    "assets/graphics/base_textures/blocks/ConveyorStill.png",
+    "assets/graphics/base_textures/blocks/Harvester.png",
+]
+
+[targets.make_portal_hum]
+script = "make_portal_hum.py"
+kind = "sound"
+outputs = [
+    "assets/sounds/portal/hum.ogg",
+]
+
+[targets.make_waterfall_sound]
+script = "make_waterfall_sound.py"
+kind = "sound"
+outputs = [
+    "assets/sounds/waterfall.ogg",
+]
+
+[targets.master_unsourced]
+script = "master_unsourced.py"
+kind = "sound"
+uses = "the git history (commit fcd233cf)"
+note = "masters the sounds no generator makes, from their files at fcd233cf"
+outputs = [
+    "assets/sounds/abyss/seal_open.ogg",
+    "assets/sounds/mob/glass_moth/cry1.ogg",
+    "assets/sounds/mob/glass_moth/cry2.ogg",
+    "assets/sounds/mob/glass_moth/hurt.ogg",
+    "assets/sounds/tnt/explode.ogg",
+    "assets/sounds/tnt/fuse.ogg",
+]
+
+[targets.minecarts]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/ChestMinecart.glb",
+    "assets/models/animated/FurnaceMinecart.glb",
+    "assets/models/animated/Minecart.glb",
+]
+
+[targets.music]
+kind = "music"
+outputs = [
+    "assets/music/*.ogg",
+]
+
+[targets.palette]
+kind = "texture"
+note = "run on 2026-12-10, it drew blocks/WillowDoorTop.png 195 pixels a shade apart from the one committed"
+outputs = [
+    "assets/graphics/base_textures/blocks/ChiseledGloomrock.png",
+    "assets/graphics/base_textures/blocks/ChiseledLimestone.png",
+    "assets/graphics/base_textures/blocks/ChiseledSlate.png",
+    "assets/graphics/base_textures/blocks/ChiseledStone.png",
+    "assets/graphics/base_textures/blocks/PolishedGloomrock.png",
+    "assets/graphics/base_textures/blocks/PolishedLimestone.png",
+    "assets/graphics/base_textures/blocks/PolishedSlate.png",
+    "assets/graphics/base_textures/blocks/PolishedStone.png",
+    "assets/graphics/base_textures/blocks/WillowDoor.png",
+    "assets/graphics/base_textures/blocks/WillowDoorTop.png",
+    "assets/graphics/base_textures/blocks/WillowTrapdoor.png",
+    "assets/graphics/base_textures/items/AcaciaFenceGate.png",
+    "assets/graphics/base_textures/items/AcaciaSlab.png",
+    "assets/graphics/base_textures/items/AcaciaStairs.png",
+    "assets/graphics/base_textures/items/BlackStainedGlassPane.png",
+    "assets/graphics/base_textures/items/BlueStainedGlassPane.png",
+    "assets/graphics/base_textures/items/BrickLowWall.png",
+    "assets/graphics/base_textures/items/BrownStainedGlassPane.png",
+    "assets/graphics/base_textures/items/CobbledGloomrockLowWall.png",
+    "assets/graphics/base_textures/items/CobbledGloomrockSlab.png",
+    "assets/graphics/base_textures/items/CobbledGloomrockStairs.png",
+    "assets/graphics/base_textures/items/CobblestoneLowWall.png",
+    "assets/graphics/base_textures/items/CobblestoneSlab.png",
+    "assets/graphics/base_textures/items/CobblestoneStairs.png",
+    "assets/graphics/base_textures/items/CyanStainedGlassPane.png",
+    "assets/graphics/base_textures/items/GloomrockLowWall.png",
+    "assets/graphics/base_textures/items/GloomrockSlab.png",
+    "assets/graphics/base_textures/items/GloomrockStairs.png",
+    "assets/graphics/base_textures/items/GrayStainedGlassPane.png",
+    "assets/graphics/base_textures/items/GreenStainedGlassPane.png",
+    "assets/graphics/base_textures/items/HewnStoneLowWall.png",
+    "assets/graphics/base_textures/items/JungleFenceGate.png",
+    "assets/graphics/base_textures/items/JungleSlab.png",
+    "assets/graphics/base_textures/items/JungleStairs.png",
+    "assets/graphics/base_textures/items/LightBlueStainedGlassPane.png",
+    "assets/graphics/base_textures/items/LightGrayStainedGlassPane.png",
+    "assets/graphics/base_textures/items/LimeStainedGlassPane.png",
+    "assets/graphics/base_textures/items/LimestoneLowWall.png",
+    "assets/graphics/base_textures/items/LimestoneSlab.png",
+    "assets/graphics/base_textures/items/LimestoneStairs.png",
+    "assets/graphics/base_textures/items/MagentaStainedGlassPane.png",
+    "assets/graphics/base_textures/items/OakFenceGate.png",
+    "assets/graphics/base_textures/items/OakSlab.png",
+    "assets/graphics/base_textures/items/OakStairs.png",
+    "assets/graphics/base_textures/items/OrangeStainedGlassPane.png",
+    "assets/graphics/base_textures/items/PinkStainedGlassPane.png",
+    "assets/graphics/base_textures/items/PurpleStainedGlassPane.png",
+    "assets/graphics/base_textures/items/RedStainedGlassPane.png",
+    "assets/graphics/base_textures/items/SlateLowWall.png",
+    "assets/graphics/base_textures/items/SlateSlab.png",
+    "assets/graphics/base_textures/items/SlateStairs.png",
+    "assets/graphics/base_textures/items/SpruceFenceGate.png",
+    "assets/graphics/base_textures/items/SpruceSlab.png",
+    "assets/graphics/base_textures/items/SpruceStairs.png",
+    "assets/graphics/base_textures/items/StoneLowWall.png",
+    "assets/graphics/base_textures/items/StoneSlab.png",
+    "assets/graphics/base_textures/items/StoneStairs.png",
+    "assets/graphics/base_textures/items/WhiteStainedGlassPane.png",
+    "assets/graphics/base_textures/items/WillowDoor.png",
+    "assets/graphics/base_textures/items/WillowFenceGate.png",
+    "assets/graphics/base_textures/items/WillowSlab.png",
+    "assets/graphics/base_textures/items/WillowStairs.png",
+    "assets/graphics/base_textures/items/YellowStainedGlassPane.png",
+]
+
+[targets.rift_pearl]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/RiftPearl.png",
+]
+
+[targets.scrolls]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/FlameScroll.png",
+    "assets/graphics/base_textures/items/LifeStealScroll.png",
+    "assets/graphics/base_textures/items/PlunderScroll.png",
+    "assets/graphics/base_textures/items/ReapingScroll.png",
+]
+
+[targets.sheep]
+kind = "model"
+runner = "blender"
+note = "run on 2026-12-10 (the machine's Blender), its Sheep.glb differed from the one committed; the other models came out the same"
+outputs = [
+    "assets/models/animated/Sheep.glb",
+]
+
+[targets.signal]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/CopperWire.png",
+    "assets/graphics/base_textures/blocks/CopperWire1.png",
+    "assets/graphics/base_textures/blocks/CopperWire2.png",
+    "assets/graphics/base_textures/blocks/CopperWire3.png",
+    "assets/graphics/base_textures/blocks/Gauge.png",
+    "assets/graphics/base_textures/blocks/GaugeOn.png",
+    "assets/graphics/base_textures/blocks/Inverter.png",
+    "assets/graphics/base_textures/blocks/InverterOn.png",
+    "assets/graphics/base_textures/blocks/Relay.png",
+    "assets/graphics/base_textures/blocks/RelayOn.png",
+    "assets/graphics/base_textures/items/CopperWire.png",
+    "assets/graphics/base_textures/items/PressurePlate.png",
+    "assets/graphics/base_textures/items/StoneButton.png",
+    "assets/graphics/base_textures/items/WoodenButton.png",
+]
+
+[targets.skins]
+kind = "texture"
+outputs = [
+    "assets/graphics/skins/*.png",
+]
+
+[targets.skyblock_items]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/SkyCoin.png",
+]
+
+[targets.smooth_colormap]
+script = "smooth_colormap.py"
+kind = "texture"
+needs = "<pack colour map> <output>, once for grass.png and once for foliage.png"
+outputs = [
+    "assets/graphics/base_textures/colormap/foliage.png",
+    "assets/graphics/base_textures/colormap/grass.png",
+]
+
+[targets.sounds]
+kind = "sound"
+note = "--only PREFIX rewrites only some: the Vorbis encoder never gives the same bytes twice"
+outputs = [
+    "assets/sounds/ambient/wind.ogg",
+    "assets/sounds/break/*.ogg",
+    "assets/sounds/dig/*.ogg",
+    "assets/sounds/liquid/splash.ogg",
+    "assets/sounds/mob/bramble/*.ogg",
+    "assets/sounds/mob/cat/cry1.ogg",
+    "assets/sounds/mob/cat/cry2.ogg",
+    "assets/sounds/mob/cat/hurt.ogg",
+    "assets/sounds/mob/chicken/cry1.ogg",
+    "assets/sounds/mob/chicken/cry2.ogg",
+    "assets/sounds/mob/chicken/hurt.ogg",
+    "assets/sounds/mob/cinderling/*.ogg",
+    "assets/sounds/mob/cow/cry1.ogg",
+    "assets/sounds/mob/cow/cry2.ogg",
+    "assets/sounds/mob/cow/hurt.ogg",
+    "assets/sounds/mob/donkey/cry1.ogg",
+    "assets/sounds/mob/donkey/cry2.ogg",
+    "assets/sounds/mob/donkey/hurt.ogg",
+    "assets/sounds/mob/drowner/*.ogg",
+    "assets/sounds/mob/ember/cry1.ogg",
+    "assets/sounds/mob/ember_mother/*.ogg",
+    "assets/sounds/mob/fox/cry1.ogg",
+    "assets/sounds/mob/fox/cry2.ogg",
+    "assets/sounds/mob/fox/hurt.ogg",
+    "assets/sounds/mob/gnawer/*.ogg",
+    "assets/sounds/mob/goat/cry1.ogg",
+    "assets/sounds/mob/goat/cry2.ogg",
+    "assets/sounds/mob/goat/hurt.ogg",
+    "assets/sounds/mob/gust_owl/*.ogg",
+    "assets/sounds/mob/horse/cry1.ogg",
+    "assets/sounds/mob/horse/cry2.ogg",
+    "assets/sounds/mob/horse/hurt.ogg",
+    "assets/sounds/mob/mule/cry1.ogg",
+    "assets/sounds/mob/mule/cry2.ogg",
+    "assets/sounds/mob/mule/hurt.ogg",
+    "assets/sounds/mob/pig/cry1.ogg",
+    "assets/sounds/mob/pig/cry2.ogg",
+    "assets/sounds/mob/pig/hurt.ogg",
+    "assets/sounds/mob/rabbit/cry1.ogg",
+    "assets/sounds/mob/rabbit/cry2.ogg",
+    "assets/sounds/mob/rabbit/hurt.ogg",
+    "assets/sounds/mob/roller/*.ogg",
+    "assets/sounds/mob/sheep/cry1.ogg",
+    "assets/sounds/mob/sheep/cry2.ogg",
+    "assets/sounds/mob/sheep/hurt.ogg",
+    "assets/sounds/mob/stumpling/*.ogg",
+    "assets/sounds/mob/wolf/cry1.ogg",
+    "assets/sounds/mob/wolf/cry2.ogg",
+    "assets/sounds/mob/wolf/hurt.ogg",
+    "assets/sounds/place/*.ogg",
+    "assets/sounds/player/hurt.ogg",
+    "assets/sounds/player/hurt2.ogg",
+    "assets/sounds/player/hurt3.ogg",
+    "assets/sounds/player/hurt4.ogg",
+    "assets/sounds/player/land.ogg",
+    "assets/sounds/player/pickup.ogg",
+    "assets/sounds/step/*.ogg",
+    "assets/sounds/ui/click.ogg",
+    "assets/sounds/ui/craft.ogg",
+    "assets/sounds/ui/item_pick.ogg",
+    "assets/sounds/ui/item_place.ogg",
+    "assets/sounds/ui/refused.ogg",
+    "assets/sounds/weather/*.ogg",
+]
+
+[targets.spawn_eggs]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/AbyssMatriarchSpawnEgg.png",
+    "assets/graphics/base_textures/items/AbyssParasolSpawnEgg.png",
+    "assets/graphics/base_textures/items/AbyssSwiftSpawnEgg.png",
+    "assets/graphics/base_textures/items/AbyssWyvernSpawnEgg.png",
+    "assets/graphics/base_textures/items/BrambleSpawnEgg.png",
+    "assets/graphics/base_textures/items/BrinefangSpawnEgg.png",
+    "assets/graphics/base_textures/items/CartographerSpawnEgg.png",
+    "assets/graphics/base_textures/items/CatSpawnEgg.png",
+    "assets/graphics/base_textures/items/ChickenSpawnEgg.png",
+    "assets/graphics/base_textures/items/CinderlingSpawnEgg.png",
+    "assets/graphics/base_textures/items/CowSpawnEgg.png",
+    "assets/graphics/base_textures/items/DonkeySpawnEgg.png",
+    "assets/graphics/base_textures/items/DrownerSpawnEgg.png",
+    "assets/graphics/base_textures/items/DunecallerSpawnEgg.png",
+    "assets/graphics/base_textures/items/DunelurkerSpawnEgg.png",
+    "assets/graphics/base_textures/items/EmberMotherSpawnEgg.png",
+    "assets/graphics/base_textures/items/EtherOrbSpawnEgg.png",
+    "assets/graphics/base_textures/items/FarmerSpawnEgg.png",
+    "assets/graphics/base_textures/items/FisherSpawnEgg.png",
+    "assets/graphics/base_textures/items/FoxSpawnEgg.png",
+    "assets/graphics/base_textures/items/GlintfinSpawnEgg.png",
+    "assets/graphics/base_textures/items/GloomborerSpawnEgg.png",
+    "assets/graphics/base_textures/items/GnawerSpawnEgg.png",
+    "assets/graphics/base_textures/items/GoatSpawnEgg.png",
+    "assets/graphics/base_textures/items/GustOwlSpawnEgg.png",
+    "assets/graphics/base_textures/items/HealerSpawnEgg.png",
+    "assets/graphics/base_textures/items/HollowKingSpawnEgg.png",
+    "assets/graphics/base_textures/items/HorseSpawnEgg.png",
+    "assets/graphics/base_textures/items/HushstalkerSpawnEgg.png",
+    "assets/graphics/base_textures/items/IronCastellanSpawnEgg.png",
+    "assets/graphics/base_textures/items/LibrarianSpawnEgg.png",
+    "assets/graphics/base_textures/items/MasonSpawnEgg.png",
+    "assets/graphics/base_textures/items/MossbackSpawnEgg.png",
+    "assets/graphics/base_textures/items/MuleSpawnEgg.png",
+    "assets/graphics/base_textures/items/ObsidianSentinelSpawnEgg.png",
+    "assets/graphics/base_textures/items/PigSpawnEgg.png",
+    "assets/graphics/base_textures/items/RabbitSpawnEgg.png",
+    "assets/graphics/base_textures/items/RimebackSpawnEgg.png",
+    "assets/graphics/base_textures/items/RollerSpawnEgg.png",
+    "assets/graphics/base_textures/items/ShardlingSpawnEgg.png",
+    "assets/graphics/base_textures/items/SheepSpawnEgg.png",
+    "assets/graphics/base_textures/items/ShepherdSpawnEgg.png",
+    "assets/graphics/base_textures/items/ShoalbackSpawnEgg.png",
+    "assets/graphics/base_textures/items/SlagcrawlerSpawnEgg.png",
+    "assets/graphics/base_textures/items/SmithSpawnEgg.png",
+    "assets/graphics/base_textures/items/SnatchlingSpawnEgg.png",
+    "assets/graphics/base_textures/items/StumplingSpawnEgg.png",
+    "assets/graphics/base_textures/items/ThornwardenSpawnEgg.png",
+    "assets/graphics/base_textures/items/TidecallerSpawnEgg.png",
+    "assets/graphics/base_textures/items/TrainingDummySpawnEgg.png",
+    "assets/graphics/base_textures/items/WolfSpawnEgg.png",
+]
+
+[targets.spell_sounds]
+kind = "sound"
+outputs = [
+    "assets/sounds/spells/*.ogg",
+]
+
+[targets.spell_textures]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/ConjuredStone.png",
+    "assets/graphics/base_textures/blocks/FrostSpike.png",
+    "assets/graphics/base_textures/blocks/RimeIce.png",
+    "assets/graphics/base_textures/blocks/RuneCrown.png",
+    "assets/graphics/base_textures/blocks/RuneStone.png",
+    "assets/graphics/base_textures/items/BlinkTablet.png",
+    "assets/graphics/base_textures/items/BloomTablet.png",
+    "assets/graphics/base_textures/items/EmberSceptre.png",
+    "assets/graphics/base_textures/items/FrostTablet.png",
+    "assets/graphics/base_textures/items/LiftTablet.png",
+    "assets/graphics/base_textures/items/StormTablet.png",
+    "assets/graphics/base_textures/items/WallTablet.png",
+    "assets/graphics/base_textures/items/WizardStaff.png",
+    "assets/graphics/hud/ether_empty.png",
+    "assets/graphics/hud/ether_full.png",
+    "assets/graphics/hud/ether_half.png",
+]
+
+[targets.structure_guardians]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Dunecaller.glb",
+    "assets/models/animated/IronCastellan.glb",
+    "assets/models/animated/Tidecaller.glb",
+]
+
+[targets.thrown_pearl]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/ThrownPearl.glb",
+]
+
+[targets.thrown_potion]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/ThrownPotion.glb",
+]
+
+[targets.title]
+kind = "texture"
+uses = "ImageMagick"
+outputs = [
+    "assets/graphics/title.png",
+]
+
+[targets.trade_icons]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/items/Coin.png",
+    "assets/graphics/hud/directions.png",
+]
+
+[targets.training_dummy]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/TrainingDummy.glb",
+]
+
+[targets.village_textures]
+kind = "texture"
+needs = "the folder of Pixel Perfection's block/ textures"
+outputs = [
+    "assets/graphics/base_textures/blocks/ChartTable.png",
+    "assets/graphics/base_textures/blocks/ChartTableBack.png",
+    "assets/graphics/base_textures/blocks/ChartTableFront.png",
+    "assets/graphics/base_textures/blocks/ChartTableTop.png",
+    "assets/graphics/base_textures/blocks/CompostBin.png",
+    "assets/graphics/base_textures/blocks/CompostBinBottom.png",
+    "assets/graphics/base_textures/blocks/CompostBinTop.png",
+    "assets/graphics/base_textures/blocks/FishSmoker.png",
+    "assets/graphics/base_textures/blocks/FishSmokerBottom.png",
+    "assets/graphics/base_textures/blocks/FishSmokerFront.png",
+    "assets/graphics/base_textures/blocks/FishSmokerTop.png",
+    "assets/graphics/base_textures/blocks/OrderBoard.png",
+    "assets/graphics/base_textures/blocks/ReadingDesk.png",
+    "assets/graphics/base_textures/blocks/ReadingDeskBottom.png",
+    "assets/graphics/base_textures/blocks/ReadingDeskFront.png",
+    "assets/graphics/base_textures/blocks/ReadingDeskTop.png",
+    "assets/graphics/base_textures/blocks/RemedyTable.png",
+    "assets/graphics/base_textures/blocks/RemedyTableTop.png",
+    "assets/graphics/base_textures/blocks/SmithingBench.png",
+    "assets/graphics/base_textures/blocks/SmithingBenchBottom.png",
+    "assets/graphics/base_textures/blocks/SmithingBenchFront.png",
+    "assets/graphics/base_textures/blocks/SmithingBenchTop.png",
+    "assets/graphics/base_textures/blocks/StoneSaw.png",
+    "assets/graphics/base_textures/blocks/StoneSawBottom.png",
+    "assets/graphics/base_textures/blocks/StoneSawTop.png",
+    "assets/graphics/base_textures/blocks/WeavingLoom.png",
+    "assets/graphics/base_textures/blocks/WeavingLoomBottom.png",
+    "assets/graphics/base_textures/blocks/WeavingLoomFront.png",
+    "assets/graphics/base_textures/blocks/WeavingLoomTop.png",
+]
+
+[targets.villagers]
+kind = "model"
+runner = "blender"
+outputs = [
+    "assets/models/animated/Cartographer.glb",
+    "assets/models/animated/Farmer.glb",
+    "assets/models/animated/Fisher.glb",
+    "assets/models/animated/Healer.glb",
+    "assets/models/animated/Librarian.glb",
+    "assets/models/animated/Mason.glb",
+    "assets/models/animated/Shepherd.glb",
+    "assets/models/animated/Smith.glb",
+]
