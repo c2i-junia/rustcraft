@@ -363,3 +363,76 @@ new face, from every face to every face).
 the islet there; worldgen mods that build in the sky may meet an islet; rain falls through the
 shadow's light but not through the islet; a body on the very edge of its reach weighs almost
 nothing (drifting) before the world's gravity takes it back, as the design says.
+
+## As built — lot 3 (Jetpack and magnetic boots)
+
+Built on `feat/space`, 2026-12-10.
+
+**Constants** (`shared/src/players/constants.rs`): `JETPACK_MAX_WEIGHT` 0.5 (strictly below it
+the jetpack pushes and the boots catch; at it or above, standing, the jetpack fills again),
+`JETPACK_THRUST` 15 blocks/s², `JETPACK_FUEL_MS` 30 000, `JETPACK_REFUEL` 6 (full in 5 s),
+`MAGNET_REACH` 0.05 block (how near a side a block must be to catch), `MAGNET_GRIP` 1 block (how
+far under the feet a block must be to keep holding).
+
+**The moves** (`shared/src/players/space_moves.rs`, called from `movement.rs`). State in
+`Footwork`: `jet_spent_ms`, `jet_thrust` (the push of this input, a world direction as long as
+the share of full thrust, for the flames and the hiss), `dampeners_off`, `dampeners_key_held`,
+`magnetised`, `magnet_catches` (wrapping, for the clank).
+
+- `jetpack`: while `weighs_little` (not flying, weight below `JETPACK_MAX_WEIGHT`), with fuel and
+  the move allowed. The walking keys along the camera's forward and right (full 3D: the look's
+  pitch counts), jump and sneak along the frame's up and down, normalised, times
+  `JETPACK_THRUST × delta`. No key and the dampeners on: the velocity is braked by
+  `min(speed, JETPACK_THRUST × delta)` against itself, so it reaches exactly zero and never
+  overshoots. Fuel burnt: `ceil(delta_ms × share)`, share 1 for thrust, the braked part of a full
+  brake otherwise. It runs in the drifter's branch after the drift, and in the walker's branch of
+  a weak field (an islet's fading pull), where its push replaces the walk of that input.
+- The dampeners' key is a **held** action (`NetworkAction::ToggleDampeners` in
+  `controller::HELD_ACTIONS`), toggled on its rising edge in the simulation
+  (`dampeners_key_held`): a one-shot press would have been stripped by the four places that
+  spend presses, and an edge in the `Footwork` is predicted and replayed like the rest.
+- `refill_jetpack`: on the ground, weight at least `JETPACK_MAX_WEIGHT`, not pushing.
+- `magnetise` (after `move_in_frame`): not held, the boots allowed, `weighs_little`, not in a
+  liquid. The side is chosen among the current down and the six directions: the box probed
+  `MAGNET_REACH` toward it collides, and the velocity does not leave it; the one most along the
+  way the body goes wins. The turn is the crystals' (`reanchor_where`, quarter turns keep the
+  feet), accepted only if the re-anchored box still grips. Then `magnetised` and the gravity are
+  set, and the turn is returned like a crystal's so the client's `gravity_turn` turns the view.
+- Held, `weight_at` returns 1: the body walks, jumps and lands as in the world. `regravitate`
+  is skipped while held (an islet's or a zone's pull does not turn it away). `keep_hold` (before
+  the weight) lets go when flying, in a liquid, where the pull weighs `JETPACK_MAX_WEIGHT` or
+  more, or when the rule forbids it; `magnetise` lets go when the body is off the ground and the
+  box shifted `MAGNET_GRIP` down collides with nothing (an edge walked off), setting the velocity
+  to the walk (`pace`) so that the body drifts on at the pace it walked rather than hovering at
+  the edge; a jump (`apply_vertical_velocity` → `jump_off`) lets go with the jump's velocity.
+
+**Prediction.** Everything is in the `MovementState` and derived from the map, the inputs and
+the state, the same on both sides; `jet_thrust` is compared within `STATE_EPSILON` with the
+velocity it follows (`MovementState::approx_eq`), the flags exactly. A test resumes a held
+player from its state and moves it as the server does.
+
+**Rules.** `AccessoryMove::Jetpack` and `Magnetise` (appended), `WorldRules`/`ForbiddenMoves`
+`jetpacking` and `magnetising`, the `AIR_MOBILITY` module's moves (`features.rs`), the mod API's
+`MOVES` (additive, `docs/MODS.md`; packs rebuilt).
+
+**Items.** `jetpack` (back slot) and `magnetic_boots` (passive), `tools.ron`; recipes
+(`crafting.ron`): jetpack `MCM / MKM / C C` (meteoric iron ingot, copper ingot, coal or charcoal),
+boots `M M / MLM / I I` (meteoric iron ingot, leather, iron ingot). Textures `Jetpack.png`,
+`MagneticBoots.png`. Names, Codex entries, move lines, rule names, key and HUD texts in `en` and
+`fr`; a Codex guide `weightlessness` (and the wiki's nav), rows in the accessories guide and
+the commands guide.
+
+**Client.** Default key of the dampeners: **`` ` ``** (Backquote): X is Swap hands, and every
+letter is taken (a test checks that no two defaults clash). HUD: the jetpack's gauge
+(`hud/jetpack_fuel.rs`, `HudGauge::JetpackFuel`) on the feathers' row over the right of the
+hotbar, left of the Rocket Boots' gauge when it shows, with the dampeners' word and key; a
+weight chip (`hud/weight.rs`) in the top-left column under the effects, hidden at full weight,
+else the share in percent, *Weightless*, or *Held by the boots*. Flames from two nozzles on the
+back opposite `jet_thrust`, for everyone (`player/air_moves.rs`); the hiss loops for the local
+player (`audio/glide.rs`, `Air::Jet`) and comes in bursts from the others; a clank on each
+catch. The boots draw on the legs; the jetpack is not drawn on the model.
+
+**Deviations**: on an islet's faces the weight is exactly `STRENGTH` (0.5), so the jetpack does
+not push there and the boots do not catch there: both work in the fading field around it and in
+weightless zones. The jetpack refills while held to a wall (held, the body weighs 1 and stands).
+An edge walked off leaves at the walking pace.
