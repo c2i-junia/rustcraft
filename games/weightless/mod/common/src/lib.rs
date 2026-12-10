@@ -348,6 +348,54 @@ pub fn scoring_side(struck: usize) -> usize {
     1 - struck % 2
 }
 
+/// The bots' bows (`gameplay`): each bot draws for `DRAW_TICKS` of every `SHOT_TICKS`, then lets
+/// go, aiming where its foe was as it began to draw, as a person reacts: a foe that moved since
+/// is missed.
+pub const SHOT_TICKS: u64 = 120;
+pub const DRAW_TICKS: u64 = 26;
+/// By how much each shot of a bot misses the place it aims at, shot after shot, as an angle in
+/// radians: arrows fly straight here, so an error of a block at the target is a miss, and the
+/// farther the foe, the wider. Most shots go wide of a foe across the room; the few near ones hit
+/// a foe that holds still, nearer ones more often.
+pub const AIM_ERRORS: [f32; 8] = [0.05, 0.012, 0.08, 0.035, 0.11, 0.06, 0.025, 0.09];
+
+/// Where a bot whose eyes are at `from` aims its shot number `shot` at a foe it saw at `at`: off
+/// the line to it by the angle `AIM_ERRORS[shot]`, each shot to another side of it.
+pub fn bot_aim(from: [f32; 3], at: [f32; 3], shot: u64) -> [f32; 3] {
+    let d = [at[0] - from[0], at[1] - from[1], at[2] - from[2]];
+    let range = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if range < 1e-3 {
+        return at;
+    }
+    let d = d.map(|v| v / range);
+    // two ways across the line, and the side of it this shot goes to: turned by the golden
+    // angle from a shot to the next
+    let helper = if d[1].abs() < 0.9 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let u = unit(cross(d, helper));
+    let w = cross(d, u);
+    let turn = shot as f32 * 2.399_963;
+    let error = AIM_ERRORS[(shot % AIM_ERRORS.len() as u64) as usize];
+    let off = range * error.tan();
+    std::array::from_fn(|k| at[k] + (u[k] * turn.cos() + w[k] * turn.sin()) * off)
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    v.map(|c| c / length)
+}
+
 /// The velocity a hit throws its target with: away from `from` (the one who struck, when it is
 /// known), else nowhere.
 pub fn push(at: [f32; 3], from: Option<[f32; 3]>) -> [f32; 3] {

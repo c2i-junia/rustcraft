@@ -303,3 +303,119 @@ fn every_line_of_the_side_panel_fits() {
         }
     }
 }
+
+/// Whether an arrow let go at `from` toward `aim`, flying straight, meets the box of a player
+/// held by its boots to its side's wall with its centre at `centre`: standing out of the wall
+/// along x, the arrow's half size (a quarter block across) added round it.
+fn arrow_meets(from: [f32; 3], aim: [f32; 3], centre: [f32; 3]) -> bool {
+    let arrow = 0.125;
+    let half = [
+        PLAYER_HEIGHT / 2.0 + arrow,
+        PLAYER_WIDTH / 2.0 + arrow,
+        PLAYER_WIDTH / 2.0 + arrow,
+    ];
+    let way = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]];
+    // the slabs of the box along the ray, its length unbounded ahead
+    let (mut enter, mut leave) = (0.0f32, f32::MAX);
+    for k in 0..3 {
+        let (low, high) = (centre[k] - half[k] - from[k], centre[k] + half[k] - from[k]);
+        if way[k].abs() < 1e-6 {
+            if low > 0.0 || high < 0.0 {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = (low / way[k], high / way[k]);
+        enter = enter.max(a.min(b));
+        leave = leave.min(a.max(b));
+    }
+    enter <= leave
+}
+
+/// The centre of the player `index` of `side` at its start.
+fn start_centre(side: usize, index: usize) -> [f32; 3] {
+    let (feet, _) = spawn(side, index);
+    [feet[0], feet[1] + PLAYER_HEIGHT / 2.0, feet[2]]
+}
+
+/// How many of a round of bot shots from each start of Braise at the foe at `target` meet it,
+/// out of how many, each aimed where the bot saw it as it began to draw, `moved` before.
+fn shots_meeting(target: impl Fn(usize) -> [f32; 3], moved: [f32; 3]) -> (usize, usize) {
+    let (mut met, mut shots) = (0, 0);
+    for index in 0..SPOTS.len() {
+        let from = start_centre(0, index);
+        let at = target(index);
+        let seen = std::array::from_fn(|k| at[k] - moved[k]);
+        for shot in 0..4 * AIM_ERRORS.len() as u64 {
+            met += usize::from(arrow_meets(from, bot_aim(from, seen, shot), at));
+            shots += 1;
+        }
+    }
+    (met, shots)
+}
+
+#[test]
+fn most_shots_of_a_bot_miss_a_foe_across_the_room_and_a_nearer_foe_is_hit_more() {
+    // a foe that holds still on the other wall, straight across
+    let (across, shots) = shots_meeting(|index| start_centre(1, index), [0.0; 3]);
+    assert!(across > 0, "the bots never hit");
+    assert!(
+        across * 3 <= shots,
+        "{across} of {shots} shots hit across the room"
+    );
+    // the same foe a third of the way over, flying
+    let (near, _) = shots_meeting(
+        |index| {
+            let (from, to) = (start_centre(0, index), start_centre(1, index));
+            std::array::from_fn(|k| from[k] + (to[k] - from[k]) / 3.0)
+        },
+        [0.0; 3],
+    );
+    assert!(near > across, "{near} near against {across} across");
+}
+
+#[test]
+fn a_foe_that_moved_its_width_since_the_bot_began_to_draw_is_missed() {
+    for moved in [[0.0, PLAYER_WIDTH, 0.0], [0.0, 0.0, PLAYER_WIDTH]] {
+        let (met, _) = shots_meeting(|index| start_centre(1, index), moved);
+        assert_eq!(met, 0, "moved {moved:?}");
+    }
+}
+
+#[test]
+fn a_bot_aims_off_the_line_by_its_error_on_every_side() {
+    let (from, at) = (start_centre(0, 0), start_centre(1, 0));
+    let range = (0..3)
+        .map(|k| (at[k] - from[k]).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    let mut sides = Vec::new();
+    for shot in 0..AIM_ERRORS.len() as u64 * 4 {
+        let aim = bot_aim(from, at, shot);
+        let off: [f32; 3] = std::array::from_fn(|k| aim[k] - at[k]);
+        let length = off.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let error = AIM_ERRORS[shot as usize % AIM_ERRORS.len()];
+        assert!(
+            (length - range * error.tan()).abs() < 1e-3,
+            "{shot}: {length}"
+        );
+        // across the line, not along it
+        let along: f32 = (0..3).map(|k| off[k] * (at[k] - from[k]) / range).sum();
+        assert!(along.abs() < 1e-3, "{shot}: {along}");
+        sides.push(off.map(|v| v / length));
+    }
+    // to every side of the foe in turn: up, down and both ways across
+    for way in [
+        [0.0, 1.0, 0.0],
+        [0.0, -1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, -1.0],
+    ] {
+        assert!(
+            sides
+                .iter()
+                .any(|side| (0..3).map(|k| side[k] * way[k]).sum::<f32>() > 0.5),
+            "never toward {way:?}"
+        );
+    }
+}

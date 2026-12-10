@@ -470,8 +470,11 @@ under 16). Each side starts on up to 8 places of its own wall, the feet 0.01 blo
 (inside `MAGNET_REACH`), facing the other wall: the boots catch on the first tick of movement.
 First side to 10 hits, or the side ahead after 5 minutes, a tie a draw; the kit's option Match
 plays series. Rules on: `pvp`, `jetpacking`, `magnetising`; off: hunger, mobs, drops, fall
-damage, day cycle, weather and every other move. Bots are turrets on their wall (a shot every 4
-s, four in five aimed a little off; the dagger within 3).
+damage, day cycle, weather and every other move. Bots are turrets on their wall (a shot every 6
+s, aimed where the foe was as the draw began and off it by an angle that changes shot after
+shot, `common::bot_aim`; the dagger within 3). Built first with a shot every 4 s, one in five
+straight at the foe: in the recette a lone player was frozen 3 to 4 times a minute and a round
+ended 10–2 in a minute and a half.
 
 **The freeze.** The engine gives a mod no hit event, so the match reads each fighter's health
 every tick (as The Cage does); a loss of 1 or more is a hit. The struck player is frozen for 3 s:
@@ -487,7 +490,8 @@ room is closed (a flood fill from the centre stays inside), its walls whole and 
 only on the side walls, the map mirrored, the cover clear of the walls, the zone over the room
 and not the gallery, the waiting spawn on the gallery floor, the spawns on opposite walls within
 the boots' reach without overlap and each with a clear view across the room, the score, the
-throw and the side panel's widths. `server/tests/weightless_pack.rs`: a joined player starts in
+throw, the side panel's widths and the bots' aim (most shots wide of a still foe across the room,
+more hits nearer, a foe that moved its width since the draw began missed). `server/tests/weightless_pack.rs`: a joined player starts in
 the room on its wall, weightless, with the bow, the arrows, the dagger and the locked jetpack
 and boots, is held by the boots after a few ticks and drifts off with a jump; a hit freezes (no
 accessories, no bow, whole health, a second hit not counted), thaws with the kit back, and hits

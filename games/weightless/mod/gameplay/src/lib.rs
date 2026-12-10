@@ -32,14 +32,9 @@ const MIDDLE: Vec3 = Vec3 {
 /// How often the frozen are told their time left, and the arrows are given again, in ticks.
 const SHOW_EVERY: u64 = 10;
 const ARROWS_EVERY: u64 = 40;
-/// The bots: how near a foe is struck with the dagger rather than shot, and the cycle of a shot
-/// (the bow drawn for the first `DRAW_TICKS` of every `SHOT_TICKS`, then let go).
+/// The bots: how near a foe is struck with the dagger rather than shot (their bows:
+/// `common::SHOT_TICKS`, `bot_aim`).
 const MELEE_REACH: f32 = 3.0;
-const SHOT_TICKS: u64 = 80;
-const DRAW_TICKS: u64 = 26;
-/// Where a bot aims, off its foe (up, across) shot after shot: arrows fly straight here, and a
-/// bot aiming true every time froze a player who had not yet looked round.
-const AIM_OFF: [(f32, f32); 5] = [(0.0, 0.0), (1.6, 0.0), (0.0, -1.6), (-1.6, 0.0), (0.0, 1.6)];
 
 /// What the game is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -271,9 +266,12 @@ impl Room {
     }
 
     /// The orders of the bot `bot`: from where its boots hold it, or where it drifts, it shoots
-    /// the nearest foe not frozen with its bow, drawing and letting go in turn, and strikes it
-    /// with its dagger once it is near.
+    /// the nearest foe not frozen with its bow, drawing and letting go in turn, aimed where the
+    /// foe was as it began to draw and off it by the error of the shot (`common::bot_aim`), and
+    /// strikes it with its dagger once it is near.
     fn drive_bot(&self, ctx: &mut Ctx, bot: PlayerId) {
+        let mut mind = ctx.mind(bot);
+        let seen = mind.goal.take();
         let Some(index) = self.index_of(bot) else {
             ctx.host.order_bot(bot, &standing());
             return;
@@ -293,16 +291,19 @@ impl Room {
                 } else {
                     // each its own beat, so that they do not all shoot at once
                     let cycle = ctx.now() + bot.wrapping_mul(13);
-                    let beat = cycle % SHOT_TICKS;
-                    let shot = (cycle / SHOT_TICKS).wrapping_add(bot) as usize;
-                    let (up, across) = AIM_OFF[shot % AIM_OFF.len()];
+                    let beat = cycle % common::SHOT_TICKS;
+                    let shot = (cycle / common::SHOT_TICKS).wrapping_add(bot);
+                    // drawing, up to the tick it lets go, it keeps aiming where it saw its foe
+                    // as it began
+                    let drawing = beat <= common::DRAW_TICKS;
+                    let seen = seen
+                        .filter(|_| drawing && beat > 0)
+                        .unwrap_or([p.x, p.y, p.z]);
+                    mind.goal = drawing.then_some(seen);
+                    let aim = common::bot_aim([at.x, at.y, at.z], seen, shot);
                     Orders {
-                        look_at: Some(Vec3 {
-                            x: p.x,
-                            y: p.y + up,
-                            z: p.z + across,
-                        }),
-                        use_item: beat < DRAW_TICKS,
+                        look_at: Some(vec3(aim)),
+                        use_item: beat < common::DRAW_TICKS,
                         slot: Some(0),
                         ..standing()
                     }
@@ -310,6 +311,7 @@ impl Room {
             }
             _ => standing(),
         };
+        ctx.set_mind(bot, mind);
         ctx.host.order_bot(bot, &orders);
     }
 }

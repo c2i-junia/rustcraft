@@ -1631,13 +1631,16 @@ health is held whole (arrows ignore immunity), and the player is launched away f
 nearest foe not frozen (the health tells no killer); a death (a blow through, if one ever does)
 freezes too and respawns on the wall. The rules: the fight, the jetpack and the boots; no
 hunger, mobs, drops, fall damage, day cycle or weather, and none of the other moves. Bots
-(`has_bots`) are turrets: they keep their wall, draw at the nearest foe every 4 s, most shots
-aimed a little off (`AIM_OFF`), and stab one within reach. Its ceremony: the card's goal and
+(`has_bots`) are turrets: they keep their wall, draw at the nearest foe every 6 s, aiming where it was
+as they began to draw (a foe that moves meanwhile is missed) and off it by an angle that
+changes shot after shot (`common::bot_aim`, `AIM_ERRORS`: most go wide across the room), and
+stab one within reach. Its ceremony: the card's goal and
 three rules (`weightless.intro.*`), the bar of the time and the hits of each side, and in the
 results the hits of the player's side. The stats for the hub: `hits`, `frozen`. Its native tests
 check that the room is closed, its walls whole and lit, its symmetry, the cover clear of the
 walls, the zone over the room and not the gallery, the spawns on opposite walls within the
-boots' reach, each with a clear view across, the score and the throw;
+boots' reach, each with a clear view across, the score, the throw and the bots' aim (most shots
+wide of a still foe across the room, more hits nearer, a foe that moved missed);
 `server/tests/weightless_pack.rs` checks that a joined player is weightless on its wall with the
 kit, that the boots hold and a jump lets go, that a hit freezes and thaws, and plays a match to
 its results. No islet in the lobby yet: `/play weightless` queues for it there
