@@ -62,7 +62,9 @@ pub fn check_box_collision(
             > world_map.collision_volume_except(&current, let_through) + VOLUME_ROUNDING
 }
 
-/// Whether the collision box of `player` at `position` touches a liquid.
+/// Whether the collision box of `player` at `position` touches a liquid, a tsunami's water
+/// among them.
 pub fn is_player_in_liquid(position: &Vec3, player: &Player, world_map: &ChunkMap) -> bool {
     world_map.touches_liquid(&Aabb3d::new(*position, player.half_size()))
+        || (!world_map.disasters.is_empty() && world_map.disasters.water_at(*position).is_some())
 }

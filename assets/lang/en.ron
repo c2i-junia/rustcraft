@@ -761,7 +761,7 @@
     "disaster.module_off": "Natural disasters are off in this world",
     "disaster.none": "No disaster rages",
     "disaster.too_many": "Three disasters already rage: /disaster stop settles them",
-    "disaster.no_sea": "No open sea ahead within 300 blocks: face the sea to call a tsunami",
+    "disaster.no_sea": "No open sea within 300 blocks: a tsunami needs the sea nearby",
     "disaster.settled": "Settled at once: {0}",
     "disaster.started.tornado": "A tornado (EF{0}) is forming {1} blocks to the {2}",
     "disaster.started.eruption": "The ground swells {1} blocks to the {2}: a volcano is coming (power {0})",

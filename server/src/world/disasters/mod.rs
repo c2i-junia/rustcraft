@@ -162,6 +162,7 @@ pub fn disasters_system(
     lobby: Res<ServerLobby>,
     tick: Res<RealtimeTick>,
     rules: Option<Res<shared::world::WorldRules>>,
+    generator: Option<Res<crate::world::simulation::LoadedGenerator>>,
 ) {
     shared::perf_scope!("server.disasters");
     let map = &mut *world_map;
@@ -172,7 +173,18 @@ pub fn disasters_system(
 
     // the orders of the operators
     for request in std::mem::take(&mut disasters.requests) {
-        run_order(&mut disasters, map, &mut server, request, now, &mut rng);
+        let terrain = generator
+            .as_ref()
+            .map(|generator| generator.0.terrain().as_ref());
+        run_order(
+            &mut disasters,
+            map,
+            &mut server,
+            request,
+            now,
+            terrain,
+            &mut rng,
+        );
     }
 
     // each disaster's tick
@@ -239,6 +251,7 @@ fn run_order(
     server: &mut RenetServer,
     request: Request,
     now: u64,
+    terrain: Option<&shared::world::terrain::TerrainNoises>,
     rng: &mut impl Rng,
 ) {
     let author = request.author;
@@ -347,15 +360,16 @@ fn run_order(
                     - (f64::from(seconds_in.unwrap_or(0)) * shared::world::disasters::TICK_HZ)
                         as i64,
             };
-            let state = match kind {
-                DisasterKind::Tornado => KindState::Tornado(tornado::TornadoState::default()),
-                DisasterKind::Eruption => {
-                    KindState::Eruption(Box::new(eruption::EruptionState::new(&spec, &map.chunks)))
-                }
-                DisasterKind::Tsunami => {
-                    KindState::Tsunami(Box::new(tsunami::TsunamiState::new(&spec, &map.chunks)))
-                }
-            };
+            let state =
+                match kind {
+                    DisasterKind::Tornado => KindState::Tornado(tornado::TornadoState::default()),
+                    DisasterKind::Eruption => KindState::Eruption(Box::new(
+                        eruption::EruptionState::new(&spec, &map.chunks),
+                    )),
+                    DisasterKind::Tsunami => KindState::Tsunami(Box::new(
+                        tsunami::TsunamiState::new(&spec, &map.chunks, terrain),
+                    )),
+                };
             map.chunks.disasters.insert(spec);
             disasters.running.push(Running {
                 spec,
@@ -438,7 +452,17 @@ fn step_disaster(
         }
         KindState::Tsunami(state) => {
             shared::perf_scope!("server.disasters.tsunami");
-            state.step(&spec, map, seconds, now, edits, rng);
+            state.step(
+                &spec,
+                map,
+                seconds,
+                now,
+                room,
+                edits,
+                &mut running.thrown,
+                &mut running.launched,
+                rng,
+            );
         }
     }
     for launch in &running.thrown {

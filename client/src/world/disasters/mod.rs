@@ -6,6 +6,7 @@
 
 pub mod debris;
 pub mod sound;
+pub mod tsunami;
 pub mod volumes;
 
 use bevy::prelude::*;
@@ -60,13 +61,18 @@ impl ClientDisasters {
 pub fn disasters_plugin(app: &mut App) {
     app.init_resource::<ClientDisasters>()
         .init_resource::<debris::Flights>()
-        .add_plugins((volumes::volumes_plugin, sound::disaster_sound_plugin))
+        .add_plugins((
+            volumes::volumes_plugin,
+            sound::disaster_sound_plugin,
+            tsunami::tsunami_plugin,
+        ))
         .add_systems(OnExit(GameState::Game), forget_disasters)
         .add_systems(
             Update,
             (
                 receive_disasters,
                 read_the_clock,
+                tsunami::run_tsunamis,
                 debris::fly_debris,
                 local_sky,
                 rumble,
@@ -95,6 +101,7 @@ fn receive_disasters(
     mut disasters: ResMut<ClientDisasters>,
     mut flights: ResMut<debris::Flights>,
     mut world_map: ResMut<ClientWorldMap>,
+    mut tsunamis: ResMut<tsunami::TsunamiInbox>,
 ) {
     for IncomingFeatureMessage(msg) in news.read() {
         if msg.feature != DISASTERS_FEATURE {
@@ -124,7 +131,12 @@ fn receive_disasters(
                 world_map.blocks.disasters.remove(id);
             }
             DisasterMsg::Debris(launches) => flights.add(launches),
-            DisasterMsg::TsunamiBed { .. } | DisasterMsg::TsunamiKeyframe { .. } => {}
+            DisasterMsg::TsunamiBed { id, sea_level, bed } => {
+                tsunamis.beds.push((id, sea_level, bed));
+            }
+            DisasterMsg::TsunamiKeyframe { id, tick, depth } => {
+                tsunamis.keyframes.push((id, tick, depth));
+            }
         }
     }
 }

@@ -112,6 +112,19 @@ fn loudness(sound: DisasterSound, spec: &DisasterSpec, seconds: f32, distance: f
     }
 }
 
+/// How loud the loop `sound` of a tsunami is at `ears`, and where from: the roar of the wave
+/// heard from far, the rush of the water running past near.
+fn water_loudness(sound: DisasterSound, shown: &super::Shown, ears: Vec3) -> (f32, Vec3) {
+    let Some(field) = shown.disaster.water.as_deref() else {
+        return (0.0, ears);
+    };
+    match sound {
+        DisasterSound::TsunamiRoar => super::tsunami::loudest_water(field, ears, 40.0, 420.0),
+        DisasterSound::RushingWater => super::tsunami::loudest_water(field, ears, 6.0, 40.0),
+        _ => (0.0, ears),
+    }
+}
+
 /// Where the sounds of a disaster come from, `seconds` after it began.
 fn source(shown: &super::Shown, seconds: f32) -> Vec3 {
     let spec = shown.spec();
@@ -188,6 +201,10 @@ fn play_loops(
                 .iter()
                 .filter_map(|shown| {
                     let seconds = disasters.seconds(shown.spec())?;
+                    if shown.spec().kind == DisasterKind::Tsunami {
+                        let (loud, at) = water_loudness(sound.sound, shown, ears);
+                        return Some((loud * shown.presence, at));
+                    }
                     let at = source(shown, seconds);
                     let distance = at.distance(ears);
                     let loud = loudness(sound.sound, shown.spec(), seconds, distance);

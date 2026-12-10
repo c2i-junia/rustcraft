@@ -289,6 +289,26 @@ impl ActiveDisasters {
     }
 }
 
+impl ActiveDisasters {
+    /// Whether the voxel water of the column (x, z) is to be held as it is, its flow stopped:
+    /// within a tsunami's domain, whose sea the tsunami drains and refills itself.
+    pub fn holds_water(&self, x: i32, z: i32) -> bool {
+        self.list.iter().any(|disaster| {
+            disaster.spec.kind == DisasterKind::Tsunami
+                && tsunami::Domain::of(&disaster.spec).cell_of(x, z).is_some()
+        })
+    }
+
+    /// The surface of a tsunami's water over `pos` if `pos` is in it (`CurrentField::water_at`):
+    /// a body there swims, an eye there is under water.
+    pub fn water_at(&self, pos: Vec3) -> Option<f32> {
+        self.list
+            .iter()
+            .filter_map(|disaster| disaster.water.as_ref())
+            .find_map(|water| water.water_at(pos))
+    }
+}
+
 /// The ground of the column (x, z) near `around`: the highest solid block within 48 blocks
 /// above and below it.
 pub fn ground_height(world: &ChunkMap, x: i32, z: i32, around: i32) -> Option<i32> {

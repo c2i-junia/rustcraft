@@ -29,6 +29,13 @@ const PIPE_DAMPING: f32 = 0.999;
 const FRICTION: f32 = 0.35;
 /// The depth under which a cell is dry, in blocks.
 pub const DRY: f32 = 0.05;
+/// The depth under which a cell of the sea is laid bare by the drawdown, in blocks, once its
+/// surface fell `EXPOSED_DROP` under the calm sea: the server drains its voxel water, and the
+/// clients draw the water left and the wave over it from then on.
+pub const EXPOSED: f32 = 1.5;
+/// How far under the calm sea the surface of a cell must fall for it to be laid bare, in blocks:
+/// the shallows at rest are not.
+const EXPOSED_DROP: f32 = 1.0;
 
 /// The height of the crest in blocks above the sea.
 pub fn amplitude(spec: &DisasterSpec) -> f32 {
@@ -115,10 +122,12 @@ pub struct ShallowWater {
     flux: Vec<[f32; 4]>,
     /// The cells of the edges the wave comes from, and when the wave reaches each (seconds of
     /// delay, along the heading).
-    forced: Vec<(usize, f32)>,
+    forced: Vec<(usize, f32, f32)>,
     /// The other edge cells, each with the inner neighbour it copies (the water leaves there).
     open: Vec<(usize, usize)>,
     pub sea_level: f32,
+    /// The cells of the sea at the start: under the sea level and joined to an edge by others.
+    pub sea: Vec<bool>,
 }
 
 /// The velocity of the water and the height of its surface in each cell, as last stepped: what
@@ -131,8 +140,41 @@ pub struct CurrentField {
     pub velocity: Vec<Vec2>,
 }
 
-fn index(i: usize, j: usize) -> usize {
+/// The index of the cell (i, j) in the vectors of a domain, row by row along x.
+pub fn index(i: usize, j: usize) -> usize {
     j * GRID + i
+}
+
+/// The cells under `sea_level` that an edge of the domain reaches through others under it: the
+/// sea, not a hollow of the land.
+fn open_sea(bed: &[f32], sea_level: f32) -> Vec<bool> {
+    let mut sea = vec![false; GRID * GRID];
+    let mut queue: Vec<(usize, usize)> = (0..GRID)
+        .flat_map(|k| [(0, k), (GRID - 1, k), (k, 0), (k, GRID - 1)])
+        .filter(|&(i, j)| bed[index(i, j)] < sea_level)
+        .collect();
+    for &(i, j) in &queue {
+        sea[index(i, j)] = true;
+    }
+    while let Some((i, j)) = queue.pop() {
+        let neighbours = [
+            (i.wrapping_sub(1), j),
+            (i + 1, j),
+            (i, j.wrapping_sub(1)),
+            (i, j + 1),
+        ];
+        for (ni, nj) in neighbours {
+            if ni >= GRID || nj >= GRID {
+                continue;
+            }
+            let cell = index(ni, nj);
+            if !sea[cell] && bed[cell] < sea_level {
+                sea[cell] = true;
+                queue.push((ni, nj));
+            }
+        }
+    }
+    sea
 }
 
 impl ShallowWater {
@@ -140,9 +182,11 @@ impl ShallowWater {
     /// where the bed is below it and open to the sea.
     pub fn new(domain: Domain, bed: Vec<f32>, sea_level: f32) -> Self {
         assert_eq!(bed.len(), GRID * GRID);
+        let sea = open_sea(&bed, sea_level);
         let depth = bed
             .iter()
-            .map(|&ground| (sea_level - ground).max(0.0))
+            .zip(&sea)
+            .map(|(&ground, &sea)| if sea { sea_level - ground } else { 0.0 })
             .collect();
         let mut forced = Vec::new();
         let mut open = Vec::new();
@@ -152,6 +196,8 @@ impl ShallowWater {
             .chain((0..GRID).flat_map(|i| [(i, 0), (i, GRID - 1)]))
             .map(|(i, j)| domain.centre_of(i, j).dot(domain.heading))
             .fold(f32::INFINITY, f32::min);
+        let middle = domain.corner.as_vec2() + Vec2::splat(DOMAIN_BLOCKS as f32 * 0.5);
+        let side = domain.heading.perp();
         for j in 0..GRID {
             for i in 0..GRID {
                 let edge = i == 0 || j == 0 || i == GRID - 1 || j == GRID - 1;
@@ -176,8 +222,14 @@ impl ShallowWater {
                 );
                 let inner = index(i.clamp(1, GRID - 2), j.clamp(1, GRID - 2));
                 if outward.dot(domain.heading) < -0.3 {
-                    let along = domain.centre_of(i, j).dot(domain.heading) - start;
-                    forced.push((index(i, j), along / celerity));
+                    let centre = domain.centre_of(i, j);
+                    let along = centre.dot(domain.heading) - start;
+                    // a wave of a width, whole in the middle, nothing at the corners: no wall
+                    // of water stands along the sides of the domain
+                    let across = (centre - middle).dot(side).abs() / (DOMAIN_BLOCKS as f32 * 0.5);
+                    let width = 1.0 - ((across - 0.4) / 0.5).clamp(0.0, 1.0);
+                    let width = width * width * (3.0 - 2.0 * width);
+                    forced.push((index(i, j), along / celerity, width));
                 } else {
                     open.push((index(i, j), inner));
                 }
@@ -191,7 +243,15 @@ impl ShallowWater {
             forced,
             open,
             sea_level,
+            sea,
         }
+    }
+
+    /// Whether the cell (by `index`) was sea and the drawdown has laid it bare.
+    pub fn exposed(&self, cell: usize) -> bool {
+        self.sea[cell]
+            && self.depth[cell] < EXPOSED
+            && self.bed[cell] + self.depth[cell] < self.sea_level - EXPOSED_DROP
     }
 
     /// All the water in the domain, in blocks³.
@@ -200,13 +260,14 @@ impl ShallowWater {
     }
 
     /// Steps the water by `dt` seconds, with the sea forced to `forcing(delay)` blocks above its
-    /// level on the edges the wave comes from (`delay` the seconds each edge cell lags).
+    /// level on the edges the wave comes from (`delay` the seconds each edge cell lags), the
+    /// whole of it in their middle, less toward the sides.
     pub fn step(&mut self, dt: f32, forcing: impl Fn(f32) -> f32) {
         let sub = dt / SUBSTEPS as f32;
         for _ in 0..SUBSTEPS {
             self.step_pipes(sub);
-            for &(cell, delay) in &self.forced {
-                let level = self.sea_level + forcing(delay);
+            for &(cell, delay, width) in &self.forced {
+                let level = self.sea_level + forcing(delay) * width;
                 self.depth[cell] = (level - self.bed[cell]).max(0.0);
             }
             for &(cell, inner) in &self.open {
@@ -348,6 +409,18 @@ impl CurrentField {
         Vec3::new(flow.x, 0.0, flow.y)
     }
 
+    /// The surface of the water over `pos` if `pos` is in it: under its surface, above its bed,
+    /// where it is deep enough to swim.
+    pub fn water_at(&self, pos: Vec3) -> Option<f32> {
+        let (i, j) = self
+            .domain
+            .cell_of(pos.x.floor() as i32, pos.z.floor() as i32)?;
+        let cell = index(i, j);
+        let surface = self.surface[cell];
+        (surface - self.bed[cell] > 0.4 && pos.y < surface && pos.y >= self.bed[cell] - 0.5)
+            .then_some(surface)
+    }
+
     /// The surface of the water at the column (x, z), if wet.
     pub fn surface_at(&self, x: f32, z: f32) -> Option<f32> {
         let (i, j) = self.domain.cell_of(x.floor() as i32, z.floor() as i32)?;
@@ -379,7 +452,7 @@ mod tests {
                 } else {
                     SEA - 14.0 + (x - 0.35) * 80.0
                 };
-                if wall && i == GRID * 6 / 10 && (GRID / 4..GRID * 3 / 4).contains(&j) {
+                if wall && i == GRID * 11 / 20 && (GRID / 4..GRID * 3 / 4).contains(&j) {
                     ground = SEA + 60.0;
                 }
                 bed[index(i, j)] = ground;
@@ -451,8 +524,8 @@ mod tests {
         let spec = spec(DisasterKind::Tsunami, 3);
         let (domain, bed) = coast(true);
         let mut water = ShallowWater::new(domain, bed, SEA);
-        let behind = (GRID * 6 / 10 + 3, GRID / 2);
-        let open = (GRID * 6 / 10 + 3, GRID / 8);
+        let behind = (GRID * 11 / 20 + 3, GRID / 2);
+        let open = (GRID * 11 / 20 + 3, GRID * 5 / 24);
         let (mut sheltered, mut exposed) = (0.0f32, 0.0f32);
         let mut seconds = 0.0;
         while seconds < 90.0 {
@@ -461,10 +534,48 @@ mod tests {
             sheltered = sheltered.max(water.depth[index(behind.0, behind.1)]);
             exposed = exposed.max(water.depth[index(open.0, open.1)]);
         }
-        assert!(exposed > 1.0, "the wave never reached the open land");
+        assert!(exposed > 0.5, "the wave never reached the open land");
         assert!(
             sheltered < exposed * 0.5,
             "{sheltered} behind the wall vs {exposed}"
         );
+    }
+
+    #[test]
+    fn the_wave_is_whole_in_the_middle_and_leaves_the_sides_of_the_domain_calm() {
+        let spec = spec(DisasterKind::Tsunami, 3);
+        let (domain, bed) = coast(false);
+        let mut water = ShallowWater::new(domain, bed, SEA);
+        let (middle, side) = ((8, GRID / 2), (8, 2));
+        let (mut middle_rise, mut side_rise) = (0.0f32, 0.0f32);
+        let mut seconds = 0.0;
+        while seconds < 60.0 {
+            water.step(super::super::STEP, |delay| forcing(&spec, seconds - delay));
+            seconds += super::super::STEP;
+            middle_rise = middle_rise.max(water.surface(middle.0, middle.1) - SEA);
+            side_rise = side_rise.max(water.surface(side.0, side.1) - SEA);
+        }
+        assert!(middle_rise > 1.0, "no wave came");
+        assert!(
+            side_rise < middle_rise * 0.5,
+            "{side_rise} on the side vs {middle_rise} in the middle"
+        );
+    }
+
+    #[test]
+    fn the_calm_sea_is_not_laid_bare_and_the_drawdown_bares_its_shallows() {
+        let spec = spec(DisasterKind::Tsunami, 3);
+        let (domain, bed) = coast(false);
+        let mut water = ShallowWater::new(domain, bed, SEA);
+        let bare = |water: &ShallowWater| (0..GRID * GRID).any(|cell| water.exposed(cell));
+        assert!(!bare(&water), "the calm sea is laid bare");
+        let mut seconds = 0.0;
+        let mut bared = false;
+        while seconds < 40.0 {
+            water.step(super::super::STEP, |delay| forcing(&spec, seconds - delay));
+            seconds += super::super::STEP;
+            bared |= bare(&water);
+        }
+        assert!(bared, "the drawdown bared nothing");
     }
 }

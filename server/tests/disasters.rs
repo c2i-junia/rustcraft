@@ -219,3 +219,18 @@ fn an_eruption_started_at_its_peak_raises_its_cone_and_stop_cools_its_lava() {
     }
     assert_eq!(lava_sources(&app, spec.origin, reach), 0, "lava left");
 }
+
+#[test]
+fn a_tsunami_with_no_sea_within_reach_is_refused() {
+    let mut app = tick_app(world(), 1);
+    order(
+        &mut app,
+        Order::Start {
+            kind: DisasterKind::Tsunami,
+            power: None,
+            distance: None,
+            seconds_in: None,
+        },
+    );
+    assert!(map(&app).disasters.specs().next().is_none());
+}

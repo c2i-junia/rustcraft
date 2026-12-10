@@ -761,7 +761,7 @@
     "disaster.module_off": "Les catastrophes naturelles sont désactivées dans ce monde",
     "disaster.none": "Aucune catastrophe en cours",
     "disaster.too_many": "Trois catastrophes font déjà rage : /disaster stop les apaise",
-    "disaster.no_sea": "Pas de pleine mer devant vous à moins de 300 blocs : tournez-vous vers la mer pour appeler un raz-de-marée",
+    "disaster.no_sea": "Pas de pleine mer à moins de 300 blocs : un raz-de-marée a besoin de la mer à proximité",
     "disaster.settled": "Apaisées d'un coup : {0}",
     "disaster.started.tornado": "Une tornade (EF{0}) se forme à {1} blocs, direction {2}",
     "disaster.started.eruption": "Le sol enfle à {1} blocs, direction {2} : un volcan arrive (puissance {0})",

@@ -6,7 +6,7 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use shared::world::{
     liquid::{flow_step, FlowChange, Liquid, LAVA, WATER},
-    ChunkMap, SIX_OFFSETS,
+    BlockId, ChunkMap, SIX_OFFSETS,
 };
 
 use super::data::ServerWorldMap;
@@ -98,9 +98,16 @@ impl Schedule {
         for pos in &cells {
             self.scheduled.remove(pos);
         }
+        // The water a disaster holds stays as it leaves it (`ActiveDisasters::holds_water`)
+        let held = |pos: &IVec3| {
+            self.liquid.block == BlockId::Water
+                && !chunks.disasters.is_empty()
+                && chunks.disasters.holds_water(pos.x, pos.z)
+        };
 
         let changes: Vec<(IVec3, FlowChange)> = cells
             .into_iter()
+            .filter(|pos| !held(pos))
             .filter_map(|pos| Some((pos, flow_step(chunks, pos, self.liquid)?)))
             .collect();
         for (pos, change) in changes {
@@ -301,6 +308,48 @@ mod tests {
         run(&mut flow, &mut world, 20 * TICKS_PER_FLOW_STEP);
         assert_eq!(water_level(&world, IVec3::new(3, 4, 6)), None);
         assert_eq!(water_level(&world, IVec3::new(3, 4, 7)), None);
+    }
+
+    #[test]
+    fn the_water_a_tsunami_holds_does_not_flow() {
+        use shared::world::disasters::{DisasterId, DisasterKind, DisasterSpec};
+
+        let mut world = floor();
+        let mut flow = LiquidFlow::default();
+        world.fill_box(
+            IVec3::new(-16, 4, -16),
+            IVec3::new(31, 4, 31),
+            BlockId::Stone,
+        );
+        for x in 0..8 {
+            for z in 0..5 {
+                world.set_block(IVec3::new(x, 4, z), source());
+            }
+        }
+        world.disasters.insert(DisasterSpec {
+            id: DisasterId(1),
+            kind: DisasterKind::Tsunami,
+            seed: 0,
+            origin: IVec3::new(0, 5, 0),
+            heading: bevy::math::Vec2::Y,
+            power: 1,
+            start_tick: 0,
+        });
+        world.take_changed_blocks();
+        // the sea it drained is not refilled under it
+        for z in 5..8 {
+            world.remove_block(IVec3::new(3, 4, z));
+        }
+        run(&mut flow, &mut world, 10 * TICKS_PER_FLOW_STEP);
+        assert_eq!(water_level(&world, IVec3::new(3, 4, 5)), None);
+        // gone, the water flows again where a block changes
+        world.disasters.list.clear();
+        world.set_block(
+            IVec3::new(3, 4, 6),
+            BlockData::new(BlockId::Dirt, BlockDirection::Front),
+        );
+        run(&mut flow, &mut world, 10 * TICKS_PER_FLOW_STEP);
+        assert!(water_level(&world, IVec3::new(3, 4, 5)).is_some());
     }
 
     #[test]
