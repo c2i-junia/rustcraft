@@ -135,6 +135,11 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    pale blue-white. The lantern fruit's pod (blocks/AbyssLanternFruitPod, in its colours), the
    windplume (blocks/AbyssPlume), the wyvern egg (blocks/AbyssWyvernEgg) and the wyvern scale
    (items/AbyssWyvernScale) are our own, drawn by the same script.
+-> The Pâle's blocks (assets/content/space): the anorthosite (blocks/SpaceAnorthosite) is the
+   block/calcite of XSSheep's and Nova_Wostra's Pixel Perfection,
+   https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, cooled to a grey white (its red,
+   green and blue times 0.93, 0.94 and 0.97); the regolith (blocks/SpaceRegolith) is our Gravel
+   turned a pale cool grey; both by tools/assetgen/space/generate_space_textures.py.
 -> The Green Deep's blocks (assets/content/abyss): the travertine (blocks/AbyssTravertine) is the
    block/calcite of XSSheep's and Nova_Wostra's Pixel Perfection,
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, warmed to a cream (its red, green

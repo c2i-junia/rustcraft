@@ -1,0 +1,15 @@
+# The manifest of Space (`PackManifest`, `shared/src/content/manifest.rs`): its content
+# (`space.ron`) and its mod (`mod/`, built to `worldgen.wasm`), docs/rfcs/space-rising.md.
+schema = 1
+id = "space"
+version = "1.0.0"
+name = { en = "Space", fr = "L'Espace" }
+summary = { en = "The sky over the world: the Vault where weight fades, the Void sown with asteroids, and the Pâle, a moon to land on.", fr = "Le ciel au-dessus du monde : la Voûte où le poids s'efface, le Vide semé d'astéroïdes, et la Pâle, une lune où se poser." }
+category = "ContentPack"
+modapi = ">=0.3"
+default_enabled = true
+requires = [{ id = "rustcraft", version = ">=1.0" }]
+optional = []
+conflicts = []
+capabilities = ["worldgen"]
+features = ["space"]

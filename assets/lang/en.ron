@@ -430,6 +430,8 @@
     "codex.item.IronIngot": "Smelt iron ore for it; iron ore lies from y -24 to 72 in a new world and needs a stone or bronze pickaxe. Getting one earns *Worth the Climb Down*.",
     "codex.item.MeteoricIronOre": "Iron fallen from the sky, found only in the stone of the sky islets, the rounded rocks that float above the clouds. It needs a stone or bronze pickaxe, as iron ore does; smelt it into a meteoric iron ingot.",
     "codex.item.MeteoricIronIngot": "Smelt meteoric iron ore for it: the ore lies only in the stone of the sky islets, each of which pulls you onto its six faces with half the world's weight, and holds a gravity crystal at its heart.",
+    "codex.item.SpaceRegolith": "The loose grey dust and gravel that skins the Pâle, the moon hanging high in the sky near the spawn, a few blocks deep over its pale anorthosite. A shovel digs it fastest. The rims of its craters are heaped with it, and the deeper craters hold ice on their floors.",
+    "codex.item.SpaceAnorthosite": "The pale stone of the Pâle's body, under its regolith. Veins of meteoric iron run through it, and the walls of some of its craters hold lit gravity crystals. It breaks into itself.",
     "codex.item.LavaBucket": "The best fuel of all: one burns for 1000 seconds, 100 items, and leaves its bucket.",
     "codex.item.Lead": "Use it on a land animal to lead it. The lead has 4 blocks of slack and snaps beyond 12; use it on a fence post to tie the animal there.",
     "codex.item.MilkBucket": "Drink it to clear every status effect; the bucket is left. Get it by using a bucket on a cow.",

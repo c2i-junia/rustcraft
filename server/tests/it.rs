@@ -112,6 +112,8 @@ mod skyblock_pack;
 mod skyway_pack;
 #[path = "skyway_runs.rs"]
 mod skyway_runs;
+#[path = "space_pack.rs"]
+mod space_pack;
 #[path = "transfer.rs"]
 mod transfer;
 #[path = "vertigo_pack.rs"]

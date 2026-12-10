@@ -8,15 +8,25 @@
   red sole plate.
 - hud/weightless.png (9x9): a small ringed moon, the cue of the HUD that the player weighs less
   than the world (`client/src/ui/hud/weight.rs`), in the outline of hud/rocket_fuel.png.
+- blocks/SpaceRegolith.png: the Pâle's loose skin (assets/content/space), the Gravel of the pack
+  turned a pale cool grey.
+- blocks/SpaceAnorthosite.png: the Pâle's pale stone, Pixel Perfection's block/calcite cooled to
+  a grey white (fetched once into $SPACE_PP, /tmp/space_pp).
 
 Pixel Perfection has none of them. Usage: python3 tools/assetgen/space/generate_space_textures.py
 """
+import colorsys
+import os
+import urllib.request
 from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[3] / "assets/graphics/base_textures"
 ITEMS, BLOCKS = ROOT / "items", ROOT / "blocks"
 HUD = ROOT.parent / "hud"
+PP_URL = ("https://raw.githubusercontent.com/NovaWostra/Pixel-Perfection-Chorus-Eddit/main/"
+          "assets/minecraft/textures/")
+PP_CACHE = Path(os.environ.get("SPACE_PP", "/tmp/space_pp"))
 
 
 def rgba(code):
@@ -140,10 +150,41 @@ def weightless():
     return img
 
 
+def pp(path):
+    """Pixel Perfection's texture `path` (`block/calcite.png`) as RGBA, fetched once."""
+    file = PP_CACHE / path.replace("/", "_")
+    if not file.exists():
+        PP_CACHE.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(urllib.request.urlopen(PP_URL + path).read())
+    return Image.open(file).convert("RGBA")
+
+
+def regolith():
+    img = Image.open(BLOCKS / "Gravel.png").convert("RGBA")
+    for y in range(16):
+        for x in range(16):
+            r, g, b, a = img.getpixel((x, y))
+            h, l, s = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+            # a cool grey, lighter than the gravel, its grains kept
+            r, g, b = colorsys.hls_to_rgb(0.6, min(1.0, 0.85 * l + 0.22), 0.05)
+            img.putpixel((x, y), (round(r * 255), round(g * 255), round(b * 255), a))
+    return img
+
+
+def anorthosite():
+    img = pp("block/calcite.png")
+    for y in range(16):
+        for x in range(16):
+            r, g, b, a = img.getpixel((x, y))
+            img.putpixel((x, y), (round(r * 0.93), round(g * 0.94), round(b * 0.97), a))
+    return img
+
+
 def main():
     for path, im in [(BLOCKS / "MeteoricIronOre.png", ore()), (ITEMS / "MeteoricIronIngot.png", ingot()),
                      (ITEMS / "Jetpack.png", jetpack()), (ITEMS / "MagneticBoots.png", magnetic_boots()),
-                     (HUD / "weightless.png", weightless())]:
+                     (HUD / "weightless.png", weightless()), (BLOCKS / "SpaceRegolith.png", regolith()),
+                     (BLOCKS / "SpaceAnorthosite.png", anorthosite())]:
         im.save(path)
         print("wrote", path)
 

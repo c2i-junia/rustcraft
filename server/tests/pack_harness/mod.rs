@@ -57,8 +57,8 @@ pub fn source_content() -> PathBuf {
 }
 
 /// A temporary game folder whose assets hold the content files of the game and the pack in
-/// `source` as `pack`, with its `gameplay.wasm` and `worldgen.wasm`. Panics when they are not
-/// built.
+/// `source` as `pack`, with its `gameplay.wasm` and `worldgen.wasm` (those it has). Panics when
+/// they are not built.
 pub fn game_folder(source: &Path, pack: &str) -> (tempfile::TempDir, GameFolderPaths) {
     let tmp = tempfile::tempdir().unwrap();
     let paths = GameFolderPaths {
@@ -86,7 +86,9 @@ pub fn game_folder(source: &Path, pack: &str) -> (tempfile::TempDir, GameFolderP
     }
     server::mods::testing::assert_built(source);
     for wasm in ["gameplay.wasm", "worldgen.wasm"] {
-        std::fs::copy(source.join(wasm), content.join(pack).join(wasm)).unwrap();
+        if source.join(wasm).is_file() {
+            std::fs::copy(source.join(wasm), content.join(pack).join(wasm)).unwrap();
+        }
     }
     (tmp, paths)
 }

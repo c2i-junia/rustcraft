@@ -1,0 +1,22 @@
+// Space (docs/rfcs/space-rising.md): the sky over the world. Its worldgen (`mod/worldgen`)
+// declares the vault, where the world's weight fades from y 400 to nothing at y 1 500, and the
+// Pâle, a rounded-cube moon of 384 blocks that pulls with 0.4 of the world's weight, hanging at
+// y 4 200 some 800 blocks from the spawn; it lays the Pâle's regolith, anorthosite, craters, ice
+// and crystals, and the asteroids of the Éboulis between y 2 000 and 7 000. A block's texture is
+// the one of its name.
+(
+    blocks: {
+        // the Pâle's loose grey skin, a few blocks deep
+        "space_regolith": (
+            name: (en: "Regolith", fr: "Régolithe"),
+            like: "gravel",
+            drops: [(1, "space_regolith", 1)],
+        ),
+        // the Pâle's pale stone, under the regolith
+        "space_anorthosite": (
+            name: (en: "Anorthosite", fr: "Anorthosite"),
+            like: "stone",
+            drops: [(1, "space_anorthosite", 1)],
+        ),
+    },
+)

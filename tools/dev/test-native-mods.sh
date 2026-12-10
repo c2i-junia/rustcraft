@@ -14,6 +14,8 @@ native=(
     "target/mods/shaft server/tests/fixtures/packs/shaft/mod/Cargo.toml -p common"
     # The shape of the Abyss
     "target/mods/abyss assets/content/abyss/mod/Cargo.toml -p common"
+    # The Pâle and the asteroids of Space
+    "target/mods/space assets/content/space/mod/Cargo.toml -p common"
     # The map, the hazards, the modifiers and the scoring of Collapse
     "target/mods/network-floor games/floor/mod/Cargo.toml -p common"
     # The layouts of The Maze, their jumps checked against the player's physics
