@@ -333,19 +333,22 @@ impl Game for Chambers {
     /// A finisher's time, the others' airlocks out of the finish, each followed by the portals it
     /// placed and their word, then the medal: "1:23.4 · 7 portals, gold medal", "2/5 · 4 portals".
     /// The client writes the score, then the text of the stat's key, which takes no number: the
-    /// count of portals ends the score so that the word right after it is its own.
+    /// count of portals ends the score so that the word right after it is its own, in the singular
+    /// for one portal (the keys ending in `_one`).
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         let line = race::result_line_of(&course().medals, standing, FINISH);
+        let placed = self.placed(standing.player);
+        let one = if placed == 1 { "_one" } else { "" };
         let stat = match line.stat.rsplit('.').next() {
             Some(medal @ ("ember" | "gold" | "silver" | "bronze"))
                 if standing.time_ms.is_some() =>
             {
-                format!("chambers.results.{medal}")
+                format!("chambers.results.{medal}{one}")
             }
-            _ => "chambers.results.portals".to_string(),
+            _ => format!("chambers.results.portals{one}"),
         };
         ResultLine {
-            score: format!("{} · {}", line.score, self.placed(standing.player)),
+            score: format!("{} · {placed}", line.score),
             stat,
         }
     }
