@@ -1,13 +1,15 @@
-//! Pictures of The Descent, Bed Wars, Skyblock, The Skyway and The Orb (`games/descent/`,
-//! `games/bedwars/`, `games/skyblock/`, `games/skyway/`,
-//! `games/orb/`, built by `just build-mods descent bedwars skyblock skyway orb`), each on a
+//! Pictures of The Descent, Bed Wars, Skyblock, The Skyway, The Orb and The Room Without Up
+//! (`games/descent/`, `games/bedwars/`, `games/skyblock/`, `games/skyway/`, `games/orb/`,
+//! `games/weightless/`, built by `just build-mods descent bedwars skyblock skyway orb
+//! weightless`), each on a
 //! server of its pack off the network, for a human to look at: the camp, the card, the first level,
 //! its guardian awake, its brazier and cairn, and the results of a run lost; for each map of Bed
 //! Wars, a base close and whole, the bars and panel of a round, the shops, the middle, an island of
 //! diamonds and the map from above, and the moments that come late (the titles of a bed broken, a
 //! final kill and a victory, the dragons); a home island of Skyblock, its generator, its merchant's
 //! shop, Le Comptoir and the ring of islands; the stages of the Skyway's advanced route; the
-//! kick-off of The Orb, the orb thrown by a spell, a goal and the stadium.
+//! kick-off of The Orb, the orb thrown by a spell, a goal and the stadium; the room of The Room
+//! Without Up from a wall, a shot, a hit, a drift and a corner.
 
 use web_time::{Duration, Instant};
 
@@ -1018,4 +1020,67 @@ fn snapshot_the_orb() {
         Vec3::new(0.0, 62.0, 0.0),
     );
     h.snapshot("orb_overview");
+}
+
+/// A duel of The Room Without Up (`games/weightless/`, built by `just build-mods weightless`):
+/// the window of the room from the gallery, the start held to Braise's wall, an arrow loosed at
+/// the player across, its hit, a drift off the wall, and the room from a corner. Saved with
+/// `UI_SNAPSHOTS=1`, as `weightless_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_the_room_without_up() {
+    let addr = spawn_pack_server_with_ops("weightless", &["Tester"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 8)")
+        .with_servers(&[("The Room", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
+    h.join_server_card("The Room");
+    h.wait_for_game_state(GameState::Game, SERVER);
+    h.wait_for(&L::lang("waiting_room.ready"), SERVER);
+    // the room's window over the gallery
+    settle(&mut h);
+    look_at(&mut h, Vec3::new(0.5, 100.0, 0.5));
+    h.snapshot("weightless_gallery");
+    // a friend, then the round of a duel, past its card
+    let friend = RawClient::join(addr, 77, Some("Friend"));
+    friend.wait_ready(SERVER);
+    friend.run_command("/start", SERVER);
+    h.press(KeyCode::KeyG);
+    h.wait_until("the round", Duration::from_secs(60), |w| {
+        w.resource::<RoundHud>()
+            .0
+            .as_ref()
+            .is_some_and(|hud| hud.entries.len() == 2)
+            && w.resource::<RoundIntro>().0.is_none()
+    });
+    h.wait_until("in the room", SERVER, |w| {
+        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+        players
+            .as_mut()
+            .and_then(|q| q.single(w).ok())
+            .is_some_and(|at| at.translation.y > 80.)
+    });
+    settle(&mut h);
+    h.snapshot("weightless_wall");
+    // the bow drawn at the player straight across, loosed, and its hit
+    click(&mut h, MouseButton::Right, 40);
+    h.frames(12);
+    h.snapshot("weightless_shot");
+    h.frames(30);
+    h.snapshot("weightless_hit");
+    // a jump lets the wall go: the player drifts into the room
+    h.key_down(KeyCode::Space);
+    h.frames(4);
+    h.key_up(KeyCode::Space);
+    h.frames(90);
+    h.snapshot("weightless_drift");
+    // the room from a corner
+    overview(
+        &mut h,
+        Vec3::new(-18.0, 119.0, 17.0),
+        Vec3::new(0.0, 101.0, 0.0),
+    );
+    h.snapshot("weightless_room");
 }
