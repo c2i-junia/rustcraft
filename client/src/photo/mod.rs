@@ -1,4 +1,4 @@
-//! The camera as the players hold it (`shared::world::photos`, `docs/design/camera.md`). A camera
+//! The camera as the players hold it (`shared::world::photos`, `docs/rfcs/camera.md`). A camera
 //! in hand, the right button raises it to the eye: the screen becomes its viewfinder, a 3:2 frame
 //! with nothing of the HUD (`viewfinder`); the wheel zooms through its focal lengths, the keys 1
 //! to 6 load a film, the left button shoots. The shot is the screen of that frame, cropped to the

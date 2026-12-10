@@ -1,4 +1,4 @@
-//! The photos (`docs/design/camera.md`): a camera's shots, which the server prints on paper as
+//! The photos (`docs/rfcs/camera.md`): a camera's shots, which the server prints on paper as
 //! photo items (`ItemType::Photo`), keeps in the folder `photos` of the world, and sends to the
 //! players who hold them or come near the photo frames they hang in. A print hung on a photo
 //! frame spans the rectangle of empty frames around it on its wall.
