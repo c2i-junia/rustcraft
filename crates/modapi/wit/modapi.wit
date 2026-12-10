@@ -343,6 +343,25 @@ interface players {
   /// of the Dash Bracer and its cooldown, the flaps of the wings and the wall-kicks (the energy
   /// crystals of Overload). A move under way goes on. False for a player not connected or dead.
   recharge-moves: func(player: player-id) -> bool;
+  /// What the body of a player does in the air, as the server last moved it: a game reads a
+  /// move of the air accessories from it (`docs/rfcs/air-accessories.md`). `slams`, `gusts` and
+  /// `air-jumps` count the slams of the Anvil Heels landed, the gusts of the Gust Bellows blown
+  /// and the air jumps of the Gust Anklet made since the player came, wrapping past 255: a count
+  /// that changed since a mod last looked tells it one happened, `position` where.
+  record air-state {
+    on-ground: bool,
+    /// In blocks per second.
+    velocity: vec3,
+    /// Dropping straight down in a slam of the Anvil Heels, until it lands.
+    slamming: bool,
+    slams: u8,
+    gusts: u8,
+    air-jumps: u8,
+    /// The charges of the Gust Bellows left, whole, of three.
+    gusts-left: u8,
+  }
+  /// The moves in the air of `player`, if it is connected.
+  air-moves: func(player: player-id) -> option<air-state>;
   /// A status effect of the game.
   enum effect {
     poison, burn, slowness, weakness, regeneration, healing, night-vision, water-breathing,

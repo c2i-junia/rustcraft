@@ -37,6 +37,7 @@ use shared::messages::{
 use shared::players::accessories::{
     accessory_slots, passive_slots, AccessorySlot, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START,
 };
+use shared::players::air_moves::gusts_left;
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
@@ -1512,6 +1513,20 @@ impl players::Host for HostState {
             }
             _ => false,
         }
+    }
+
+    fn air_moves(&mut self, player: PlayerId) -> Option<players::AirState> {
+        let player = self.world.players.get(&player)?;
+        let footwork = &player.footwork;
+        Some(players::AirState {
+            on_ground: player.on_ground,
+            velocity: wit_vec3(player.velocity),
+            slamming: footwork.slamming,
+            slams: footwork.slams,
+            gusts: footwork.gusts,
+            air_jumps: footwork.air_jumped,
+            gusts_left: gusts_left(footwork.gust_spent_ms) as u8,
+        })
     }
 
     fn add_effect(&mut self, player: PlayerId, kind: players::Effect, level: u8, ticks: u32) {
@@ -3471,6 +3486,33 @@ mod tests {
             0
         );
         assert_eq!(state.spent.over().as_deref(), Some("131072 cells"));
+    }
+
+    #[test]
+    fn the_air_moves_are_read_and_a_recharge_shows_in_them() {
+        use shared::players::constants::GUST_CHARGES;
+        let mut state = state();
+        let mut player = Player::new(1, "steve".into(), Vec3::ONE, Default::default());
+        player.on_ground = false;
+        player.velocity = Vec3::new(0.0, -35.0, 0.0);
+        player.footwork.slamming = true;
+        player.footwork.slams = 255;
+        player.footwork.gust_spent_ms = u32::MAX / 2;
+        state.world.players.insert(1, player);
+
+        let moves = players::Host::air_moves(&mut state, 1).unwrap();
+        assert!(moves.slamming && !moves.on_ground);
+        assert_eq!(moves.velocity.y, -35.0);
+        assert_eq!(moves.slams, 255);
+        assert_eq!(moves.gusts_left, 0, "every charge spent");
+        assert!(
+            players::Host::air_moves(&mut state, 2).is_none(),
+            "not connected"
+        );
+
+        assert!(players::Host::recharge_moves(&mut state, 1));
+        let moves = players::Host::air_moves(&mut state, 1).unwrap();
+        assert_eq!(u32::from(moves.gusts_left), GUST_CHARGES, "every gust back");
     }
 
     #[test]
