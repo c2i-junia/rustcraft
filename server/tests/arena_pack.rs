@@ -19,6 +19,7 @@ use shared::content::{install, Content};
 use shared::players::blocks::UsedItem;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode};
+use shared::players::shield::Hit;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
 
@@ -423,6 +424,28 @@ fn a_duel_in_the_cage_where_each_hit_throws_farther_and_the_centre_takes_a_round
         second.x > first.x && second.y > first.y,
         "{first} then {second}"
     );
+    // a blow met by the guard of Bob's sword takes less, throws him less far, and the next one
+    // throws him as if it had not been
+    let guarded = |game: &mut Game| {
+        let health = game.world_map.players[&2].health;
+        let bob = game.world_map.players.get_mut(&2).unwrap();
+        bob.velocity = Vec3::ZERO;
+        bob.camera_transform = Transform::default().looking_to(Vec3::NEG_X, Vec3::Y);
+        bob.fencing.guard_ms = 400;
+        let blow = Hit::Blow {
+            posture: 18.0,
+            source: DamageSource::Player(1),
+        };
+        assert!(bob.guard(bob.position - Vec3::X * 2.0, 4, blow).is_some());
+        bob.fencing.guard_ms = 0;
+        game.tick(1);
+        let bob = &game.world_map.players[&2];
+        assert!(bob.health < health && bob.health + 4 > health);
+        bob.velocity
+    };
+    let held = guarded(&mut game);
+    assert!(held.x > 0.0 && held.x < second.x, "{held}, not {second}");
+    assert_eq!(guarded(&mut game), held, "it adds nothing to the next");
     // a blow under 2 hearts' worth is no hit
     let none = game.hit(1, 2, 1);
     assert_eq!(none, Vec3::ZERO);

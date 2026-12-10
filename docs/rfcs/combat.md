@@ -132,12 +132,16 @@ Reworked after lot 7, from a first build of 170 + 350 ms and a lunge dashing 3 b
   turns gold; a click sounds as the blow is charged, where its player is.
 - **C3 Guard and perfect parry.** Right button with a melee weapon (no shield available): a
   frontal guard (180° as today), up at once, walking at 0.35. A guard raised **≤ 170 ms before
-  the hit** is a **perfect parry**: no damage, the striker staggers 600 ms (no attack, no guard,
-  slowed) and its next hit taken within 1.1 s is a **riposte** ×1.5. A plain guard blocks the
-  damage but takes posture (C4) and a small push. With a shield the guard is the shield's (as
+  the hit** is a **perfect parry**: the striker staggers 600 ms (no attack, no guard,
+  slowed) and its next hit taken within 1.1 s is a **riposte** ×1.5, and the guard loses no
+  posture. A plain guard takes posture (C4) and a small push. Either way the guard of a weapon
+  **halves the damage** (`fencing::GUARD_LETS_THROUGH`, rounded up) and never stuns: it stopped
+  it whole until the owner's play test of 2026-12-10, where holding the guard made a sword
+  invulnerable. Only a shield stops the damage. With a shield in a hand (the main one, or the off
+  hand beside a melee weapon; no longer anywhere on the hotbar) the guard is the shield's (as
   today, but up at once in `Crossed` instead of `RAISE_MS`), it takes half the posture damage,
   and its perfect parry reflects arrows and spells instead of staggering. Against mobs: the
-  guard blocks their melee and a perfect parry staggers them (D6).
+  guard halves their melee and a perfect parry staggers them (D6).
 - **C4 Posture.** 100 points, shown in the HUD when below full (and to others on the duel
   bars). Each blocked blow drains it (light 18, finisher 30, held 65, plunge 40; axe ×1.6); it
   regenerates 28/s once out of guard for 900 ms. At 0 the guard **breaks**: stagger 950 ms,

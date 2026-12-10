@@ -188,9 +188,14 @@ fn a_perfect_parry_staggers_the_striker_who_then_takes_a_riposte() {
             (MATE, ItemId::Stick),
         ],
     );
-    // The guard raised in the very tick the blow comes: parried whole
+    // The guard raised in the very tick the blow comes: half the damage, no posture lost
     fight.tick(&[(STRIKER, LEFT), (TARGET, RIGHT)]);
-    assert_eq!(fight.health(TARGET), MAX_HEALTH);
+    let guarded = MAX_HEALTH - fencing::guarded_damage(sword());
+    assert!(MAX_HEALTH - sword() < guarded && guarded < MAX_HEALTH);
+    assert_eq!(fight.health(TARGET), guarded);
+    let target = &fight.player(TARGET).fencing;
+    assert_eq!(target.posture, fencing::MAX_POSTURE);
+    assert_eq!(target.hitstun_ms, 0, "not stunned");
     let striker = &fight.player(STRIKER).fencing;
     assert!(striker.stagger_ms > 0, "staggered");
     assert!(striker.riposte_ms > 0);
@@ -198,14 +203,14 @@ fn a_perfect_parry_staggers_the_striker_who_then_takes_a_riposte() {
     fight.place();
     fight.tick(&[(STRIKER, &[])]);
     fight.ticks(2, &[(STRIKER, LEFT)]);
-    assert_eq!(fight.health(TARGET), MAX_HEALTH);
+    assert_eq!(fight.health(TARGET), guarded);
     // The guard lowered, the target strikes back: a riposte, half as much again
     fight.place();
     fight.tick(&[(TARGET, LEFT)]);
     let riposte = (sword() as f32 * fencing::RIPOSTE_FACTOR).round() as u32;
     assert_eq!(fight.health(STRIKER), MAX_HEALTH - riposte);
     assert!(fight.player(STRIKER).fencing.hitstun_ms > 0);
-    // A guard up for long only blocks, and loses posture
+    // A guard up for long halves the damage too, staggers no one and loses posture
     let mut fight = Fight::new(
         CombatStyle::Crossed,
         [
@@ -216,7 +221,7 @@ fn a_perfect_parry_staggers_the_striker_who_then_takes_a_riposte() {
     );
     fight.ticks(6, &[(TARGET, RIGHT)]);
     fight.tick(&[(STRIKER, LEFT), (TARGET, RIGHT)]);
-    assert_eq!(fight.health(TARGET), MAX_HEALTH);
+    assert_eq!(fight.health(TARGET), guarded);
     assert_eq!(fight.player(STRIKER).fencing.stagger_ms, 0);
     let posture = fight.player(TARGET).fencing.posture;
     assert_eq!(posture, fencing::MAX_POSTURE - Blow::Light.posture());
@@ -246,7 +251,8 @@ fn two_chops_of_an_axe_break_a_full_guard_and_the_next_blow_is_a_riposte() {
     // Held a second, let go: a chop, blocked, which drains more than half the posture
     held_blow(&mut fight, 20, RIGHT);
     let target = fight.player(TARGET);
-    assert_eq!(target.health, MAX_HEALTH, "blocked");
+    let after_one = target.health;
+    assert!(after_one < MAX_HEALTH, "half of it goes through");
     let chop = fencing::posture_damage(Blow::Chop, true, false);
     assert!(chop > fencing::MAX_POSTURE / 2.0);
     assert_eq!(target.fencing.posture, fencing::MAX_POSTURE - chop);
@@ -254,7 +260,7 @@ fn two_chops_of_an_axe_break_a_full_guard_and_the_next_blow_is_a_riposte() {
     // The second breaks it
     held_blow(&mut fight, 20, RIGHT);
     let target = fight.player(TARGET);
-    assert_eq!(target.health, MAX_HEALTH, "every blow blocked");
+    assert!(target.health < after_one, "through the guard it breaks too");
     assert!(target.fencing.stagger_ms > 0, "broken");
     assert_eq!(target.fencing.posture, fencing::BROKEN_POSTURE);
     assert_eq!(target.fencing.guard_ms, 0, "the guard is down");
@@ -262,18 +268,20 @@ fn two_chops_of_an_axe_break_a_full_guard_and_the_next_blow_is_a_riposte() {
     fight.place();
     fight.tick(&[(TARGET, RIGHT)]);
     assert_eq!(fight.player(TARGET).fencing.guard_ms, 0);
-    // The axe's next blow, once recharged, is a riposte
+    // The axe's next blow, once recharged, is a riposte: healed, the target lives through it
+    let before = MAX_HEALTH;
+    fight.player_mut(TARGET).health = before;
     let axe = ItemId::IronAxe.attack_damage();
     for _ in 0..30 {
         fight.place();
         fight.tick(&[(STRIKER, LEFT)]);
-        if fight.health(TARGET) < MAX_HEALTH {
+        if fight.health(TARGET) < before {
             break;
         }
         fight.tick(&[]);
     }
     let riposte = (axe as f32 * fencing::RIPOSTE_FACTOR).round() as u32;
-    assert_eq!(fight.health(TARGET), MAX_HEALTH - riposte);
+    assert_eq!(fight.health(TARGET), before - riposte);
 }
 
 #[test]
@@ -462,7 +470,7 @@ fn the_long_guard_of_a_spear_pushes_the_striker_back() {
         );
         fight.ticks(6, &[(TARGET, RIGHT)]);
         fight.tick(&[(STRIKER, LEFT), (TARGET, RIGHT)]);
-        assert_eq!(fight.health(TARGET), MAX_HEALTH, "blocked");
+        assert!(fight.health(TARGET) > MAX_HEALTH - sword(), "guarded");
         // South, away from the target
         let back = fight.player(STRIKER).velocity.z;
         assert_eq!(back > 1.0, pushed, "{guard:?}: {back}");

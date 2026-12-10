@@ -259,6 +259,10 @@ interface players {
   teleport: func(player: player-id, to: vec3) -> bool;
   /// The health of `player`, from 0, dead, to 20, if it is connected.
   health: func(player: player-id) -> option<u32>;
+  /// How many hits the guard of `player` met since it came, its shield's or its weapon's, if it
+  /// is connected; after 255 it counts from 0 again. A shield stops the damage, a weapon lets
+  /// half of it through: a count that changed as the health fell tells a blow that was guarded.
+  parries: func(player: player-id) -> option<u32>;
   /// Sets the health of `player`, at most 20. A dead player is left as it is; 0 kills it, as a
   /// fall out of the world does, unless its game mode takes no damage.
   set-health: func(player: player-id, health: u32);

@@ -348,7 +348,8 @@ fn land_classic(
         return None;
     }
     let away = away_from(blow, striker, target);
-    if let Some(parry) = target.parry(striker.position, blow.damage, blow.breaks_shields) {
+    let source = DamageSource::Player(striker.id);
+    if let Some(parry) = target.parry(striker.position, blow.damage, source, blow.breaks_shields) {
         // The shield takes the push, a little of it
         target.knock_back(away, blow.strength * 0.3);
         if let Some(item) = blow.held {
@@ -359,7 +360,7 @@ fn land_classic(
             _ => StruckKind::Parried,
         });
     }
-    if !target.hurt(blow.damage, DamageSource::Player(striker.id)) {
+    if !target.hurt(blow.damage, source) {
         return None;
     }
     target.knock_back(away, blow.strength);
@@ -377,8 +378,9 @@ fn land_classic(
 /// untouchable: the blow swings for nothing, which the players near see
 /// (`StruckKind::Dodged`). An axe's hook pulls the raised guard of a target it faces aside
 /// (`Fencing::hook`), and hurts not. The guard of the target toward the striker, its shield's or
-/// its weapon's, stops the blow: raised just before, whole, and the striker of a weapon's guard
-/// staggers and takes ripostes; else the guard loses posture, and breaks when it has none left,
+/// its weapon's, meets the blow (`Player::guard`): a shield stops its damage, a weapon lets half
+/// of it through, which may kill, and neither is stunned. Raised just before, the striker of a
+/// weapon's guard staggers and takes ripostes; else the guard loses posture, and breaks when it has none left,
 /// and the long guard of a spear pushes the striker back (`WeaponClass::guard_push`). A
 /// shockwave (a plunge, a quake) is never parried perfectly (`Hit::Shockwave`).
 /// Else the blow hurts the target with no moment untouchable after (its hitstun stands for it;
@@ -409,14 +411,18 @@ fn land_crossed(
     }
     let away = away_from(blow, striker, target);
     let posture = fencing::posture_damage(swing.blow, blow.breaks_shields, false);
+    let source = DamageSource::Player(striker.id);
     let hit = if swing.blow.radius().is_some() {
-        Hit::Shockwave { posture }
+        Hit::Shockwave { posture, source }
     } else {
-        Hit::Blow { posture }
+        Hit::Blow { posture, source }
     };
     if let Some(parry) = target.guard(striker.position, blow.damage, hit) {
         if let Some(item) = blow.held {
             striker.wear_tool(blow.slot, item.blow_wear());
+        }
+        if target.is_dead() {
+            return Some(StruckKind::Kill);
         }
         return Some(match parry {
             Parry::Perfect { shield } => {
@@ -458,10 +464,7 @@ fn land_crossed(
         1.0
     };
     let damage = (damage as f32 * factor).round() as u32;
-    let untouchable = std::mem::take(&mut target.invulnerable_ticks);
-    let hurt = target.hurt(damage, DamageSource::Player(striker.id));
-    target.invulnerable_ticks = untouchable;
-    if !hurt {
+    if !target.hurt_crossed(damage, source) {
         return None;
     }
     target.chain_hits = target.chain_hits.saturating_add(1);

@@ -72,8 +72,11 @@ struct Fighter {
     hits: u32,
     outs: u32,
     down: bool,
-    /// Its health last tick, and who hit it last this round.
+    /// Its health and the hits its guard met (`players::parries`) last tick, and who hit it last
+    /// this round.
     health: u32,
+    #[serde(default)]
+    parries: u32,
     hit_by: Option<PlayerId>,
 }
 
@@ -302,7 +305,8 @@ impl Cages {
     }
 
     /// The hits of the tick: each player whose health fell by a blow is knocked back, farther at
-    /// each hit, away from the one who hit it.
+    /// each hit, away from the one who hit it. A blow its guard met, which takes half its damage,
+    /// throws it half as far (`common::GUARDED_KNOCK`) and does not count toward the next ones.
     fn hits(&mut self, ctx: &mut Ctx) {
         for index in 0..self.fighters.len() {
             let (player, side, before, down) = {
@@ -316,6 +320,8 @@ impl Cages {
                 continue;
             };
             self.fighters[index].health = health;
+            let parries = players::parries(player).unwrap_or(0);
+            let guarded = std::mem::replace(&mut self.fighters[index].parries, parries) != parries;
             if health == 0 || health + common::HIT_DAMAGE > before {
                 continue;
             }
@@ -331,11 +337,16 @@ impl Cages {
                 continue;
             }
             let fighter = &mut self.fighters[index];
-            fighter.hits += weight;
+            let hits = fighter.hits + weight;
             fighter.hit_by = by;
-            let hits = fighter.hits;
             let from = foe.map(|(_, p)| [p.x, p.y, p.z]);
-            let [x, y, z] = common::knock(hits, [at.x, at.y, at.z], from);
+            let mut knock = common::knock(hits, [at.x, at.y, at.z], from);
+            if guarded {
+                knock = knock.map(|speed| speed * common::GUARDED_KNOCK);
+            } else {
+                fighter.hits = hits;
+            }
+            let [x, y, z] = knock;
             ctx.host.launch(player, Vec3 { x, y, z });
             let pitch = 0.8 + 0.05 * hits.min(16) as f32;
             ctx.host
@@ -746,6 +757,7 @@ impl Game for Cages {
                 outs: 0,
                 down: false,
                 health: 20,
+                parries: players::parries(player).unwrap_or(0),
                 hit_by: None,
             })
             .collect();

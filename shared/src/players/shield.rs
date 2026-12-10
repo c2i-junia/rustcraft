@@ -9,12 +9,14 @@
 //!
 //! Under crossing blades (`CombatStyle::Crossed`) the shield is up at once and no blow knocks it
 //! down: it guards as the guard of a melee weapon does (`fencing`), taking half the posture, and
-//! a perfect parry with it stops a blow whole or sends an arrow back.
+//! a perfect parry with it sends an arrow back. It stops the blows whole, where the guard of a
+//! weapon only halves their damage (`fencing::guarded_damage`).
 
 use bevy::math::Vec3;
 
 use super::blocks::held_item;
 use super::fencing;
+use super::game_mode::DamageSource;
 use super::inventory::OFFHAND_SLOT;
 use super::melee::WeaponClass;
 use super::movement::MAX_FRAME_DELTA_MS;
@@ -36,29 +38,33 @@ pub const SHIELD_DURABILITY: u32 = 336;
 /// The cosine of the widest angle from the look of the player a parried hit comes from.
 const FRONT_COS: f32 = 0.0;
 
-/// What a raised shield, or a guard under crossing blades, made of a hit.
+/// What a raised shield, or a guard under crossing blades, made of a hit. A shield stops the
+/// damage of each; the guard of a weapon lets half of it through (`fencing::guarded_damage`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Parry {
-    /// It stopped it.
+    /// It met it.
     Blocked,
-    /// It stopped it, but was knocked down for `DISABLED_MS`.
+    /// It met it, but was knocked down for `DISABLED_MS`.
     KnockedDown,
-    /// Raised just before (`fencing::PERFECT_MS`), it stopped it whole, with a `shield` or the
-    /// guard of a weapon.
+    /// Raised just before (`fencing::PERFECT_MS`), it lost no posture, with a `shield` or the
+    /// guard of a weapon, which staggers the striker.
     Perfect { shield: bool },
-    /// It stopped it, but the posture is spent and the guard broke (`Fencing::drain`).
+    /// It met it, but the posture is spent and the guard broke (`Fencing::drain`).
     Broken,
 }
 
-/// What hits a guard: a blow that drains `posture` from it, or a shot, which a shield only stops.
+/// What hits a guard: a blow of `source` that drains `posture` from it, or a shot, which a shield
+/// only stops.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hit {
     Blow {
         posture: f32,
+        source: DamageSource,
     },
     /// The shockwave of a plunge (`fencing::Blow::Plunge`): a blow no guard parries perfectly.
     Shockwave {
         posture: f32,
+        source: DamageSource,
     },
     Shot,
 }
@@ -129,20 +135,31 @@ pub fn in_front(look: Vec3, at: Vec3, from: Vec3) -> bool {
 }
 
 impl Player {
-    /// The raised shield of the player meets a hit of `damage` points coming from `from`: it
-    /// parries it if it comes from the front, and wears by it; one that `knocks_down` also
-    /// knocks it down. Returns `None` when the hit is not parried, and is to land. Under
-    /// crossing blades the hit is a creature's blow on the guard (`Player::guard`), a heavy one
-    /// when it `knocks_down`.
-    pub fn parry(&mut self, from: Vec3, damage: u32, knocks_down: bool) -> Option<Parry> {
+    /// The raised shield of the player meets a blow of `source`, of `damage` points, coming from
+    /// `from`: it parries it if it comes from the front, and wears by it; one that `knocks_down`
+    /// also knocks it down. Returns `None` when the blow is not parried, and is to land. Under
+    /// crossing blades it is a creature's blow on the guard (`Player::guard`, which takes from
+    /// the health what the guard of a weapon lets through), a heavy one when it `knocks_down`.
+    pub fn parry(
+        &mut self,
+        from: Vec3,
+        damage: u32,
+        source: DamageSource,
+        knocks_down: bool,
+    ) -> Option<Parry> {
         if self.combat == CombatStyle::Crossed {
             let posture = if knocks_down {
                 fencing::HEAVY_CREATURE_POSTURE
             } else {
                 fencing::CREATURE_POSTURE
             };
-            return self.guard(from, damage, Hit::Blow { posture });
+            return self.guard(from, damage, Hit::Blow { posture, source });
         }
+        self.parry_classic(from, damage, knocks_down)
+    }
+
+    /// `parry` under the classic rules: the shield alone, for a blow as for a shot.
+    fn parry_classic(&mut self, from: Vec3, damage: u32, knocks_down: bool) -> Option<Parry> {
         if self.is_dead() || !is_raised(self) {
             return None;
         }
@@ -165,17 +182,19 @@ impl Player {
     /// blades a perfect parry sends it back (`Parry::Perfect`).
     pub fn parry_shot(&mut self, from: Vec3, damage: u32) -> Option<Parry> {
         match self.combat {
-            CombatStyle::Classic => self.parry(from, damage, false),
+            CombatStyle::Classic => self.parry_classic(from, damage, false),
             CombatStyle::Crossed => self.guard(from, damage, Hit::Shot),
         }
     }
 
     /// Under crossing blades, the guard of the player meets `hit` of `damage` points coming
     /// from `from`: its shield, up, or else the guard of its weapon (`Fencing::guard_ms`), which
-    /// stops no shot. From the front only, it stops the hit, whole when raised just before
-    /// (`fencing::is_perfect`); else a blow drains the posture, half of it from a shield, and
-    /// may break the guard (`Fencing::drain`). A shield wears by what it stops. Returns `None`
-    /// when the hit is not stopped, and is to land.
+    /// stops no shot. From the front only. A shield stops the damage and wears by it; the guard
+    /// of a weapon lets half of it through, taken here from the health
+    /// (`fencing::guarded_damage`), which may kill. Raised just before (`fencing::is_perfect`)
+    /// the guard loses nothing more; else a blow drains the posture, half of it from a shield,
+    /// and may break the guard (`Fencing::drain`). Returns `None` when the hit meets no guard,
+    /// and is to land.
     pub fn guard(&mut self, from: Vec3, damage: u32, hit: Hit) -> Option<Parry> {
         if self.is_dead() {
             return None;
@@ -192,8 +211,14 @@ impl Player {
         if raised_ms == 0 || !in_front(look, self.position, from) {
             return None;
         }
-        if let Some(slot) = shield {
-            self.wear_tool(slot, damage.max(1));
+        match (shield, hit) {
+            (Some(slot), _) => {
+                self.wear_tool(slot, damage.max(1));
+            }
+            (None, Hit::Blow { source, .. } | Hit::Shockwave { source, .. }) => {
+                self.hurt_crossed(fencing::guarded_damage(damage), source);
+            }
+            (None, Hit::Shot) => {}
         }
         self.parries = self.parries.wrapping_add(1);
         if fencing::is_perfect(raised_ms) && !matches!(hit, Hit::Shockwave { .. }) {
@@ -201,7 +226,7 @@ impl Player {
                 shield: shield.is_some(),
             });
         }
-        let (Hit::Blow { posture } | Hit::Shockwave { posture }) = hit else {
+        let (Hit::Blow { posture, .. } | Hit::Shockwave { posture, .. }) = hit else {
             return Some(Parry::Blocked);
         };
         let posture = if shield.is_some() {
@@ -215,6 +240,18 @@ impl Player {
         }
         Some(Parry::Blocked)
     }
+
+    /// `hurt` under crossing blades: a blow of a player neither waits for the moment untouchable
+    /// a creature or a fall gave nor gives one, its hitstun stands for it.
+    pub fn hurt_crossed(&mut self, damage: u32, source: DamageSource) -> bool {
+        if !matches!(source, DamageSource::Player(_)) {
+            return self.hurt(damage, source);
+        }
+        let untouchable = std::mem::take(&mut self.invulnerable_ticks);
+        let hurt = self.hurt(damage, source);
+        self.invulnerable_ticks = untouchable;
+        hurt
+    }
 }
 
 #[cfg(test)]
@@ -222,6 +259,8 @@ mod tests {
     use super::*;
     use crate::world::{ItemStack, ItemType};
     use bevy::prelude::Transform;
+
+    const FOE: DamageSource = DamageSource::Player(2);
 
     /// A player holding `items`, under the classic rules, which these tests pin.
     fn guard(items: &[(u32, ItemId)]) -> Player {
@@ -258,11 +297,11 @@ mod tests {
         let mut player = guard(&[(0, ItemId::Shield)]);
         hold_right(&mut player, 0, 100);
         assert!(!is_raised(&player), "not yet up");
-        assert_eq!(player.parry(Vec3::new(0.0, 0.0, -3.0), 4, false), None);
+        assert_eq!(player.parry(Vec3::new(0.0, 0.0, -3.0), 4, FOE, false), None);
         hold_right(&mut player, 0, 300);
         assert!(is_raised(&player));
         assert_eq!(
-            player.parry(Vec3::new(1.0, 1.0, -3.0), 4, false),
+            player.parry(Vec3::new(1.0, 1.0, -3.0), 4, FOE, false),
             Some(Parry::Blocked)
         );
         assert_eq!(
@@ -270,12 +309,12 @@ mod tests {
             ItemType::Tool { wear: 4 }
         );
         assert_eq!(
-            player.parry(Vec3::new(0.0, 0.0, 3.0), 4, false),
+            player.parry(Vec3::new(0.0, 0.0, 3.0), 4, FOE, false),
             None,
             "behind"
         );
         assert_eq!(
-            player.parry(Vec3::new(3.0, 0.0, 0.1), 4, false),
+            player.parry(Vec3::new(3.0, 0.0, 0.1), 4, FOE, false),
             None,
             "beside"
         );
@@ -313,7 +352,7 @@ mod tests {
         let mut player = guard(&[(0, ItemId::Shield)]);
         hold_right(&mut player, 0, 300);
         let from = Vec3::new(0.0, 0.0, -2.0);
-        assert_eq!(player.parry(from, 6, true), Some(Parry::KnockedDown));
+        assert_eq!(player.parry(from, 6, FOE, true), Some(Parry::KnockedDown));
         assert!(!is_raised(&player));
         hold_right(&mut player, 0, 1000);
         assert!(!is_raised(&player), "still down");
@@ -334,7 +373,10 @@ mod tests {
         let mut player = crossed(&[(0, ItemId::Shield)]);
         hold_right(&mut player, 0, 50);
         assert!(is_raised(&player));
-        let blow = Hit::Blow { posture: 30.0 };
+        let blow = Hit::Blow {
+            posture: 30.0,
+            source: FOE,
+        };
         assert_eq!(
             player.guard(ahead, 4, blow),
             Some(Parry::Perfect { shield: true })
@@ -345,7 +387,7 @@ mod tests {
         assert_eq!(player.guard(ahead, 4, blow), Some(Parry::Blocked));
         assert_eq!(player.fencing.posture, fencing::MAX_POSTURE - 15.0);
         // An axe's blow knocks nothing down: the shield stays up
-        assert_eq!(player.parry(ahead, 4, true), Some(Parry::Blocked));
+        assert_eq!(player.parry(ahead, 4, FOE, true), Some(Parry::Blocked));
         assert!(is_raised(&player));
         assert_eq!(
             player.guard(Vec3::new(0.0, 0.0, 2.0), 4, blow),
@@ -367,7 +409,10 @@ mod tests {
         let mut player = crossed(&[(0, ItemId::Shield)]);
         hold_right(&mut player, 0, 300);
         player.fencing.posture = 10.0;
-        let blow = Hit::Blow { posture: 30.0 };
+        let blow = Hit::Blow {
+            posture: 30.0,
+            source: FOE,
+        };
         assert_eq!(player.guard(ahead, 4, blow), Some(Parry::Broken));
         assert!(!is_raised(&player));
         assert!(player.fencing.stunned());
@@ -378,12 +423,50 @@ mod tests {
     }
 
     #[test]
-    fn the_guard_of_a_sword_stops_blows_but_not_shots() {
+    fn the_guard_of_a_sword_halves_the_damage_of_a_blow_where_a_shield_stops_it() {
+        let ahead = Vec3::new(0.0, 0.0, -2.0);
+        // raised just before, long before, and about to break
+        for (raised_ms, posture) in [(50, 100.0), (400, 100.0), (400, 1.0)] {
+            for source in [FOE, DamageSource::Mob(crate::world::MobKind::Drowner)] {
+                let blow = Hit::Blow {
+                    posture: 18.0,
+                    source,
+                };
+                let mut sword = crossed(&[(0, ItemId::IronSword)]);
+                sword.fencing.guard_ms = raised_ms;
+                sword.fencing.posture = posture;
+                let full = sword.health;
+                assert!(sword.guard(ahead, 6, blow).is_some());
+                assert_eq!(full - sword.health, 3, "{raised_ms} ms, {source:?}");
+                let mut shield = crossed(&[(0, ItemId::Shield)]);
+                shield.shield_ms = u32::from(raised_ms);
+                shield.fencing.posture = posture;
+                assert!(shield.guard(ahead, 6, blow).is_some());
+                assert_eq!(shield.health, full, "{raised_ms} ms, {source:?}");
+            }
+        }
+        // the guard saves no one from a blow whose half is enough to kill
+        let mut player = crossed(&[(0, ItemId::IronSword)]);
+        player.fencing.guard_ms = 50;
+        player.health = 2;
+        let blow = Hit::Blow {
+            posture: 18.0,
+            source: FOE,
+        };
+        player.guard(ahead, 6, blow);
+        assert!(player.is_dead());
+    }
+
+    #[test]
+    fn the_guard_of_a_sword_meets_blows_but_not_shots() {
         let ahead = Vec3::new(0.0, 0.0, -2.0);
         let mut player = crossed(&[(0, ItemId::IronSword)]);
         player.fencing.guard_ms = 100;
         assert_eq!(player.parry_shot(ahead, 4), None);
-        let blow = Hit::Blow { posture: 18.0 };
+        let blow = Hit::Blow {
+            posture: 18.0,
+            source: FOE,
+        };
         assert_eq!(
             player.guard(ahead, 4, blow),
             Some(Parry::Perfect { shield: false })
@@ -398,7 +481,10 @@ mod tests {
     #[test]
     fn no_guard_parries_the_shockwave_of_a_plunge_perfectly() {
         let ahead = Vec3::new(0.0, 0.0, -2.0);
-        let wave = Hit::Shockwave { posture: 40.0 };
+        let wave = Hit::Shockwave {
+            posture: 40.0,
+            source: FOE,
+        };
         let mut player = crossed(&[(0, ItemId::IronSword)]);
         player.fencing.guard_ms = 50;
         assert_eq!(player.guard(ahead, 7, wave), Some(Parry::Blocked));

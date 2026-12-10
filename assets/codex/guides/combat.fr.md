@@ -58,14 +58,14 @@ Pendant que tu charges, tu marches à environ deux tiers de ta vitesse, sauf ave
 
 ### Garde et parade
 
-- Maintiens le bouton d’utilisation avec une épée, une lance ou une dague, sans bouclier dans la main gauche, pour lever ta **garde** : levée aussitôt, elle arrête tout coup venu de ta moitié avant, et tu marches au tiers de ta vitesse. Elle n’arrête pas les tirs.
-- Une garde levée **0,17 s ou moins** avant un coup est une **parade parfaite** : aucun dégât, un éclat doré et un carillon, et ton assaillant chancelle 0,6 s. Ton coup suivant sur lui dans les 1,1 s est une **riposte** : dégâts x1,5.
-- Un bouclier se lève aussitôt lui aussi, et perd deux fois moins de posture. Sa parade parfaite ne fait chanceler personne, mais renvoie une flèche d’où elle vient.
-- La garde et le bouclier arrêtent les coups des créatures ; une parade parfaite fait attendre la créature avant qu’elle ne frappe de nouveau.
+- Maintiens le bouton d’utilisation avec une épée, une lance ou une dague, sans bouclier dans la main gauche, pour lever ta **garde** : levée aussitôt, elle **réduit de moitié les dégâts** de tout coup venu de ta moitié avant, qui ne t’étourdit pas, et tu marches au tiers de ta vitesse. Elle n’arrête pas les tirs.
+- Une garde levée **0,17 s ou moins** avant un coup est une **parade parfaite** : toujours la moitié des dégâts, mais aucune posture perdue, un éclat doré et un carillon, et ton assaillant chancelle 0,6 s. Ton coup suivant sur lui dans les 1,1 s est une **riposte** : dégâts x1,5.
+- Un bouclier arrête tous les dégâts. Il se lève aussitôt lui aussi, et perd deux fois moins de posture. Sa parade parfaite ne fait chanceler personne, mais renvoie une flèche d’où elle vient.
+- Contre les créatures aussi, la garde réduit un coup de moitié et le bouclier l’arrête ; une parade parfaite fait attendre la créature avant qu’elle ne frappe de nouveau.
 
 ### Posture
 
-Ta posture compte 100 points, montrés sous la jauge de recharge tant qu’elle n’est pas pleine. Chaque coup que ta garde arrête l’entame : 18 pour un coup simple, 30 pour un coup final, 45 pour une fente, 35 pour une taille, 40 pour un plongeon ou un coup lourd de créature ; une hache entame 1,6 fois plus, un bouclier deux fois moins. Deux tailles d’une hache brisent une garde pleine : aucune autre arme n’y parvient en deux coups. Elle revient à 28 par seconde après 0,9 s hors de garde. À 0, ta **garde est brisée** : tu chancelles 0,95 s, un coup sur toi dans les 1,3 s est une riposte, et ta posture revient à 55. Cela remplace les 5 secondes pendant lesquelles un bouclier était renversé.
+Ta posture compte 100 points, montrés sous la jauge de recharge tant qu’elle n’est pas pleine. Chaque coup que ta garde reçoit l’entame : 18 pour un coup simple, 30 pour un coup final, 45 pour une fente, 35 pour une taille, 40 pour un plongeon ou un coup lourd de créature ; une hache entame 1,6 fois plus, un bouclier deux fois moins. Deux tailles d’une hache brisent une garde pleine : aucune autre arme n’y parvient en deux coups. Elle revient à 28 par seconde après 0,9 s hors de garde. À 0, ta **garde est brisée** : tu chancelles 0,95 s, un coup sur toi dans les 1,3 s est une riposte, et ta posture revient à 55. Cela remplace les 5 secondes pendant lesquelles un bouclier était renversé.
 
 ### Étourdissement
 

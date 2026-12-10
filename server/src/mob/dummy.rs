@@ -157,11 +157,12 @@ fn step(
     } else {
         u32::from(player.fencing.guard_ms)
     };
-    let parry = player.parry(mob.position, DAMAGE, false);
+    let source = DamageSource::Mob(MobKind::TrainingDummy);
+    let parry = player.parry(mob.position, DAMAGE, source, false);
     let away = (player.position - mob.position).with_y(0.0);
     match parry {
         None => {
-            player.hurt(DAMAGE, DamageSource::Mob(MobKind::TrainingDummy));
+            player.hurt(DAMAGE, source);
             player.knock_back(away, KNOCK_BACK);
         }
         Some(Parry::Perfect { .. }) => {
@@ -294,11 +295,15 @@ mod tests {
             reports.pop().map(|(id, text)| (id, text.key)),
             Some((7, "dummy.guard.none".to_string()))
         );
-        // a guard raised 100 ms before: a perfect parry, the dummy staggers
-        players.get_mut(&7).unwrap().fencing.guard_ms = 100;
+        // a guard raised 100 ms before: a perfect parry, the dummy staggers, and half the blow
+        let player = players.get_mut(&7).unwrap();
+        player.fencing.guard_ms = 100;
+        player.health = 20;
+        player.invulnerable_ticks = 0;
         mob.attack_wait = 0;
         step(&mut mob, &mut players, &mut reports);
-        assert_eq!(players[&7].health, 20 - DAMAGE);
+        let taken = 20 - players[&7].health;
+        assert!(taken > 0 && taken < DAMAGE, "{taken}");
         assert_eq!(
             mob.attack_wait,
             SPAR_TICKS + super::super::hostile::PARRIED_STAGGER_TICKS

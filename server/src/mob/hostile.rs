@@ -477,9 +477,9 @@ pub const PARRIED_STAGGER_TICKS: u32 = 12;
 enum MobBlow {
     /// It hurt the player.
     Landed,
-    /// A guard stopped it, or the player was still invulnerable.
+    /// A guard met it, or the player was still invulnerable.
     Stopped,
-    /// The guard of a weapon raised just before stopped it: the mob staggers
+    /// The guard of a weapon raised just before met it: the mob staggers
     /// (`PARRIED_STAGGER_TICKS`).
     Parried,
 }
@@ -487,7 +487,7 @@ enum MobBlow {
 /// `mob` strikes `player` (`Player::hurt`, which its invulnerability may ignore), and knocks it
 /// away from itself; a Drowner's grab drags it down (`Player::drag`). A shield raised toward
 /// `mob` parries the blow, but a Roller's charge knocks it down; under crossing blades the guard
-/// of a weapon parries it too (`Player::guard`). A blow that lands may leave its effect
+/// of a weapon meets it too, and lets half its damage through (`Player::guard`). A blow that lands may leave its effect
 /// (`inflicted_effect`). A spawn shield (`Player::damage_immune`) stops it whole, not even a
 /// push: a game's creatures (Bed Wars' defenders, bugs and dragons) spare a player back at its
 /// base as the other players do.
@@ -496,7 +496,8 @@ fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Ve
         return MobBlow::Stopped;
     }
     let knocks_down = mob.kind == MobKind::Roller;
-    if let Some(parry) = player.parry(mob.position, strike.damage, knocks_down) {
+    let source = DamageSource::Mob(mob.kind);
+    if let Some(parry) = player.parry(mob.position, strike.damage, source, knocks_down) {
         if parry == (Parry::Perfect { shield: false }) {
             return MobBlow::Parried;
         }
@@ -515,7 +516,7 @@ fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Ve
         }
         None => strike.damage,
     };
-    let landed = damage > 0 && player.hurt(damage, DamageSource::Mob(mob.kind));
+    let landed = damage > 0 && player.hurt(damage, source);
     if strike.knock_back > 0.0 {
         player.knock_back(away, strike.knock_back);
     }

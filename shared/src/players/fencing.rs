@@ -15,9 +15,10 @@
 //!   `CHARGE_SPEED`, but a spear's. Raising the guard while charging is a **feint**: the
 //!   charge is dropped, for `FEINT_POSTURE`.
 //! - **Guard.** The right button with a melee weapon and no shield raises a frontal guard at once,
-//!   which slows the walk to `GUARD_SPEED`. Raised `PERFECT_MS` or less before a blow, it parries
-//!   it perfectly.
-//! - **Posture.** `MAX_POSTURE` points, drained by the blows a guard stops and given back
+//!   which slows the walk to `GUARD_SPEED` and halves the damage of a blow (`guarded_damage`),
+//!   where a shield stops it. Raised `PERFECT_MS` or less before a blow, it parries it perfectly:
+//!   the striker staggers, and the guard loses no posture.
+//! - **Posture.** `MAX_POSTURE` points, drained by the blows a guard meets and given back
 //!   `POSTURE_REGEN` a second once out of guard for `REGEN_AFTER_MS`; at 0 the guard breaks.
 //! - **Stun.** A stagger (a blow perfectly parried, a guard broken) and the hitstun of a blow
 //!   taken from a player stop the blows, the guard and the dodge, and weaken the walk.
@@ -84,6 +85,8 @@ pub const LUNGE_MS: u32 = 85;
 pub const LUNGE_SPEED: f32 = 18.0;
 /// A guard raised this long or less before a blow parries it perfectly, in ms.
 pub const PERFECT_MS: u32 = 170;
+/// The share of the damage of a blow the guard of a weapon lets through, a perfect parry's too.
+pub const GUARD_LETS_THROUGH: f32 = 0.5;
 /// The speed of a player against its walk while its guard is up.
 pub const GUARD_SPEED: f32 = 0.35;
 /// The speed of a staggered player against its walk, and of one in hitstun.
@@ -1096,6 +1099,12 @@ pub fn splats(into: f32) -> bool {
 /// The damage of a hit taken in a chain after `hits` others.
 pub fn chained_damage(damage: u32, hits: u8) -> u32 {
     ((damage as f32 * CHAIN_SCALING.powi(i32::from(hits))).round() as u32).max(1)
+}
+
+/// What the guard of a weapon lets through of a blow of `damage` (`GUARD_LETS_THROUGH`), rounded
+/// up: it never stops one whole.
+pub fn guarded_damage(damage: u32) -> u32 {
+    (damage as f32 * GUARD_LETS_THROUGH).ceil() as u32
 }
 
 /// Whether a guard (or a shield) up for `raised_ms` parries a blow perfectly.

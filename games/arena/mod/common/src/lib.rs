@@ -63,6 +63,8 @@ pub const KNOCK_MAX: f32 = 30.0;
 pub const LIFT_BASE: f32 = 5.0;
 pub const LIFT_PER_HIT: f32 = 0.8;
 pub const LIFT_MAX: f32 = 12.0;
+/// What the guard of a weapon leaves of the knock back of a blow, as of its damage.
+pub const GUARDED_KNOCK: f32 = 0.5;
 /// The health a blow must take to count as a hit: a burn's tick does not.
 pub const HIT_DAMAGE: u32 = 2;
 /// How far the one who hit may stand, to be told apart: the nearest player of another side

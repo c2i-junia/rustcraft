@@ -580,8 +580,10 @@ fn fury(
         let damage = map.difficulty.strike_damage(strike.damage);
         if let Some(player) = map.players.get_mut(&prey.id) {
             // Her blow knocks a raised shield down
-            if player.parry(mother.position, damage, true).is_none() {
-                player.hurt(damage, DamageSource::Mob(mother.kind));
+            let source = DamageSource::Mob(mother.kind);
+            let parry = player.parry(mother.position, damage, source, true);
+            if parry.is_none() {
+                player.hurt(damage, source);
             }
             player.knock_back(player.position - mother.position, strike.knock_back);
         }

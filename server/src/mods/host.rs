@@ -1319,6 +1319,11 @@ impl players::Host for HostState {
         self.world.players.get(&player).map(|player| player.health)
     }
 
+    fn parries(&mut self, player: PlayerId) -> Option<u32> {
+        let player = self.world.players.get(&player)?;
+        Some(u32::from(player.parries))
+    }
+
     fn set_health(&mut self, player: PlayerId, health: u32) {
         let Some(player) = self.world.players.get_mut(&player) else {
             return;

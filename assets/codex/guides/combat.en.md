@@ -58,14 +58,14 @@ While you charge, you walk at about two thirds of your speed, except with a spea
 
 ### Guard and parry
 
-- Hold the use button with a sword, a spear or a dagger and no shield in your off hand to raise your **guard**: up at once, it stops every blow from the front half of you, and you walk at a third of your speed. It does not stop shots.
-- A guard raised **0.17 s or less** before a blow is a **perfect parry**: no damage, a golden flash and a chime, and your striker staggers for 0.6 s. Your next blow on it within 1.1 s is a **riposte**: x1.5 damage.
-- A shield rises at once too, and loses half as much posture. Its perfect parry staggers no one, but sends an arrow back the way it came.
-- The guard and the shield stop the blows of creatures; a perfect parry makes the creature wait before it strikes again.
+- Hold the use button with a sword, a spear or a dagger and no shield in your off hand to raise your **guard**: up at once, it **halves the damage** of every blow from the front half of you, which does not stun you, and you walk at a third of your speed. It does not stop shots.
+- A guard raised **0.17 s or less** before a blow is a **perfect parry**: still half the damage, but no posture lost, a golden flash and a chime, and your striker staggers for 0.6 s. Your next blow on it within 1.1 s is a **riposte**: x1.5 damage.
+- A shield stops the damage whole. It rises at once too, and loses half as much posture. Its perfect parry staggers no one, but sends an arrow back the way it came.
+- Against creatures too, the guard halves a blow and the shield stops it; a perfect parry makes the creature wait before it strikes again.
 
 ### Posture
 
-Your posture holds 100 points, shown under the recharge gauge while it is not full. Each blow your guard stops drains it: 18 for a plain blow, 30 for a finisher, 45 for a lunge, 35 for a chop, 40 for a plunge or a heavy blow of a creature; an axe drains 1.6 times as much, and a shield half. Two chops of an axe break a full guard: no other weapon does it in two blows. It comes back at 28 a second after 0.9 s out of guard. At 0 your **guard breaks**: you stagger for 0.95 s, a blow on you within 1.3 s is a riposte, and your posture comes back to 55. This replaces the 5 seconds a shield was knocked down for.
+Your posture holds 100 points, shown under the recharge gauge while it is not full. Each blow your guard meets drains it: 18 for a plain blow, 30 for a finisher, 45 for a lunge, 35 for a chop, 40 for a plunge or a heavy blow of a creature; an axe drains 1.6 times as much, and a shield half. Two chops of an axe break a full guard: no other weapon does it in two blows. It comes back at 28 a second after 0.9 s out of guard. At 0 your **guard breaks**: you stagger for 0.95 s, a blow on you within 1.3 s is a riposte, and your posture comes back to 55. This replaces the 5 seconds a shield was knocked down for.
 
 ### Hitstun
 
