@@ -22,6 +22,7 @@ mod capabilities;
 pub use capabilities::PackCapabilities;
 mod host;
 mod maps;
+mod movers;
 mod network;
 mod reload;
 mod runtime;

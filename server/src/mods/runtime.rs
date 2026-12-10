@@ -386,6 +386,8 @@ pub(crate) struct HostState {
     pub(super) pack: String,
     /// The server's tick.
     pub(super) now: u64,
+    /// The movers the mod spawned (`movers`).
+    pub(super) movers: std::collections::BTreeSet<shared::world::MoverId>,
     /// Whether `init` runs, the only time the registry is open.
     pub(super) registering: bool,
     /// What `init` registered.
@@ -433,6 +435,7 @@ impl HostState {
             spent: Spent::default(),
             pack: pack.to_string(),
             now: 0,
+            movers: Default::default(),
             registering: false,
             registered: Registrations::default(),
             terrain,

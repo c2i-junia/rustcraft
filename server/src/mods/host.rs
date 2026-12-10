@@ -243,7 +243,7 @@ pub(crate) fn cut(mut text: String, max: usize) -> String {
     text
 }
 
-fn ivec(pos: BlockPos) -> IVec3 {
+pub(super) fn ivec(pos: BlockPos) -> IVec3 {
     IVec3::new(pos.x, pos.y, pos.z)
 }
 
@@ -372,7 +372,7 @@ pub(super) fn block_pos(pos: IVec3) -> BlockPos {
 }
 
 /// The point `at` as the contract carries it.
-fn wit_vec3(at: Vec3) -> WitVec3 {
+pub(super) fn wit_vec3(at: Vec3) -> WitVec3 {
     WitVec3 {
         x: at.x,
         y: at.y,

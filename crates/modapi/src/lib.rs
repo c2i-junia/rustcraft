@@ -337,6 +337,18 @@ pub mod scenery {
     };
 }
 
+/// Movers: groups of blocks off the grid that glide along a path told ahead ([`spawn`],
+/// [`set_path`], [`set_cells`], [`remove`]), smoothly for every client, and push the players in
+/// their way, which each client predicts exactly. Paths are keyed in the server's real-time
+/// ticks ([`clock`], 60 a second, not [`world::now`](crate::world::now)); a change should start
+/// [`lead`] ticks from now at the earliest. [`squeezed`] tells the players pushed into a block.
+pub mod movers {
+    pub use crate::api::movers::{
+        clock, lead, position, remove, set_cells, set_path, spawn, squeezed, MoverCell, MoverId,
+        MoverKey, Squeeze,
+    };
+}
+
 /// The ghosts of the races: [`record_start`] and [`record_stop`] record a player's way
 /// ([`record_last`] its last seconds alone, for a replay), [`play`] plays a ghost to chosen
 /// players as a translucent player ([`play_at_speed`] slowed down, [`play_replay`] as the
@@ -385,7 +397,8 @@ pub mod terrain {
 pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
-        cell_index, client, ghosts, log, maps, mobs, network, players, rules, scenery, state,
+        cell_index, client, ghosts, log, maps, mobs, movers, network, players, rules, scenery,
+        state,
         terrain, world, BlockEvent, BlockId, BlockPos, Cells, GameMode, Gameplay, Intent, ItemId,
         ItemUseEvent, LangText, MobId, MobKind, MobUseEvent, MobView, PlayerId, Region, Registry,
         TickEvent, UseEvent, Vec3, Veil, Way, Worldgen, Zone, ZoneGravity, ZoneLook, AIR,
