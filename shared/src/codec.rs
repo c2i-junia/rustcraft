@@ -412,6 +412,7 @@ mod tests {
             own: Some(OwnMotion {
                 last_ack_seq: 1_000,
                 last_ack_time: 1_700_000_000_000,
+                last_ack_tick: 123_450,
                 inventory_seq: 990,
                 movement: MovementState::default(),
                 orientation: bevy::math::Quat::IDENTITY,

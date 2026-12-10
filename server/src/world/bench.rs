@@ -418,6 +418,7 @@ fn bench_player_updates() {
     let own = OwnMotion {
         last_ack_seq: 1234,
         last_ack_time: 1234,
+        last_ack_tick: 1234,
         inventory_seq: 1200,
         movement: player.movement_state(),
         orientation: player.camera_transform.rotation,

@@ -48,14 +48,12 @@ pub const MAX_MOVERS: usize = 256;
 pub const MAX_MOVER_CELLS: usize = 4096;
 
 /// The tick the server simulates an input at, which said it is `claimed`, at its tick `now`:
-/// the client's word within `MAX_SIM_TICK_DRIFT`, else `now`'s nearest.
+/// the client's word within `MAX_SIM_TICK_DRIFT`, else `now`, from which the client stamps its
+/// next inputs again, in the middle of the window (`OwnMotion::last_ack_tick`).
 pub fn resolve_sim_tick(claimed: Option<u64>, now: u64) -> u64 {
-    claimed.map_or(now, |claimed| {
-        claimed.clamp(
-            now.saturating_sub(MAX_SIM_TICK_DRIFT),
-            now + MAX_SIM_TICK_DRIFT,
-        )
-    })
+    claimed
+        .filter(|claimed| claimed.abs_diff(now) <= MAX_SIM_TICK_DRIFT)
+        .unwrap_or(now)
 }
 
 /// A block of a mover, at a cell relative to the mover's origin.

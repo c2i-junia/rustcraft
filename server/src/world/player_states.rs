@@ -171,6 +171,7 @@ pub fn broadcast_player_states_system(
         let own = OwnMotion {
             last_ack_seq: player.last_input_seq,
             last_ack_time: player.last_input_processed,
+            last_ack_tick: player.last_input_tick,
             inventory_seq: sent.inventory_seq,
             inputs_made_up,
             movement: player.movement_state(),

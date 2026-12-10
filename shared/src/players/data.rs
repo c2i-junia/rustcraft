@@ -372,6 +372,9 @@ pub struct Player {
     /// inputs of each session from 1.
     #[serde(skip)]
     pub last_input_seq: u32,
+    /// The real-time tick the server simulated that input at (`PlayerFrameInput::sim_tick`).
+    #[serde(skip)]
+    pub last_input_tick: u64,
     /// Time the left button was held that did not add up to a mining hit yet, in ms.
     #[serde(skip)]
     pub mining_carry_ms: u64,
@@ -1065,6 +1068,7 @@ impl Player {
             width: PLAYER_WIDTH,
             last_input_processed: 0,
             last_input_seq: 0,
+            last_input_tick: 0,
             mining_carry_ms: 0,
             mining_at: None,
             mining_carry_steps: 0,

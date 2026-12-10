@@ -284,6 +284,8 @@ pub fn player_movement_system(
         }
         let seq = tick_buffer.next_seq();
         input.delta_ms = fixed_step_ms(u64::from(seq));
+        // simulated at the server's tick that will take it, where the movers push it
+        input.sim_tick = tick_buffer.sim_tick(seq);
         if let Some(clock) = clock.as_deref_mut() {
             input.time_ms = clock.step_time_ms(frame_ms, input.delta_ms);
         }

@@ -577,6 +577,54 @@ pub(crate) fn block_item_mesh(block: BlockId, looks: &BlockLooks, light: [u8; 4]
     mesh.build()
 }
 
+/// The mesh of the cells of a mover (`shared::world::movers`), in its frame: each block whole
+/// at its cell, drawn with the chunk material, without the faces between two solid blocks of
+/// it, every face lit by `light`. `None` when nothing of it shows.
+pub(crate) fn mover_mesh(
+    cells: &[shared::world::MoverCell],
+    looks: &BlockLooks,
+    light: [u8; 4],
+) -> Option<Mesh> {
+    let solid: std::collections::HashSet<IVec3> = cells
+        .iter()
+        .filter(|cell| cell.block.get_visibility() == BlockTransparency::Solid)
+        .map(|cell| cell.at)
+        .collect();
+    let mut mesh = MeshCreator::default();
+    for cell in cells {
+        let block = BlockData::new(cell.block, BlockDirection::Front);
+        let mut look = looks.get(block.id).clone();
+        for ((face, tile), overlay) in look
+            .shape
+            .faces
+            .iter_mut()
+            .zip(&look.tiles)
+            .zip(&look.overlays)
+        {
+            let hidden = face_normal(&face.direction)
+                .is_some_and(|normal| solid.contains(&(cell.at + normal)));
+            let Some(tile) = tile.filter(|_| !hidden) else {
+                continue;
+            };
+            face.biome_tint = BiomeTint::None;
+            face.sway = Sway::None;
+            let lights = vec![light; face.vertices.len()];
+            mesh.push_face(
+                face,
+                tile,
+                *overlay,
+                cell.at.as_vec3(),
+                &block.direction,
+                &lights,
+            );
+        }
+    }
+    if mesh.vertices.is_empty() {
+        return None;
+    }
+    mesh.build()
+}
+
 /// Cells on a side of a `Neighbourhood`: the chunk and one layer around it.
 const SIDE: i32 = CHUNK_SIZE + 2;
 
@@ -3932,6 +3980,25 @@ mod tests {
             assert!(tiles.iter().any(|tile| tile[1] == 1 << 2), "{block:?}");
             assert!(lights_of(&mesh).iter().all(|light| *light == FULL_LIGHT));
         }
+    }
+
+    /// A mover draws the faces of its blocks that show, none between two of its solid blocks.
+    #[test]
+    fn a_mover_hides_the_faces_between_its_blocks() {
+        let tiles = HashMap::from([("_Default".to_string(), 0)]);
+        let looks = BlockLooks::new(&tiles);
+        let cell = |x| shared::world::MoverCell {
+            at: IVec3::new(x, 0, 0),
+            block: BlockId::Stone,
+        };
+        let one = mover_mesh(&[cell(0)], &looks, FULL_LIGHT).unwrap();
+        let two = mover_mesh(&[cell(0), cell(1)], &looks, FULL_LIGHT).unwrap();
+        // two cubes side by side: twice the faces of one, less the two they share
+        assert_eq!(
+            two.count_vertices() * 6,
+            one.count_vertices() * 10,
+            "the faces between them are hidden"
+        );
     }
 
     /// An item in a cave lit by a torch takes the light of its cell, as the blocks around (#187).

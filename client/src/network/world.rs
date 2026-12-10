@@ -5,6 +5,7 @@ use web_time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
 use bevy_renet::RenetClient;
+use shared::features::FeatureCodec;
 use shared::messages::{
     mob::MobUpdateEvent, BlockUpdate, BlockUpdates, ClientToServerMessage, DroppedItemsUpdate,
     FeatureMessage, FullChatMessage, ItemMotions, PlayerId, PlayerSpawnEvent,
@@ -750,6 +751,15 @@ pub fn update_world_from_network(
                         placed,
                     },
                 });
+            }
+            // The movers, which the prediction pushes the player by, are known at once
+            ServerToClientMessage::Feature(msg)
+                if msg.feature == <shared::world::MoversMessage as FeatureCodec>::FEATURE =>
+            {
+                match shared::world::MoversMessage::decode(&msg) {
+                    Ok(movers) => world.blocks.movers_mut().apply(movers),
+                    Err(err) => warn!("{err}"),
+                }
             }
             ServerToClientMessage::Feature(msg) => {
                 debug!(

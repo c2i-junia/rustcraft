@@ -478,8 +478,9 @@ fn move_player(
         return MovementOutcome::default();
     }
     // The movers push it out of their way and carry it, at the tick the input is simulated at
+    let span = (delta * crate::REALTIME_TICKS_PER_SECOND as u32 + 500) / 1000;
     let push = match action.sim_tick {
-        Some(tick) => super::pushing::push_by_movers(player, world_map, tick),
+        Some(tick) => super::pushing::push_by_movers(player, world_map, tick, u64::from(span)),
         None => super::pushing::Push::default(),
     };
     player.mover_pressed = push.pressed;

@@ -115,6 +115,9 @@ pub struct OwnMotion {
     pub last_ack_seq: u32,
     /// The time of that input (`PlayerFrameInput::time_ms`).
     pub last_ack_time: u64,
+    /// The real-time tick the server simulated that input at (`PlayerFrameInput::sim_tick`):
+    /// the client stamps its next inputs from it, a tick a number (`movers`).
+    pub last_ack_tick: u64,
     /// The input the last inventory sent to the client is after (`OwnInventory::seq`): while
     /// the client holds that one, its inventory is the server's after `applied_seq` too, the
     /// server sending it again whenever it changes.

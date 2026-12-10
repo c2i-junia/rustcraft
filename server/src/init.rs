@@ -816,6 +816,8 @@ fn load_world(
         mod_ticks: Vec::new(),
         mod_events: Default::default(),
         squeezes: Vec::new(),
+        realtime: 0,
+        next_mover: 0,
         mod_spawns: HashMap::new(),
         duels: Default::default(),
         ender_chests: Default::default(),

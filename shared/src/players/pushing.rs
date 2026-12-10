@@ -43,16 +43,16 @@ pub struct Push {
     pub squeezed: Option<MoverId>,
 }
 
-/// Moves `player` as the movers of `world` do at `tick`, from where they were at the tick
-/// before. Nothing for a world without movers.
-pub fn push_by_movers(player: &mut Player, world: &ChunkMap, tick: u64) -> Push {
+/// Moves `player` as the movers of `world` do at `tick`, from where they were `span` ticks
+/// before, the ticks the input lasts. Nothing for a world without movers.
+pub fn push_by_movers(player: &mut Player, world: &ChunkMap, tick: u64, span: u64) -> Push {
     let movers = world.movers();
     let mut push = Push::default();
     if movers.is_empty() {
         return push;
     }
     let half = player.half_size();
-    let (now, before) = (tick as f64, tick.saturating_sub(1) as f64);
+    let (now, before) = (tick as f64, tick.saturating_sub(span.max(1)) as f64);
     for mover in movers.iter() {
         if !mover.present(now) {
             continue;
@@ -106,6 +106,32 @@ pub fn push_by_movers(player: &mut Player, world: &ChunkMap, tick: u64) -> Push 
         }
     }
     push
+}
+
+/// Where a body of `half` at `position` is drawn clear of `movers` at `tick`, a fraction of a
+/// tick: out of each it is in, along the way it moves then. For the bodies drawn behind the
+/// movers, the other players, which each client draws in the past: one a wall pushes is drawn
+/// against it, as the server has it, not in it.
+pub fn drawn_clear(
+    movers: &crate::world::Movers,
+    mut position: Vec3,
+    half: Vec3,
+    tick: f64,
+) -> Vec3 {
+    for mover in movers.iter() {
+        if mover
+            .overlapping(&Aabb3d::new(position, half), tick)
+            .is_empty()
+        {
+            continue;
+        }
+        let moved = mover.origin_at(tick) - mover.origin_at(tick - 1.0);
+        if moved == Vec3::ZERO {
+            continue;
+        }
+        position = pushed_out(mover, position, half, moved.normalize(), tick);
+    }
+    position
 }
 
 /// Whether a box of `half` centred on `position` stands on a cell of `mover` at `tick`.
@@ -234,7 +260,7 @@ mod tests {
 
     fn run(world: &ChunkMap, player: &mut Player, ticks: std::ops::Range<u64>) -> Vec<Push> {
         ticks
-            .map(|tick| push_by_movers(player, world, tick))
+            .map(|tick| push_by_movers(player, world, tick, 1))
             .collect()
     }
 
@@ -318,7 +344,8 @@ mod tests {
         let (mut world, mut player) = platform(3.5, 6.5);
         world.movers_mut().set(wall());
         let mut pressed = false;
-        for tick in START..START + 84 {
+        // and on once it stopped
+        for tick in START..START + 120 {
             let input = PlayerFrameInput {
                 inputs: [NetworkAction::MoveForward].into_iter().collect(),
                 delta_ms: 16,
@@ -335,6 +362,25 @@ mod tests {
             );
         }
         assert!(pressed, "the wall reached it");
+    }
+
+    #[test]
+    fn a_body_drawn_behind_a_wall_is_drawn_against_it() {
+        let (mut world, player) = platform(3.5, 0.5);
+        world.movers_mut().set(wall());
+        let half = player.half_size();
+        // the wall's slice is over z 0 to 1 half way between two ticks
+        let tick = (START + 36) as f64 + 0.5;
+        let drawn = drawn_clear(world.movers(), player.position, half, tick);
+        assert!(drawn.z > player.position.z, "ahead of it: {drawn}");
+        let body = Aabb3d::new(drawn, half);
+        assert_eq!(
+            world.movers().get(1).unwrap().overlap_volume(&body, tick),
+            0.0
+        );
+        // one in its hole is left where it is
+        let in_hole = Vec3::new(0.5, player.position.y, 0.5);
+        assert_eq!(drawn_clear(world.movers(), in_hole, half, tick), in_hole);
     }
 
     #[test]

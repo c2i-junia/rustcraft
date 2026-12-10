@@ -1874,6 +1874,7 @@ mod tests {
             own: Some(OwnMotion {
                 last_ack_seq,
                 last_ack_time: 0,
+                last_ack_tick: 0,
                 inventory_seq: 0,
                 movement: Default::default(),
                 orientation: Default::default(),

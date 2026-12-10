@@ -590,6 +590,7 @@ pub fn handle_player_inputs_system(
     // ticks of the server's, which the movers stand at for it (`pushing`)
     let now = realtime.as_deref().map(|tick| tick.0);
     if let Some(now) = now {
+        world_map.realtime = now;
         for (ev, _) in &mut tick_inputs {
             ev.input.sim_tick = Some(shared::world::movers::resolve_sim_tick(
                 ev.input.sim_tick,
@@ -1043,6 +1044,9 @@ pub fn handle_player_inputs_system(
         }
 
         player.last_input_processed = ev.input.time_ms;
+        if ev.input.seq >= player.last_input_seq {
+            player.last_input_tick = ev.input.sim_tick.unwrap_or_default();
+        }
         player.last_input_seq = player.last_input_seq.max(ev.input.seq);
         if let Some(log) = taken_log.as_deref_mut().filter(|_| !made_up) {
             log.0.push((ev.client_id, ev.input.seq));

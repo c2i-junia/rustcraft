@@ -391,6 +391,12 @@ pub fn update_players_system(
             clock.nudge(own.input_buffer_margin);
             clock.catch_up(own.last_ack_seq, own.inputs_made_up, tick_buffer.last_seq);
         }
+        let stamped = unacknowledged_inputs
+            .0
+            .iter()
+            .find(|input| input.seq == own.last_ack_seq)
+            .and_then(|input| input.sim_tick);
+        tick_buffer.note_ack(own.last_ack_seq, own.last_ack_tick, stamped);
         let Some((mut player, mut transform, .., error)) =
             players.iter_mut().find(|(player, ..)| player.id == my_id)
         else {
@@ -716,6 +722,7 @@ mod tests {
             OwnMotion {
                 last_ack_seq: self.last_ack_seq,
                 last_ack_time: self.last_ack_time,
+                last_ack_tick: 0,
                 inventory_seq: self.last_ack_seq,
                 movement: self.movement,
                 orientation: self.orientation,
@@ -2628,6 +2635,7 @@ mod tests {
             own: Some(OwnMotion {
                 last_ack_seq,
                 last_ack_time: 0,
+                last_ack_tick: 0,
                 inventory_seq,
                 movement: MovementState::default(),
                 orientation: Quat::IDENTITY,

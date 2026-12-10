@@ -154,6 +154,10 @@ pub struct ServerWorldMap {
     /// The players the movers squeezed lately, until the mods read them (`movers.squeezed`).
     /// Not saved.
     pub squeezes: Vec<super::movers::Squeeze>,
+    /// The server's real-time tick, which the mods key the paths of their movers in.
+    pub realtime: u64,
+    /// The number of the last mover a mod spawned.
+    pub next_mover: shared::world::MoverId,
     /// Where the mods asked each player to respawn, its feet there (`players.set-spawn`), in
     /// place of its bedroll and of `spawn`. Not saved.
     pub mod_spawns: HashMap<PlayerId, Vec3>,
