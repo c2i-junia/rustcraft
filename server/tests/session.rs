@@ -4944,10 +4944,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     alex.send(chat_message("/play"));
     command_answer(
         &mut alex,
-        &line(
-            "minigame.command.usage",
-            &["/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway|skyblock|orb>"],
-        ),
+        &line("minigame.command.usage", &["/play <game>"]),
     );
     alex.send(chat_message("/play course"));
     command_answer(&mut alex, &line("lobby.queue.course", &[]));

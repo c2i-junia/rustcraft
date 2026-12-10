@@ -1,6 +1,6 @@
 # L’Orbe
 
-L’Orbe (*The Orb*) est un match du réseau officiel pour 2 à 8 sorciers : du football de sorts. Braise défend le but de l’ouest, Givre celui de l’est, et chacun pousse une orbe d’éther dans le but adverse avec ses sorts. Tape */play orb* sur un serveur du réseau, ou ouvre-la depuis le banc des mini-jeux.
+L’Orbe (*The Orb*) est un match du réseau officiel pour 2 à 8 sorciers : du football de sorts. Braise défend le but de l’ouest, Givre celui de l’est, et chacun pousse une orbe d’éther dans le but adverse avec ses sorts. Passe son portail, sur l’anneau extérieur des îles du Brasier, ou tape */play orb* sur un serveur du réseau, ou ouvre-la depuis le banc des mini-jeux.
 
 ## Le match
 

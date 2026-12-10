@@ -70,10 +70,12 @@ const PAD_SAFE_TICKS: u64 = 60;
 const HOST_REACH: f32 = 0.5;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "home.official";
-/// The usage of `/play`, and of `/crystal`.
-const PLAY_USAGE: &str =
-    "/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway|skyblock|orb>";
+/// The usage of `/play`: the games are listed in the side panel and over the islets. And that of
+/// `/crystal`.
+const PLAY_USAGE: &str = "/play <game>";
 const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
+/// The pads `dress` dresses a tick, two messages each, well under the host's quota of a tick.
+const PADS_DRESSED_PER_TICK: usize = 24;
 
 /// The answer of a command used wrong: its usage, in the language of each client.
 fn usage(usage: &str) -> String {
@@ -97,6 +99,14 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "descent" => ("campfire", "descent.intro.revive"),
         "bedwars" => ("bedroll", "bedwars.intro.bed"),
         "skyblock" => ("cobblestone", "skyblock.intro.generator"),
+        "orb" => ("wizard_staff", "orb.intro.shoot"),
+        "weightless" => ("jetpack", "weightless.intro.jetpack"),
+        "bombercraft" => ("tnt", "bombercraft.intro.bombs"),
+        "chambers" => ("portal_gun", "chambers.intro.gun"),
+        "overload" => ("crystal_shard", "overload.intro.crystals"),
+        "vertigo" => ("leap_feather", "vertigo.intro.faces"),
+        "pit" => ("glass", "pit.intro.slam"),
+        "redline" => ("dagger", "redline.intro.targets"),
         _ => ("iron_sword", "arena.intro.knock"),
     }
 }
@@ -203,6 +213,9 @@ pub struct Lobby {
     /// takes them away.
     #[serde(skip)]
     dressed: bool,
+    /// The ticks `dress` spent on them so far.
+    #[serde(skip)]
+    dress_step: usize,
     /// Whether the signs of the École were set since the mod started (`dress_ecole`).
     #[serde(skip)]
     ecole_dressed: bool,
@@ -725,9 +738,16 @@ impl Lobby {
     }
 
     /// Sets the labels, the films of the portals and of the pads, and the marks of the hosts
-    /// known, as the mod starts or reloads.
+    /// known, as the mod starts or reloads: over a few ticks, the films and labels of the
+    /// portals, the places and the hosts at the first, those of the pads after, a batch a tick,
+    /// so that each tick's messages stay under the host's quota.
     fn dress(&mut self) {
-        self.dressed = true;
+        let step = self.dress_step;
+        self.dress_step += 1;
+        if step > 0 {
+            self.dress_pads(step - 1);
+            return;
+        }
         for islet in &ISLETS {
             let (min, max) = islet.film_box();
             let film = PortalFilm {
@@ -737,26 +757,6 @@ impl Lobby {
                 style: film_style(islet.film),
             };
             scenery::set_portal_film(&format!("portal.{}", islet.game), Some(film));
-        }
-        for pad in common::pads() {
-            let id = pad_id(pad);
-            let (min, max) = pad.film_box();
-            let film = PortalFilm {
-                min: vec3(min),
-                max: vec3(max),
-                color: pad.to.rgb(),
-                style: pad_film(pad),
-            };
-            scenery::set_portal_film(&id, Some(film));
-            let label = Label {
-                pos: vec3(pad.label_at()),
-                text: lang("lobby.pad.to", &[&pad.to.name_key()]),
-                color: pad.to.rgb(),
-                size: 0.45,
-                max_distance: 24.0,
-                subtitle: None,
-            };
-            scenery::set_label(&id, Some(&label));
         }
         for place in Place::ALL {
             let (title, hint) = place.label_key();
@@ -778,6 +778,36 @@ impl Lobby {
         }
         self.subtitles.clear();
         self.label_counts();
+    }
+
+    /// Sets the films and the labels of the pads of the batch `batch`, two messages each: the
+    /// last batch done, the lobby is dressed.
+    fn dress_pads(&mut self, batch: usize) {
+        let pads = common::pads();
+        let from = batch * PADS_DRESSED_PER_TICK;
+        for pad in pads.iter().skip(from).take(PADS_DRESSED_PER_TICK) {
+            let id = pad_id(pad);
+            let (min, max) = pad.film_box();
+            let film = PortalFilm {
+                min: vec3(min),
+                max: vec3(max),
+                color: pad.to.rgb(),
+                style: pad_film(pad),
+            };
+            scenery::set_portal_film(&id, Some(film));
+            let label = Label {
+                pos: vec3(pad.label_at()),
+                text: lang("lobby.pad.to", &[&pad.to.name_key()]),
+                color: pad.to.rgb(),
+                size: 0.45,
+                max_distance: 24.0,
+                subtitle: None,
+            };
+            scenery::set_label(&id, Some(&label));
+        }
+        if from + PADS_DRESSED_PER_TICK >= pads.len() {
+            self.dressed = true;
+        }
     }
 
     /// Sets the signs of the École de l'Élan, over its door and its stations: the tick after

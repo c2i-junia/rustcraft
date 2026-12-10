@@ -1312,9 +1312,10 @@ the ghost, the results and the victory), a run alone the clock ends short of the
 defeat, not a draw), and a race of three (a lane each, kills that count for their runner
 only, the first gate shutting the last one out).
 
-**The hub.** The game is in the bench (`just bench redline`, and the *Mini-game bench* of the
-main menu, from `games/*/mod/`), but not yet in the hub's catalogue nor on an islet of Le Brasier:
-publishing it takes a migration of the hub, as `0031_skyway.sql` did, and a portal in the lobby.
+**The hub.** The game is in the hub's catalogue (1 to 8 players, `participation` 2, `finish` 5,
+`best_time` 10, added by `hub/migrations/0042_outer_ring_games.sql`) and has its islet on the
+outer ring of Le Brasier; the bench opens it too (`just bench redline`, and the *Mini-game bench*
+of the main menu, from `games/*/mod/`).
 
 ## Skyblock
 
@@ -1551,8 +1552,8 @@ outs, the scorer and the assist, the clock and the golden goal; `server/tests/or
 a duel (the stadium, the rules, the kick-off and its arms, a goal that lays the pitch again, an
 out, an own goal, a knock-out and its comeback, five goals, the results, the stats and the way
 back to the lobby) and two against one (the sceptre, an assisted goal, a match ended by the
-clock). No bots yet (casting is no order of the bots), and no islet in the lobby yet: `/play orb`
-queues for it there (`common::OFF_RING`), and the bench opens it.
+clock). No bots yet (casting is no order of the bots). Its islet is on the outer ring of the
+lobby, and the bench opens it.
 
 ## Bombercraft
 
@@ -1598,7 +1599,9 @@ neighbour out of the arm unhurt, a chain, the bombs given back, a sapper on its 
 results, everyone brought back under them), an arcade alone (the waves, their kills, a power-up
 picked up, the clock), a sudden death that crushes a sapper, a bomb laid where its sapper aims, and
 the game on the bench's server, where a client's right click drops a bomb that blows and loses the
-arcade, a defeat. No bots yet, and no entry of the hub's catalogue yet: the bench opens it.
+arcade, a defeat. No bots yet. The hub's catalogue holds it (1 to 8 players, `participation` 2,
+`win` 10, `hub/migrations/0042_outer_ring_games.sql`), its islet is on the outer ring of the
+lobby, and the bench opens it.
 
 ## The Chambers
 
@@ -1652,8 +1655,9 @@ is the faster. `server/tests/chambers_pack.rs` shoots and flies through every ch
 server, both lines of the finale; plays a round alone (the rules, the gun, the portals cleared
 at an airlock, at a fall and when stuck, the count in the results' stats, the ghost kept); and a
 race of three in three lanes whose last is shut out at the first gate. No bots (aiming a portal
-is no order of the bots), no islet in the lobby and no entry in the hub's catalogue yet: the
-bench opens it (`just bench chambers`).
+is no order of the bots). The hub's catalogue holds it (1 to 8 players, `participation` 2,
+`finish` 5, `best_time` 10, `hub/migrations/0042_outer_ring_games.sql`), its islet is on the
+outer ring of the lobby, and the bench opens it (`just bench chambers`).
 
 ## Overload
 
@@ -1693,10 +1697,9 @@ the hub the stats `crystals`, `overcharged`, `best_chain` and `level`; alone the
 Its options: Match (a series), Pace and Gear. `Game::reset` takes the crystals away. No bots yet:
 a bot would need to fly from crystal to crystal with the rockets and the wings.
 
-The game is not in the hub's catalogue yet: the bench (`just bench overload`) and a server started
-with `--network-pack overload` play it. Adding it to the network is an entry of
-`hub/network.example.toml` and a migration as `hub/migrations/0038_orb.sql` did, and it moves the
-featured weeks of the seasons after it; the Hall of Records then shows its best score. Its native
+The hub's catalogue holds it (1 to 8 players, `participation` 2, `win` 10,
+`hub/migrations/0042_outer_ring_games.sql`) and its islet is on the outer ring of the lobby; the
+bench (`just bench overload`) plays it too. The Hall of Records shows its best score. Its native
 tests check the arena (its region, the starts, the thermals open to the sky, the bridges and
 arches walkable, the chimneys), the spots of both kinds, the grabs, the respawns, the clock, the
 levels, the beeps, the points and the chain, the standings and the medals;
@@ -1743,8 +1746,7 @@ boots' reach, each with a clear view across, the score, the throw and the bots' 
 wide of a still foe across the room, more hits nearer, a foe that moved missed);
 `server/tests/weightless_pack.rs` checks that a joined player is weightless on its wall with the
 kit, that the boots hold and a jump lets go, that a hit freezes and thaws, and plays a match to
-its results. No islet in the lobby yet: `/play weightless` queues for it there
-(`common::OFF_RING`), and the bench opens it.
+its results. Its islet is on the outer ring of the lobby, and the bench opens it.
 
 ## Vertigo
 
@@ -1822,8 +1824,9 @@ that holds it; back to the start by the compass, under the floor's gravity and f
 alone (one target at a time, each on another gravity than the last, the medal and its victory,
 the results, the stats, the record kept and told on the next round after `/again`, and that
 round without a medal a defeat) and one of two (a quick chain beats a slow hunt, a body thrown out comes back, an
-ember shard with the surges). No bots yet, and the game is not yet in the hub's catalogue, the
-lobby or the Codex: the bench opens it (`just bench vertigo`).
+ember shard with the surges). No bots yet, and no guide of the Codex yet. The hub's catalogue
+holds it (1 to 8 players, `participation` 2, `win` 10, `hub/migrations/0042_outer_ring_games.sql`),
+its islet is on the outer ring of the lobby, and the bench opens it (`just bench vertigo`).
 
 ## The Pit
 
@@ -1885,23 +1888,26 @@ depth).
 
 The lobby (`games/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
 and not a game: its gameplay is a plain `Gameplay`, without the kit. Its map is a green island
-floating in a golden late morning over a sea of clouds, the Heart, and a ring of ten islets, one
-per mode, each a district of its mode, all laid by its worldgen over the void; The Maze's
-islet also holds the École de l'Élan of The Skyway on a terrace. Jump pads link the
-Heart and each islet, and each islet and its two neighbours, both ways: no bridge, the pads are
-the way. `mod/common` holds the map, and both mods read its constants, so the zones are where the
+floating in a golden late morning over a sea of clouds, the Heart, a ring of ten islets round it
+and, farther and higher, an outer ring of eight in the gaps between them (the two gaps south of
+the Heart, behind the spawn, left open): one islet per mode, each a district of its mode, all laid
+by its worldgen over the void; The Maze's islet also holds the École de l'Élan of The Skyway on a
+terrace. Jump pads link the Heart and each islet of the inner ring, each of those and its two
+neighbours, and each islet of the outer ring and those of the inner ring on the sides of its gap
+(but The Maze's on the side of its École), from a jetty at their edge, both ways: no bridge, the
+pads are the way. `mod/common` holds the map, and both mods read its constants, so the zones are where the
 frames stand:
 
 | Item of `common` | What it is |
 |---|---|
-| `SURFACE_Y` (64) | the top of the Heart, the block a new player of a void world stands on; each islet stands `Islet::rise` higher (6 to 16) |
+| `SURFACE_Y` (64) | the top of the Heart, the block a new player of a void world stands on; each islet stands `Islet::rise` higher (6 to 16 on the inner ring, 20 to 26 on the outer) |
 | `SPAWN` (`[0.5, 65.0, 12.5]`), `SPAWN_YAW` | the feet of the arrivals, on the gold block of the plaza south of the crystal, facing it (north) and the islet of Replica beyond |
 | `MORNING` (15700) | the time of day the lobby holds (`world::set_time_of_day` at its first tick, the day cycle off): a golden late morning |
 | `VEIL_TOP`, `VEIL_BOTTOM`, `FALL_Y` | the sea of clouds under the islands (the worldgen's `veil`), and the height under which a player fell: back to `SPAWN` |
-| `ISLETS`, `Islet` | the ten islets by their slot, every `SLOT_DEGREES` (360 over their count: 36) from the north through the west: `replica`, `floor` (Collapse), `course` (The Maze), `wall`, `pass`, `arena` (The Cage), `skyway` (The Skyway), `descent`, `bedwars`, `skyblock`; the angles, the motes between them and the lanterns of the halo follow from their count; each with its colour (`colour`, `rgb`), the style of its portal's film (`film`), the kind of its host and its height. Its game id is the hub catalogue's |
+| `ISLETS`, `Islet`, `INNER`, `RING`, `OUTER_RING` | the islets: first the `INNER` ten of the inner ring (`RING`, 88 blocks out) by their slot, every `SLOT_DEGREES` (36) from the north through the west: `replica`, `floor` (Collapse), `course` (The Maze), `wall`, `pass`, `arena` (The Cage), `skyway` (The Skyway), `descent`, `bedwars`, `skyblock`; then the eight of the outer ring (`OUTER_RING`, 140 blocks out), each in the gap (`Islet::gap`) after a slot: `orb`, `chambers`, `vertigo`, `pit`, `overload`, `redline`, `bombercraft`, `weightless`; the angles, the motes and the lanterns of the halo follow from them; each with its colour (`colour`, `rgb`: no two islets a pad links share one, nor the Heart's white), the style of its portal's film (`film`), the kind of its host and its height. Its game id is the hub catalogue's, whose every game has its islet (a native test reads `hub/network.example.toml`) |
 | `Islet::sill`, `zone_holds`, `portal_at(feet)`, `portal(game)` | the frame of each portal on the Heart's side of its islet (`FRAME_ALONG`): a round arch of white stone three blocks deep, its keystone of gold, round an opening of 7 by 9 trimmed in the mode's colour with a sunburst of gold and colour over it, a beacon of the mode's colour on each side and a glowing gem floating over the arch; its zone is the opening and the row just past it |
 | `Islet::film_box`, `title_at`, `host_feet` | the box of the opening the portal's film fills, where the islet's title floats (36 blocks over its signature, readable from the spawn and over the Heart's horizon), and where its host stands, on gold between two lanterns of its colour, beside the plaza before the frame, clear of the pads |
-| `pads()`, `Pad`, `pad_at(feet)`, `Pad::launch`, `launch_velocity` | the 40 jump pads: a gold block in a ring of the colour of where it sends, glowing corners; one on the Heart toward each islet (27 blocks from the centre, at the end of its path) and one back on each islet, one on each islet toward each neighbour; each throws its player (`players::launch`), from its centre, to its landing on the other island, rising higher for the longer flights |
+| `pads()`, `Pad`, `pad_at(feet)`, `Pad::launch`, `launch_velocity` | the jump pads: a gold block in a ring of the colour of where it sends, glowing corners; one on the Heart toward each islet of the inner ring (27 blocks from the centre, at the end of its path) and one back on each, one on each of them toward each neighbour; between the rings, one at the tip of a jetty of the inner islet (a paved tongue past its edge, turned clear of its waterfall) and one back on the outer islet, which lands at the jetty's root; each throws its player (`players::launch`), from its centre, to its landing on the other island, rising higher for the longer flights |
 | `Pad::steer(feet, elapsed)`, `Steer`, `start_feet`, `landing_feet` | what the lobby does each tick for a player in a pad's flight: nothing while it flies on its way; put back on it (`Correct`: its feet where they should be at how far across they went, at the flight's velocity there) when the keys pushed it more than 0.6 of a block across or its height strayed; `Landed` once it came down at the landing; `Land` (put on the landing) when it came down elsewhere or flew 1.5 s past its time. Its way is told from where it is across, not from the time, so the lag of its inputs never counts as straying |
 | `crystal_stage(rounds)`, `CRYSTAL_STAGES`, `crystal_cells(stage)`, `crystal_label_at` | the Heartcrystal at the centre, glowcrystal under a shell of ice and snow: 5 stages from the rounds of the week (0, 1, 10, 30, 80), 9 to 25 blocks tall, laid again cell by cell when the stage changes |
 | `voie()`, `embers()`, `ember_at(feet)`, `EMBERS` | La Voie du Vertige: mossy stepping stones floating along the Heart's west cliffs, from the north-west round the west to the south, down under the edge and back up, with 12 embers (orange lanterns) to find |
@@ -1943,6 +1949,17 @@ with its diamonds; Skyblock the L of grass a round starts on, floating high over
 stone, a little oak with a chest beside it, and a cobblestone generator, lava and water walled in
 stone each side of the block they make.
 
+The signatures of the outer ring (`common/src/outer.rs`) stand high, most of them floating, so
+that they show over the frames from the Heart: The Orb a glowing orb in a tilted green band over
+two goals, Braise's and Givre's; The Room Without Up a room of glass tilted on two axes, the
+floors of its teams stuck to its walls, blocks drifting about it; Bombercraft a black bomb with its
+fuse lit over a grid of stone pillars; The Chambers a white test chamber on four legs, an orange
+and a blue portal on its face; Overload a chimney of purple walls with sparks spiralling up it,
+under a gold crown and a great crystal struck by bolts; The Red Line a loop of red and white track
+standing across the islet, six gates spanning it; Vertigo a cube of magenta glass with a crystal
+shard out of each face; The Pit a glass tower banded with strata over a shaft of embers, a floor
+of glass to walk over it.
+
 Over the world, the lobby sets things only the clients draw (`scenery`, lot X's interface): the
 title of each islet (`<game>.name`, in its colour, readable from 256 blocks) with its players
 under it (`lobby.label.players`), the film of light of each portal in its style, and a thin film
@@ -1978,8 +1995,9 @@ double experience of the featured mode of the season when it is this one; one on
 (`#<player>` for one with none), kept in the mod's state: since the lobby is ephemeral, the embers
 last until it stops. The side panel (`common::sidebar`) shows the player's shards (the hub's
 coins), its wins and rounds on one line, its embers (`network::profile`, asked at the join), the
-game it is queued for in place of a blank line, and the players of each game (`network::games`,
-every 10 s, whose `rounds_week` also sets the crystal and its label; `/crystal <0-4|auto>`, for an
+game it is queued for in place of a blank line, and the games with their players, the most played
+first, as many as the 15 lines of a panel hold, the last then counting those left out
+(`lobby.sidebar.more`; `network::games`, every 10 s, whose `rounds_week` also sets the crystal and its label; `/crystal <0-4|auto>`, for an
 operator, holds a stage). Walking into the École de l'Élan lends the accessories of the body its
 stations teach (`common::BODY`: slide greaves, grip gloves, crampon soles, knee pads;
 `lobby.ecole.lent`), the accessory slots locked and the player's own set aside
@@ -1988,10 +2006,13 @@ stations teach (`common::BODY`: slide greaves, grip gloves, crampon soles, knee 
 of the knee pads, the grapple in the active slot, the wings on the back, `lobby.ecole.given.*`).
 The lobby gives nothing else, so a player who leaves the École, back on the ground, or walks
 into a portal, is given its own accessories back and emptied (`lobby.ecole.taken`), and one who falls off the École is put back at
-its door (`lobby.ecole.fell`) rather than at the spawn. Its signs are set the tick after the other
-labels, which fill a tick's quota of messages. The lobby calls no `set_phase`, which the hub refuses for a lobby: it
-counts the players of a lobby itself. A new game gets an islet in `ISLETS` (its slot, colour, film,
-host, height and signature), a plinth in `HALL_GAMES`, and its lang keys.
+its door (`lobby.ecole.fell`) rather than at the spawn. The lobby sets its labels and films over
+its first ticks, those of the portals, the places and the hosts first, then those of the pads a
+batch a tick, and the signs of the École after them, each tick under its quota of messages. The lobby calls no `set_phase`, which the hub refuses for a lobby: it
+counts the players of a lobby itself. A new game gets an islet in `ISLETS` (its place on a ring,
+colour, film, host, height and signature), and with it a plinth in the Hall; a rule for its card
+(`card_rule` of the gameplay); and its lang keys (`<game>.name`, `lobby.queue.<game>`,
+`lobby.portal.<game>`, `lobby.card.<game>.two` and `.six`).
 
 **The habitants.** Le Brasier holds a few habitants (`docs/reference/architecture/habitants.md`), AI players of the
 network that its people cannot tell apart from one another (`gameplay/src/habitants.rs`, plans
@@ -2225,8 +2246,9 @@ else its most wins, read from the bests of every account (`network_stats`); the 
 with the players crowned by a Game Night, the last crowned first, three at most
 (`GET /v1/network/hall`, `hub/src/network/hall.rs`).
 
-The lobby lays a plinth for each game in two rows of five facing the aisle, and a plinth of gold
-for the last crowned at its west end, and tells the server where they are
+The lobby lays a plinth for each game, those of the inner ring in two rows of five facing the
+aisle and those of the outer ring in two rows of four behind them, between them and a block
+higher, and a plinth of gold for the last crowned at its west end, and tells the server where they are
 (`network::set_hall`, `common::hall_plinths`). The server asks the hub at once and every minute
 after, and sends its clients the statues (`ServerToClientMessage::Figures`): each holder stands
 still on its plinth in the skin of the game it wore in its last round (kept by the hub with its

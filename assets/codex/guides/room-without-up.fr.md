@@ -1,7 +1,7 @@
 module: rustcraft:minigames
 # La Salle sans haut
 
-La Salle sans haut (*The Room Without Up*) est un jeu du réseau officiel pour 2 à 8 joueurs : deux équipes dans une salle cubique de 40 blocs de côté où rien ne pèse. Tape */play weightless* sur un serveur du réseau, ou ouvre-la depuis le banc des mini-jeux.
+La Salle sans haut (*The Room Without Up*) est un jeu du réseau officiel pour 2 à 8 joueurs : deux équipes dans une salle cubique de 40 blocs de côté où rien ne pèse. Passe son portail, sur l’anneau extérieur des îles du Brasier, ou tape */play weightless* sur un serveur du réseau, ou ouvre-la depuis le banc des mini-jeux.
 
 ## Le match
 

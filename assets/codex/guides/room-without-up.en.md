@@ -1,7 +1,7 @@
 module: rustcraft:minigames
 # The Room Without Up
 
-The Room Without Up (*La Salle sans haut*) is a game of the official network for 2 to 8 players: two teams in a cube room 40 blocks wide where nothing weighs. Type */play weightless* on a server of the network, or open it from the Mini-game bench.
+The Room Without Up (*La Salle sans haut*) is a game of the official network for 2 to 8 players: two teams in a cube room 40 blocks wide where nothing weighs. Walk through its portal, on the outer ring of islets of Le Brasier, or type */play weightless* on a server of the network, or open it from the Mini-game bench.
 
 ## The match
 

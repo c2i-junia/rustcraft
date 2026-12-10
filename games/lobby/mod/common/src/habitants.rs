@@ -293,17 +293,36 @@ fn pad_index(on: Isle, to: Isle) -> Option<usize> {
     pads().iter().position(|pad| pad.on == on && pad.to == to)
 }
 
-/// The steps from `from` to `to`, by the pads: straight to a neighbour, else by the Heart.
+/// The steps from `from` to `to`, by the pads: by the fewest flights, the Heart's first.
 fn travel(from: Isle, to: Isle, steps: &mut Vec<Step>, sprint: bool) {
-    if from == to {
-        return;
-    }
-    if let Some(pad) = pad_index(from, to) {
+    for pad in route(from, to) {
         to_pad(pad, steps, sprint);
-        return;
     }
-    travel(from, Isle::Heart, steps, sprint);
-    travel(Isle::Heart, to, steps, sprint);
+}
+
+/// The pads, by their index in `pads()`, of the fewest flights from `from` to `to`: none when
+/// they are the same island or no flights link them.
+fn route(from: Isle, to: Isle) -> Vec<usize> {
+    // the pad that first reached each island, from the Heart's out
+    let mut reached_by: Vec<(Isle, Option<usize>)> = vec![(from, None)];
+    let mut next = 0;
+    while next < reached_by.len() && !reached_by.iter().any(|&(isle, _)| isle == to) {
+        let (isle, _) = reached_by[next];
+        next += 1;
+        for (index, pad) in pads().iter().enumerate() {
+            if pad.on == isle && reached_by.iter().all(|&(seen, _)| seen != pad.to) {
+                reached_by.push((pad.to, Some(index)));
+            }
+        }
+    }
+    let mut route = Vec::new();
+    let mut at = to;
+    while let Some(&(_, Some(pad))) = reached_by.iter().find(|&&(isle, _)| isle == at) {
+        route.push(pad);
+        at = pads()[pad].on;
+    }
+    route.reverse();
+    route
 }
 
 /// The steps onto the pad `pad` and through its flight: on the Heart, by its path, from the

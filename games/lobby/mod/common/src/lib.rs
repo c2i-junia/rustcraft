@@ -1,7 +1,8 @@
 //! The map of Le Brasier, the hub of the official network, shared by the lobby's two mods: a green
 //! island floating in the morning light over a sea of clouds, the Heart, and around it a ring of
-//! ten high islands (`ISLETS`), one per mode, each a district of its mode, with floating motes of
-//! land between and beyond them (`MOTES`). At the centre of the Heart grows the Heartcrystal,
+//! ten high islands (`ISLETS`), one per mode, each a district of its mode, an outer ring of eight
+//! more in the gaps between them farther out (`OUTER_RING`), the two gaps behind the spawn left
+//! open, and floating motes of land between and beyond them (`MOTES`). At the centre of the Heart grows the Heartcrystal,
 //! taller with the rounds of the week (`crystal_stage`), under its monument (`monument`): a crown
 //! of obelisks, three halos of light floating one over the other, and over them the Star of the
 //! Heart, a great gem of glass and light seen from every islet. The spawn faces it from the south,
@@ -18,10 +19,14 @@
 //! over the other for Collapse, a parkour winding up into the air for The Maze, a great wall with
 //! shaped holes, a pitch under a giant ball, a domed cage, a ramp under hoops toward a sky tower,
 //! a shaft glowing under rings of light, islets with beds, a small floating island with its tree
-//! and its cobblestone generator. Beside The Maze's frame, a terrace of
+//! and its cobblestone generator; on the outer ring (`outer`), a ringed orb over two goals, a
+//! tilted glass room, a bomb with its fuse lit, a test chamber with two portals, a crowned
+//! crystal over a chimney of sparks, a loop of track through gates, a cube of glass with crystal
+//! shards, a glass tower over a shaft of embers. Beside The Maze's frame, a terrace of
 //! its islet holds the École de l'Élan of The Skyway (`ecole`). Jump pads (`pads`) link the Heart
-//! and each islet, and each islet and its two neighbours, both ways; their flights are clear of
-//! every block. `worldgen` lays the map into the chunks (`Column`), `gameplay` tests the players
+//! and each islet, each islet and its two neighbours, and each islet of the outer ring and the
+//! islets of the inner one beside its gap (from a jetty past their edge), both ways; their flights
+//! are clear of every block. `worldgen` lays the map into the chunks (`Column`), `gameplay` tests the players
 //! against its zones and tells the clients where its floating titles and portal films go: both
 //! read the same constants, so the zones are where the frames stand.
 //!
@@ -34,6 +39,7 @@ use std::sync::OnceLock;
 
 mod ecole;
 pub mod habitants;
+mod outer;
 
 pub use ecole::{
     ecole_door, ecole_sign_at, gear_at, in_ecole, loadout, zipline_posts, Gear, Station, BODY,
@@ -65,8 +71,10 @@ const DAIS: f32 = 6.5;
 /// The radius of the plaza around the crystal, and of its ring.
 const PLAZA: f32 = 12.5;
 const PLAZA_RING: f32 = 13.5;
-/// The distance of the islets from the centre, and their radius before their waves.
+/// The distance of the islets of the inner ring from the centre, of those of the outer ring, and
+/// the radius of an islet before its waves.
 pub const RING: f32 = 88.0;
+pub const OUTER_RING: f32 = 140.0;
 const ISLET: f32 = 18.0;
 /// How far along its way from the islet's centre the frame of its portal stands: at its centre,
 /// facing the Heart.
@@ -87,8 +95,22 @@ const HEART_LANDING: f32 = 20.0;
 const ISLET_PAD: f32 = 12.0;
 const ISLET_LANDING: f32 = 6.0;
 const NEIGHBOUR_LANDING: f32 = 8.5;
+/// How far from the centre of an islet of the inner ring its jetty to an islet of the outer ring
+/// reaches: the pad to it at its tip, past the islet's edge, and the landing of the flights back
+/// at its root; and the half width of the jetty.
+const JETTY_PAD: f32 = ISLET + 2.5;
+const JETTY_LANDING: f32 = ISLET - 1.0;
+const JETTY_HALF: f32 = 2.8;
+/// How far round its islet's centre, in degrees, a jetty keeps from the way of its waterfall.
+const JETTY_CLEAR_OF_FALL: f32 = 26.0;
+/// The height of the room over a jetty, and how far from it a tree of its islet must stand.
+const JETTY_ROOM: i32 = 4;
+const JETTY_TREE_ROOM: f32 = 3.5;
+/// How far from the centre of an islet of the outer ring the landings of the flights to it
+/// stand.
+const OUTER_LANDING: f32 = 9.0;
 /// The box of the whole map, from the centre on x and z, and its top.
-const REACH: i32 = 128;
+const REACH: i32 = 168;
 const TOP: i32 = SURFACE_Y + 64;
 
 /// The sixteen dyes, in the order the content names their blocks (`<colour>_wool`,
@@ -119,10 +141,13 @@ const LIGHT_BLUE: u8 = 3;
 const YELLOW: u8 = 4;
 const LIME: u8 = 5;
 const PINK: u8 = 6;
+const GRAY: u8 = 7;
+const LIGHT_GRAY: u8 = 8;
 const CYAN: u8 = 9;
 const PURPLE: u8 = 10;
 const BLUE: u8 = 11;
 const BROWN: u8 = 12;
+const GREEN: u8 = 13;
 const RED: u8 = 14;
 const BLACK: u8 = 15;
 
@@ -139,7 +164,7 @@ pub enum Film {
     Gold,
 }
 
-/// An islet of the ring: a district of its mode.
+/// An islet of a ring: a district of its mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Islet {
     /// The game's id in the hub's catalogue (`network.toml`), which `/play` takes too.
@@ -155,6 +180,9 @@ pub struct Islet {
     pub host: &'static str,
     /// How much higher than the Heart its top is.
     pub rise: i32,
+    /// Where it stands: `None` on the inner ring, at its slot; on the outer ring, in the gap
+    /// between the slots `gap` and `gap + 1` of the inner ring, beyond them.
+    pub gap: Option<usize>,
 }
 
 const fn islet(
@@ -174,12 +202,37 @@ const fn islet(
         film,
         host,
         rise,
+        gap: None,
     }
 }
 
-/// The islets, by their slot on the ring: the first north, behind the crystal as the spawn sees
-/// it, then every `SLOT_DEGREES` towards the west, the south and the east.
-pub const ISLETS: [Islet; 10] = [
+/// An islet of the outer ring, in the gap after the slot `gap` of the inner ring.
+#[allow(clippy::too_many_arguments)]
+const fn outer(
+    game: &'static str,
+    name: &'static str,
+    colour: u8,
+    rgb: u32,
+    film: Film,
+    host: &'static str,
+    rise: i32,
+    gap: usize,
+) -> Islet {
+    Islet {
+        gap: Some(gap),
+        ..islet(game, name, colour, rgb, film, host, rise)
+    }
+}
+
+/// The islets of the inner ring: the first `INNER` of `ISLETS`, one per slot.
+pub const INNER: usize = 10;
+
+/// The islets: first those of the inner ring, by their slot, the first north, behind the
+/// crystal as the spawn sees it, then every `SLOT_DEGREES` towards the west, the south and the
+/// east; then those of the outer ring, higher and farther, each in a gap of the inner ring,
+/// reached from the two islets on its sides. The two gaps south of the Heart, behind the spawn,
+/// stay open. No two islets linked by a pad share a colour (`pads`), nor the Heart's white.
+pub const ISLETS: [Islet; 18] = [
     islet(
         "replica",
         "Replica",
@@ -262,10 +315,90 @@ pub const ISLETS: [Islet; 10] = [
         "farmer",
         10,
     ),
+    outer(
+        "orb",
+        "The Orb",
+        GREEN,
+        0x7CE38B,
+        Film::Aurora,
+        "librarian",
+        24,
+        0,
+    ),
+    outer(
+        "chambers",
+        "The Chambers",
+        GRAY,
+        0x5AB4FF,
+        Film::Prism,
+        "cartographer",
+        20,
+        1,
+    ),
+    outer(
+        "vertigo",
+        "Vertigo",
+        PURPLE,
+        0xE08CFF,
+        Film::Prism,
+        "healer",
+        26,
+        2,
+    ),
+    outer(
+        "pit",
+        "The Pit",
+        BROWN,
+        0xFF7A2E,
+        Film::Ember,
+        "smith",
+        22,
+        3,
+    ),
+    outer(
+        "overload",
+        "Overload",
+        YELLOW,
+        0xFFF06A,
+        Film::Storm,
+        "shepherd",
+        24,
+        6,
+    ),
+    outer(
+        "redline",
+        "The Red Line",
+        RED,
+        0xFF3B3B,
+        Film::Ember,
+        "mason",
+        20,
+        7,
+    ),
+    outer(
+        "bombercraft",
+        "Bombercraft",
+        BLACK,
+        0xFF6A3D,
+        Film::Storm,
+        "smith",
+        22,
+        8,
+    ),
+    outer(
+        "weightless",
+        "The Room Without Up",
+        LIGHT_GRAY,
+        0xCFE3FF,
+        Film::Frost,
+        "librarian",
+        26,
+        9,
+    ),
 ];
 
-/// The angle between two islets of the ring, in degrees: the islets share it evenly.
-const SLOT_DEGREES: f32 = 360.0 / ISLETS.len() as f32;
+/// The angle between two islets of the inner ring, in degrees: they share it evenly.
+const SLOT_DEGREES: f32 = 360.0 / INNER as f32;
 /// The angle of the first slot, north of the Heart, in degrees from +x towards +z.
 const FIRST_SLOT_DEGREES: f32 = 270.0;
 
@@ -274,18 +407,9 @@ pub fn portal(game: &str) -> Option<&'static Islet> {
     ISLETS.iter().find(|islet| islet.game == game)
 }
 
-/// The games without an islet of the ring, which a player joins only with `/play`: their ids
-/// and English names.
-pub const OFF_RING: [(&str, &str); 2] = [("orb", "The Orb"), ("weightless", "The Room Without Up")];
-
-/// The English name of `game`, if the lobby has a portal to it or queues it by `/play`.
+/// The English name of `game`, if the lobby has a portal to it.
 pub fn game_name(game: &str) -> Option<&'static str> {
-    portal(game).map(|islet| islet.name).or_else(|| {
-        OFF_RING
-            .iter()
-            .find(|(id, _)| *id == game)
-            .map(|(_, name)| *name)
-    })
+    portal(game).map(|islet| islet.name)
 }
 
 /// A line of the side panel that each client shows in its language: the text of `key`, its
@@ -301,15 +425,19 @@ pub fn lang(key: &str, args: &[&str]) -> String {
 }
 
 /// The key of the name of `game` in the lang files (`<game>.name`), if the lobby has a portal to
-/// it or queues it by `/play`.
+/// it.
 pub fn game_key(game: &str) -> Option<String> {
     game_name(game).map(|_| format!("{game}.name"))
 }
 
+/// The lines of a side panel the host shows (`SIDEBAR_LINES` of `server/src/mods/host.rs`).
+const SIDEBAR_LINES: usize = 15;
+
 /// The side panel of a player, in lines of the lang files: its shards, wins and rounds (`record`, `None` until the hub told
 /// them, `Err` when it could not), its embers found, then where it is queued (`queued`: the game,
-/// and whether its instance starts) or a blank line, and every game, with the players `playing`
-/// it now. With all the games, it fits the lines the host shows of a panel (15).
+/// and whether its instance starts) or a blank line, and the games with the players `playing`
+/// them now, the most played first, as many as the lines the host shows of a panel hold; the
+/// last line then counts those left out.
 pub fn sidebar(
     record: Option<Result<(u64, u32, u32), ()>>,
     embers: u32,
@@ -347,14 +475,24 @@ pub fn sidebar(
         }
     });
     lines.push(lang("lobby.sidebar.games", &[]));
-    for islet in ISLETS {
+    let mut games: Vec<(&str, u32)> = ISLETS
+        .iter()
+        .map(|islet| (islet.game, playing(islet.game)))
+        .collect();
+    // the most played first, the others in the order of the rings
+    games.sort_by_key(|&(_, players)| std::cmp::Reverse(players));
+    let room = SIDEBAR_LINES - lines.len();
+    let shown = if games.len() > room { room - 1 } else { room };
+    for &(game, players) in games.iter().take(shown) {
         lines.push(lang(
             "lobby.sidebar.game",
-            &[
-                islet.game,
-                &format!("{}.name", islet.game),
-                &playing(islet.game).to_string(),
-            ],
+            &[game, &format!("{game}.name"), &players.to_string()],
+        ));
+    }
+    if games.len() > shown {
+        lines.push(lang(
+            "lobby.sidebar.more",
+            &[&(games.len() - shown).to_string()],
         ));
     }
     lines
@@ -376,14 +514,41 @@ fn cardinal(angle: f32) -> (i32, i32) {
     }
 }
 
+/// The angle of the gap after the slot `gap` of the inner ring, in radians: halfway to the next.
+fn gap_angle(gap: usize) -> f32 {
+    slot_angle(gap) - (SLOT_DEGREES / 2.0).to_radians()
+}
+
+/// The slots of the islets of the inner ring an islet of the outer ring is linked to: the two
+/// on the sides of its gap, but The Maze's on the side of its École, whose terrace and zipline
+/// would stand in the flights.
+fn sides(outer: &Islet) -> impl Iterator<Item = usize> {
+    let (x, z) = outer.centre();
+    let ecole_side = ISLETS[ECOLE_SLOT].local(x, z).1 > 0;
+    outer
+        .gap
+        .into_iter()
+        .flat_map(|gap| [gap, (gap + 1) % INNER])
+        .filter(move |&side| !(side == ECOLE_SLOT && ecole_side))
+}
+
 impl Islet {
-    /// Its slot on the ring.
+    /// Its index in `ISLETS`: on the inner ring, its slot.
     pub fn slot(&self) -> usize {
         ISLETS.iter().position(|islet| islet == self).unwrap_or(0)
     }
 
+    /// Whether it stands on the outer ring.
+    pub fn is_outer(&self) -> bool {
+        self.gap.is_some()
+    }
+
+    /// The angle of its centre from the Heart's, in radians.
     fn angle(&self) -> f32 {
-        slot_angle(self.slot())
+        match self.gap {
+            None => slot_angle(self.slot()),
+            Some(gap) => gap_angle(gap),
+        }
     }
 
     /// The height of its top.
@@ -394,9 +559,10 @@ impl Islet {
     /// The cell at the centre of the islet.
     pub fn centre(&self) -> (i32, i32) {
         let angle = self.angle();
+        let ring = if self.is_outer() { OUTER_RING } else { RING };
         (
-            (RING * angle.cos()).round() as i32,
-            (RING * angle.sin()).round() as i32,
+            (ring * angle.cos()).round() as i32,
+            (ring * angle.sin()).round() as i32,
         )
     }
 
@@ -526,6 +692,62 @@ impl Islet {
         let (x, z) = self.world(along, across);
         [x as f32 + 0.5, (self.top() + 1) as f32, z as f32 + 0.5]
     }
+
+    /// The jetties of an islet of the inner ring, one toward each islet of the outer ring in a
+    /// gap on its sides: the angle of each in its frame, in radians from its way toward its
+    /// right. A jetty points at its islet of the outer ring, but keeps clear of the waterfall.
+    fn jetty_angles(&self) -> impl Iterator<Item = f32> + '_ {
+        let fall =
+            (FALL_ACROSS as f32).atan2((ISLET * ISLET - (FALL_ACROSS * FALL_ACROSS) as f32).sqrt());
+        let clear = JETTY_CLEAR_OF_FALL.to_radians();
+        self.outer_links().map(move |outer| {
+            let (x, z) = outer.centre();
+            let (along, across) = self.local(x, z);
+            let angle = (across as f32).atan2(along as f32);
+            if (angle - fall).abs() < clear {
+                fall - clear
+            } else {
+                angle
+            }
+        })
+    }
+
+    /// The islets of the outer ring an islet of the inner ring is linked to (`sides`).
+    fn outer_links(&self) -> impl Iterator<Item = &'static Islet> + '_ {
+        let slot = self.slot();
+        ISLETS
+            .iter()
+            .filter(move |outer| !self.is_outer() && sides(outer).any(|side| side == slot))
+    }
+
+    /// The jetty toward the islet of the outer ring `outer`: the cells of its tip and of its
+    /// root, in the world, on its top.
+    fn jetty_to(&self, outer: &Islet) -> ([i32; 3], [i32; 3]) {
+        let angle = self
+            .outer_links()
+            .zip(self.jetty_angles())
+            .find_map(|(islet, angle)| (islet == outer).then_some(angle))
+            .unwrap_or(0.0);
+        let cell = |r: f32| {
+            let [x, _, z] = self.point(r * angle.cos(), r * angle.sin(), 0.0);
+            [x.floor() as i32, self.top(), z.floor() as i32]
+        };
+        (cell(JETTY_PAD), cell(JETTY_LANDING))
+    }
+
+    /// How far within the edge of one of its jetties the cell `(along, across)` of its frame is:
+    /// negative outside them.
+    fn jetty_rim(&self, along: i32, across: i32) -> f32 {
+        let p = [along as f32, across as f32];
+        self.jetty_angles()
+            .map(|angle| {
+                let (cos, sin) = (angle.cos(), angle.sin());
+                let root = [JETTY_LANDING * cos, JETTY_LANDING * sin];
+                let tip = [JETTY_PAD * cos, JETTY_PAD * sin];
+                JETTY_HALF - segment_distance(p, root, tip)
+            })
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
 }
 
 /// An island of the map: the Heart, or an islet of the ring by its slot.
@@ -600,6 +822,26 @@ fn toward(on: Isle, to: Isle, distance: f32) -> [i32; 3] {
 
 /// The pad of `on` to `to`.
 fn pad(on: Isle, to: Isle) -> Pad {
+    // between the rings, from the tip of the inner islet's jetty and back to its root
+    match (on.islet(), to.islet()) {
+        (Some(inner), Some(outer)) if outer.is_outer() => {
+            return Pad {
+                on,
+                to,
+                at: inner.jetty_to(outer).0,
+                landing: toward(to, on, OUTER_LANDING),
+            };
+        }
+        (Some(outer), Some(inner)) if outer.is_outer() => {
+            return Pad {
+                on,
+                to,
+                at: toward(on, to, ISLET_PAD),
+                landing: inner.jetty_to(outer).1,
+            };
+        }
+        _ => {}
+    }
     let (pad, landing) = match (on, to) {
         (Isle::Heart, _) => (HEART_PAD, ISLET_LANDING),
         (_, Isle::Heart) => (ISLET_PAD, HEART_LANDING),
@@ -613,20 +855,28 @@ fn pad(on: Isle, to: Isle) -> Pad {
     }
 }
 
-/// Every jump pad: one on the Heart to each islet and one back on each islet, and one on each
-/// islet to each of its two neighbours.
+/// Every jump pad: one on the Heart to each islet of the inner ring and one back on each, one
+/// on each of them to each of its two neighbours, and one each way between each islet of the
+/// outer ring and those of the inner ring on the sides of its gap (`sides`).
 pub fn pads() -> &'static [Pad] {
     static PADS: OnceLock<Vec<Pad>> = OnceLock::new();
     PADS.get_or_init(|| {
         let mut pads = Vec::new();
-        for slot in 0..ISLETS.len() {
+        for slot in 0..INNER {
             let here = Isle::Islet(slot);
-            let next = Isle::Islet((slot + 1) % ISLETS.len());
-            let previous = Isle::Islet((slot + ISLETS.len() - 1) % ISLETS.len());
+            let next = Isle::Islet((slot + 1) % INNER);
+            let previous = Isle::Islet((slot + INNER - 1) % INNER);
             pads.push(pad(Isle::Heart, here));
             pads.push(pad(here, Isle::Heart));
             pads.push(pad(here, next));
             pads.push(pad(here, previous));
+        }
+        for (slot, islet) in ISLETS.iter().enumerate() {
+            let here = Isle::Islet(slot);
+            for side in sides(islet) {
+                pads.push(pad(here, Isle::Islet(side)));
+                pads.push(pad(Isle::Islet(side), here));
+            }
         }
         pads
     })
@@ -1027,45 +1277,48 @@ pub enum HallSlot {
     Crown,
 }
 
-/// The games of the plinths of the Hall: the back row (north, five) first, from the west, then
-/// the front row (south, five).
-pub const HALL_GAMES: [&str; 10] = [
-    "floor", "course", "arena", "replica", "wall", "pass", "skyway", "descent", "bedwars",
-    "skyblock",
-];
-
-/// The columns of the plinths of the records, from the Hall's centre: the back row, then the
-/// front one.
-const HALL_BACK_XS: [i32; 5] = [-4, -2, 0, 2, 4];
+/// The columns of the plinths of the records, from the Hall's centre: those of the front rows
+/// (`z = ±2`), and those of the back rows (`z = ±3`), between them, a block higher.
 const HALL_FRONT_XS: [i32; 5] = [-4, -2, 0, 2, 4];
+const HALL_BACK_XS: [i32; 4] = [-3, -1, 1, 3];
 /// The column of the plinth of the crowned, on the aisle (`z = 0`).
 const HALL_CROWN: i32 = -5;
 
+/// The cells of the plinths of the records, `(x, z)` from the Hall's centre, and their height:
+/// the front rows, the north one first, from the west, then the back rows.
+fn hall_record_cells() -> impl Iterator<Item = (i32, i32, i32)> {
+    let front = [-2, 2]
+        .into_iter()
+        .flat_map(|z| HALL_FRONT_XS.map(|x| (x, z, 1)));
+    let back = [-3, 3]
+        .into_iter()
+        .flat_map(|z| HALL_BACK_XS.map(|x| (x, z, 2)));
+    front.chain(back)
+}
+
 /// The plinths of the Hall: where the feet of each statue stand, the way it looks (in degrees,
-/// 0 toward -z, 90 toward -x, 180 toward +z), and what it shows. The records stand on the rows
-/// `z = ±2` of the Hall, the crowned at the west end of the aisle.
+/// 0 toward -z, 90 toward -x, 180 toward +z), and what it shows. The records of the inner ring's
+/// games stand on the front rows of the Hall, those of the outer ring's on the back rows, over
+/// the shoulders of the first; the crowned at the west end of the aisle.
 pub fn hall_plinths() -> Vec<([f32; 3], f32, HallSlot)> {
-    let feet = |x: i32, z: i32| {
+    let feet = |x: i32, z: i32, height: i32| {
         [
             (HALL.0 + x) as f32 + 0.5,
-            (SURFACE_Y + 2) as f32,
+            (SURFACE_Y + 1 + height) as f32,
             (HALL.1 + z) as f32 + 0.5,
         ]
     };
-    let mut plinths: Vec<_> = HALL_GAMES
+    let mut plinths: Vec<_> = ISLETS
         .iter()
-        .enumerate()
-        .map(|(i, game)| {
-            // the back row looks south to the aisle, the front row north
-            let (x, z, yaw) = match HALL_BACK_XS.get(i) {
-                Some(&x) => (x, -2, 180.0),
-                None => (HALL_FRONT_XS[i - HALL_BACK_XS.len()], 2, 0.0),
-            };
-            (feet(x, z), yaw, HallSlot::Record(game))
+        .zip(hall_record_cells())
+        .map(|(islet, (x, z, height))| {
+            // the north rows look south to the aisle, the south rows north
+            let yaw = if z < 0 { 180.0 } else { 0.0 };
+            (feet(x, z, height), yaw, HallSlot::Record(islet.game))
         })
         .collect();
     // the crowned looks east, down the aisle
-    plinths.push((feet(HALL_CROWN, 0), 270.0, HallSlot::Crown));
+    plinths.push((feet(HALL_CROWN, 0, 1), 270.0, HallSlot::Crown));
     plinths
 }
 
@@ -1500,6 +1753,8 @@ pub struct Column {
     islet_edge: f32,
     /// How far within the edge of the terrace of The Maze's islet the column is (`ecole`).
     terrace: f32,
+    /// How far within the edge of a jetty of its islet the column is (`Islet::jetty_rim`).
+    jetty: f32,
     local: (i32, i32),
     area: Area,
     /// The block at the top of its island, `Keep` off the islands.
@@ -1523,20 +1778,30 @@ impl Column {
         let degrees = angle.to_degrees().rem_euclid(360.0);
         let slot = ((FIRST_SLOT_DEGREES - degrees) / SLOT_DEGREES)
             .round()
-            .rem_euclid(ISLETS.len() as f32) as usize;
+            .rem_euclid(INNER as f32) as usize;
+        // past halfway to the outer ring, the islet of the outer ring in the gap of its angle
+        let gap = ((FIRST_SLOT_DEGREES - degrees) / SLOT_DEGREES - 0.5)
+            .round()
+            .rem_euclid(INNER as f32) as usize;
+        let slot = match ISLETS.iter().position(|islet| islet.gap == Some(gap)) {
+            Some(outer) if distance > (RING + OUTER_RING) / 2.0 => outer,
+            _ => slot,
+        };
         // the terrace of The Maze's islet reaches past the angle of its slot
         let (along, across) = ISLETS[ECOLE_SLOT].local(x, z);
         let terrace = ecole::terrace_rim(along, across);
         let slot = if terrace >= 0.0 { ECOLE_SLOT } else { slot };
-        let islet = &ISLETS[slot % ISLETS.len()];
+        let islet = &ISLETS[slot];
         let (cx, cz) = islet.centre();
         let (ix, iz) = (fx - cx as f32 - 0.5, fz - cz as f32 - 0.5);
         let from_islet = (ix * ix + iz * iz).sqrt();
         let islet_edge = islet_edge(slot, iz.atan2(ix));
+        let local = islet.local(x, z);
+        let jetty = islet.jetty_rim(local.0, local.1);
         let edge = heart_edge(angle);
         let area = if distance <= edge {
             Area::Heart
-        } else if from_islet <= islet_edge || terrace >= 0.0 {
+        } else if from_islet <= islet_edge || terrace >= 0.0 || jetty >= 0.0 {
             Area::Islet
         } else {
             Area::Void
@@ -1575,7 +1840,8 @@ impl Column {
             from_islet,
             islet_edge,
             terrace,
-            local: islet.local(x, z),
+            jetty,
+            local,
             area,
             top: Cell::Keep,
             ledges,
@@ -1687,7 +1953,7 @@ impl Column {
         }
         if distance <= PLAZA {
             // rays of gold from the dais toward each islet
-            let ray_of_gold = (0..ISLETS.len()).any(|slot| {
+            let ray_of_gold = (0..INNER).any(|slot| {
                 let (along, across) = ray(slot_angle(slot), x, z);
                 along > 0.0 && across.abs() <= 0.5
             });
@@ -1714,7 +1980,7 @@ impl Column {
                 return Cell::PolishedLimestone;
             }
         }
-        for slot in 0..ISLETS.len() {
+        for slot in 0..INNER {
             let (along, across) = ray(slot_angle(slot), x, z);
             if along > 0.0 && along <= HEART_PAD + 1.5 && across.abs() <= 1.1 {
                 return if across.abs() <= 0.5 && (along.floor() as i32).rem_euclid(4) == 0 {
@@ -1771,7 +2037,7 @@ impl Column {
         }
         // the lantern posts of the plaza's ring, between the paths, but one by the spawn
         let spawn = (SPAWN[0].floor() as i32, SPAWN[2].floor() as i32);
-        for post in 0..ISLETS.len() {
+        for post in 0..INNER {
             let angle = slot_angle(post) + (SLOT_DEGREES / 2.0).to_radians();
             let (px, pz) = (
                 (PLAZA_RING * angle.cos()).floor() as i32,
@@ -1783,7 +2049,7 @@ impl Column {
             }
         }
         // posts of the colour of each islet along its path
-        for (slot, islet) in ISLETS.iter().enumerate() {
+        for (slot, islet) in ISLETS.iter().enumerate().take(INNER) {
             let (along, across) = ray(slot_angle(slot), x, z);
             let at_post = [17.0, 23.0].iter().any(|&r| (along - r).abs() < 0.5);
             if at_post && (across.abs() - 2.0).abs() < 0.5 {
@@ -1961,7 +2227,8 @@ impl Column {
             return cell;
         }
         if h > 0 {
-            if self.in_flight(y) {
+            // the room of the pad and of the landing of a jetty
+            if self.in_flight(y) || (self.jetty >= 0.0 && h <= JETTY_ROOM) {
                 return Cell::Keep;
             }
             if let Some(cell) = islet_building(islet, along, across, h, self.x, self.z) {
@@ -1980,7 +2247,9 @@ impl Column {
         if h == -1 && self.top == Cell::Water {
             return Cell::Limestone;
         }
-        let rim = (self.islet_edge - self.from_islet).max(self.terrace);
+        let rim = (self.islet_edge - self.from_islet)
+            .max(self.terrace)
+            .max(self.jetty);
         let depth = 4.0 + 26.0 * (rim / self.islet_edge).max(0.0).powf(0.7);
         let bottom = top - depth as i32 - (hash(self.x, self.z, 4) % 2) as i32;
         if y < bottom {
@@ -1999,6 +2268,14 @@ impl Column {
         let (along, across) = self.local;
         if let Some(cell) = pad_cell(self.x, islet.top(), self.z) {
             return cell;
+        }
+        // a jetty, paved, its border chiselled
+        if self.jetty >= 0.0 {
+            return if self.jetty < 0.8 {
+                Cell::ChiseledLimestone
+            } else {
+                Cell::PolishedLimestone
+            };
         }
         let (host_along, host_across) = islet.host_cell();
         if (along - host_along).abs() <= 1 && (across - host_across).abs() <= 1 {
@@ -2157,8 +2434,8 @@ fn monument(x: i32, h: i32, z: i32) -> Option<Cell> {
         }
         // a lantern of each islet's colour hangs under the first, toward it
         if index == 0 && h == level - 1 && (r - radius).abs() <= 0.5 {
-            for (slot, islet) in ISLETS.iter().enumerate() {
-                let toward = slot_angle(slot).to_degrees().rem_euclid(360.0);
+            for islet in &ISLETS {
+                let toward = islet.angle().to_degrees().rem_euclid(360.0);
                 let off = (degrees - toward + 180.0).rem_euclid(360.0) - 180.0;
                 if off.abs() < 2.4 {
                     return Some(Cell::HangingColouredLantern(islet.colour));
@@ -2250,8 +2527,7 @@ fn hall(x: i32, h: i32, z: i32) -> Option<Cell> {
     if h == 7 && x == 0 && z == 0 {
         return Some(Cell::ColouredLantern(YELLOW));
     }
-    let plinth = (z == -2 && HALL_BACK_XS.contains(&x)) || (z == 2 && HALL_FRONT_XS.contains(&x));
-    if h == 1 && plinth {
+    if hall_record_cells().any(|(px, pz, height)| (px, pz) == (x, z) && h <= height) {
         return Some(Cell::ChiseledLimestone);
     }
     if h == 1 && (x, z) == (HALL_CROWN, 0) {
@@ -2373,8 +2649,10 @@ fn islet_building(islet: &Islet, along: i32, across: i32, h: i32, x: i32, z: i32
         return post_cell(h, islet.colour);
     }
     signature(islet, along, across, h, x, z).or_else(|| {
+        // but those a jetty stands by
         ISLET_TREES
             .iter()
+            .filter(|&&(ta, tc)| islet.jetty_rim(ta, tc) < -JETTY_TREE_ROOM)
             .find_map(|&(ta, tc)| small_tree(along - ta, h, across - tc))
     })
 }
@@ -2433,7 +2711,7 @@ fn signature_ground(islet: &Islet, along: i32, across: i32) -> Option<Cell> {
         // the shaft of The Descent and its rim
         "descent" if r <= 3.0 => Some(Cell::Keep),
         "descent" if r <= 4.5 => Some(Cell::ChiseledLimestone),
-        _ => None,
+        game => outer::ground(game, a, c),
     }
 }
 
@@ -2446,7 +2724,7 @@ fn signature_below(islet: &Islet, along: i32, across: i32, h: i32) -> Option<Cel
     let (a, c) = (along - SIG, across);
     match islet.game {
         "descent" => descent_shaft(a, c, h),
-        _ => None,
+        game => outer::below(game, a, c, h),
     }
 }
 
@@ -2516,7 +2794,7 @@ fn signature(islet: &Islet, along: i32, across: i32, h: i32, x: i32, z: i32) -> 
         "bedwars" => bedwars(a, c, h),
         // turned a quarter, its long arm across the way: seen from the Heart, a wide island
         "skyblock" => skyblock(c, a, h),
-        _ => None,
+        game => outer::signature(game, a, c, h),
     }
 }
 
@@ -3194,25 +3472,24 @@ mod tests {
             assert_eq!(max[1], (y + 1 + OPENING_HEIGHT) as f32);
             let thin = (max[0] - min[0]).min(max[2] - min[2]);
             assert!(thin < 0.5, "{}", islet.game);
-            // its title floats high over it, near enough the spawn to be read
+            // its title floats high over it, near enough the spawn to be read (the lobby draws
+            // the titles up to 256 blocks away)
             let [tx, ty, tz] = islet.title_at();
             assert!(ty > (islet.top() + 20) as f32);
             let far = ((tx - SPAWN[0]).powi(2) + (tz - SPAWN[2]).powi(2)).sqrt();
-            assert!(far < 120.0, "{}: {far}", islet.game);
+            assert!(far < 200.0, "{}: {far}", islet.game);
         }
-        let games: Vec<&str> = ISLETS.iter().map(|i| i.game).collect();
-        assert_eq!(
-            games,
-            [
-                "replica", "floor", "course", "wall", "pass", "arena", "skyway", "descent",
-                "bedwars", "skyblock"
-            ]
-        );
-        let mut sorted = HALL_GAMES.to_vec();
-        sorted.sort();
-        let mut by_islet = games.clone();
-        by_islet.sort();
-        assert_eq!(sorted, by_islet, "every mode has its plinth in the Hall");
+        // every mode has its plinth in the Hall
+        let plinths: HashSet<&str> = hall_plinths()
+            .into_iter()
+            .filter_map(|(_, _, slot)| match slot {
+                HallSlot::Record(game) => Some(game),
+                HallSlot::Crown => None,
+            })
+            .collect();
+        for islet in ISLETS {
+            assert!(plinths.contains(islet.game), "{}", islet.game);
+        }
         assert_eq!(portal("course").map(|islet| islet.name), Some("The Maze"));
         assert_eq!(portal("pass").map(|islet| islet.host), Some("mason"));
         assert_eq!(portal("bedwars").map(|islet| islet.host), Some("smith"));
@@ -3332,16 +3609,32 @@ mod tests {
     #[test]
     fn the_pads_link_the_heart_and_each_islet_and_each_islet_and_its_neighbours_both_ways() {
         let pads = pads();
-        assert_eq!(pads.len(), 4 * ISLETS.len());
         let linked = |on: Isle, to: Isle| pads.iter().filter(|p| p.on == on && p.to == to).count();
-        for slot in 0..ISLETS.len() {
+        for slot in 0..INNER {
             let here = Isle::Islet(slot);
-            let next = Isle::Islet((slot + 1) % ISLETS.len());
+            let next = Isle::Islet((slot + 1) % INNER);
             for (a, b) in [(Isle::Heart, here), (here, next)] {
                 assert_eq!(linked(a, b), 1, "{a:?} -> {b:?}");
                 assert_eq!(linked(b, a), 1, "{b:?} -> {a:?}");
             }
         }
+        // an islet of the outer ring and those of the inner ring on the sides of its gap, one
+        // at least
+        let mut outer_pads = 0;
+        for (slot, islet) in ISLETS.iter().enumerate().skip(INNER) {
+            let gap = islet.gap.unwrap();
+            let here = Isle::Islet(slot);
+            let sides: Vec<usize> = sides(islet).collect();
+            assert!(!sides.is_empty(), "{}", islet.game);
+            for side in sides {
+                assert!(side == gap || side == (gap + 1) % INNER, "{}", islet.game);
+                assert_eq!(linked(here, Isle::Islet(side)), 1, "{}", islet.game);
+                assert_eq!(linked(Isle::Islet(side), here), 1, "{}", islet.game);
+                outer_pads += 2;
+            }
+            assert_eq!(linked(Isle::Heart, here), 0, "{}", islet.game);
+        }
+        assert_eq!(pads.len(), 4 * INNER + outer_pads);
         // the pads are apart, none in another's 3 by 3
         for (i, a) in pads.iter().enumerate() {
             for b in &pads[i + 1..] {
@@ -3643,7 +3936,7 @@ mod tests {
         assert_eq!(place_near(SPAWN), None);
         // the Hall of Records has a plinth under each statue, nothing over it
         let plinths = hall_plinths();
-        assert_eq!(plinths.len(), HALL_GAMES.len() + 1);
+        assert_eq!(plinths.len(), ISLETS.len() + 1);
         for (feet, _, slot) in plinths {
             let (x, y, z) = feet_cell(feet);
             let plinth = match slot {
@@ -3779,8 +4072,8 @@ mod tests {
             .unwrap()
             .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
             .collect::<String>();
-        let dyes =
-            std::fs::read_to_string("../../../../assets/content/rustcraft/palette_dyes.ron").unwrap();
+        let dyes = std::fs::read_to_string("../../../../assets/content/rustcraft/palette_dyes.ron")
+            .unwrap();
         for name in &names {
             let known = content.contains(&format!("\"{name}\": ("))
                 || content.contains(&format!("\"{name}\"]"))
@@ -3864,29 +4157,43 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_shares_its_turn_evenly_and_its_islets_stand_apart() {
-        // every islet `SLOT_DEGREES` from the last, the first north of the Heart
-        assert_eq!(SLOT_DEGREES * ISLETS.len() as f32, 360.0);
+    fn the_rings_share_their_turn_evenly_and_their_islets_stand_apart() {
+        // every islet of the inner ring `SLOT_DEGREES` from the last, the first north of the
+        // Heart; those of the outer ring after them, each in a gap of its own
+        assert_eq!(SLOT_DEGREES * INNER as f32, 360.0);
         assert_eq!(ISLETS[0].centre(), (0, -(RING as i32)));
-        let colours: HashSet<u8> = ISLETS.iter().map(|islet| islet.colour).collect();
-        let rgbs: HashSet<u32> = ISLETS.iter().map(|islet| islet.rgb).collect();
-        assert_eq!(
-            colours.len(),
-            ISLETS.len(),
-            "a colour of its own for each islet"
-        );
-        assert_eq!(rgbs.len(), ISLETS.len());
+        assert!(ISLETS[..INNER].iter().all(|islet| !islet.is_outer()));
+        let gaps: HashSet<usize> = ISLETS[INNER..]
+            .iter()
+            .map(|islet| islet.gap.unwrap())
+            .collect();
+        assert_eq!(gaps.len(), ISLETS.len() - INNER);
+        assert!(gaps.iter().all(|&gap| gap < INNER));
+        let colours: HashSet<u8> = ISLETS[..INNER].iter().map(|islet| islet.colour).collect();
+        assert_eq!(colours.len(), INNER, "a colour of its own for each islet");
+        // a pad sends to the colour of its islet: those of an island differ, and none is the
+        // Heart's white
+        for on in std::iter::once(Isle::Heart).chain((0..ISLETS.len()).map(Isle::Islet)) {
+            let mut seen = HashSet::new();
+            for pad in pads().iter().filter(|pad| pad.on == on) {
+                assert!(seen.insert(pad.to.colour()), "{on:?} -> {:?}", pad.to);
+            }
+            if let Some(islet) = on.islet() {
+                assert_ne!(islet.colour, WHITE, "{}", islet.game);
+            }
+        }
         for (slot, islet) in ISLETS.iter().enumerate() {
-            let next = &ISLETS[(slot + 1) % ISLETS.len()];
-            let ((ax, az), (bx, bz)) = (islet.centre(), next.centre());
-            let apart = (((ax - bx).pow(2) + (az - bz).pow(2)) as f32).sqrt();
-            // their widest edges and a gap a pad's flight crosses
-            assert!(
-                apart - 2.0 * (ISLET + 1.6) > 10.0,
-                "{} and {}: {apart}",
-                islet.game,
-                next.game
-            );
+            for other in &ISLETS[slot + 1..] {
+                let ((ax, az), (bx, bz)) = (islet.centre(), other.centre());
+                let apart = (((ax - bx).pow(2) + (az - bz).pow(2)) as f32).sqrt();
+                // their widest edges and a gap a pad's flight crosses
+                assert!(
+                    apart - 2.0 * (ISLET + 1.6) > 10.0,
+                    "{} and {}: {apart}",
+                    islet.game,
+                    other.game
+                );
+            }
             // each column is the islet of its angle
             let (cx, cz) = islet.centre();
             assert_eq!(Column::at(cx, cz).islet, islet, "{}", islet.game);
@@ -3896,7 +4203,7 @@ mod tests {
 
     #[test]
     fn the_paths_of_the_heart_to_the_pads_are_clear_of_its_places() {
-        for slot in 0..ISLETS.len() {
+        for (slot, islet) in ISLETS.iter().enumerate().take(INNER) {
             let angle = slot_angle(slot);
             for step in 0..=(HEART_PAD as i32 - PLAZA_RING as i32) * 2 {
                 let along = PLAZA_RING + 0.5 * step as f32;
@@ -3910,7 +4217,7 @@ mod tests {
                         assert!(
                             !blocks_body(cell(x, y, z)),
                             "the path to {} at ({x}, {y}, {z}): {:?}",
-                            ISLETS[slot].game,
+                            islet.game,
                             cell(x, y, z)
                         );
                     }
@@ -3921,12 +4228,35 @@ mod tests {
     }
 
     #[test]
-    fn the_games_off_the_ring_are_queued_by_play_without_an_islet() {
-        for (game, name) in OFF_RING {
-            assert_eq!(portal(game), None, "{game}");
-            assert_eq!(game_name(game), Some(name));
+    fn every_game_of_the_hubs_catalogue_has_an_islet_with_its_name() {
+        let catalogue = std::fs::read_to_string("../../../../hub/network.example.toml").unwrap();
+        let mut lines = catalogue.lines().map(str::trim);
+        let mut games = Vec::new();
+        while let Some(line) = lines.next() {
+            if line != "[[games]]" {
+                continue;
+            }
+            let field = |line: &str, key: &str| {
+                line.strip_prefix(key)
+                    .map(|rest| rest.trim_start_matches([' ', '=']).trim_matches('"'))
+                    .map(str::to_string)
+            };
+            let id = lines.next().and_then(|line| field(line, "id")).unwrap();
+            let name = lines.next().and_then(|line| field(line, "name")).unwrap();
+            games.push((id, name));
+        }
+        assert!(!games.is_empty());
+        for (game, name) in &games {
+            assert_eq!(game_name(game), Some(name.as_str()), "{game}");
             assert_eq!(game_key(game), Some(format!("{game}.name")));
-            assert!(ISLETS.iter().all(|islet| islet.game != game), "{game}");
+        }
+        // and every islet is a game of the catalogue
+        for islet in ISLETS {
+            assert!(
+                games.iter().any(|(game, _)| game == islet.game),
+                "{}",
+                islet.game
+            );
         }
     }
 
@@ -4205,34 +4535,50 @@ mod tests {
     }
 
     #[test]
-    fn the_side_panel_of_a_queued_player_names_every_game_within_the_lines_shown() {
+    fn the_side_panel_fits_its_lines_and_names_the_most_played_games_first() {
         // the lines of a side panel the host shows, and the characters of each
         // (`SIDEBAR_LINES` and `SIDEBAR_CHARS` of `server/src/mods/host.rs`)
-        const SIDEBAR_LINES: usize = 15;
         const SIDEBAR_CHARS: usize = 40;
         let games: Vec<&str> = ISLETS.iter().map(|islet| islet.game).collect();
+        let game_line = |line: &str| {
+            games.iter().find_map(|game| {
+                let prefix = super::lang("lobby.sidebar.game", &[game, &format!("{game}.name")]);
+                line.strip_prefix(&prefix)
+                    .and_then(|rest| rest.strip_prefix('\u{1F}'))
+                    .and_then(|count| count.parse::<u32>().ok())
+                    .map(|count| (*game, count))
+            })
+        };
+        // one game played by many, one by a few, the others by nobody
+        let playing = |game: &str| match game {
+            "skyblock" => 999,
+            "pit" => 3,
+            _ => 0,
+        };
         for record in [
             None,
             Some(Err(())),
             Some(Ok((u64::MAX, u32::MAX, u32::MAX))),
         ] {
             for queued in [None, Some(("skyway", false)), Some(("course", true))] {
-                let lines = sidebar(record, 12, queued, |_| 999);
+                let lines = sidebar(record, 12, queued, playing);
                 assert!(lines.len() <= SIDEBAR_LINES, "{lines:#?}");
                 // a line of the lang files is cut by each client once translated; its
                 // arguments here stay short
                 for line in &lines {
                     assert!(line.chars().count() <= 2 * SIDEBAR_CHARS, "{line}");
                 }
-                for game in &games {
-                    let named = lines.iter().any(|line| {
-                        *line
-                            == super::lang(
-                                "lobby.sidebar.game",
-                                &[game, &format!("{game}.name"), "999"],
-                            )
-                    });
-                    assert!(named, "{game}: {lines:#?}");
+                let shown: Vec<(&str, u32)> = lines.iter().filter_map(|l| game_line(l)).collect();
+                assert_eq!(shown.first(), Some(&("skyblock", 999)), "{lines:#?}");
+                assert_eq!(shown.get(1), Some(&("pit", 3)), "{lines:#?}");
+                for &(game, count) in &shown {
+                    assert_eq!(count, playing(game), "{game}");
+                }
+                // those left out are counted
+                let left = games.len() - shown.len();
+                if left > 0 {
+                    let more = super::lang("lobby.sidebar.more", &[&left.to_string()]);
+                    assert_eq!(lines.last(), Some(&more), "{lines:#?}");
                 }
                 let status = match queued {
                     None => None,
@@ -4246,21 +4592,6 @@ mod tests {
                 }
             }
         }
-        let lines = sidebar(Some(Ok((12, 3, 5))), 2, Some(("skyway", false)), |game| {
-            u32::from(game == "skyway") * 4
-        });
-        assert_eq!(
-            lines[..5],
-            [
-                super::lang("lobby.sidebar.shards", &["12"]),
-                super::lang("lobby.sidebar.wins", &["3", "5"]),
-                super::lang("lobby.sidebar.embers", &["2", "12"]),
-                super::lang("lobby.sidebar.looking", &["skyway.name"]),
-                super::lang("lobby.sidebar.games", &[]),
-            ]
-        );
-        let skyway = super::lang("lobby.sidebar.game", &["skyway", "skyway.name", "4"]);
-        assert!(lines.contains(&skyway), "{lines:#?}");
     }
 
     /// The rules of a zipline, as the game's: a body `BODY_HEIGHT` tall (`PLAYER_HEIGHT`) and

@@ -1,6 +1,6 @@
 # The Orb
 
-The Orb (*L'Orbe*) is a match of the official network for 2 to 8 wizards: spell football. Braise defends the west goal, Givre the east one, and both push an orb of ether into the other side's goal with their spells. Type */play orb* on a server of the network, or open it from the Mini-game bench.
+The Orb (*L'Orbe*) is a match of the official network for 2 to 8 wizards: spell football. Braise defends the west goal, Givre the east one, and both push an orb of ether into the other side's goal with their spells. Walk through its portal, on the outer ring of islets of Le Brasier, or type */play orb* on a server of the network, or open it from the Mini-game bench.
 
 ## The match
 
