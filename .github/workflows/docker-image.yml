@@ -1,5 +1,13 @@
 name: Docker Image
 
+# The server image. A push of main that changes it publishes `:dev-<sha>`; nightly.yml has the image of
+# its commit built here too, then names it `:nightly`; release.yml has `:vX.Y`, `:X.Y` and `:latest`.
+#
+# The machine of the official server waits for the run of the commit it deploys, and reads this
+# workflow by the name of its file (deploy/systemd/rustcraft-autoupdate.sh): do not rename it. It
+# refuses a commit whose run was cancelled, so there is no `concurrency` here: each push builds its
+# own image to the end, side by side. A group would cancel some of them even without
+# `cancel-in-progress`, as GitHub keeps only the newest run that waits.
 on:
   push:
     branches:
@@ -22,65 +30,119 @@ on:
       - 'tools/dev/build-mods.sh'
       - 'deploy/docker/Dockerfile'
       - '.dockerignore'
+      - '.github/actions/setup-xtask/**'
       - '.github/workflows/docker-image.yml'
-  # release.yml publishes the server image of a release with it
   workflow_call:
     inputs:
-      version:
-        description: The version of the release, as its tag
+      commit:
+        description: The commit to build
         required: true
         type: string
-
-# A new push cancels the build of the same branch still in progress, never that of a release
-concurrency:
-  group: docker-image-${{ github.ref }}
-  cancel-in-progress: ${{ !inputs.version }}
+      version:
+        description: The version the server says, as `cargo xtask version` prints it
+        required: true
+        type: string
+      tag:
+        description: The tag of a stable release (vX.Y or vX.Y.Z); without it, `:dev-<sha>`
+        default: ''
+        type: string
+    outputs:
+      image:
+        description: The name of the image, without a tag
+        value: ${{ jobs.build-and-publish.outputs.image }}
+      digest:
+        description: The digest of the image pushed (sha256:...)
+        value: ${{ jobs.build-and-publish.outputs.digest }}
 
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
 
     permissions:
       contents: read
       packages: write
 
+    outputs:
+      image: ${{ steps.names.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.commit || github.sha }}
+        persist-credentials: false
+
+    # A push of main has no version given: its server says the nightly of the day, with its commit
+    - name: Set up cargo xtask
+      if: ${{ !inputs.version }}
+      uses: ./.github/actions/setup-xtask
+
+    - name: Name the version and the image
+      id: names
+      env:
+        VERSION: ${{ inputs.version }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        # the name of an image is in lower case
+        image="ghcr.io/${GITHUB_REPOSITORY,,}/rustcraft-server"
+        commit=$(git rev-parse --short=7 HEAD)
+        if [ -z "$TAG" ]; then
+          tags="dev-$commit"
+        elif [[ "$TAG" =~ ^v([0-9]+\.[0-9]+)(\.[0-9]+)?$ ]]; then
+          # `:0.27` follows the line of the version: v0.27.1 moves it
+          tags="$TAG ${BASH_REMATCH[1]} latest"
+        else
+          echo "::error::$TAG is not the tag of a stable release"
+          exit 1
+        fi
+        {
+          echo "version=${VERSION:-$(cargo xtask version --nightly)}"
+          echo "image=$image"
+          echo "commit=$commit"
+          echo "tags=$tags"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Build Docker image
+      env:
+        VERSION: ${{ steps.names.outputs.version }}
+        COMMIT: ${{ steps.names.outputs.commit }}
+        IMAGE: ${{ steps.names.outputs.image }}
+      run: |
+        # what the server says of its build (`server/src/main.rs`): the image has no .git
+        docker build --file deploy/docker/Dockerfile --tag "$IMAGE:built" \
+          --build-arg "RUSTCRAFT_VERSION=$VERSION" \
+          --build-arg "RUSTCRAFT_COMMIT=$COMMIT" \
+          --build-arg "RUSTCRAFT_BRANCH=$GITHUB_REF_NAME" .
+
+    - name: Check the version the server says
+      env:
+        VERSION: ${{ steps.names.outputs.version }}
+        IMAGE: ${{ steps.names.outputs.image }}
+      run: |
+        said=$(docker run --rm --entrypoint rustcraft-server "$IMAGE:built" --version)
+        echo "$said"
+        [ "${said##* }" = "$VERSION" ] || { echo "::error::the server is not $VERSION"; exit 1; }
 
     - name: Log in to GitHub Container Registry
       uses: docker/login-action@v4
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Name the image tags
-      env:
-        VERSION: ${{ inputs.version }}
-      run: |
-        image=ghcr.io/${{ github.repository }}/rustcraft-server
-        if [ -n "$VERSION" ]; then
-          tags="${image}:${VERSION}"
-          # `latest` is the last final release (the tag v0.26 or v1.2.0), never a pre-release (v1.2.0-rc1)
-          if [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            tags="${tags} ${image}:latest"
-          fi
-          echo "image_tags=${tags}" >> $GITHUB_ENV
-        else
-          echo "image_tags=${image}:dev-$(echo ${GITHUB_SHA} | cut -c1-7)" >> $GITHUB_ENV
-        fi
-
-    - name: Build Docker image
-      run: |
-        # the commit and the branch the server tells (`server/src/main.rs`): the image has no .git
-        docker build --file deploy/docker/Dockerfile \
-          --build-arg "RUSTCRAFT_COMMIT=$(echo ${GITHUB_SHA} | cut -c1-8)" \
-          --build-arg "RUSTCRAFT_BRANCH=${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}" \
-          $(for tag in ${{ env.image_tags }}; do echo "--tag $tag"; done) .
+        password: ${{ github.token }}
 
     - name: Push Docker image
+      id: push
+      env:
+        IMAGE: ${{ steps.names.outputs.image }}
+        TAGS: ${{ steps.names.outputs.tags }}
       run: |
-        for tag in ${{ env.image_tags }}; do
-          docker push "$tag"
+        for tag in $TAGS; do
+          docker tag "$IMAGE:built" "$IMAGE:$tag"
+          docker push "$IMAGE:$tag"
         done
+        pushed=$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$IMAGE:built" |
+          grep -F "$IMAGE@" | head -n 1)
+        echo "digest=${pushed#*@}" >> "$GITHUB_OUTPUT"
+        test -n "$pushed"

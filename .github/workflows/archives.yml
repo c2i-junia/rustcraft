@@ -1,197 +1,88 @@
-name: Dev Build
+name: Archives
 
-# The archives of main for testing: by hand (Actions > Dev Build > Run workflow), and each night
-# when main changed since the last build that succeeded.
+# The archives of the game for Linux and Windows, as artifacts `archive-linux` and `archive-windows`
+# of the run that calls it: nightly.yml and release.yml, which publish them in a job of their own.
+# Here the scripts of the build run, with no right to write to the repository.
 on:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 3 * * *'
-  # release.yml builds the archives of a release with it
   workflow_call:
     inputs:
+      commit:
+        description: The commit to build
+        required: true
+        type: string
       version:
-        description: The version of the release, as its tag
+        description: The version the game says, as `cargo xtask version` prints it
+        required: true
+        type: string
+      name:
+        description: What the archives are named after, the tag of a release or `nightly`
         required: true
         type: string
 
-# A new run cancels the run of the same branch still in progress, never that of a release
-concurrency:
-  group: dev-build-${{ github.ref }}
-  cancel-in-progress: ${{ !inputs.version }}
+permissions:
+  contents: read
 
 jobs:
-  # Whether to build: always, but at night when main is the commit of the last build that succeeded
-  changes:
-    runs-on: ubuntu-latest
+  build:
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
 
-    permissions:
-      actions: read
-
-    outputs:
-      build: ${{ steps.check.outputs.build }}
-
-    steps:
-    - name: Compare main with the last build
-      id: check
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        if [ "${{ github.event_name }}" = schedule ]; then
-          last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow dev-build.yml --branch main \
-            --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
-          if [ "$last" = "$GITHUB_SHA" ]; then
-            echo "main has not changed since the build of ${last:0:7}"
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-        fi
-        echo "build=true" >> "$GITHUB_OUTPUT"
-
-  build-linux:
-    needs: changes
-    if: needs.changes.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+        - system: linux
+          runner: ubuntu-latest
+          extension: tar.gz
+        - system: windows
+          runner: windows-latest
+          extension: zip
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
-
-    - name: Install Linux dependencies
-      run: |
-        sudo rm -rf /var/lib/apt/lists/*
-        sudo apt-get update
-        sudo apt-get install -y \
-          build-essential \
-          pkg-config \
-          libasound2-dev \
-          libudev-dev \
-          libx11-dev \
-          libxcursor-dev \
-          libxi-dev \
-          libxrandr-dev \
-          libxinerama-dev \
-          libgl1-mesa-dev \
-          libegl1-mesa-dev \
-          libssl-dev \
-          libwayland-dev \
-          libdbus-1-dev \
-          cmake \
-          libfreetype6-dev \
-          libfontconfig1-dev \
-          libexpat1-dev \
-          zlib1g-dev \
-          mold
-
-    - name: Set up Python
-      uses: actions/setup-python@v7
       with:
-        python-version: '3.x'
+        ref: ${{ inputs.commit }}
+        persist-credentials: false
 
-    - name: Install Rust
-      run: rustup toolchain install
+    # No job saves this cache: an archive is built from nothing but its commit
+    - name: Set up the Rust build (Linux)
+      if: runner.os == 'Linux'
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: archives
 
-    # A prebuilt binary, rather than building it at each run
-    - name: Install just
+    - name: Install just (Linux)
+      if: runner.os == 'Linux'
       uses: taiki-e/install-action@v2
       with:
         tool: just
 
-    - name: Install project dependencies
-      run: cargo fetch
-
-    - name: Generate SHORT_SHA
-      run: echo "SHORT_SHA=$(echo ${GITHUB_SHA} | cut -c1-7)" >> $GITHUB_ENV
-
-    - name: Generate release
-      if: ${{ !inputs.version }}
-      run: python3 ./tools/dev/generate_release.py dev-${{ env.SHORT_SHA }} --no-compression
-      env:
-        PYTHONPATH: ${{ runner.workspace }}
-
-    - name: Generate the archive of a release
-      if: ${{ inputs.version }}
-      run: python3 tools/dev/generate_release.py ${{ inputs.version }}
-
-    - name: Upload the archive of a release
-      if: ${{ inputs.version }}
-      uses: actions/upload-artifact@v7
-      with:
-        name: release-linux
-        path: rustcraft-${{ inputs.version }}-linux-x86_64.tar.gz
-        if-no-files-found: error
-
-    - name: Upload artifact
-      if: ${{ !inputs.version }}
-      uses: actions/upload-artifact@v7
-      with:
-        name: rustcraft-linux-dev-${{ env.SHORT_SHA }}-x86_64
-        path: rustcraft-*-linux-x86_64/*
-        retention-days: 7
-
-  build-windows:
-    needs: changes
-    if: needs.changes.outputs.build == 'true'
-    runs-on: windows-latest
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Install Windows dependencies
+    # just from Chocolatey: taiki-e/install-action fails on windows-latest when its bash does not
+    # start (actions/partner-runner-images#169)
+    - name: Set up the Rust build (Windows)
+      if: runner.os == 'Windows'
       run: |
-        choco install -y llvm
-        choco install -y cmake
-        choco install -y python3
-        choco install -y mingw
-        choco install -y git
+        choco install -y llvm cmake mingw just
+        just --version
+        rustup toolchain install
 
     - name: Set up Python
       uses: actions/setup-python@v7
       with:
         python-version: '3.x'
 
-    - name: Install Rust
-      run: rustup toolchain install
-
-    # A prebuilt binary from Chocolatey: taiki-e/install-action fails on windows-latest when its
-    # bash does not start (actions/partner-runner-images#169)
-    - name: Install just
-      shell: pwsh
-      run: |
-        choco install -y just
-        just --version
-
-    - name: Install project dependencies
-      run: cargo fetch
-
-    - name: Generate SHORT_SHA
-      shell: pwsh
-      run: |
-        $shortSha = $env:GITHUB_SHA.Substring(0, 7)
-        Write-Output "SHORT_SHA=$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8
-
-    - name: Generate release
-      if: ${{ !inputs.version }}
-      run: python tools/dev/generate_release.py dev-${{ env.SHORT_SHA }} --no-compression
+    # It refuses an archive that lacks a binary, a license or the built mod of a pack
+    - name: Build the archive
+      run: python tools/dev/generate_release.py ${{ inputs.name }}
       env:
-        PYTHONPATH: ${{ runner.workspace }}
+        RUSTCRAFT_VERSION: ${{ inputs.version }}
 
-    - name: Generate the archive of a release
-      if: ${{ inputs.version }}
-      run: python tools/dev/generate_release.py ${{ inputs.version }}
-
-    - name: Upload the archive of a release
-      if: ${{ inputs.version }}
+    - name: Keep the archive
       uses: actions/upload-artifact@v7
       with:
-        name: release-windows
-        path: rustcraft-${{ inputs.version }}-windows-x86_64.zip
-        if-no-files-found: error
-
-    - name: Upload artifact
-      if: ${{ !inputs.version }}
-      uses: actions/upload-artifact@v7
-      with:
-        name: rustcraft-windows-dev-${{ env.SHORT_SHA }}-x86_64
-        path: rustcraft-*-windows-x86_64/*
+        name: archive-${{ matrix.system }}
+        path: rustcraft-${{ inputs.name }}-${{ matrix.system }}-x86_64.${{ matrix.extension }}
         retention-days: 7
+        compression-level: 0
+        if-no-files-found: error

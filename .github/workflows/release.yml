@@ -1,7 +1,8 @@
 name: Release
 
-# A pushed tag v* builds the archives and the server image, and drafts a release: nobody sees the
-# draft until it is published by hand. The server image, though, is pushed under the tag's name.
+# The stable channel (docs/how-to/cut-a-release.md): a pushed tag v* builds the archives and the
+# server image, and drafts a release. Nobody sees the draft until it is published by hand. The server
+# image, though, is pushed at once under the tag's name, `:x.y` and `:latest`.
 on:
   push:
     tags:
@@ -13,36 +14,51 @@ permissions:
 jobs:
   check-version:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
-    - name: Check that the tag is the version of the crates and of the changelog
+    - name: Test the scripts of the release
+      run: python3 tools/dev/test_release_scripts.py
+
+    - name: Set up cargo xtask
+      uses: ./.github/actions/setup-xtask
+
+    - name: Check that the tag is the version of the workspace, and write its notes
+      id: version
       run: |
-        version="${GITHUB_REF_NAME#v}"
-        # a tag of two numbers (v0.26) names the crates' version x.y.0
-        for crate in client server shared; do
-          grep -qxE "version = \"($version|$version\.0)\"" "$crate/Cargo.toml" || {
-            echo "::error::$crate/Cargo.toml is not at version $version"
-            exit 1
-          }
-        done
-        # `cargo xtask release` writes the version's page, named as the tag (x.y when z is 0)
-        test -f "docs/releases/${version%.0}.md" || {
-          echo "::error::docs/releases has no page for version $version (cargo xtask release $version)"
-          exit 1
-        }
+        version=$(cargo xtask version --tag "$GITHUB_REF_NAME")
+        cargo xtask notes "$GITHUB_REF_NAME" > notes.md
+        {
+          echo
+          echo "Server image: \`ghcr.io/$GITHUB_REPOSITORY/rustcraft-server:$GITHUB_REF_NAME\`"
+          echo
+          echo "Check that a file was built here:" \
+            "\`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`"
+        } >> notes.md
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Keep the notes
+      uses: actions/upload-artifact@v7
+      with:
+        name: notes
+        path: notes.md
+        if-no-files-found: error
 
   archives:
     needs: check-version
-    # actions: read for its job `changes`, which reads the runs of Dev Build
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/dev-build.yml
+    uses: ./.github/workflows/archives.yml
     with:
-      version: ${{ github.ref_name }}
+      commit: ${{ github.sha }}
+      version: ${{ needs.check-version.outputs.version }}
+      name: ${{ github.ref_name }}
 
   server-image:
     needs: check-version
@@ -51,53 +67,79 @@ jobs:
       packages: write
     uses: ./.github/workflows/docker-image.yml
     with:
-      version: ${{ github.ref_name }}
+      commit: ${{ github.sha }}
+      version: ${{ needs.check-version.outputs.version }}
+      tag: ${{ github.ref_name }}
+
+  # Apart from the builds, as `draft-release`: what signs and what writes to the repository is never
+  # in reach of their scripts
+  attest-image:
+    needs: server-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      id-token: write
+      attestations: write
+      packages: write
+
+    steps:
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+
+    - name: Attest where the image was built
+      uses: actions/attest@v4
+      with:
+        subject-name: ${{ needs.server-image.outputs.image }}
+        subject-digest: ${{ needs.server-image.outputs.digest }}
+        push-to-registry: true
+        # a record for organizations, which needs one more permission
+        create-storage-record: false
 
   draft-release:
-    needs: [archives, server-image]
+    needs: [archives, attest-image]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     permissions:
       contents: write
+      id-token: write
+      attestations: write
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Download the archives
       uses: actions/download-artifact@v8
       with:
-        pattern: release-*
+        pattern: archive-*
         path: dist
         merge-multiple: true
 
-    - name: Check the content of the archives
-      run: |
-        tar -tzf "dist/rustcraft-$GITHUB_REF_NAME-linux-x86_64.tar.gz" > linux.txt
-        unzip -Z1 "dist/rustcraft-$GITHUB_REF_NAME-windows-x86_64.zip" > windows.txt
-        for name in LICENSE.txt CHANGELOG.md ASSETS.md data/credits.txt data/content/abyss/gameplay.wasm data/content/abyss/worldgen.wasm bin/rustcraft bin/rustcraft-server; do
-          grep -qxE "(\./)?$name" linux.txt || { echo "::error::$name is not in the Linux archive"; exit 1; }
-        done
-        for name in LICENSE.txt CHANGELOG.md ASSETS.md data/credits.txt data/content/abyss/gameplay.wasm data/content/abyss/worldgen.wasm bin/rustcraft.exe bin/rustcraft-server.exe; do
-          grep -qxE "(\./)?$name" windows.txt || { echo "::error::$name is not in the Windows archive"; exit 1; }
-        done
+    - name: Download the notes
+      uses: actions/download-artifact@v8
+      with:
+        name: notes
 
-    - name: Write the notes
-      run: |
-        # the version's page for the players, without its title (the release has its own)
-        version="${GITHUB_REF_NAME#v}"
-        tail -n +2 "docs/releases/${version%.0}.md" > notes.md
-        test -s notes.md
-        {
-          echo
-          echo "Server image: \`ghcr.io/$GITHUB_REPOSITORY/rustcraft-server:$GITHUB_REF_NAME\`"
-        } >> notes.md
+    - name: Compute the checksums
+      run: cd dist && sha256sum rustcraft-* > SHA256SUMS.txt
+
+    - name: Attest where the archives were built
+      uses: actions/attest@v4
+      with:
+        subject-path: dist/rustcraft-*
 
     - name: Draft the release
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        (cd dist && sha256sum rustcraft-* > SHA256SUMS.txt)
         gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
           --title "$GITHUB_REF_NAME" --notes-file notes.md \
           dist/* LICENSE.txt docs/ASSETS.md CHANGELOG.md

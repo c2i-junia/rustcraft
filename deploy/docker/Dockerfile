@@ -34,6 +34,9 @@ COPY . .
 # How many jobs cargo runs at once (`docker build --build-arg CARGO_BUILD_JOBS=16`); left unset,
 # as many as the builder has cores
 ARG CARGO_BUILD_JOBS
+# The version the server says (`--version`, its log, its telemetry), as `cargo xtask version` prints
+# it: `--build-arg RUSTCRAFT_VERSION=$(cargo xtask version --nightly)`; left unset, the workspace's
+ARG RUSTCRAFT_VERSION
 # The commit and the branch the server tells in its telemetry (`server/src/main.rs`), since the image
 # has no `.git`: `--build-arg RUSTCRAFT_COMMIT=$(git rev-parse --short=7 HEAD)` and
 # `--build-arg RUSTCRAFT_BRANCH=$(git rev-parse --abbrev-ref HEAD)`; left unset, `unknown`

@@ -1,0 +1,18 @@
+name: Set up cargo xtask
+description: >-
+  What `cargo xtask` needs to build, and nothing of the game's: the toolchain of rust-toolchain.toml
+  and the linker of .cargo/config.toml. The xtask has no dependency, so it builds in seconds, without
+  a cache. For the jobs on Linux that ask it a version or notes, after actions/checkout.
+
+runs:
+  using: composite
+  steps:
+  - name: Install the linker
+    shell: bash
+    run: |
+      sudo apt-get update
+      sudo apt-get install -y clang mold
+
+  - name: Install Rust
+    shell: bash
+    run: rustup toolchain install

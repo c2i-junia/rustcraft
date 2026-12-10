@@ -30,7 +30,7 @@ body:
     attributes:
       label: Version
       description: Shown on the main menu. For a dev build or a build of your own, the commit.
-      placeholder: "0.26.0, Dev Build of 2026-12-09, or a commit"
+      placeholder: "0.26.0, 0.27.0-nightly.20261210, or a commit"
     validations:
       required: true
   - type: dropdown

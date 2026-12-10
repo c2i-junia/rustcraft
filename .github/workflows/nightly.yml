@@ -1,0 +1,197 @@
+name: Nightly
+
+# The nightly channel (docs/how-to/cut-a-release.md): each night, the newest commit of main whose CI
+# is green, when it is not the one published already, becomes the pre-release `nightly` (archives for
+# Linux and Windows) and the server image `:nightly`.
+#
+# By hand (Actions > Nightly > Run workflow): on main, the same, even for the commit published
+# already; on another branch, its archives as artifacts of the run, and nothing is published. With
+# `rollback`, on main, the nightly before the current one comes back, and nothing is built.
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Go back to the previous nightly instead of building one
+        type: boolean
+        default: false
+
+# One at a time, to its end: two of them would swap the release under each other
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # What to build, decided once: every job below names the same commit and version, even past
+  # midnight
+  plan:
+    if: ${{ !inputs.rollback }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      actions: read
+
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+    # The newest commit of main is rarely the one to take: its CI still runs, or never will (a run
+    # that waits gives way to the next push)
+    - name: Choose the commit
+      id: commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        if [ "$GITHUB_REF" != refs/heads/main ]; then
+          echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        runs="repos/{owner}/{repo}/actions/workflows/ci.yml/runs"
+        green=$(gh api "$runs?branch=main&event=push&status=success&per_page=1" \
+          --jq '.workflow_runs[0].head_sha // ""')
+        if [ -z "$green" ]; then
+          echo "::error::No commit of main has a green CI"
+          exit 1
+        fi
+        published=$(gh api "repos/{owner}/{repo}/git/matching-refs/tags/nightly" \
+          --jq '.[] | select(.ref == "refs/tags/nightly") | .object.sha')
+        if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$green" = "$published" ]; then
+          echo "::notice::${green:0:7}, the newest commit whose CI is green, is the nightly already"
+          exit 0
+        fi
+        echo "commit=$green" >> "$GITHUB_OUTPUT"
+
+    - name: Checkout code
+      if: steps.commit.outputs.commit
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ steps.commit.outputs.commit }}
+        persist-credentials: false
+
+    - name: Test the scripts of the release
+      if: steps.commit.outputs.commit
+      run: python3 tools/dev/test_release_scripts.py
+
+    - name: Set up cargo xtask
+      if: steps.commit.outputs.commit
+      uses: ./.github/actions/setup-xtask
+
+    - name: Name the version and write its notes
+      id: version
+      if: steps.commit.outputs.commit
+      run: |
+        version=$(cargo xtask version --nightly)
+        cargo xtask notes > notes.md
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "### $version, from $(git rev-parse --short=7 HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Keep the notes
+      if: steps.commit.outputs.commit
+      uses: actions/upload-artifact@v7
+      with:
+        name: notes
+        path: notes.md
+        retention-days: 7
+        if-no-files-found: error
+
+  archives:
+    needs: plan
+    if: needs.plan.outputs.commit
+    uses: ./.github/workflows/archives.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+      version: ${{ needs.plan.outputs.version }}
+      name: nightly
+
+  # Under the name of its commit: `publish` names it `:nightly` with the archives
+  server-image:
+    needs: plan
+    if: needs.plan.outputs.commit && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-image.yml
+    with:
+      commit: ${{ needs.plan.outputs.commit }}
+      version: ${{ needs.plan.outputs.version }}
+
+  # Apart from the builds, so that the write access to the repository is never in reach of their
+  # scripts. The nightly is replaced whole or not at all (tools/dev/nightly_release.py)
+  publish:
+    needs: [plan, archives, server-image]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - name: Download the archives
+      uses: actions/download-artifact@v8
+      with:
+        pattern: archive-*
+        path: dist
+        merge-multiple: true
+
+    - name: Download the notes
+      uses: actions/download-artifact@v8
+      with:
+        name: notes
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+
+    - name: Publish the nightly
+      env:
+        GH_TOKEN: ${{ github.token }}
+        COMMIT: ${{ needs.plan.outputs.commit }}
+        VERSION: ${{ needs.plan.outputs.version }}
+      run: >-
+        python3 tools/dev/nightly_release.py publish
+        --version "$VERSION" --commit "$COMMIT" --notes notes.md --dist dist
+
+  rollback:
+    if: inputs.rollback && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+
+    - name: Go back to the previous nightly
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 tools/dev/nightly_release.py rollback
