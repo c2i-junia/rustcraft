@@ -431,7 +431,8 @@ once a second at most, and shown on the same screen and in the credits.
 
 `Progress::steps` holds the `FirstStep`s whose hint is over: `ui/hud/first_steps.rs` shows that of
 the first one left, top left, with the keys bound, in survival, unless the Interface settings
-turn the hints off, and never in a session of the official network (`SessionOrigin::network`).
+turn the hints off, and never in a session of the official network (`SessionOrigin::network`)
+nor in a game of the bench (`BenchSession`), whose mini-games may play in survival.
 The server sees the wood cut and the torch placed; the client tells
 (`ClientToServerMessage::FirstStep`) the others, and those left after a while. The last points to
 the achievements. A player saved before they were has them all done.

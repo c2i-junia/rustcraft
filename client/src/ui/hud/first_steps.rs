@@ -1,7 +1,8 @@
 //! The hints of the first minutes of a new player in a survival world, at the top left of the
 //! game: one at a time, each fading once done, or after a while. The server keeps which are done
 //! (`Progress::steps`), so that none comes back. They never show on the official network, in
-//! its lobby or its mini-games, which are not survival worlds to learn.
+//! its lobby or its mini-games, nor on the bench that plays them on this computer: they are not
+//! survival worlds to learn.
 
 use crate::i18n::tr;
 use bevy::prelude::*;
@@ -14,6 +15,7 @@ use shared::players::Player;
 use super::corner::TopLeftColumn;
 use super::progress::PlayerProgress;
 use super::{InventoryRoot, UIMode};
+use crate::bench::BenchSession;
 use crate::camera::CameraController;
 use crate::input::data::GameAction;
 use crate::network::session::SessionOrigin;
@@ -89,16 +91,19 @@ fn next_step(progress: &Progress, done: &[FirstStep]) -> Option<FirstStep> {
     })
 }
 
-/// Whether the hints show: on, to a player in survival, and in a session that is not one of the
-/// official network.
+/// Whether the hints show: on, to a player in survival, and in a session that is neither one of
+/// the official network nor a game of the bench (`bench`), which plays in Survival a mini-game
+/// such as The Chambers, whose portal gun fires only in a game mode that may build.
 fn hints_show(
     settings: &InterfaceSettings,
     player: &Player,
     origin: Option<&SessionOrigin>,
+    bench: bool,
 ) -> bool {
     settings.hints == HintsChoice::On
         && player.game_mode == GameMode::Survival
         && origin.is_none_or(|origin| origin.network().is_none())
+        && !bench
 }
 
 /// What the player did of the steps the server cannot see, and how long the current hint showed.
@@ -141,6 +146,7 @@ fn follow_steps(
     progress: Res<PlayerProgress>,
     settings: Res<InterfaceSettings>,
     origin: Option<Res<SessionOrigin>>,
+    bench: Option<Res<BenchSession>>,
     time: Res<Time>,
     ui_mode: Res<UIMode>,
     players: Query<&Player, With<CurrentPlayerMarker>>,
@@ -169,7 +175,7 @@ fn follow_steps(
     if steps.shown == Some(FirstStep::Achievements) && !pause.is_empty() {
         did.push(FirstStep::Achievements);
     }
-    let shows = hints_show(&settings, player, origin.as_deref());
+    let shows = hints_show(&settings, player, origin.as_deref(), bench.is_some());
     let step = next_step(progress, &steps.done).filter(|_| shows);
     if steps.shown != step {
         steps.shown = step;
@@ -353,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hints_never_show_on_the_official_network() {
+    fn the_hints_never_show_on_the_official_network_nor_on_the_bench() {
         use crate::network::session::{Hop, NetworkSession};
         let settings = InterfaceSettings {
             hints: HintsChoice::On,
@@ -371,9 +377,11 @@ mod tests {
         let world = SessionOrigin::World {
             name: "World".to_string(),
         };
-        assert!(hints_show(&settings, &player, Some(&world)));
-        assert!(hints_show(&settings, &player, Some(&server(None))));
-        assert!(hints_show(&settings, &player, None));
+        assert!(hints_show(&settings, &player, Some(&world), false));
+        assert!(hints_show(&settings, &player, Some(&server(None)), false));
+        assert!(hints_show(&settings, &player, None, false));
+        // a game of the bench, in a world of this computer
+        assert!(!hints_show(&settings, &player, Some(&world), true));
         // the lobby, and a mini-game it sent the player to
         for hop in [Hop::Opened, Hop::Transferred, Hop::BackToLobby] {
             let network = NetworkSession {
@@ -384,10 +392,11 @@ mod tests {
             assert!(!hints_show(
                 &settings,
                 &player,
-                Some(&server(Some(network)))
+                Some(&server(Some(network))),
+                false
             ));
         }
         player.game_mode = GameMode::Creative;
-        assert!(!hints_show(&settings, &player, Some(&world)));
+        assert!(!hints_show(&settings, &player, Some(&world), false));
     }
 }
