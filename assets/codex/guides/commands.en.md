@@ -18,6 +18,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 - */difficulty <peaceful|easy|normal|hard>*: sets the difficulty of the world.
 - */locate <place>*: finds the nearest biome, village, dungeon, shipwreck or cave biome.
 - */tp <x> <y> <z>*: takes you to these coordinates; */tp <player>* takes you to a player.
+- */giant <titan|wyrm|behemoth> [size]*: brings a giant in front of you; */giant kill* fells the nearest. See [[guide:giants|the giants]].
 - */list*: names the players online. Open to everyone.
 - */report <player> <reason>*: reports a player to the moderators of the official server. Open to everyone.
 - */op <player>*, */deop <player>*: makes a player an operator, or no longer one.

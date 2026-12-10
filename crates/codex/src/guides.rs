@@ -19,6 +19,7 @@ pub const SLUGS: &[&str] = &[
     "animals",
     "trading",
     "ember-mother",
+    "giants",
     "health",
     "combat",
     "farming",

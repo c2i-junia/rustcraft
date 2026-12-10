@@ -18,6 +18,7 @@ Les commandes se tapent dans le chat : appuie sur **T**, ou sur **/** pour ouvr
 - */difficulty <peaceful|easy|normal|hard>* : fixe la difficulté du monde.
 - */locate <lieu>* : trouve le biome, village, donjon, naufrage ou biome de grotte le plus proche.
 - */tp <x> <y> <z>* : vous emmène à ces coordonnées ; */tp <joueur>* vous emmène auprès d’un joueur.
+- */giant <titan|wyrm|behemoth> [taille]* : fait venir un géant devant vous ; */giant kill* abat le plus proche. Voir [[guide:giants|les géants]].
 - */list* : nomme les joueurs en ligne. Ouverte à tous.
 - */report <joueur> <raison>* : signale un joueur aux modérateurs du serveur officiel. Ouverte à tous.
 - */op <joueur>*, */deop <joueur>* : fait d’un joueur un opérateur, ou lui retire ce rang.
