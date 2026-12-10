@@ -6,7 +6,8 @@
 //! A hit freezes the player struck for `FREEZE_SECS`: its jetpack and its boots are taken (the
 //! accessories locked empty, `lock_accessories`), its weapons too, and it drifts where the hit
 //! threw it, its blows shielded (`set_damage_immune`) and the other hurts ignored; then all is
-//! given back where it floats. Each hit scores for the other side: the first to `HITS_TO_WIN`
+//! given back where it floats. Every client draws it shut in ice meanwhile
+//! (`scenery::set_player_frozen`), its ice shattering as it thaws. Each hit scores for the other side: the first to `HITS_TO_WIN`
 //! wins, or the side ahead when the time is up, a tie being a draw. The rounds are the kit's
 //! (the option Match).
 //!
@@ -131,6 +132,7 @@ impl Room {
         fighter.until = None;
         fighter.health = 20;
         let player = fighter.player;
+        scenery::set_player_frozen(player, None);
         host.lock_accessories(player, &loadout());
         Self::arm(host, player);
         host.set_damage_immune(player, false);
@@ -165,6 +167,7 @@ impl Room {
         fighter.health = 20;
         self.hits[common::scoring_side(side)] += 1;
         Self::hold_frozen(ctx.host, player);
+        scenery::set_player_frozen(player, Some((common::FREEZE_SECS * 1000) as u32));
         let name = ctx.name(player);
         let score = [self.hits[0].to_string(), self.hits[1].to_string()];
         match striker {
@@ -258,6 +261,7 @@ impl Room {
                 continue;
             }
             self.fighters[index].until = None;
+            scenery::set_player_frozen(player, None);
             ctx.host.lock_accessories(player, &loadout());
             ctx.host.set_damage_immune(player, false);
             ctx.host.clear_inventory(player);
@@ -439,6 +443,10 @@ impl Game for Room {
         ctx.host.respawn(player);
     }
 
+    fn on_leave(&mut self, _: &mut Ctx, player: PlayerId) {
+        scenery::set_player_frozen(player, None);
+    }
+
     fn on_respawn(&mut self, ctx: &mut Ctx, player: PlayerId) {
         let Some(index) = self.index_of(player) else {
             return;
@@ -484,6 +492,10 @@ impl Game for Room {
     fn reset(&mut self, ctx: &mut Ctx) {
         for player in ctx.connected() {
             ctx.host.set_damage_immune(player, false);
+        }
+        // a match that ended as a side left, its frozen still in ice
+        for fighter in &self.fighters {
+            scenery::set_player_frozen(fighter.player, None);
         }
         self.hits = [0; 2];
         self.fighters.clear();

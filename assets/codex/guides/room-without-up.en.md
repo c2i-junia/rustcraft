@@ -7,7 +7,7 @@ The Room Without Up (*La Salle sans haut*) is a game of the official network for
 
 - Braise (orange) starts on the west wall, Givre (light blue) on the east one, each player held to its wall by its boots, looking across the room.
 - Everyone gets a [[Jetpack|jetpack]] and [[MagneticBoots|magnetic boots]], lent for the match, a [[Bow|bow]], arrows and a [[Dagger|dagger]]. Arrows fly straight here, and are given again when you run low.
-- A hit, an arrow or a blow, freezes the player struck for a few seconds: it drifts where the hit threw it, without its jetpack, its boots or its weapons, and nothing hurts it meanwhile. Then all is given back where it floats.
+- A hit, an arrow or a blow, freezes the player struck for a few seconds: it drifts where the hit threw it, without its jetpack, its boots or its weapons, and nothing hurts it meanwhile. A glowing block of ice shuts it in, seen from across the room; it shakes over its last second, then shatters, and all is given back where it floats.
 - Each hit scores for the other team. The first team to 10 hits wins; after 5 minutes the team ahead wins, a tie is a draw. The option Match of the waiting room plays the best of 3 or 5.
 - No hunger and no fall damage. Of the moves, only the jetpack and the boots.
 - Bots fill the room when players are few: they hold their wall and shoot.

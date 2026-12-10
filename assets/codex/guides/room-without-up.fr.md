@@ -7,7 +7,7 @@ La Salle sans haut (*The Room Without Up*) est un jeu du réseau officiel pour 2
 
 - Braise (orange) part du mur ouest, Givre (bleu clair) du mur est, chaque joueur tenu à son mur par ses bottes, le regard vers l’autre bout de la salle.
 - Chacun reçoit un [[Jetpack|jetpack]] et des [[MagneticBoots|bottes magnétiques]], prêtés le temps du match, un [[Bow|arc]], des flèches et une [[Dagger|dague]]. Les flèches volent droit ici, et sont rendues quand il en reste peu.
-- Une touche, flèche ou coup, gèle le joueur touché quelques secondes : il dérive là où le coup l’a envoyé, sans jetpack, bottes ni armes, et rien ne le blesse pendant ce temps. Puis tout lui est rendu là où il flotte.
+- Une touche, flèche ou coup, gèle le joueur touché quelques secondes : il dérive là où le coup l’a envoyé, sans jetpack, bottes ni armes, et rien ne le blesse pendant ce temps. Un bloc de glace lumineux l’enferme, visible de tout le bout de la salle ; il tremble dans la dernière seconde, puis vole en éclats et tout lui est rendu là où il flotte.
 - Chaque touche marque pour l’autre équipe. La première équipe à 10 touches gagne ; après 5 minutes, l’équipe en tête gagne, une égalité est un match nul. L’option Match de la salle d’attente joue au meilleur des 3 ou des 5.
 - Pas de faim ni de dégâts de chute. Des mouvements, seuls le jetpack et les bottes.
 - Des bots complètent la salle quand les joueurs sont peu nombreux : ils tiennent leur mur et tirent.
