@@ -27,7 +27,7 @@ use shared::world::{
 };
 
 use super::fight::{self, Act, Around, Fight, LINGER_SECONDS};
-use super::{ground, speed, wrap, yaw_of, Ground};
+use super::{crush, ground, speed, wrap, yaw_of, Ground};
 use crate::world::explosion::MOST_POWER;
 
 /// The radius of its circle, in blocks: this, and its size.
@@ -122,6 +122,11 @@ const FALL_PULL: (f32, f32) = (8.0, 120.0);
 const CRASH_POWER: f32 = 3.0;
 /// The longest it falls into a chasm with no bottom before it is gone, in seconds.
 const FALL_MOST_SECONDS: f32 = 10.0;
+/// Where it lies once fallen, at its native size (sideways, up, forward from its feet): a box
+/// about this centre, of this half size, from its tail to its nose, its wings on the ground beside
+/// it, and as high as its fall sweeps through above it.
+const LYING_CENTRE: Vec3 = Vec3::new(0.0, 4.0, -0.5);
+const LYING_HALF: Vec3 = Vec3::new(8.0, 4.0, 9.5);
 
 /// One tick of a wyrm: dead, it falls; hunting, it runs at its prey, lands and bites; else it
 /// circles its home.
@@ -585,7 +590,7 @@ fn fall(id: MobId, mob: &mut ServerMob, giant: &mut Giant, fight: &mut Fight, ar
     }
 }
 
-/// It strikes the ground at `feet`: a crater, a quake.
+/// It strikes the ground at `feet`: a crater, a quake, and the trees where it lies are crushed.
 fn crash(mob: &ServerMob, giant: &Giant, fight: &mut Fight, around: &mut Around, feet: Vec3) {
     let scale = giant.scale(mob.kind);
     fight.stage = 1;
@@ -596,6 +601,12 @@ fn crash(mob: &ServerMob, giant: &Giant, fight: &mut Fight, around: &mut Around,
     around.quake(feet, giant.size, QuakeKind::Crash);
     let power = (CRASH_POWER * scale.sqrt()).min(MOST_POWER);
     around.deeds.blasts.push((feet, power));
+    let body = crush::Region {
+        centre: model_point(feet, mob.rotation, scale, LYING_CENTRE),
+        rotation: mob.rotation,
+        half: LYING_HALF * scale,
+    };
+    around.crush(|chunks, backlog| crush::boxed(chunks, backlog, &body, 0.0));
 }
 
 /// One tick of a wyrm at peace: it flies on its circle about its home, at its height over the

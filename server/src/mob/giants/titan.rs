@@ -119,6 +119,10 @@ const BOULDER_STEP: f32 = 0.5;
 // Its cairn: a mound along where it lay, from its feet to `LIES` ahead.
 
 const LIES: f32 = 18.2;
+/// The half width of its body lying there, and the height its fall sweeps through above it
+/// (blocks at the native size): the trees in that box are crushed when it strikes the ground.
+const LYING_HALF_WIDTH: f32 = 4.5;
+const LYING_HEIGHT: f32 = 11.0;
 /// The half width and the height of the cairn at its broadest (blocks at the native size).
 const CAIRN_WIDTH: f32 = 3.2;
 const CAIRN_HEIGHT: f32 = 2.8;
@@ -148,13 +152,17 @@ pub(super) fn step(
         match fight::dying(mob, giant, fight, &FALL) {
             Dying::Falling => {}
             Dying::Crashed => {
-                let lies = model_point(
-                    fight::feet(mob),
-                    mob.rotation,
-                    giant.scale(mob.kind),
-                    Vec3::Z * LIES / 2.0,
-                );
+                let (feet, scale) = (fight::feet(mob), giant.scale(mob.kind));
+                let lies = model_point(feet, mob.rotation, scale, Vec3::Z * LIES / 2.0);
                 around.quake(lies, giant.size, QuakeKind::Crash);
+                // it comes down on the trees where it lies
+                let half = Vec3::new(LYING_HALF_WIDTH, LYING_HEIGHT / 2.0, LIES / 2.0);
+                let body = crush::Region {
+                    centre: model_point(feet, mob.rotation, scale, half.with_x(0.0)),
+                    rotation: mob.rotation,
+                    half: half * scale,
+                };
+                around.crush(|chunks, backlog| crush::boxed(chunks, backlog, &body, 0.0));
             }
             Dying::Over => around.deeds.ended.push(id),
         }
@@ -373,9 +381,10 @@ fn boulder_scale(boulder: &ServerMob) -> f32 {
     boulder.height / MobKind::Boulder.size().y.max(1e-3)
 }
 
-/// One tick of a boulder in flight: it falls on, and bursts on the first block or player it
-/// meets (a blast by its size, an `Impact` quake), or where it is once its time is up. Returns
-/// whether it flies on.
+/// One tick of a boulder in flight: it falls on, through what any giant goes through (leaves,
+/// trees, plants: `crush::is_soft`), crushing it, and bursts on the first other block or player
+/// it meets (a blast by its size, an `Impact` quake), or where it is once its time is up.
+/// Returns whether it flies on.
 pub(super) fn fly_boulder(boulder: &mut ServerMob, around: &mut Around) -> bool {
     let delta = around.delta;
     let radius = boulder.height / 2.0;
@@ -391,13 +400,14 @@ pub(super) fn fly_boulder(boulder: &mut ServerMob, around: &mut Around) -> bool 
             let next = boulder.position + boulder.velocity * dt;
             let cell = (next - Vec3::Y * radius * 0.5).floor().as_ivec3();
             let chunk = shared::world::global_block_to_chunk_pos(&cell);
-            if !around.chunks.is_chunk_loaded(chunk) {
+            if !around.chunks.is_chunk_loaded(chunk) && !over_the_world(around.chunks, chunk) {
                 // gone where the world is not
                 return false;
             }
             let meets_block = around.chunks.get_block(cell).is_some_and(|block| {
-                !matches!(block.id.get_hitbox(), BlockHitbox::None)
-                    || block.id.get_visibility() == BlockTransparency::Liquid
+                block.id.get_visibility() == BlockTransparency::Liquid
+                    || (!matches!(block.id.get_hitbox(), BlockHitbox::None)
+                        && !crush::is_soft(block.id))
             });
             let meets_player = around.players.values().any(|player| {
                 shared::world::hostiles::is_prey(player) && fight::within(player, next, radius)
@@ -410,6 +420,9 @@ pub(super) fn fly_boulder(boulder: &mut ServerMob, around: &mut Around) -> bool 
         }
     }
     if !burst {
+        // the leaves and the trunks it went through
+        let at = boulder.position;
+        around.crush(|chunks, backlog| crush::ball(chunks, backlog, at, radius, 0.0));
         return true;
     }
     let scale = boulder_scale(boulder);
@@ -418,6 +431,15 @@ pub(super) fn fly_boulder(boulder: &mut ServerMob, around: &mut Around) -> bool 
     let titan = MobKind::Titan.native_size().unwrap_or(16.0);
     around.quake(boulder.position, titan * scale, QuakeKind::Impact);
     false
+}
+
+/// How many chunks under a chunk not loaded `over_the_world` looks for one that is.
+const SKY_CHUNKS: i32 = 24;
+
+/// Whether the chunk not loaded `chunk` is sky over the world, as the chunks high over the
+/// players are never loaded: one is, below it. A boulder flies through it.
+fn over_the_world(chunks: &ChunkMap, chunk: IVec3) -> bool {
+    (1..=SKY_CHUNKS).any(|down| chunks.is_chunk_loaded(chunk - IVec3::Y * down))
 }
 
 /// The cairn of a titan of `size` that fell from `feet`, facing `rotation`: a long mound of

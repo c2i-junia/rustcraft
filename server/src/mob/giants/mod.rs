@@ -1337,6 +1337,194 @@ mod tests {
     }
 
     #[test]
+    fn a_boulder_thrown_into_a_forest_goes_through_the_trees_to_the_ground() {
+        let mut map = world(16.0, BlockId::Dirt, None);
+        map.mobs.clear();
+        // a canopy high over the ground about the target, out of reach of the burst
+        let canopy = FLOOR + 12..=FLOOR + 14;
+        for x in 30..50 {
+            for z in -10..10 {
+                for y in canopy.clone() {
+                    map.chunks
+                        .set_block(IVec3::new(x, y, z), block(BlockId::OakLeaves));
+                }
+            }
+        }
+        let target = Vec3::new(40.5, (FLOOR + 1) as f32, 0.5);
+        let boulder = titan::boulder(Vec3::new(0.5, 30.0, 0.5), target, 2.0);
+        map.mobs.insert(5, boulder);
+        map.giants.boulders.push(5);
+        let map = run_until(map, WorldRules::default(), 400, |map| {
+            !map.mobs.contains_key(&5)
+        });
+        let at = quakes(&map, QuakeKind::Impact)
+            .first()
+            .expect("an impact")
+            .at;
+        assert!(
+            at.y < *canopy.start() as f32 && at.distance(target) < 3.0,
+            "it burst on the ground it was thrown at, under the leaves: {at}"
+        );
+        let holed = (30..50).any(|x| {
+            canopy
+                .clone()
+                .any(|y| block_at(&map, IVec3::new(x, y, 0)).is_none())
+        });
+        assert!(holed, "its way crushed through the leaves");
+    }
+
+    #[test]
+    fn a_boulder_thrown_high_flies_through_the_sky_where_no_chunk_is_loaded() {
+        let mut map = world(16.0, BlockId::Dirt, None);
+        map.mobs.clear();
+        // the chunks end 16 blocks over the ground, as those far over the players
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::new(-32, -32, -32), IVec3::new(191, 15, 31));
+        for x in -16..FLOOR_END {
+            for z in -16..16 {
+                chunks.set_block(IVec3::new(x, FLOOR, z), block(BlockId::Dirt));
+            }
+        }
+        map.chunks = chunks;
+        let target = Vec3::new(120.5, (FLOOR + 1) as f32, 0.5);
+        let boulder = titan::boulder(Vec3::new(0.5, 12.0, 0.5), target, 2.0);
+        map.mobs.insert(5, boulder);
+        map.giants.boulders.push(5);
+        let mut highest = f32::MIN;
+        let map = run_until(map, WorldRules::default(), 400, |map| {
+            if let Some(boulder) = map.mobs.get(&5) {
+                highest = highest.max(boulder.position.y);
+            }
+            !map.mobs.contains_key(&5)
+        });
+        assert!(highest > 16.0, "it went over the chunks: {highest}");
+        let at = quakes(&map, QuakeKind::Impact)
+            .first()
+            .expect("it came down and burst")
+            .at;
+        assert!(at.distance(target) < 3.0, "where it was thrown: {at}");
+    }
+
+    #[test]
+    fn a_titan_that_falls_on_a_forest_crushes_the_trees_where_it_lies() {
+        let size = 16.0;
+        let mut map = world(size, BlockId::Stone, None);
+        let leaves = FLOOR + 4..=FLOOR + 9;
+        for x in -16..60 {
+            for z in -4..=4 {
+                for y in leaves.clone() {
+                    map.chunks
+                        .set_block(IVec3::new(x, y, z), block(BlockId::OakLeaves));
+                }
+            }
+        }
+        let titan = map.mobs.get_mut(&1).unwrap();
+        titan.damage = titan.max_health();
+        let mut gone = false;
+        let map = run_until(map, WorldRules::default(), 4000, |map| {
+            gone |= !map.mobs.contains_key(&1);
+            gone && map.giants.crush.is_empty()
+        });
+        assert!(gone, "its fall ended");
+        let leaf = |x: i32| {
+            leaves
+                .clone()
+                .any(|y| block_at(&map, IVec3::new(x, y, 0)) == Some(BlockId::OakLeaves))
+        };
+        // it faced +x: it lay from its feet to its head
+        assert!((3..size as i32).all(|x| !leaf(x)), "no leaves where it lay");
+        assert!(leaf(-10), "the leaves behind it stand");
+    }
+
+    #[test]
+    fn a_wyrm_that_falls_on_a_forest_crushes_the_trees_where_it_lies() {
+        let size = 20.0;
+        let mut map = world(size, BlockId::Stone, None);
+        let leaves = FLOOR + 2..=FLOOR + 6;
+        for x in -16..100 {
+            for z in -12..=12 {
+                for y in leaves.clone() {
+                    map.chunks
+                        .set_block(IVec3::new(x, y, z), block(BlockId::OakLeaves));
+                }
+            }
+        }
+        let mut wyrm = ServerMob::new_giant(MobKind::EmberWyrm, Vec3::new(30.5, 40.0, 0.5), size);
+        wyrm.rotation = Quat::from_rotation_y(PI / 2.0);
+        wyrm.damage = wyrm.max_health();
+        map.mobs = [(1, wyrm)].into();
+        let mut gone = false;
+        let map = run_until(map, WorldRules::default(), 4000, |map| {
+            gone |= !map.mobs.contains_key(&1);
+            gone && map.giants.crush.is_empty()
+        });
+        assert!(gone, "its fall ended");
+        let crash = quakes(&map, QuakeKind::Crash);
+        let at = crash
+            .first()
+            .expect("it struck the ground")
+            .at
+            .floor()
+            .as_ivec3();
+        let leaf = |x: i32, z: i32| {
+            leaves
+                .clone()
+                .any(|y| block_at(&map, IVec3::new(x, y, z)) == Some(BlockId::OakLeaves))
+        };
+        // it faced +x: it lay along x, from its tail behind its feet to its head ahead, its
+        // wings beside it
+        assert!(
+            (-8..=7).all(|dx| !leaf(at.x + dx, 0)),
+            "no leaves along its body"
+        );
+        assert!(!leaf(at.x, 6), "no leaves under its wing");
+        assert!(leaf(at.x + 30, 0), "the leaves past its head stand");
+    }
+
+    #[test]
+    fn a_wyrm_hunting_a_player_on_open_ground_lands_after_its_runs_whatever_its_size() {
+        for size in [40.0, 110.0] {
+            let wide = 384;
+            let mut map = world(20.0, BlockId::Stone, None);
+            map.chunks = ChunkMap::with_loaded_region(
+                IVec3::new(-wide, -32, -wide),
+                IVec3::new(wide - 1, 223, wide - 1),
+            );
+            for x in -wide..wide {
+                for z in -wide..wide {
+                    map.chunks
+                        .set_block(IVec3::new(x, FLOOR, z), block(BlockId::Stone));
+                }
+            }
+            let home = Vec3::new(0.5, (FLOOR + 1) as f32, 0.5);
+            map.mobs = [(1, ServerMob::new_giant(MobKind::EmberWyrm, home, size))].into();
+            map.players = [(1, player_at(1, Vec3::new(30.5, (FLOOR + 1) as f32, 0.5)))].into();
+            let mut world = World::new();
+            world.insert_resource(map);
+            world.insert_resource(WorldRules::default());
+            let mut landed = None;
+            for tick in 0..4000 {
+                world.run_system_once(giants_system).unwrap();
+                let mut map = world.resource_mut::<ServerWorldMap>();
+                // its prey lives on, whatever the breath does to it
+                let player = map.players.get_mut(&1).unwrap();
+                player.health = MAX_HEALTH;
+                player.velocity = Vec3::ZERO;
+                let wyrm = &map.mobs[&1];
+                if wyrm.giant.as_ref().unwrap().pose == GiantPose::Land {
+                    landed = Some((tick, fight::feet(wyrm)));
+                    break;
+                }
+            }
+            let (_, feet) = landed.unwrap_or_else(|| panic!("{size}: it never lands"));
+            assert!(
+                feet.y - ((FLOOR + 1) as f32) < size * 0.2,
+                "{size}: it comes down to the ground: {feet}"
+            );
+        }
+    }
+
+    #[test]
     fn a_wyrm_dead_falls_out_of_the_sky_craters_the_ground_and_is_gone() {
         let mut map = world(20.0, BlockId::Dirt, None);
         let feet = Vec3::new(20.5, 40.0, 0.5);
