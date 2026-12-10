@@ -206,6 +206,11 @@ pub trait Host {
     fn launch(&mut self, player: PlayerId, velocity: Vec3) {
         let _ = (player, velocity);
     }
+    /// Gives back at once all that the moves of the air of `player` spend
+    /// (`players::recharge_moves`). Nothing by default.
+    fn recharge_moves(&mut self, player: PlayerId) {
+        let _ = player;
+    }
     /// Gives `player` an effect (`players::add_effect`). Nothing by default.
     fn add_effect(&mut self, player: PlayerId, kind: Effect, level: u8, ticks: u32) {
         let _ = (player, kind, level, ticks);
@@ -796,6 +801,10 @@ impl Host for ModHost {
 
     fn launch(&mut self, player: PlayerId, velocity: Vec3) {
         rustcraft_modapi::players::launch(player, velocity);
+    }
+
+    fn recharge_moves(&mut self, player: PlayerId) {
+        rustcraft_modapi::players::recharge_moves(player);
     }
 
     fn add_effect(&mut self, player: PlayerId, kind: Effect, level: u8, ticks: u32) {

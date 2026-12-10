@@ -1497,6 +1497,16 @@ impl players::Host for HostState {
         }
     }
 
+    fn recharge_moves(&mut self, player: PlayerId) -> bool {
+        match self.world.players.get_mut(&player) {
+            Some(player) if !player.is_dead() => {
+                shared::players::air_moves::recharge(player);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn add_effect(&mut self, player: PlayerId, kind: players::Effect, level: u8, ticks: u32) {
         if let Some(player) = self.world.players.get_mut(&player) {
             player.take_effect(effect_kind(kind), level, ticks.min(EFFECT_TICKS));

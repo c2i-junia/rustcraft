@@ -54,6 +54,22 @@ pub fn give_air_jumps_back(player: &mut Player) {
     player.footwork.air_dashed = false;
 }
 
+/// Gives back at once all that the moves of the air spend, wherever the player is, as a mod
+/// asks (`players.recharge-moves`, the energy crystals of Overload): the fuel of the Rocket
+/// Boots, the charges of the Gust Bellows, the air jumps of the Gust Anklet, the air dash of the
+/// Dash Bracer and its cooldown, the flaps of the wings and the wall-kicks. A move under way
+/// goes on. The server's movement state reaches the client with its next snapshot, which its
+/// prediction takes.
+pub fn recharge(player: &mut Player) {
+    give_air_jumps_back(player);
+    let footwork = &mut player.footwork;
+    footwork.rocket_spent_ms = 0;
+    footwork.gust_spent_ms = 0;
+    footwork.bracer_cooldown_ms = 0;
+    footwork.flaps = 0;
+    footwork.kicks = 0;
+}
+
 /// The air jump of the Gust Anklet, on a press of jump (`NetworkAction::Glide`) by `player` in
 /// the air, in the frame of its gravity: on foot, out of the coyote time (that press is a
 /// ground jump), with an air jump left (`AIR_JUMPS`), where the anklet is worn and the rules let

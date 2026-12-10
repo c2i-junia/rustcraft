@@ -334,6 +334,11 @@ interface players {
   /// landing, so that a launch on the ground needs a lift. Nothing for a velocity that is not
   /// finite, or for a player dead or flying.
   launch: func(player: player-id, velocity: vec3);
+  /// Gives back at once all that the moves of the air spend, in the air too: the fuel of the
+  /// Rocket Boots, the charges of the Gust Bellows, the air jump of the Gust Anklet, the air dash
+  /// of the Dash Bracer and its cooldown, the flaps of the wings and the wall-kicks (the energy
+  /// crystals of Overload). A move under way goes on. False for a player not connected or dead.
+  recharge-moves: func(player: player-id) -> bool;
   /// A status effect of the game.
   enum effect {
     poison, burn, slowness, weakness, regeneration, healing, night-vision, water-breathing,

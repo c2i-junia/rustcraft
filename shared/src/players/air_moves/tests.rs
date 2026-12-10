@@ -1426,3 +1426,52 @@ fn no_dash_of_the_bracer_nor_dodge_starts_while_a_lunge_is_under_way() {
     let gone = dash_through(&mut player, &world, &[]);
     assert!((gone - 5.0).abs() < 0.1, "{gone}");
 }
+
+#[test]
+fn a_recharge_gives_back_the_fuel_the_gusts_and_the_air_jump_in_the_air() {
+    let world = flat_world();
+    let mut player = wearing(&[boots(), anklet()]);
+    player
+        .inventory
+        .inner
+        .insert(crate::players::accessories::ACTIVE_SLOT, one(bellows()));
+    player.on_ground = false;
+    player.position.y = 110.0;
+    // Everything spent high in the air: the air jump, the gusts, the fuel
+    simulate(&mut player, &world, &PRESS, 1);
+    assert_eq!(player.footwork.air_jumps, AIR_JUMPS);
+    player.footwork.gust_spent_ms = GUST_CHARGES * GUST_RECHARGE_MS;
+    player.footwork.rocket_spent_ms = ROCKET_FUEL_MS;
+    // Falls until the boots would thrust, if they had fuel
+    let fall = |player: &mut Player| {
+        for _ in 0..200 {
+            if player.velocity.y < 0.0 {
+                break;
+            }
+            simulate(player, &world, &[], 1);
+        }
+        assert!(!player.on_ground, "still in the air");
+    };
+    fall(&mut player);
+    simulate(&mut player, &world, &HOLD, 1);
+    assert!(!player.footwork.rocketing, "no fuel, no thrust");
+
+    recharge(&mut player);
+
+    // Each move works again at once, without touching the ground
+    let jumped = player.footwork.air_jumped;
+    simulate(&mut player, &world, &[], 1);
+    simulate(&mut player, &world, &PRESS, 1);
+    assert_eq!(
+        player.footwork.air_jumped,
+        jumped.wrapping_add(1),
+        "an air jump"
+    );
+    let blew = player.footwork.gusts;
+    simulate_player_movement(&mut player, &world, &looking(&USE, Vec3::NEG_Y));
+    assert_eq!(player.footwork.gusts, blew.wrapping_add(1), "a gust");
+    // Once the recoil of the gust is spent, a held jump thrusts
+    fall(&mut player);
+    simulate(&mut player, &world, &HOLD, 1);
+    assert!(player.footwork.rocketing, "the boots thrust");
+}
