@@ -7,7 +7,8 @@ see [SECURITY.md](./SECURITY.md).
 
 Everything in the repository is in English: code, comments, commits, the changelog.
 
-- How to build and run the game: [README.md](./README.md#running-the-project).
+- How to build and run the game: [docs/tutorials/first-build.md](./docs/tutorials/first-build.md).
+- The whole documentation, for players and contributors: [docs/README.md](./docs/README.md).
 - How the crates fit together, the order of a server tick and of a client frame, and what must
   stay true: [ARCHITECTURE.md](./ARCHITECTURE.md), the map, and
   [docs/reference/architecture/](./docs/reference/architecture/README.md), the details.
@@ -49,7 +50,10 @@ missing):
 
 On Linux, the tests also draw the UI off screen and compare it with golden screenshots, which
 only report, and end-to-end tests drive the whole client like a player. The levels at which the
-tests run, how the UI tests work and how to write one: [docs/TESTING.md](./docs/TESTING.md).
+tests run: [docs/how-to/run-the-tests.md](./docs/how-to/run-the-tests.md); how the end-to-end
+tests work and how to write one:
+[docs/how-to/write-an-e2e-test.md](./docs/how-to/write-an-e2e-test.md); the goldens:
+[docs/how-to/update-goldens.md](./docs/how-to/update-goldens.md).
 
 A test catches a bug; it does not describe today's game. Before adding one, read "Writing tests"
 in [AGENTS.md](./AGENTS.md#writing-tests): no new golden, no literal count or list of content, no

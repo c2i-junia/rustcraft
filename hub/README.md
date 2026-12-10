@@ -3,7 +3,7 @@
 The hub is the central service of Rustcraft, served at `https://hub.rustcraft.dev` and
 replaceable by any other. It keeps the players' accounts, signs the short-lived certificates
 that let a game server recognise a player without calling the hub, and starts hosted worlds
-(**realms** in the game and in the web admin; `docs/MULTIPLAYER.md` says who is what). It is a separate Cargo project: its own workspace and `Cargo.lock`, excluded
+(**realms** in the game and in the web admin; `docs/play/multiplayer.md` says who is what). It is a separate Cargo project: its own workspace and `Cargo.lock`, excluded
 from the game's workspace, but it builds with the repository's nightly toolchain and
 `.cargo/config.toml`, and it uses the `crates/protocol` crate shared with the game, and
 `crates/habitants`, the habitants of the official network ("Habitants" below).
