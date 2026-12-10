@@ -257,3 +257,102 @@ spawns in a weightless zone (`spawning::spawn_at`).
 **Deviations**: the push-off replaces the velocity rather than adding to it (a hand that grabs
 and pushes); the weight is the world's in a liquid; the walls of a drifter are approached by
 bisection, which a walker does not get.
+
+## As built — lot 2 (Bodies and sky islets)
+
+Built on `feat/space`, 2026-12-10.
+
+**Bodies** (`shared/src/world/bodies.rs`). `Body { centre, half, strength }`: the cells whose
+centres are nearer the middle of `centre` than `half` in the norm `(|x|⁴ + |y|⁴ + |z|⁴)^¼` (so a
+face's surface lies half a block inside `half`); the field reaches `REACH_SCALE` (1.6) × `half`.
+The gravity is toward the middle along the dominant axis (y, then x, then z among equals); the
+current gravity is kept while it pulls toward the middle along an axis at least `STICKY` (0.8)
+of the dominant one, an exact tie included. 0.8 rather than the `Outward` zones' 0.6: at 0.6 a
+walker going over a rounded edge stepped down most of the side before turning; at 0.8 it turns
+on the curve of the edge, and the quarter turn (feet kept) carries its centre across the
+diagonal by 1.3 blocks, so that the new face holds. The weight is the strength up to
+`half + 1` (a body standing on any face is within it), then falls linearly to 0 at the reach,
+where the field ends. `ChunkMap::bodies` (`Bodies`: bodies given one by one, for the tests and
+later moons, and the islets of the seed); `select_pull` asks it between the crystals and the
+zones, and the fast path of `body_pull` skips it unless `Bodies::may_reach` (a point between the
+heights of the islets' fields, a range check). The turn and its refusals are the crystals'
+(`regravitate`, `reanchor_where`), unchanged.
+
+**Sky islets** (`SkyIslets`, `WorldGenSettings::bodies(seed, terrain)`): every kind of world but
+the void. Regions of `REGION` 320 blocks (a multiple of the chunk), one islet in half of them
+(drawn by `splitmix64` from the seed and the region), its centre at least 48 blocks inside it
+(more than the widest field, 29: a point asks the islet of its own region only, and fields never
+meet). Half size 8 to 18, centre drawn from y 196 to 236, `STRENGTH` 0.5. An islet whose field
+would come within `CLEARANCE` (32) of the highest ground under it (read from the noises every 8
+blocks, the sea's surface at least) is raised, and dropped if that puts it over y 256; none whose
+field comes within `SPAWN_CLEAR` (192 blocks) of the origin's column, where the spawn is looked
+for first. The ground is read with the `TerrainNoises` both sides have (the client's are those it
+finds the biomes with), so each region's islet is worked out once per process when first asked
+and kept (`Mutex<HashMap>`). The server's `WorldGenerator` owns the `Bodies`, and
+`load_generator` gives them to the `ChunkMap`; the client sets them from the seed and its noises
+on `AuthRegisterResponse`, beside the wind rivers. No message carries them: no protocol change.
+
+**Generation** (`server/src/world/generation/islets.rs`). `engine_chunk` is now the ground
+(`ground_chunk`, the former body with its early returns) then `place_islets`: a range check of
+the chunk's heights (`islet_cells_meet`), then the one region's islet, then its box. Inside: a
+hollow of 3 × 2 × 3 at the heart with a lit native gravity crystal on its floor
+(`Crystal::block(Down, true)`); stone with balls of `meteoric_iron_ore` (2 + h/4 veins);
+dirt within 3 of the surface in the upper half; on the surface, grass where the face is the top
+and the cell over it is open; moss down the sides to a wavy line a quarter of the half size
+above the centre (± 3); bare stone below it and under the islet, with patches of moss (22 % per
+3-block cell). **Grass is not turned**: a block has only a horizontal direction, no up, so
+grass on a side would show its side texture in stripes and under the islet its dirt; moss is
+the turf of the sides. A first version put moss on the whole skin: in the pictures it read as a
+green cube, not a rock; the stone under the turf is what makes it a floating rock. Over
+the top: tall grass, dandelions and poppies, and 1 + h/6 small oaks (trunk 4–5, crown 2 over it)
+well inside the top face; under the underside, cave vines of 1–3 blocks. `ISLET_ABOVE` 8 and
+`ISLET_BELOW` 4 bound them.
+
+**Meteoric iron**: `meteoric_iron_ore` (ores.ron, iron's hardness and tier, drops itself),
+`meteoric_iron_ingot` (materials.ron), smelting ore → ingot (recipes.ron), names and Codex
+entries in `en` and `fr`.
+
+**Reach** (`ChunkReach::bodies`). The vertical render distance (8) does not reach an islet from
+the ground. A reach now takes the boxes of chunks of the bodies (decorations included) whose
+columns lie within the render distance plus the margin and that have a chunk beyond its vertical
+distance; a chunk of such a box is within the reach up to `max(distance, BODY_VERTICAL_REACH)`
+(16 chunks: from the sea past the highest islet) up or down, at every render distance, and those
+chunks are merged into the sending order (`well_offsets`, deduplicated with the wells'). Every
+server reach (broadcast, the chunks asked for, unloading) adds `.bodies(chunks.bodies())`; the
+client keeps chunks along x and z only and meshes what it is sent, so it needs no change.
+
+**Light.** The client's sky light would leave the ground under an islet, and its underside, as
+dark as a cave. A body casts no shadow: under its lowest cell in a column the sky comes in again
+as open sky (`lighting.rs`, `BodyShadows`, both in the loaded chunks above a box and in it).
+The server's hostile spawning reads the same (`ticks::sees_sky_past_bodies`), so no hostile
+spawns by day under an islet; nothing spawns on an islet or in its field (`spawning::spawn_at`),
+and no herd comes back on one (`wildlife::ground`). Rain is not changed: it does not fall under
+an islet.
+
+**Small bodies.** Dropped items and arrows fall onto the faces through `body_pull` (current
+gravity taken as down, so no sticky edge), with the body's weight; mobs fall along
+`body_gravity` as in a crystal's field.
+
+**View over an edge** (`client/src/camera/gravity_turn.rs`, `carry`). `reupright` keeps where the
+look points: walking east off the top, the look east became straight up in the frame of the east
+face, the sky. When the new gravity is a body's and the old look points out along the new up
+(over the edge), the view now turns with the body by the quarter turn from the old up to the
+new, the pitch kept, so it goes on down the face; a look toward the new face (falling onto it)
+and half turns keep `reupright`. Crystals keep `reupright`.
+
+**Tests**: `bodies::tests` (dominant face, ties and the sticky share, weight full to `h + 1` and
+nothing at the reach, cells and lowest cells, same seed same islets, every islet in its region,
+clear of spawn and ground, heart inside); `movement::tests` (an east walk over the edge turns to
+the east face and never leaves the surface, then stands; a flip out of the field is refused; a
+jump on a body rises higher than in the world); `dropped_items` (an item beside a body falls onto
+its face); `reach::tests` (a body's chunks over the ground are within and sent once, at every
+render distance; far from it nothing changes); `generation::tests` and `islets::tests` (no
+islet over the spawn of six seeds, an islet's top generated above the early-return height with
+its lit crystal and ore, the sky away from islets empty, decorations in their box, trees on the
+top, turf on the faces); `gravity_turn::tests` (carried over an edge, the look goes on along the
+new face, from every face to every face).
+
+**Known limits**: a world's sky chunks that a player built in before keep what was saved and cut
+the islet there; worldgen mods that build in the sky may meet an islet; rain falls through the
+shadow's light but not through the islet; a body on the very edge of its reach weighs almost
+nothing (drifting) before the world's gravity takes it back, as the design says.
