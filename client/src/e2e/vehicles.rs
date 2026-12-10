@@ -2,6 +2,7 @@
 //! with `/vehicle spawn` is told to the client, meshed and drawn; a player dropped on its deck
 //! boards it on both sides, and stays aboard without its prediction being corrected away.
 
+use accesskit::Role;
 use bevy::prelude::*;
 use shared::players::{game_mode::GameMode, Player};
 use shared::vehicles::{Controls, VehicleId};
@@ -9,10 +10,12 @@ use shared::world::BlockId;
 
 use super::game::enter_world;
 use super::harness::{Harness, SERVER};
+use super::locator::Locator as L;
 use super::mobs::{look_at, right_click};
 use super::seed::GameFolder;
 use crate::constants::VIDEO_SETTINGS_PATH;
 use crate::player::CurrentPlayerMarker;
+use crate::state::GameState;
 use crate::vehicles::VehicleMeshes;
 use crate::world::ClientWorldMap;
 
@@ -67,6 +70,52 @@ fn a_vehicle_launched_is_drawn_and_a_player_dropped_on_its_deck_boards_it() {
         player.deck.is_some_and(|deck| deck.vehicle == id) && player.on_ground,
         "{player:?}"
     );
+}
+
+/// The bug caught: a vehicle saved with the world is told to a client that opens it again while
+/// its terrain still loads, before the game shows; the news, read only in the game, was lost,
+/// and the vehicle never drawn although the server held it.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_vehicle_saved_with_the_world_is_drawn_in_its_place_when_the_world_is_opened_again() {
+    let world = "Vehicles";
+    let folder = GameFolder::new()
+        .with_peaceful_world(world)
+        .with_player(world, "Tester", |player| {
+            player.game_mode = GameMode::Creative
+        })
+        .with_file(VIDEO_SETTINGS_PATH, "(render_distance: 4, clouds: Off)");
+    let mut h = enter_world(folder, world);
+    // anchored where it appears, so that it is saved where it is drawn
+    h.command("/vehicle spawn raft");
+    h.command("/vehicle anchor");
+    h.wait_until("the raft drawn", SERVER, |w| drawn_vehicle(w).is_some());
+    let id = drawn_vehicle(h.world()).expect("drawn");
+    let anchored = |w: &World| {
+        let world = w.resource::<ClientWorldMap>();
+        world.blocks.vehicles().get(id).is_some_and(|v| v.anchored)
+    };
+    h.wait_until("the raft anchored", SERVER, anchored);
+    h.frames(30);
+    let (before, _) = motion(h.world(), id);
+    h.snapshot("before-saving");
+
+    h.press(KeyCode::Escape);
+    h.click(&L::role_lang(Role::Button, "pause.save_quit"));
+    h.wait_for(&L::lang("home.singleplayer"), SERVER);
+    h.click(&L::lang("home.singleplayer"));
+    h.play_world(world);
+    h.wait_for_game_state(GameState::Game, SERVER);
+    h.wait_until("the raft drawn again", SERVER, |w| {
+        drawn_vehicle(w) == Some(id)
+    });
+    let (after, _) = motion(h.world(), id);
+    assert!(
+        after.distance(before) < 0.5,
+        "drawn at {after}, saved at {before}"
+    );
+    h.frames(30);
+    h.snapshot("drawn-again");
 }
 
 /// Not a check: puts each prefab in front of the player, for a look at how its parts are drawn.
@@ -464,4 +513,41 @@ fn a_survival_crash() {
     }
     h.frames(30);
     h.snapshot("wreck");
+}
+
+/// A car of planks with its two wheels on its left side: its hull rests on the ground.
+const LOPSIDED: &str = r#"(
+    palette: {
+        'P': "oak_planks",
+        'C': "vehicle_core",
+        'H': "vehicle_helm@north",
+        'E': "vehicle_engine@south",
+        'L': "vehicle_wheel@west",
+    },
+    layers: [
+        ["LPPP", ".PPP", ".PPP", ".PCP", "LPEP"],
+        ["....", "..H."],
+    ],
+    origin: (2, 0, 2),
+)"#;
+
+/// Not a check: a car built with its wheels on one side, driven: it drags its hull, and its
+/// driver's line says so.
+#[test]
+#[ignore = "review: UI_SNAPSHOTS=1 cargo test -p client --lib a_car_dragging_its_hull -- --ignored"]
+fn a_car_dragging_its_hull() {
+    let mut h = world_for_a_drive(GameMode::Creative);
+    let blueprints = h.folder().join("blueprints");
+    std::fs::create_dir_all(&blueprints).unwrap();
+    std::fs::write(blueprints.join("lopsided.ron"), LOPSIDED).unwrap();
+    let id = launch(&mut h, "lopsided");
+    take_the_helm(&mut h, id);
+    h.key_down(KeyCode::KeyW);
+    h.frames(120);
+    look_ahead(&mut h, id);
+    h.snapshot("dragging");
+    h.press(KeyCode::F5);
+    h.frames(30);
+    h.snapshot("dragging-third-person");
+    h.key_up(KeyCode::KeyW);
 }

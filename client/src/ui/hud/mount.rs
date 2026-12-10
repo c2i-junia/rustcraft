@@ -1,12 +1,12 @@
 //! What the local player knows of the mount it rides, over the hotbar: a horse's coat, its
 //! health, the gallop it has left and the charge of its jump; and how to get off, or for a
-//! flying mount's driver, how to fly it. At the helm of a vehicle, its speed, its height and,
-//! out of Creative, its fuel.
+//! flying mount's driver, how to fly it. At the helm of a vehicle, its speed, whether its hull
+//! drags on the ground, its height and, out of Creative, its fuel.
 
 use bevy::prelude::*;
 use shared::players::{riding::Riding, Player};
 use shared::vehicles::{aboard::helm_of, fuel, Vehicle};
-use shared::world::MobKind;
+use shared::world::{BlockId, MobKind};
 
 use crate::i18n::{mob_name, tr, trf};
 use crate::mob::{Mob, MobEntities};
@@ -92,15 +92,17 @@ pub fn mount_text(riding: &Riding, mob: Option<&Mob>) -> String {
     parts.join("  ·  ")
 }
 
-/// The line of the driver of `vehicle`: how fast it goes, how high, the fuel in its tank when
-/// `fuel_shown` and it burns any, and how to stand up.
-pub fn vehicle_text(vehicle: &Vehicle, fuel_shown: bool) -> String {
+/// The line of the driver of `vehicle`: how fast it goes, whether its hull drags when
+/// `dragging`, how high, the fuel in its tank when `fuel_shown` and it burns any, and how to
+/// stand up.
+pub fn vehicle_text(vehicle: &Vehicle, fuel_shown: bool, dragging: bool) -> String {
     let speed = vehicle.velocity.length().round() as u32;
     let height = vehicle.centre_of_mass().y.floor() as i32;
-    let mut parts = vec![
-        trf("hud.vehicle.speed", &[("speed", &speed)]),
-        trf("hud.vehicle.altitude", &[("height", &height)]),
-    ];
+    let mut parts = vec![trf("hud.vehicle.speed", &[("speed", &speed)])];
+    if dragging {
+        parts.push(tr("hud.vehicle.dragging").to_string());
+    }
+    parts.push(trf("hud.vehicle.altitude", &[("height", &height)]));
     if fuel_shown && fuel::burns_fuel(vehicle) {
         parts.push(if vehicle.fuel > 0.0 {
             let percent = (vehicle.fuel / fuel::MAX_FUEL * 100.0).ceil() as u32;
@@ -133,7 +135,14 @@ pub fn update_mount_line(
             let mob = entities.get(riding.mob).and_then(|e| mobs.get(e).ok());
             mount_text(&riding, mob)
         }
-        (None, Some(vehicle)) => vehicle_text(vehicle, !player.game_mode.is_creative()),
+        (None, Some(vehicle)) => {
+            // a car built badly rests on its hull, which its wheels cannot drive
+            let wheeled = vehicle
+                .blocks()
+                .any(|(_, block)| block.id == BlockId::VehicleWheel);
+            let dragging = wheeled && vehicle.hull_on_ground(&world.blocks);
+            vehicle_text(vehicle, !player.game_mode.is_creative(), dragging)
+        }
         (None, None) => String::new(),
     };
     if line.0 != text {

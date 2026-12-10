@@ -43,14 +43,20 @@ pub fn vehicles_plugin(app: &mut App) {
         .init_resource::<VehicleTracks>()
         .init_resource::<VehicleMeshes>()
         .add_plugins(overlay::overlay_plugin)
+        // Read while the world loads too: the vehicles near the player when it joins (one saved
+        // with the world) are told then, once
+        .add_systems(
+            Update,
+            apply_vehicle_news
+                .before(pose_vehicles)
+                .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
+        )
         .add_systems(
             Update,
             (
                 // The vehicles are posed before the player moves, so that its inputs name them
                 // as they are drawn
-                (apply_vehicle_news, pose_vehicles)
-                    .chain()
-                    .before(GameSet::Simulation),
+                pose_vehicles.before(GameSet::Simulation),
                 mesh::mesh_vehicles.after(pose_vehicles),
                 moving::turn_moving_parts.after(pose_vehicles),
                 (effects::throw_particles, effects::throw_torn_pieces).after(pose_vehicles),
@@ -61,7 +67,9 @@ pub fn vehicles_plugin(app: &mut App) {
             )
                 .run_if(in_state(GameState::Game)),
         )
-        .add_systems(OnExit(GameState::Game), forget_vehicles);
+        .add_systems(OnExit(GameState::Game), forget_vehicles)
+        // and those a cancelled loading was told of
+        .add_systems(OnEnter(GameState::PreGameLoading), forget_vehicles);
 }
 
 /// Puts the vehicles told of into the world, their blocks changed and their motions into their

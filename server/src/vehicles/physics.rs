@@ -1108,6 +1108,46 @@ mod tests {
         }
     }
 
+    /// The bug caught: a vehicle whose wheels do not carry it drags its hull and barely moves,
+    /// and its driver is never told why (`Vehicle::hull_on_ground`, the driver's line); or one
+    /// on its wheels told it drags.
+    #[test]
+    fn a_vehicle_on_its_wheels_holds_its_hull_off_the_ground_and_one_wheeled_on_a_side_drags() {
+        for name in crate::vehicles::command::PREFABS
+            .iter()
+            .map(|(name, _)| *name)
+        {
+            let blocks = prefab(name);
+            if !blocks.iter().any(|(_, b)| b.id == BlockId::VehicleWheel) {
+                continue;
+            }
+            let mut chunks = runway();
+            let mut physics = VehiclePhysics::default();
+            let id = launch(&mut chunks, blocks, Vec3::new(0.0, 1.5, 0.0));
+            ticks(&mut chunks, &mut physics, 0, 180);
+            let vehicle = chunks.vehicles().get(id).unwrap();
+            assert!(
+                !vehicle.hull_on_ground(&chunks),
+                "{name} rests on its wheels"
+            );
+        }
+
+        // a deck of planks, its two wheels on its left side
+        let mut blocks = slab(BlockId::OakPlanks, IVec3::new(3, 1, 5));
+        for z in [0, 4] {
+            blocks.push((
+                IVec3::new(-1, 0, z),
+                facing_block(BlockId::VehicleWheel, IVec3::NEG_X),
+            ));
+        }
+        let mut chunks = runway();
+        let mut physics = VehiclePhysics::default();
+        let id = launch(&mut chunks, blocks, Vec3::new(0.0, 1.5, 0.0));
+        ticks(&mut chunks, &mut physics, 0, 180);
+        let vehicle = chunks.vehicles().get(id).unwrap();
+        assert!(vehicle.hull_on_ground(&chunks), "dragging");
+    }
+
     #[test]
     fn the_buggy_drives_ahead_on_the_ground_and_turns_where_steered() {
         let mut chunks = runway();

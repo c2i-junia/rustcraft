@@ -899,6 +899,16 @@ fn places(stack: &ItemStack) -> bool {
     ) || stack.item_id.spawned_mob().is_some()
 }
 
+/// Whether what the selected hotbar slot holds is placed by a right click (`places`).
+pub fn holds_what_places(player: &Player, action: &PlayerFrameInput) -> bool {
+    action.hotbar_slot < HOTBAR_SLOTS
+        && player
+            .inventory
+            .inner
+            .get(&action.hotbar_slot)
+            .is_some_and(places)
+}
+
 /// The slot a right click places from: the selected hotbar slot, else, when what it holds is
 /// placed by no click (nothing, a tool), the off hand, as a torch held there while mining.
 pub fn placing_slot(player: &Player, action: &PlayerFrameInput) -> u32 {

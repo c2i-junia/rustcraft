@@ -19,10 +19,14 @@ use std::collections::BTreeMap;
 use bevy::math::{IVec3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::world::{global_block_to_chunk_pos, BlockData, Chunk, ChunkMap};
+use crate::world::{global_block_to_chunk_pos, BlockData, BlockHitbox, Chunk, ChunkMap};
 use crate::CHUNK_SIZE;
 
 pub use mass::MassReport;
+
+/// How near the ground a block of a hull rests on it (`Vehicle::hull_on_ground`): less than
+/// the height its wheels hold it at.
+const HULL_CLEARANCE: f32 = 0.1;
 
 /// A grid's cells stay within `-GRID_HALF..GRID_HALF` on each axis.
 pub const GRID_HALF: i32 = 64;
@@ -423,6 +427,28 @@ impl Vehicle {
     /// Whether its engines and thrusters have fuel to burn (`fuel`).
     pub fn has_fuel(&self) -> bool {
         self.free_fuel || self.fuel > 0.0
+    }
+
+    /// Whether its hull rests on the ground of `world`: a corner of a block of its collider (a
+    /// wheel or a propeller is none, `PartKind::is_out_of_collider`) within `HULL_CLEARANCE` of a
+    /// block under it. Its wheels do not carry a vehicle so: its hull drags.
+    pub fn hull_on_ground(&self, world: &ChunkMap) -> bool {
+        self.blocks()
+            .filter(|(_, block)| {
+                !parts::PartKind::of(block.id).is_some_and(parts::PartKind::is_out_of_collider)
+            })
+            .any(|(cell, _)| {
+                (0..8).any(|corner| {
+                    // a little inside the block: not the wall it stands against
+                    let inset = |bit: i32| if corner & bit == 0 { 0.05 } else { 0.95 };
+                    let at = self
+                        .pose
+                        .to_world(cell.as_vec3() + Vec3::new(inset(1), inset(2), inset(4)));
+                    world
+                        .get_block((at - Vec3::Y * HULL_CLEARANCE).floor().as_ivec3())
+                        .is_some_and(|block| block.get_hitbox() != BlockHitbox::None)
+                })
+            })
     }
 
     /// The velocity of the world point `at`, `centre` being the world centre of mass.

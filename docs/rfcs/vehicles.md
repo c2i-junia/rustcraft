@@ -144,7 +144,7 @@ The helm's facing defines the vehicle's frame: forward, right, up (grid axes). C
 | Helm | `vehicle_helm` | A seat: the player sitting on it drives. Its facing is forward. |
 | Engine | `vehicle_engine` | Power for propellers, wheels and thrusters, shared among them; burns fuel in survival. |
 | Propeller | `vehicle_propeller` | Thrust along its axis, either way (astern at 40 % of its push): an axis along forward reads `forward` (plus `turn` when it sits left or right of the centre of mass: differential thrust); a vertical axis reads `rise`. In water it pushes 4× harder. Needs engine power. |
-| Wheel | `vehicle_wheel` | A ray-cast suspension along the grid's down: spring, damper, rest length; tyre forces with friction limited by load. Drive from `forward` with engine power, astern at 40 % of it; wheels ahead of the centre of mass steer with `turn`; `rise` is the handbrake, on a vehicle where no part climbs with it (a plane pulling up on its run-up must not stand on its nose). Not in the collider. |
+| Wheel | `vehicle_wheel` | A ray-cast suspension along the grid's down: spring, damper, rest length; tyre forces with friction limited by load. Drive from `forward` with engine power, astern at 40 % of it; wheels ahead of the centre of mass steer with `turn`; `rise` is the handbrake, on a vehicle where no part climbs with it (a plane pulling up on its run-up must not stand on its nose). Not in the collider. A vehicle whose wheels do not carry it rests on its hull, which drags (`Vehicle::hull_on_ground`): its driver's line says so. |
 | Wing | `vehicle_wing` | A flat plate: force `-k · (v·n) · |v| · n` along its normal `n`, with `k` from the medium (air, or water when submerged: a keel). Gives lift with an angle of attack, and drag. A level wing lifts as if tilted up by 8° toward the front (a cambered wing): a plane built flat flies once fast enough. |
 | Flap | `vehicle_flap` | A wing whose normal turns up to ±20° with a channel chosen by its place: horizontal behind the centre of mass → `rise` (pitch); horizontal far left or right → `turn` (roll); vertical behind → `turn` (yaw, and a rudder in water). |
 | Balloon | `vehicle_balloon` | Lift against gravity; holds the vertical speed at zero when `rise` is 0, climbs or sinks with it, within its maximum lift. |
@@ -204,8 +204,9 @@ the vehicle.
 ### Building on a vehicle
 
 - The Core item placed in the world creates a vehicle of one block there, anchored, axis-aligned
-  on the world grid. A right click on the Core lifts or drops the anchor (dropping it again aligns
-  nothing: an anchored vehicle stays where it is, at any angle). The server tells each change of
+  on the world grid. A right click on the Core with nothing to place in the hand (empty, a tool,
+  a fuel) lifts or drops the anchor (dropping it again aligns nothing: an anchored vehicle stays
+  where it is, at any angle); a block in the hand is placed against the Core, as against any. The server tells each change of
   the anchor, by a click or `/vehicle anchor`, to the players within 24 blocks of the Core: a
   line over the hotbar (`hud.vehicle.anchored`, `hud.vehicle.unanchored`) and the sound of the
   chain (`vehicle/anchor_drop`, `vehicle/anchor_lift`). The prefabs keep their Core a block or
@@ -274,7 +275,10 @@ Client to server: `VehicleEdit` (standard, reliable); the driving channels ride 
   half high, at its collision box, so that a seated driver's eye is never inside it.
 - The driver's own vehicle is drawn at the latest pose extrapolated to the present (no
   interpolation delay), other vehicles interpolated.
-- HUD while driving: speed, altitude, fuel (out of Creative). Build overlay (`overlay`) while
+- The news of the vehicles is read from the loading screen on: the vehicles in view when the
+  player joins (one saved with the world near it) are told while its terrain loads, once.
+- HUD while driving: speed, altitude, fuel (out of Creative), and that the hull drags on the
+  ground when the vehicle has wheels that do not carry it. Build overlay (`overlay`) while
   holding a part near a vehicle, with gizmos: centre of mass, forward, thrust arrows, wing
   normals, wheels.
 - Particles (`effects`): engine smoke and thruster flame with the throttle, spray off the keel's
@@ -296,7 +300,9 @@ had a vehicle writes nothing. Ids are random and checked against the vehicles al
 
 ### Commands and blueprints
 
-`/vehicle spawn <blueprint>` (operator) puts a prefab in front of the player; `/vehicle save
+`/vehicle spawn <blueprint>` (operator) puts a prefab in front of the player, wherever it looks
+(up or down too), and refuses one that would be born in another vehicle (both would be thrown
+apart and torn); `/vehicle save
 <name>` saves the vehicle aimed at or ridden; `/vehicle remove`; `/vehicle list`. Blueprints are
 RON with a palette of block names (as `SavedMap`), in `assets/vehicles/` (prefabs: raft, motorboat,
 buggy, biplane, airship) and `<game folder>/blueprints/`.

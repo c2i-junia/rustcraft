@@ -75,7 +75,7 @@ again; it boards, leaves and bumps into vehicles there. Each input names the veh
 (`PlayerFrameInput::deck_frame`), which the server takes within a tolerance (`checked_frame`), so
 both sides move the player with the same pose. Clicks that hit a grid nearer than the world run the
 world's block code on the grid (`building.rs`). On the client, `client/src/vehicles/` keeps a track
-of each vehicle's motions (`track.rs`, Hermite between them), poses and meshes it with the terrain's
+of each vehicle's motions (`track.rs`, Hermite between them), told from the loading screen on, poses and meshes it with the terrain's
 mesher (`mesh.rs`), draws its propellers and wheels turning (`moving.rs`), and carries the local
 player and its view with its deck (`follow_decks`); the camera chases a driven vehicle, and
 `ui/hud/mount.rs` writes its speed, height and fuel. `effects.rs` throws the smoke, flames, spray,

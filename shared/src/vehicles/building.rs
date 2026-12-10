@@ -15,7 +15,7 @@ use super::aboard::{Deck, DeckFrame};
 use crate::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{
-        blocks::{held_item, BlockInteractions},
+        blocks::{held_item, holds_what_places, BlockInteractions},
         movement::MAX_FRAME_DELTA_MS,
         Player,
     },
@@ -87,11 +87,13 @@ pub fn interact_on_grid(
         &player.position,
         local.view_mode,
     );
-    // A right click on the Core lifts or drops the anchor, once a press
+    // A right click on the Core lifts or drops the anchor, once a press; with a block in the
+    // hand, the block is placed against it as against any
     let on_core = aimed.is_some_and(|hit| hit.block.id == BlockId::VehicleCore);
     if on_core
         && action.is_pressed(NetworkAction::RightClick)
         && !action.is_pressed(NetworkAction::SneakOrFlyDown)
+        && !holds_what_places(player, action)
         && player.game_mode.may_build()
     {
         let ready = player.place_wait_ms <= action.delta_ms.min(MAX_FRAME_DELTA_MS);
@@ -164,4 +166,73 @@ pub fn interact_on_grid(
     interactions.used.clear();
     interactions.shots.clear();
     Some(interactions)
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::Transform;
+
+    use super::*;
+    use crate::players::blocks::{simulate_player_block_interactions, CallerType};
+    use crate::players::game_mode::GameMode;
+    use crate::vehicles::{Vehicle, VehicleId, VehiclePose};
+    use crate::world::{BlockData, BlockDirection, ItemId, ItemStack};
+
+    /// The bug caught: a right click on the Core with a block in the hand dropped or lifted the
+    /// anchor instead of placing the block, which only sneaking placed.
+    #[test]
+    fn a_right_click_on_the_core_places_a_block_held_and_turns_the_anchor_empty_handed() {
+        for held in [None, Some(ItemId::OakPlanks)] {
+            let mut world = ChunkMap::default();
+            let core = BlockData::new(BlockId::VehicleCore, BlockDirection::Front);
+            let mut vehicle = Vehicle::from_blocks(
+                [(IVec3::ZERO, core)],
+                VehiclePose::at(Vec3::new(0.0, 64.0, 0.0)),
+            );
+            vehicle.anchored = true;
+            let id = VehicleId(1);
+            world.vehicles_mut().insert(id, vehicle);
+            // in front of its south face, looking at it
+            let position = Vec3::new(0.5, 64.5, 3.0);
+            let camera = Transform::from_translation(position)
+                .looking_at(Vec3::new(0.5, 64.5, 0.5), Vec3::Y);
+            let mut player = Player::new(1, "tester".to_string(), position, camera);
+            player.game_mode = GameMode::Creative;
+            if let Some(item) = held {
+                player.inventory.inner.insert(
+                    0,
+                    ItemStack {
+                        item_id: item,
+                        item_type: item.get_default_type(),
+                        nb: 1,
+                    },
+                );
+            }
+            let frame = DeckFrame::of(id, world.vehicles().get(id).unwrap());
+            let input = PlayerFrameInput {
+                inputs: [NetworkAction::RightClick].into(),
+                camera,
+                deck_frame: Some(frame),
+                ..Default::default()
+            };
+            assert_eq!(aims_at_grid(&player, &world, &input), Some(frame));
+            interact_on_grid(
+                &mut player,
+                &mut world,
+                &input,
+                frame,
+                |player, grid, action| {
+                    simulate_player_block_interactions(player, grid, action, CallerType::Server)
+                },
+            );
+            let vehicle = world.vehicles().get(id).unwrap();
+            if held.is_some() {
+                assert!(vehicle.anchored, "the anchor stays down");
+                assert_eq!(vehicle.len(), 2, "the block placed against the core");
+            } else {
+                assert!(!vehicle.anchored, "the anchor lifted");
+                assert_eq!(vehicle.len(), 1);
+            }
+        }
+    }
 }

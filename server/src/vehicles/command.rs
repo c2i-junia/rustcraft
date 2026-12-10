@@ -112,6 +112,10 @@ pub fn run(
             };
             let id = new_id(&world_map.chunks);
             let mut vehicle = place(&world_map.chunks, blocks, feet, look);
+            // two bodies born in each other are thrown apart, and torn
+            if overlaps_vehicles(&world_map.chunks, &vehicle) {
+                return format!("Another vehicle is in the way of the {name}: turn away from it");
+            }
             // a prefab is launched ready to go
             vehicle.fuel = shared::vehicles::fuel::MAX_FUEL;
             let count = vehicle.len();
@@ -275,9 +279,72 @@ fn overlaps_terrain(chunks: &ChunkMap, vehicle: &Vehicle) -> bool {
     })
 }
 
+/// Whether a block of the vehicle, at its pose, is in a block of a vehicle of the world: its
+/// centre, or a corner a little inside it.
+fn overlaps_vehicles(chunks: &ChunkMap, vehicle: &Vehicle) -> bool {
+    let Some((lo, hi)) = vehicle.world_box() else {
+        return false;
+    };
+    let mut points = vec![Vec3::splat(0.5)];
+    for corner in 0..8 {
+        let side = |bit: i32| if corner & bit == 0 { 0.1 } else { 0.9 };
+        points.push(Vec3::new(side(1), side(2), side(4)));
+    }
+    chunks.vehicles().iter().any(|(_, other)| {
+        let apart = other.world_box().is_none_or(|(other_lo, other_hi)| {
+            lo.cmpgt(other_hi).any() || hi.cmplt(other_lo).any()
+        });
+        !apart
+            && vehicle.blocks().any(|(cell, _)| {
+                points.iter().any(|point| {
+                    let at = vehicle.pose.to_world(cell.as_vec3() + *point);
+                    other
+                        .block(other.pose.to_local(at).floor().as_ivec3())
+                        .is_some()
+                })
+            })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bug caught: a vehicle launched into another, both thrown apart and torn, their
+    /// pieces flung far.
+    #[test]
+    fn a_vehicle_launched_into_another_is_refused_and_one_launched_beside_it_is_not() {
+        let mut world_map = ServerWorldMap {
+            chunks: ChunkMap::with_loaded_region(IVec3::new(-64, -16, -64), IVec3::new(63, 31, 63)),
+            ..Default::default()
+        };
+        let player = shared::players::Player::new(
+            1,
+            "Ann".into(),
+            Vec3::new(0.5, 1.0, 0.5),
+            Default::default(),
+        );
+        world_map.players.insert(1, player);
+        let folder = tempfile::tempdir().unwrap();
+        let spawn = |world_map: &mut ServerWorldMap| {
+            run(
+                world_map,
+                1,
+                folder.path(),
+                VehicleCommand::Spawn("buggy".into()),
+            )
+        };
+        spawn(&mut world_map);
+        assert_eq!(world_map.chunks.vehicles().len(), 1);
+        let answer = spawn(&mut world_map);
+        assert_eq!(world_map.chunks.vehicles().len(), 1, "{answer}");
+
+        // turned the other way, it is launched
+        world_map.players.get_mut(&1).unwrap().camera_transform =
+            bevy::prelude::Transform::default().looking_to(Vec3::Z, Vec3::Y);
+        let answer = spawn(&mut world_map);
+        assert_eq!(world_map.chunks.vehicles().len(), 2, "{answer}");
+    }
 
     /// A prefab launches as one vehicle, its parts held by faces (a block touching it by an edge
     /// alone splits off and falls), with a core and a helm apart: a click at the helm that
@@ -328,6 +395,30 @@ mod tests {
         assert!(!overlaps_terrain(&chunks, &vehicle));
         let (lo, _) = vehicle.world_box().unwrap();
         assert!(lo.y >= 6.0, "above the hill: {lo}");
+    }
+
+    /// The bug looked for: a vehicle launched by a player looking at the sky (or at its feet)
+    /// thrown far, at the end of where it looks. It is launched where looking ahead does.
+    #[test]
+    fn a_vehicle_launched_looking_up_or_down_lands_where_looking_ahead_does() {
+        let chunks = ChunkMap::default();
+        let blocks = Blueprint::parse(PREFABS[0].1).unwrap().blocks().unwrap();
+        let feet = Vec3::new(3.5, 70.0, -8.5);
+        for (look, ahead) in [
+            (Vec3::Y, Vec3::NEG_Z),
+            (Vec3::NEG_Y, Vec3::NEG_Z),
+            (Vec3::new(0.01, 1.0, 0.0), Vec3::X),
+            (Vec3::new(0.0, -1.0, 0.02), Vec3::Z),
+        ] {
+            let up = place(&chunks, blocks.clone(), feet, look.normalize());
+            let level = place(&chunks, blocks.clone(), feet, ahead);
+            assert!(
+                up.centre_of_mass().distance(level.centre_of_mass()) < 1e-3,
+                "{look}: {} instead of {}",
+                up.centre_of_mass(),
+                level.centre_of_mass()
+            );
+        }
     }
 
     #[test]

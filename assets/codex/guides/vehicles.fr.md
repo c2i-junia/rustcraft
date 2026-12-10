@@ -7,7 +7,7 @@ Bateaux, voitures, avions et dirigeables se construisent bloc par bloc, puis la 
 1. Pose un [[VehicleCore|cœur de véhicule]] là où tu veux commencer : il quitte la grille du monde et devient un véhicule d’un bloc, ancré, pour ne pas tomber pendant que tu construis.
 2. Pose des blocs contre lui, puis contre ces blocs : ils appartiennent au véhicule, pas au monde. Ils se cassent comme n’importe quel bloc.
 3. Place une barre là où le pilote s’assoit : elle regarde vers l’avant du véhicule.
-4. Utilise le cœur (bouton droit) pour lever l’ancre : le véhicule tombe, flotte ou roule. Utilise-le encore pour jeter l’ancre là où il est. Tu entends la chaîne, et une ligne au-dessus de la barre d’objets dit laquelle des deux.
+4. Utilise le cœur (bouton droit) la main vide, ou avec un outil, pour lever l’ancre : le véhicule tombe, flotte ou roule. Utilise-le encore pour jeter l’ancre là où il est. Tu entends la chaîne, et une ligne au-dessus de la barre d’objets dit laquelle des deux. Avec un bloc en main, le bouton droit le pose contre le cœur, comme contre n’importe quel bloc.
 
 Chaque pièce se fabrique : le navigateur d’objets montre comment. En Créatif, */vehicle spawn* lance un véhicule tout prêt devant toi : *raft*, *motorboat*, *buggy*, *biplane* ou *airship*. */vehicle save <nom>* garde le véhicule le plus proche comme plan, que */vehicle spawn <nom>* relance.
 
@@ -18,7 +18,7 @@ Chaque pièce se fabrique : le navigateur d’objets montre comment. En Créatif
 | Barre | Le siège du pilote ; l’avant du véhicule est là où elle regarde |
 | Moteur | Donne sa puissance aux hélices et aux roues ; plus de moteurs, plus de puissance. Brûle du carburant |
 | Hélice | Pousse dans son sens, dans l’air, et quatre fois plus fort dans l’eau ; il lui faut un moteur |
-| Roue | Roule au sol, son axe dans son sens ; celles de l’avant tournent |
+| Roue | Roule au sol, son axe dans son sens ; celles de l’avant tournent. Mets-les aux coins de la couche du bas : elles tiennent la coque un peu au-dessus du sol |
 | Aile | Une plaque qui porte et stabilise quand l’air ou l’eau la traverse |
 | Volet | Une aile que le pilote braque : gouverne de profondeur, aileron ou gouvernail selon sa place |
 | Ballon | Porte dans l’air et tient l’altitude du véhicule |
@@ -47,6 +47,8 @@ Assieds-toi à la barre avec le bouton droit, et lève-toi avec S’accroupir.
 | Sprint | Descendre, piquer |
 
 Pendant que tu pilotes, une ligne au-dessus de la barre d’action donne la vitesse, l’altitude et le carburant qui reste. À la troisième personne, la caméra suit tout le véhicule.
+
+Une voiture que ses roues ne portent pas, deux d’un même côté ou une à chaque bout, repose sur sa coque : la coque frotte le sol et la voiture avance à peine. La ligne au-dessus de la barre d’action le dit ; mets des roues à ses quatre coins.
 
 Une aile posée à plat porte comme si elle était un peu cabrée : un avion construit à plat décolle dès qu’il va assez vite. Cabre pour monter plus tôt.
 
