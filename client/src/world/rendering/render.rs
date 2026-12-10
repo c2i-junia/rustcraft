@@ -1,4 +1,5 @@
 use crate::audio::ambience::AmbienceSources;
+use crate::frame_work::{self, Work};
 use crate::player::CurrentPlayerMarker;
 use std::collections::HashSet;
 use std::iter;
@@ -24,7 +25,7 @@ use bevy::{
     math::IVec3,
     mesh::Indices,
     prelude::*,
-    tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, ComputeTaskPool, Task},
+    tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, ComputeTaskPool},
 };
 use shared::world::{
     chunk_in_reach, global_block_to_chunk_pos, vertical_render_distance, within_render_distance,
@@ -69,7 +70,7 @@ pub struct MeshingTask {
     pub stale: Vec<IVec3>,
     pub mesh_request_ts: Instant,
     /// The meshes of each of `groups`, in their order
-    pub thread: Task<Vec<GroupMeshes>>,
+    pub thread: Work<Vec<GroupMeshes>>,
 }
 
 /// The most group meshes being made at once: enough to keep the threads of the task pool busy,
@@ -1153,7 +1154,8 @@ pub fn world_render_system(
                 shared.0 = surfaces.clone();
             }
         }
-        let alone = queued_meshes.meshes.is_empty() && groups.len() == 1;
+        // a page has one thread: its chunks are meshed in turn all the same
+        let alone = queued_meshes.meshes.is_empty() && groups.len() == 1 && !crate::web::IS_WEB;
         queued_meshes.meshes.extend(spawn_meshing_tasks(
             &world_map.blocks,
             shown.get(world_map.blocks.portals()),
@@ -1848,7 +1850,7 @@ pub(super) fn spawn_meshing_tasks(
                 groups: column.iter().map(|(group, _, _, _)| *group).collect(),
                 stale: Vec::new(),
                 mesh_request_ts: Instant::now(),
-                thread: pool.spawn(async move {
+                thread: frame_work::spawn(async move {
                     // with the waits for the chunk tasks it spawned
                     shared::perf_scope!("client.meshing.task");
                     let mut prior = TerrainPrior::new(surfaces);
@@ -1860,6 +1862,7 @@ pub(super) fn spawn_meshing_tasks(
                         shared::perf_scope!("client.meshing.light");
                         Arc::new(LightVolume::of_chunks(&blocks, &every_chunk, &mut prior))
                     };
+                    frame_work::step().await;
                     let mut group_meshes = Vec::with_capacity(column.len());
                     for (group, chunks, shading, skirts) in column {
                         let coarseness = shading.coarseness();
@@ -1869,6 +1872,7 @@ pub(super) fn spawn_meshing_tasks(
                             group_meshes.push(world::meshing::coarse_group_mesh(
                                 &coarse, coarseness, &looks,
                             ));
+                            frame_work::step().await;
                             continue;
                         }
                         let mut meshed = Vec::with_capacity(chunks.len());
@@ -1898,18 +1902,20 @@ pub(super) fn spawn_meshing_tasks(
                             // In turn: tasks of its own would wait behind the light of every
                             // other column, which delays the nearest
                             let lighting = shading.lighting(&light, smooth);
-                            meshed.extend(chunks.into_iter().filter_map(|chunk_pos| {
-                                world::meshing::chunk_faces_at(
+                            for chunk_pos in chunks {
+                                let faces = world::meshing::chunk_faces_at(
                                     &blocks, chunk_pos, &looks, lighting, &unshown,
-                                )
-                                .map(|faces| (chunk_pos, faces))
-                            }));
+                                );
+                                meshed.extend(faces.map(|faces| (chunk_pos, faces)));
+                                frame_work::step().await;
+                            }
                         }
                         group_meshes.push(world::meshing::group_mesh(
                             meshed,
                             group_origin(group),
                             &looks,
                         ));
+                        frame_work::step().await;
                     }
                     group_meshes
                 }),

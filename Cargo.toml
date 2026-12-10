@@ -87,7 +87,9 @@ wasmtime-wasi = { version = "51", default-features = false }
 # std::time on the desktop, the clock of the page in a browser (where std's `Instant::now` panics)
 web-time = "1.1"
 # The game in a browser page (`crates/web`): the page's JavaScript, its randomness, how a panic
-# reaches its console, and what ureq's TLS needs to compile there
+# reaches its console, what ureq's TLS needs to compile there, and the queue of the work done
+# beside the frames (`async-task`, the version Bevy's task pools bring)
+async-task = "4.7"
 console_error_panic_hook = "0.1"
 getrandom_02 = { package = "getrandom", version = "0.2" }
 getrandom_04 = { package = "getrandom", version = "0.4" }

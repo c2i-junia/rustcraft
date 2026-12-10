@@ -100,7 +100,7 @@ pub fn plugin(app: &mut bevy::app::App) {
             let _ = ready.call0(&wasm_bindgen::JsValue::NULL);
         }
     }
-    app.add_systems(Last, tell_the_page);
+    app.add_systems(Last, (tell_the_page, crate::frame_work::run_slice_system));
     crate::storage::ask_to_persist();
 }
 

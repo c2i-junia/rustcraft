@@ -22,11 +22,12 @@ use bevy::render::render_resource::{
 use bevy::render::renderer::RenderQueue;
 use bevy::render::texture::GpuImage;
 use bevy::render::{Render, RenderApp, RenderSystems};
-use bevy::tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task};
+use bevy::tasks::{block_on, futures_lite::future};
 use shared::world::{BiomeDef, Precipitation, TerrainNoises};
 use shared::CHUNK_SIZE;
 
 use crate::constants::MAX_CHUNK_RENDER_DISTANCE_RADIUS;
+use crate::frame_work::{self, Work};
 use crate::world::{ChunkLoadEvent, ClientWorldMap, MaterialResource};
 
 /// The terrain noises of the world joined, built from the seed the server sent.
@@ -296,7 +297,7 @@ pub(crate) fn fill_climate_map(
 pub struct ClimateMap {
     /// The chunk column whose climate each slot of the map holds, by slot.
     slots: HashMap<IVec2, IVec2>,
-    tasks: Vec<(IVec2, Task<Vec<[u8; 4]>>)>,
+    tasks: Vec<(IVec2, Work<Vec<[u8; 4]>>)>,
 }
 
 impl ClimateMap {
@@ -312,8 +313,7 @@ impl ClimateMap {
             return;
         }
         let noises = Arc::clone(noises);
-        let task =
-            AsyncComputeTaskPool::get().spawn(async move { column_texels(&noises, column, blend) });
+        let task = frame_work::spawn(async move { column_texels(&noises, column, blend) });
         self.tasks.push((column, task));
     }
 }

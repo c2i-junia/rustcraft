@@ -19,6 +19,7 @@ mod e2e;
 pub mod features;
 #[cfg(feature = "dev")]
 mod file_watch;
+mod frame_work;
 mod friends;
 mod game;
 #[cfg(feature = "hot")]

@@ -119,6 +119,9 @@ web-sys = { workspace = true, features = [
 ] }
 js-sys.workspace = true
 wasm-bindgen.workspace = true
+# The page's queue of the work done beside the frames, run for a slice of each frame
+# (`frame_work`)
+async-task.workspace = true
 # The page's promises (`fetch`, `navigator.storage.persist()`) and what waits on the network
 # (`InFlight::spawn_async`), run on its event loop
 wasm-bindgen-futures.workspace = true

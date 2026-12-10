@@ -4,11 +4,12 @@
 use bevy::{
     light::{NotShadowCaster, NotShadowReceiver},
     prelude::*,
-    tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task},
+    tasks::{block_on, futures_lite::future},
 };
 use shared::{CHUNK_SIZE, TICKS_PER_SECOND};
 
 use crate::camera::CameraController;
+use crate::frame_work::{self, Work};
 use crate::portal::approach::Approach;
 use crate::state::{GameSet, GameState};
 use crate::world::celestial::{smoothstep, sun_height};
@@ -94,7 +95,7 @@ pub struct Clouds {
     /// a large reach took up to 6.6 ms, which held back the frame each time the camera changed
     /// cell. The mesh shown stays until it is done, a frame or two later, which the window's
     /// margin of a cell covers.
-    building: Option<(CloudWindow, Task<Option<Mesh>>)>,
+    building: Option<(CloudWindow, Work<Option<Mesh>>)>,
 }
 
 /// The style, the centre cells and the radius, in cells, of a window of the clouds, and whether
@@ -260,8 +261,10 @@ fn rebuild_clouds_system(
             .is_none_or(|(building, _)| *building != window)
         {
             let (style, centres, radius, banded) = window.clone();
-            let task = AsyncComputeTaskPool::get()
-                .spawn(async move { cloud_mesh_around(style, &centres, radius, banded) });
+            let task =
+                frame_work::spawn(
+                    async move { cloud_mesh_around(style, &centres, radius, banded) },
+                );
             clouds.building = Some((window.clone(), task));
         }
         let Some(built) = clouds

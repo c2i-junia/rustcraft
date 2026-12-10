@@ -164,9 +164,23 @@
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerdown", () => canvas.focus());
 
-    // --- WGSL: the browser only says a pipeline is invalid; log each module it refused with ---
-    // --- the lines around the error, as one error that a test or a person cannot miss -------
+    // --- WebGPU --------------------------------------------------------------------------------
     if (window.GPUDevice) {
+      // wgpu reads a device's limits from the page at each `Device::limits()`, one call per
+      // limit, and its features one call per feature, and Bevy asks for the limits at each draw
+      // of a mesh: up to a sixth of the time of a frame with the shadows. Neither ever changes:
+      // the device keeps a copy of them as plain data, which the page reads at once.
+      const requestDevice = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (descriptor) {
+        const device = await requestDevice.call(this, descriptor);
+        const limits = {};
+        for (const name in device.limits) limits[name] = device.limits[name];
+        Object.defineProperty(device, "limits", { value: Object.freeze(limits) });
+        Object.defineProperty(device, "features", { value: new Set(device.features) });
+        return device;
+      };
+      // The browser only says a pipeline is invalid: log each module it refused with the lines
+      // around the error, as one error that a test or a person cannot miss
       const create = GPUDevice.prototype.createShaderModule;
       GPUDevice.prototype.createShaderModule = function (descriptor) {
         const module = create.call(this, descriptor);
