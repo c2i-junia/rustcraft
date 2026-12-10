@@ -202,10 +202,18 @@ fn eye(camera: &Query<&GlobalTransform, With<crate::camera::CameraController>>) 
 /// eruption: the world's weather is left as the server set it (`ClientWeather::local`).
 pub(crate) fn local_sky(
     disasters: Res<ClientDisasters>,
-    camera: Query<&GlobalTransform, With<crate::camera::CameraController>>,
+    cameras: Query<
+        (&GlobalTransform, Has<crate::camera::CameraController>),
+        (With<Camera3d>, Without<crate::portal::PortalCamera>),
+    >,
     mut weather: ResMut<ClientWeather>,
 ) {
-    let Some(eye) = eye(&camera) else {
+    // the player's camera, or the camera of a picture taken away from the player
+    let eye = cameras
+        .iter()
+        .max_by_key(|(_, player)| *player)
+        .map(|(eye, _)| eye.translation());
+    let Some(eye) = eye else {
         return;
     };
     let mut storm: f32 = 0.0;

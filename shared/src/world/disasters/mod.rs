@@ -121,8 +121,9 @@ pub struct DisasterSpec {
     pub heading: Vec2,
     /// From `POWER_MIN` to `POWER_MAX`.
     pub power: u8,
-    /// The server's real-time tick (`TICK_HZ`) it started at.
-    pub start_tick: u64,
+    /// The server's real-time tick (`TICK_HZ`) it started at: before the server's first one
+    /// for a disaster started some seconds in (`/disaster <kind> <power> <distance> <seconds>`).
+    pub start_tick: i64,
 }
 
 impl DisasterSpec {
@@ -134,7 +135,9 @@ impl DisasterSpec {
 
     /// The real-time tick `seconds` after it started.
     pub fn tick_at(&self, seconds: f32) -> u64 {
-        self.start_tick + (f64::from(seconds.max(0.0)) * TICK_HZ).round() as u64
+        (self.start_tick as f64 + f64::from(seconds.max(0.0)) * TICK_HZ)
+            .round()
+            .max(0.0) as u64
     }
 
     /// The power as a number from 0 (the weakest) to 1 (the strongest).

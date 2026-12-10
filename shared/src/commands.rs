@@ -255,6 +255,7 @@ pub const COMMANDS: &[CommandSyntax] = &[
             Arg::Word(&["tornado", "eruption", "tsunami", "stop", "list"]),
             Arg::Amount("power"),
             Arg::Amount("distance"),
+            Arg::Amount("seconds"),
         ],
     },
     CommandSyntax {

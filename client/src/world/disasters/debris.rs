@@ -62,6 +62,7 @@ pub fn fly_debris(
     mut transforms: Query<&mut Transform>,
     mut commands: Commands,
 ) {
+    shared::perf_scope!("client.disasters.debris");
     let Some(tick) = disasters.tick else {
         return;
     };

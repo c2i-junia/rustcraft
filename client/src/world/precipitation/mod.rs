@@ -52,6 +52,7 @@ pub fn counts(quality: ShaderQuality) -> PrecipitationParams {
         level: 0.,
         opacity,
         sheets,
+        ash: 0.,
     }
 }
 
@@ -65,12 +66,14 @@ fn precipitation_draw_system(
     mut draw: ResMut<PrecipitationDraw>,
 ) {
     let level = weather.precipitation();
-    let sources = (level > 0.).then(|| PrecipitationSources {
+    let ash = weather.local_ash * weather.open();
+    let sources = (level > 0. || ash > 0.).then(|| PrecipitationSources {
         weather: materials.weather.clone(),
         climate: materials.climate_map.clone(),
         occlusion: occlusion.image.clone(),
         params: PrecipitationParams {
             level,
+            ash,
             ..counts(graphics.shaders)
         },
     });
@@ -130,6 +133,7 @@ mod tests {
             level: 1.,
             opacity: 1.,
             sheets: 2,
+            ash: 0.,
         };
         assert_eq!(params.vertices(), 6 * 14 + 12 * 3 + 2 * 6 * SHEET_SEGMENTS);
     }
@@ -195,6 +199,21 @@ mod tests {
         app.insert_resource(weather);
         app.update();
         assert!((drawn(&app).unwrap().params.level - 0.5).abs() < 1e-5);
+        app.insert_resource(ClientWeather::settled(WeatherKind::Clear));
+        app.update();
+        assert_eq!(drawn(&app), None);
+    }
+
+    #[test]
+    fn an_eruptions_ash_falls_under_a_clear_sky_and_stops_with_it() {
+        let mut app = app(WeatherKind::Clear, Vec3::new(3.5, 70., 0.5));
+        assert_eq!(drawn(&app), None);
+        let mut weather = ClientWeather::settled(WeatherKind::Clear);
+        weather.local_ash = 0.8;
+        app.insert_resource(weather);
+        app.update();
+        let params = drawn(&app).expect("ash drawn").params;
+        assert!(params.ash > 0. && params.level == 0., "{params:?}");
         app.insert_resource(ClientWeather::settled(WeatherKind::Clear));
         app.update();
         assert_eq!(drawn(&app), None);

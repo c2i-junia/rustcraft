@@ -1,0 +1,14 @@
+// The blocks the natural disasters leave (`docs/rfcs/disasters.md`): the ash an eruption lays
+// over the land, the cinder its cone is made of, and the logs its burning clouds char.
+(
+    blocks: {
+        "volcanic_ash": (name: (en: "Volcanic Ash", fr: "Cendre volcanique"), hardness: 0.5, tools: [Shovel]),
+        "cinder": (name: (en: "Cinder", fr: "Scorie"), hardness: 1.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
+        "charred_log": (name: (en: "Charred Log", fr: "Bûche calcinée"), hardness: 1.5, tools: [Axe], faces: (top: "CharredLogTop", bottom: "CharredLogTop")),
+    },
+    items: {
+        "charred_log": (category: Wood),
+    },
+    smelting: [("charred_log", "charcoal")],
+    fuel: {"charred_log": 300},
+)

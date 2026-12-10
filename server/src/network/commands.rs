@@ -320,7 +320,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["weather", ..] => Err(usage("weather")),
         ["disaster", "stop"] => Ok(Command::Disaster(crate::world::disasters::Order::Stop)),
         ["disaster", "list"] => Ok(Command::Disaster(crate::world::disasters::Order::List)),
-        ["disaster", kind, ref rest @ ..] if rest.len() <= 2 => {
+        ["disaster", kind, ref rest @ ..] if rest.len() <= 3 => {
             let kind = shared::world::disasters::DisasterKind::from_name(kind)
                 .ok_or_else(|| usage("disaster"))?;
             let number = |word: Option<&&str>, name: &str| -> Result<Option<u32>, String> {
@@ -334,10 +334,12 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             };
             let power = number(rest.first(), "power")?;
             let distance = number(rest.get(1), "distance")?;
+            let seconds_in = number(rest.get(2), "seconds")?;
             Ok(Command::Disaster(crate::world::disasters::Order::Start {
                 kind,
                 power,
                 distance,
+                seconds_in,
             }))
         }
         ["disaster", ..] => Err(usage("disaster")),

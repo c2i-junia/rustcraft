@@ -166,6 +166,12 @@ const SURFACE_POROUS: u32 = 2u;
 const SURFACE_FOLIAGE: u32 = 3u;
 const SURFACE_DRY: u32 = 4u;
 const SURFACE_GRASS: u32 = 5u;
+// The bit of `w` in the table of the textures of a texture that glows (`GLOW_BIT` in
+// `materials.rs`): molten rock and flames, brighter than the full light of the blocks
+const GLOW_BIT: u32 = 16u;
+// How much brighter than the full light of the blocks a glowing texture is: over 1, the bloom
+// of the shaders spreads it
+const GLOW_GAIN: f32 = 2.6;
 // How far from the camera, along x or z, the occlusion map surely holds the columns: the chunk
 // columns within `REACH` - 1 of the camera's
 const MAP_REACH: f32 = 48.0;
@@ -1182,7 +1188,7 @@ fn fragment(
     // The rain darkens what it wets, the more so in a puddle
     var wet = Wet(0.0, 0.0, 0.0, 0.0, vec4(1.0, 1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0));
     if shading.liquid == 0u && weather.wetness > 0.0 {
-        let surface = block_textures[index_of(in.uv_b.x)].w >> 1u;
+        let surface = (block_textures[index_of(in.uv_b.x)].w >> 1u) & 7u;
         wet = wet_surface(in, pbr_input.world_normal, light.r, surface);
         let under_water = wet.puddle * mix(0.6, 1.0, wet.deep);
         let darken = mix(1.0, wet.response.x, wet.amount) * mix(1.0, PUDDLE_DARKEN, under_water);
@@ -1262,6 +1268,12 @@ fn fragment(
     let seen = pbr_input.material.base_color.rgb * NIGHT_VISION_LIGHT * shading.night_vision
         * shading.block_light * BASE_EXPOSURE * occlusion;
     out.color = vec4(max(out.color.rgb, seen), out.color.a);
+    // Molten rock and flames glow of their own light, by day as by night
+    if (block_textures[index_of(in.uv_b.x)].w & GLOW_BIT) != 0u {
+        let glow = pbr_input.material.base_color.rgb * shading.block_tint.rgb * shading.block_light
+            * BASE_EXPOSURE * GLOW_GAIN;
+        out.color = vec4(max(out.color.rgb, glow), out.color.a);
+    }
     // A flash of lightning lights what is open to the sky, as its light comes from it
     let flash = flash_light(in.world_position.xyz, pbr_input.world_normal);
     out.color = vec4(

@@ -1388,3 +1388,12 @@ outputs = [
     "assets/models/animated/Shepherd.glb",
     "assets/models/animated/Smith.glb",
 ]
+
+[targets.volcanic]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/CharredLog.png",
+    "assets/graphics/base_textures/blocks/CharredLogTop.png",
+    "assets/graphics/base_textures/blocks/Cinder.png",
+    "assets/graphics/base_textures/blocks/VolcanicAsh.png",
+]

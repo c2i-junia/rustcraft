@@ -74,6 +74,9 @@ pub struct PrecipitationParams {
     pub opacity: f32,
     /// The sheets of rain, cylinders around the eye that hold the fine drops far off.
     pub sheets: u32,
+    /// How much of an eruption's ash falls over the camera, from 0 to 1
+    /// (`ClientWeather::local_ash`): the flakes fall as grey ash, whatever the climate.
+    pub ash: f32,
 }
 
 /// The segments of a sheet of rain around the eye, each a quad (`precipitation.wgsl`).

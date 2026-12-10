@@ -18,12 +18,13 @@ use bevy_renet::RenetServer;
 use rand::Rng;
 use shared::features::FeatureCodec;
 use shared::messages::{LangText, PlayerId, ServerToClientMessage};
-use shared::world::disasters::debris::{DebrisLaunch, Flight, Landing};
+use shared::world::disasters::debris::{DebrisLaunch, DebrisMode, Flight, Landing};
 use shared::world::disasters::net::DisasterMsg;
 use shared::world::disasters::{
     ActiveDisaster, DisasterId, DisasterKind, DisasterSpec, DEFAULT_POWER, MAX_ACTIVE,
     MESSAGE_RANGE, POWER_MAX, POWER_MIN, STEP,
 };
+use shared::world::BlockId;
 
 use self::edits::{Edit, EditStream, Patch, BUDGET};
 use crate::init::{RealtimeTick, ServerLobby};
@@ -42,6 +43,9 @@ pub enum Order {
         kind: DisasterKind,
         power: Option<u32>,
         distance: Option<u32>,
+        /// Started this many seconds ago: what it would have done by now is done at once (the
+        /// cone grown), to see its peak without waiting.
+        seconds_in: Option<u32>,
     },
     /// Settles every disaster at once.
     Stop,
@@ -274,6 +278,7 @@ fn run_order(
             kind,
             power,
             distance,
+            seconds_in,
         } => {
             if disasters.running.len() >= MAX_ACTIVE {
                 server.send_game_message(author, lang("disaster.too_many", Vec::new()));
@@ -308,13 +313,16 @@ fn run_order(
                 DisasterKind::Eruption => {
                     let distance = distance.unwrap_or(120) as f32;
                     let at = request.feet.xz() + facing * distance;
-                    let ground = tornado::ground_height(
+                    // on the land, not on the trees
+                    let feet = request.feet.y as i32;
+                    let ground = eruption::terrain_top(
                         &map.chunks,
                         at.x.floor() as i32,
                         at.y.floor() as i32,
-                        request.feet.y as i32,
+                        feet - 48,
+                        feet + 48,
                     )
-                    .map_or(request.feet.y as i32, |y| y + 1);
+                    .map_or(feet, |(y, _)| y + 1);
                     Some((IVec3::new(at.x as i32, ground, at.y as i32), -facing))
                 }
                 DisasterKind::Tsunami => tsunami::place(
@@ -335,7 +343,9 @@ fn run_order(
                 origin,
                 heading,
                 power,
-                start_tick: now,
+                start_tick: now as i64
+                    - (f64::from(seconds_in.unwrap_or(0)) * shared::world::disasters::TICK_HZ)
+                        as i64,
             };
             let state = match kind {
                 DisasterKind::Tornado => KindState::Tornado(tornado::TornadoState::default()),
@@ -388,6 +398,7 @@ fn step_disaster(
     let mut strike = None;
     match &mut running.state {
         KindState::Tornado(state) => {
+            shared::perf_scope!("server.disasters.tornado");
             let Some(path) = map
                 .chunks
                 .disasters
@@ -412,6 +423,7 @@ fn step_disaster(
             strike = tornado::strike(&spec, &path, &map.chunks, seconds, rng);
         }
         KindState::Eruption(state) => {
+            shared::perf_scope!("server.disasters.eruption");
             strike = state.step(
                 &spec,
                 map,
@@ -425,6 +437,7 @@ fn step_disaster(
             );
         }
         KindState::Tsunami(state) => {
+            shared::perf_scope!("server.disasters.tsunami");
             state.step(&spec, map, seconds, now, edits, rng);
         }
     }
@@ -501,6 +514,25 @@ fn land(
         Landing::Lost => return,
     };
     if !active.in_footprint(cell.as_vec3()) {
+        return;
+    }
+    // a volcanic bomb lands as cinder, still molten now and then, setting fire to what it lands
+    // on, and digs a small crater when the eruption is strong
+    if launch.block == BlockId::Magma && launch.mode == DebrisMode::Ballistic {
+        if rng.gen_bool(0.3) {
+            edits.push(cell, Edit::put(BlockId::Magma).only_if(None));
+            edits.push(cell + IVec3::Y, Edit::put(BlockId::Fire).only_if(None));
+        } else {
+            let cinder = BlockId::from_name("cinder").unwrap_or(BlockId::Basalt);
+            edits.push(cell, Edit::put(cinder).only_if(None));
+        }
+        if active.spec.power >= 4 {
+            for side in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+                if rng.gen_bool(0.5) {
+                    edits.push(cell - IVec3::Y + side, Edit::break_block(false));
+                }
+            }
+        }
         return;
     }
     // most rest as the block they are, the others shatter

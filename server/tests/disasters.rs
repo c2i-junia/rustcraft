@@ -70,6 +70,7 @@ fn tornado(app: &mut App, distance: u32) {
             kind: DisasterKind::Tornado,
             power: Some(3),
             distance: Some(distance),
+            seconds_in: None,
         },
     );
 }
@@ -148,4 +149,73 @@ fn a_tornado_tears_only_within_its_footprint_and_never_beyond_the_budget_of_a_ti
         before = after;
     }
     assert!(torn > 0, "the tornado tore nothing off");
+}
+
+/// The lava sources in the box around `centre`, `reach` blocks across each way.
+fn lava_sources(app: &App, centre: IVec3, reach: i32) -> usize {
+    let chunks = &map(app).chunks;
+    let mut count = 0;
+    for x in centre.x - reach..=centre.x + reach {
+        for z in centre.z - reach..=centre.z + reach {
+            for y in -16..48 {
+                let block = chunks.get_block(IVec3::new(x, y, z));
+                if block.is_some_and(|block| block.id == BlockId::Lava && block.level == 0) {
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn an_eruption_started_at_its_peak_raises_its_cone_and_stop_cools_its_lava() {
+    let mut app = tick_app(world(), 1);
+    let power = 1;
+    let probe = shared::world::disasters::DisasterSpec {
+        id: shared::world::disasters::DisasterId(0),
+        kind: DisasterKind::Eruption,
+        seed: 0,
+        origin: IVec3::ZERO,
+        heading: bevy::math::Vec2::X,
+        power,
+        start_tick: 0,
+    };
+    let peak = probe.phase_start(Phase::Peak);
+    order(
+        &mut app,
+        Order::Start {
+            kind: DisasterKind::Eruption,
+            power: Some(u32::from(power)),
+            distance: Some(60),
+            seconds_in: Some(peak as u32 + 15),
+        },
+    );
+    let spec = *map(&app).disasters.specs().next().unwrap();
+    let cone = shared::world::disasters::eruption::Cone::of(&spec);
+    // 20 s on: the cone stands, lava runs down it
+    for _ in 0..400 {
+        app.update();
+    }
+    let flank = spec.origin + IVec3::X * (cone.crater_radius * 1.6) as i32;
+    let top = (0..48)
+        .rev()
+        .find(|&y| {
+            map(&app)
+                .chunks
+                .get_block(IVec3::new(flank.x, y, flank.z))
+                .is_some_and(|block| {
+                    block.id.get_visibility() == shared::world::BlockTransparency::Solid
+                })
+        })
+        .unwrap();
+    assert!(top > spec.origin.y + 8, "the flank stands at {top} only");
+    let reach = cone.base_radius as i32 + 8;
+    assert!(lava_sources(&app, spec.origin, reach) > 0, "no lava runs");
+    // settled: its lava cools at once
+    order(&mut app, Order::Stop);
+    for _ in 0..200 {
+        app.update();
+    }
+    assert_eq!(lava_sources(&app, spec.origin, reach), 0, "lava left");
 }

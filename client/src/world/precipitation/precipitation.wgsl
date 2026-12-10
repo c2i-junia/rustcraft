@@ -24,7 +24,12 @@ struct Params {
     // How much more opaque the drops are drawn, for the qualities that draw fewer
     opacity: f32,
     sheets: u32,
+    // How much of an eruption's ash falls: the flakes fall as ash, whatever the climate
+    ash: f32,
 }
+
+// The colour of a flake of ash, as a share of the light of the sky
+const ASH_FLAKE: vec3<f32> = vec3(0.42, 0.4, 0.38);
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<uniform> globals: Globals;
@@ -310,7 +315,9 @@ fn rain(drop: u32, corner: vec2<f32>) -> VertexOutput {
 // The flake of snow `flake`, at its corner `corner`: a soft round sprite facing the eye,
 // drifting down with a lazy sway and a slow spin.
 fn snow(flake: u32, corner: vec2<f32>) -> VertexOutput {
-    let shown = f32(params.snow) * params.level;
+    let shown = f32(params.snow) * max(params.level, params.ash);
+    // where more ash falls than snow, every flake is ash
+    let ashen = select(0.0, 1.0, params.ash > params.level);
     if f32(flake) >= shown {
         return hidden();
     }
@@ -340,7 +347,7 @@ fn snow(flake: u32, corner: vec2<f32>) -> VertexOutput {
     let kind = column_kind(column);
     let line = SNOW_LINE + (s.x - 0.5) * 2.0 * SNOW_BAND;
     var alpha = min(band.alpha * params.opacity, 1.0) * clamp(shown - f32(flake), 0.0, 1.0);
-    alpha *= snowiness(kind, at.y, line);
+    alpha *= max(snowiness(kind, at.y, line), ashen);
     let stop = stop_height(column);
     if at.y < stop {
         alpha = 0.0;
@@ -374,7 +381,7 @@ fn snow(flake: u32, corner: vec2<f32>) -> VertexOutput {
     out.position = clip(position);
     out.uv = corner;
     out.world_y = position.y;
-    out.color = vec4(sky_light() * 1.35, alpha);
+    out.color = vec4(sky_light() * mix(vec3(1.35), ASH_FLAKE, ashen), alpha);
     out.kind = SNOW;
     out.shape = vec4(select(0.35, 0.6, near), 0.0, s.w, 0.0);
     out.stop = stop;

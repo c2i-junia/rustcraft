@@ -370,3 +370,126 @@ fn snapshot_the_disasters() {
         h.snapshot(&format!("disaster_{name}"));
     }
 }
+
+/// Pictures of an eruption called from the chat at its peak, the cone the server grew at once,
+/// its lava running down the flanks, by day and by night, then its scar once stopped.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client --lib e2e::disasters::snapshot -- --ignored"]
+fn snapshot_an_eruption_called_at_its_peak() {
+    use bevy::prelude::*;
+    use shared::world::disasters::{DisasterId, DisasterSpec, Phase};
+
+    use super::shaders::{folder, hour, looking};
+    use crate::camera::CameraController;
+    use crate::world::time::{ClientTime, DayStill};
+
+    let mut h = enter_world_with(
+        folder(),
+        "Shaders",
+        Options {
+            shaders: Some(ShaderQuality::High),
+            ..Options::default()
+        },
+    );
+    h.command("/gamemode creative");
+    // no shower of the world's weather between the pictures
+    h.command("/weather clear");
+    h.frames(240);
+    let probe = DisasterSpec {
+        id: DisasterId(0),
+        kind: DisasterKind::Eruption,
+        seed: 0,
+        origin: bevy::math::IVec3::ZERO,
+        heading: Vec2::X,
+        power: 2,
+        start_tick: 0,
+    };
+    let seconds_in = probe.phase_start(Phase::Peak) as u32 + 15;
+    h.command(&format!("/disaster eruption 2 110 {seconds_in}"));
+    h.wait_until("the eruption told to the client", SERVER, |w| {
+        !w.resource::<ClientDisasters>().shown.is_empty()
+    });
+    let spec = *h.world().resource::<ClientDisasters>().shown[0].spec();
+    let world = h.world_mut();
+    let camera = world
+        .query_filtered::<Entity, With<CameraController>>()
+        .single(world)
+        .unwrap();
+    let eye = world.get::<GlobalTransform>(camera).unwrap().translation();
+    world.entity_mut(camera).remove::<CameraController>();
+    world.insert_resource(DayStill(true));
+    h.hide_the_view_model();
+    let vent = spec.origin.as_vec3();
+    let toward = (eye - vent).with_y(0.0).normalize_or(Vec3::Z);
+    let side = Vec3::new(-toward.z, 0.0, toward.x);
+    // (name, seconds into the peak, hour, eye from the vent, looked at from the vent)
+    let shots = [
+        (
+            "early",
+            16.0,
+            0.7,
+            toward * 150.0 + Vec3::Y * 25.0,
+            Vec3::Y * 30.0,
+        ),
+        (
+            "peak",
+            40.0,
+            0.7,
+            toward * 150.0 + Vec3::Y * 25.0,
+            Vec3::Y * 30.0,
+        ),
+        (
+            "flank",
+            42.0,
+            0.7,
+            toward * 70.0 + side * 40.0 + Vec3::Y * 55.0,
+            Vec3::Y * 8.0,
+        ),
+        (
+            "night",
+            44.0,
+            0.25,
+            toward * 150.0 + Vec3::Y * 25.0,
+            Vec3::Y * 30.0,
+        ),
+        (
+            "night_flank",
+            46.0,
+            0.25,
+            toward * 70.0 + side * 40.0 + Vec3::Y * 55.0,
+            Vec3::Y * 8.0,
+        ),
+    ];
+    let peak = spec.phase_start(Phase::Peak);
+    let shoot = |h: &mut Harness, name: &str, day: f64, from: Vec3, to: Vec3| {
+        let world = h.world_mut();
+        world.resource_mut::<ClientTime>().0 = hour(day);
+        let (from, to) = (vent + from, vent + to);
+        *world.get_mut::<Transform>(camera).unwrap() =
+            Transform::from_translation(from).with_rotation(looking(from, to));
+        h.frames(2);
+        refresh_the_fog(h, camera);
+        h.frames(10);
+        let world = h.world_mut();
+        let mut nodes = world.query_filtered::<&mut Node, Without<ChildOf>>();
+        for mut node in nodes.iter_mut(world) {
+            node.display = Display::None;
+        }
+        h.frames(2);
+        h.snapshot(&format!("eruption_real_{name}"));
+    };
+    for (name, into, day, from, to) in shots {
+        h.wait_until("the moment of the picture", Duration::from_secs(300), |w| {
+            let disasters = w.resource::<ClientDisasters>();
+            disasters
+                .seconds(&spec)
+                .is_some_and(|now| now >= peak + into)
+        });
+        shoot(&mut h, name, day, from, to);
+    }
+    // stopped: its lava cools, the scar stays
+    h.command("/disaster stop");
+    let (from, to) = (toward * 70.0 + side * 40.0 + Vec3::Y * 55.0, Vec3::Y * 8.0);
+    h.frames(600);
+    shoot(&mut h, "scar", 0.7, from, to);
+}

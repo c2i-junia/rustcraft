@@ -144,15 +144,30 @@ impl WetSurface {
     }
 }
 
+/// The bit of `w` in the table of `chunk.wgsl` of a texture that glows (`glows`).
+const GLOW_BIT: u32 = 1 << 4;
+
+/// Whether the block texture called `name` glows of its own light, brighter than any light
+/// shines on it: molten rock and flames, which the bloom of the shaders makes radiant.
+fn glows(name: &str) -> bool {
+    matches!(name, "Lava" | "Magma" | "Fire" | "CampfireFlame")
+}
+
 /// The row of a texture in the table of `chunk.wgsl`: its first layer, its number of frames,
 /// how long a frame is shown, and whether a frame fades into the next, with its surface over
-/// that bit.
-fn table_row(layer: u32, frames: u32, animation: TextureAnimation, surface: WetSurface) -> UVec4 {
+/// that bit (three bits) and whether it glows over these (`GLOW_BIT`).
+fn table_row(
+    layer: u32,
+    frames: u32,
+    animation: TextureAnimation,
+    surface: WetSurface,
+    glows: bool,
+) -> UVec4 {
     UVec4::new(
         layer,
         frames,
         animation.frame_time.max(1),
-        animation.interpolate as u32 | (surface as u32) << 1,
+        animation.interpolate as u32 | (surface as u32) << 1 | if glows { GLOW_BIT } else { 0 },
     )
 }
 
@@ -962,8 +977,13 @@ fn build_block_textures(
                 .all(|texel| texel[3] == u8::MAX)
         }));
         let animation = handles.animations.get(name).copied().unwrap_or_default();
-        table[tiles.len()] =
-            table_row(layers, frames.len() as u32, animation, WetSurface::of(name));
+        table[tiles.len()] = table_row(
+            layers,
+            frames.len() as u32,
+            animation,
+            WetSurface::of(name),
+            glows(name),
+        );
         tiles.insert(name.clone(), tiles.len() as u32);
         layers += frames.len() as u32;
         bytes.extend(frames.into_iter().flatten());
@@ -1546,13 +1566,29 @@ mod tests {
             frame_time: 10,
             interpolate: true,
         };
-        let row = table_row(7, 3, fading, WetSurface::Porous);
+        let row = table_row(7, 3, fading, WetSurface::Porous, false);
         assert_eq!(row.truncate(), UVec3::new(7, 3, 10));
         assert_eq!(row.w & 1, 1);
-        assert_eq!(row.w >> 1, WetSurface::Porous as u32);
-        let row = table_row(0, 1, TextureAnimation::default(), WetSurface::Dry);
+        assert_eq!((row.w >> 1) & 7, WetSurface::Porous as u32);
+        assert_eq!(row.w & GLOW_BIT, 0);
+        let row = table_row(0, 1, TextureAnimation::default(), WetSurface::Dry, true);
         assert_eq!(row.w & 1, 0);
-        assert_eq!(row.w >> 1, WetSurface::Dry as u32);
+        assert_eq!((row.w >> 1) & 7, WetSurface::Dry as u32);
+        assert_ne!(row.w & GLOW_BIT, 0);
+    }
+
+    #[test]
+    fn every_surface_fits_under_the_glow_bit() {
+        for surface in [
+            WetSurface::Hard,
+            WetSurface::Soil,
+            WetSurface::Porous,
+            WetSurface::Foliage,
+            WetSurface::Dry,
+            WetSurface::Grass,
+        ] {
+            assert_eq!((surface as u32) << 1 & GLOW_BIT, 0, "{surface:?}");
+        }
     }
 
     /// A GPU whose texture arrays hold fewer layers than the frames of the block textures
