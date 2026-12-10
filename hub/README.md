@@ -995,8 +995,9 @@ the hub does both for it. The code is in `src/web.rs` (the origins and CORS) and
   of these routes takes its session from `Authorization`, never from a cookie. The web admin's
   routes (`/v1/admin/…`, `/admin/`) get none, so that its cookie stays its own pages' (its guard
   refuses another origin anyway); `/v1/status` keeps its own, `--status-origins`; `/api/packs`
-  has none. In production, Caddy answers `GET /v1/update` from the updater's file ("8. Caddy"),
-  without these headers: a page cannot read it until that `handle` adds them.
+  has none. In production, Caddy answers `GET /v1/update` from the updater's file ("8. Caddy"):
+  that `handle` adds `Access-Control-Allow-Origin: https://rustcraft.dev`, and the hub answers
+  the preflight.
 
 ### The gateway
 

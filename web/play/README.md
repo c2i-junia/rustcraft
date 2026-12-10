@@ -129,6 +129,150 @@ It serves `target/web-site`, opens it in a headed Chrome inside the headless gam
 WebGPU. `tools/dev/web-chrome.py --help` lists its clicks, keys and evaluations. With
 `--headless`, Chrome's own headless mode, the page gets SwiftShader, a software GPU.
 
+## Deploy
+
+<https://rustcraft.dev/play/> is served by Caddy on the machine of the official server, from
+`/srv/rustcraft-play/current`. The machine never compiles the page, which would take its memory
+from the live servers: the CI builds it, and the machine installs the build that speaks its
+official server's protocol, since a page of another `PROTOCOL_HASH` cannot join it
+(`crates/protocol/changes/README.md`).
+
+1. **Build.** The workflow Web (`.github/workflows/web.yml`) runs at each push of `main` that
+   changes the client, the crates it builds with, `assets/`, `web/play/` or the web scripts,
+   and by hand. It runs `tools/dev/web-build.sh --dist`, then writes the site's `version.json`:
+   `commit`, `protocol_id` and `protocol_hash` (`cargo xtask protocol --print`), `commit_time`
+   and `built_at`.
+2. **Publish.** Its job `publish` uploads `rustcraft-web-<hash>-<commit>.tar.gz` and
+   `rustcraft-web-<hash>.json` (the `version.json`, with the archive's name, size and SHA-256)
+   to the release `web-builds` of the repository, a pre-release that is not a version of the
+   game. `<hash>` is the `PROTOCOL_HASH` without its `0x`: the JSON of a protocol names the
+   newest build of it, for the last 10 protocols. Anyone downloads them without a token, so
+   nothing is set up in GitHub. A run on another branch publishes nothing; its site is an
+   artifact of the run.
+3. **Install.** On the machine, `rustcraft-web-update.timer` runs
+   `deploy/systemd/rustcraft-web-update.sh` every 2 minutes. It counts the protocol of the
+   running server from the `crates/protocol/changes/` of the commit in
+   `/var/lib/rustcraft-update/built` (the checkout of the updater), reads
+   `rustcraft-web-<that hash>.json`, and when it names another commit than the one installed,
+   downloads the archive, checks its size, its SHA-256 and its `version.json`, unpacks it to
+   `/srv/rustcraft-play/releases/<commit>/` and switches the link `current` to it in one
+   rename. It keeps the newest 3 releases. So a change of the client alone is online a few
+   minutes after its build; a change of the protocol waits for the server's update, then the
+   page follows within 2 minutes; and a rollback of the server takes the page back to a build of
+   its protocol, published or kept. A page already open stays the one it loaded until it is
+   reloaded. Each decision is written once to `/srv/rustcraft-play/update.log` and the journal.
+4. **Serve.** Caddy serves the `.br` and `.gz` copies the build made of the module, its glue and
+   the pack, keeps those hashed files for good in browsers, and has `index.html`,
+   `version.json` and the pictures asked again at each visit (a 304 when unchanged).
+
+### Install it on the machine
+
+As root, the hub's updater installed (`hub/README.md`, "Updates from the game"), its checkout
+holding this commit:
+
+```sh
+cd /srv/rustcraft-hub
+install -d -m 755 /srv/rustcraft-play
+install -m 755 deploy/systemd/rustcraft-web-update.sh /usr/local/sbin/
+install -m 644 deploy/systemd/rustcraft-web-update.service deploy/systemd/rustcraft-web-update.timer /etc/systemd/system/
+systemctl daemon-reload
+rustcraft-web-update.sh --dry-run        # what it would install, writing nothing
+systemctl enable --now rustcraft-web-update.timer
+journalctl -u rustcraft-web-update -n 20
+```
+
+It reads `REPO`, `STATE` and its own `WEB_ROOT`, `WEB_SOURCE` and `WEB_KEEP` from
+`/etc/default/rustcraft-update` (the script's header). The updaters do not install it: after a
+change of it, install it again as above.
+
+Then Caddy (2.6, from apt). The block of `rustcraft.dev` takes the game at `/play/` in a
+`handle` of its own, beside the site's (`web/site`), which stays as it was:
+
+```caddy
+rustcraft.dev {
+	# The browser game (web/play/README.md, "Deploy"): the release of the official server's
+	# protocol, which rustcraft-web-update.sh links as /srv/rustcraft-play/current
+	redir /play /play/ permanent
+	handle_path /play/* {
+		root * /srv/rustcraft-play/current
+		# The module, its glue and the pack are named after their bytes: kept for good. The
+		# rest, index.html and version.json first, is asked again each time (a 304 if unchanged)
+		@hashed path_regexp -[0-9a-f]{16}\.(js|wasm|pack)$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@named not path_regexp -[0-9a-f]{16}\.(js|wasm|pack)$
+		header @named Cache-Control no-cache
+		# a browser compiles the module while it downloads only when it is served as such; the
+		# pack is bytes (the machine's MIME table would name it a Java archive)
+		@wasm path *.wasm
+		header @wasm Content-Type application/wasm
+		@pack path *.pack
+		header @pack Content-Type application/octet-stream
+		# the copies the CI compressed (.br, .gz) for the big files, on the fly for the small ones
+		encode zstd gzip
+		file_server {
+			precompressed br gzip
+		}
+	}
+	handle {
+		root * /srv/rustcraft/website/build
+		encode zstd gzip
+		@immutable path /_app/immutable/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+}
+```
+
+The game also reads the hub's updates (`GET /v1/update`), which Caddy serves from the updater's
+file (`hub/README.md`, "8. Caddy"): that `handle` of `hub.rustcraft.dev` gives the page's
+origin the right to read it, while the hub answers the preflight, as for its other routes:
+
+```caddy
+	handle @update_status {
+		root * /var/lib/rustcraft-update
+		rewrite * /status.json
+		header Cache-Control no-store
+		header Access-Control-Allow-Origin https://rustcraft.dev
+		file_server
+	}
+```
+
+```sh
+caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+```
+
+### Check it
+
+```sh
+curl -sI https://rustcraft.dev/play | grep -i '^location'      # /play/
+curl -sI https://rustcraft.dev/play/ | grep -iE '^(HTTP|cache-control)'
+curl -s https://rustcraft.dev/play/version.json; echo          # the commit and the protocol
+curl -s https://hub.rustcraft.dev/.well-known/rustcraft-hub; echo   # the same protocol_id
+wasm=$(curl -s https://rustcraft.dev/play/ | grep -o 'rustcraft-[0-9a-f]\{16\}\.wasm' | head -n 1)
+curl -sI -H 'Accept-Encoding: br, gzip' "https://rustcraft.dev/play/$wasm" | grep -iE '^(content-|cache-control)'
+curl -sI -H 'Origin: https://rustcraft.dev' https://hub.rustcraft.dev/v1/update | grep -i '^access-control'
+tail -n 5 /srv/rustcraft-play/update.log; readlink /srv/rustcraft-play/current
+```
+
+The module must come as `application/wasm` with `Content-Encoding: br` and `immutable`, the page
+with `no-cache`.
+
+### Roll back
+
+Pause the timer's installs, then point `current` at a release that `releases/` kept (newest
+first in `ls -t`), of the official server's protocol (its `version.json`):
+
+```sh
+touch /srv/rustcraft-play/paused
+ls -t /srv/rustcraft-play/releases/
+cat /srv/rustcraft-play/releases/<commit>/version.json; echo
+ln -sfn releases/<commit> /srv/rustcraft-play/.current.new
+mv -T /srv/rustcraft-play/.current.new /srv/rustcraft-play/current
+```
+
+`rm /srv/rustcraft-play/paused` gives the page back to the timer, which installs the newest build
+of the server's protocol again at its next run.
+
 ## Not in the browser
 
 - Solo worlds, the bench, and anything that runs a server on this computer: the menus leave
@@ -137,5 +281,4 @@ WebGPU. `tools/dev/web-chrome.py --help` lists its clicks, keys and evaluations.
   files from a thread). Opening a world to friends needs a solo world. The skins screen does
   not say to drop a PNG on the window: a file dropped on a page has no path.
 - WebGL2: WebGPU only (the chunks read storage buffers in their vertex shader).
-- Not yet, left to the next lots: audio quirks, `wasm-opt` and compression, and the deploy to
-  rustcraft.dev/play.
+- Not yet, left to the next lots: audio quirks.
