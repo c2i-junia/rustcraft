@@ -461,12 +461,6 @@ checksum = "ace50bade8e6234aa140d9a2f552bbee1db4d353f69b8217bc503490fc1a9f26"
 
 [[package]]
 name = "base64"
-version = "0.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e1b586273c5702936fe7b7d6896644d8be71e6314cfe09d3167c95f712589e8"
-
-[[package]]
-name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
@@ -592,7 +586,7 @@ dependencies = [
  "downcast-rs 2.0.1",
  "either",
  "petgraph",
- "ron 0.12.2",
+ "ron",
  "serde",
  "smallvec",
  "thiserror 2.0.21",
@@ -692,7 +686,7 @@ dependencies = [
  "futures-util",
  "js-sys",
  "notify-debouncer-full",
- "ron 0.12.2",
+ "ron",
  "serde",
  "stackfuture",
  "thiserror 2.0.21",
@@ -860,7 +854,7 @@ dependencies = [
  "bevy_ui_render",
  "bevy_utils",
  "bevy_window",
- "ron 0.12.2",
+ "ron",
  "serde",
  "thiserror 2.0.21",
  "tracing",
@@ -2090,7 +2084,7 @@ dependencies = [
  "bevy_transform",
  "bevy_utils",
  "derive_more",
- "ron 0.12.2",
+ "ron",
  "serde",
  "thiserror 2.0.21",
  "uuid",
@@ -2456,7 +2450,7 @@ dependencies = [
  "rand 0.8.6",
  "renetcode",
  "ring",
- "ron 0.6.6",
+ "ron",
  "rustcraft-protocol",
  "rustix 1.1.6",
  "rustls-pki-types",
@@ -2521,7 +2515,7 @@ dependencies = [
 name = "codex"
 version = "0.0.0"
 dependencies = [
- "ron 0.6.6",
+ "ron",
  "serde",
  "serde_json",
  "shared",
@@ -6196,17 +6190,6 @@ dependencies = [
 
 [[package]]
 name = "ron"
-version = "0.6.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86018df177b1beef6c7c8ef949969c4f7cb9a9344181b92486b23c79995bdaa4"
-dependencies = [
- "base64 0.13.1",
- "bitflags 1.3.2",
- "serde",
-]
-
-[[package]]
-name = "ron"
 version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "81116b9531d61eabc41aeb228e4b6b2435bcca3233b98cf3b3077d4e6e9debb3"
@@ -6507,7 +6490,7 @@ dependencies = [
  "notify",
  "rand 0.8.6",
  "rc_modhost",
- "ron 0.6.6",
+ "ron",
  "rustcraft-protocol",
  "rustix 1.1.6",
  "serde",
@@ -6568,7 +6551,7 @@ dependencies = [
  "lz4",
  "noise",
  "rand 0.8.6",
- "ron 0.6.6",
+ "ron",
  "rustcraft-protocol",
  "serde",
  "socket2",
