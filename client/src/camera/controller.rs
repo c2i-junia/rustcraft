@@ -1,4 +1,6 @@
-use crate::camera::{reupright, view_rotation, CameraController, GravityTurn, ViewSettings, Zoom};
+use crate::camera::{
+    carry, reupright, view_rotation, CameraController, GravityTurn, ViewSettings, Zoom,
+};
 use crate::player::*;
 use crate::ui::hud::UIMode;
 use crate::world::ClientWorldMap;
@@ -133,7 +135,18 @@ pub fn camera_control_system(
                 yaw: controller.angle_x,
                 pitch: controller.angle_y,
             };
-            let look = reupright(controller.gravity, look, player.gravity);
+            // over the edge of a body (a sky islet), the view turns with the body; else it
+            // keeps where it looks
+            let over_an_edge = world_map
+                .blocks
+                .bodies()
+                .pull(player.position, player.gravity)
+                .is_some_and(|pull| pull.gravity == player.gravity);
+            let look = if over_an_edge {
+                carry(controller.gravity, look, player.gravity)
+            } else {
+                reupright(controller.gravity, look, player.gravity)
+            };
             controller.angle_x = look.yaw;
             controller.angle_y = look.pitch;
             controller.gravity = player.gravity;

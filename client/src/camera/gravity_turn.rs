@@ -77,6 +77,31 @@ pub fn reupright(from: Gravity, look: Look, to: Gravity) -> Look {
     }
 }
 
+/// The look in the frame of `to` of a player that looked so in the frame of `from` and was
+/// carried over an edge to the face of `to`, as walking over the edge of a body (a sky islet):
+/// the view turns with the body, by the quarter turn from the old up to the new, so that what
+/// was ahead along the old face is ahead along the new one, the pitch kept. Walking off a top
+/// face looking ahead, the view goes on down the side rather than staring at the sky, as
+/// `reupright` would have it. Only for a look over the edge, out along the new up: one toward
+/// the new face (a body falling onto it), and a half turn, which has no edge, are
+/// `reupright`'s.
+pub fn carry(from: Gravity, look: Look, to: Gravity) -> Look {
+    let over = (view_rotation(from, look) * Vec3::NEG_Z).dot(to.up()) > 0.0;
+    if from.up().dot(to.up()) != 0.0 || !over {
+        return reupright(from, look, to);
+    }
+    let turned = Quat::from_rotation_arc(from.up(), to.up()) * view_rotation(from, look);
+    let forward = to.rotation().inverse() * turned * Vec3::NEG_Z;
+    let max_pitch = MAX_PITCH_DEGREES.to_radians();
+    Look {
+        yaw: (-forward.x).atan2(-forward.z),
+        pitch: (-forward.y)
+            .clamp(-1.0, 1.0)
+            .asin()
+            .clamp(-max_pitch, max_pitch),
+    }
+}
+
 /// How far a player may move in a frame for its view to ease when its gravity changes: a flip
 /// moves the centre by less than 2 blocks, a respawn or a teleport much more.
 pub(crate) const MAX_EASED_SHIFT: f32 = 4.0;
@@ -187,6 +212,42 @@ mod tests {
                 pitch: j as f32 * 1.5 / 8.0,
             })
         })
+    }
+
+    #[test]
+    fn carried_over_an_edge_the_look_goes_on_along_the_new_face() {
+        // walking east on the top of a body, looking ahead and a little down, over its east
+        // edge: the new floor is its east face, whose up is east
+        let look = Look {
+            yaw: -FRAC_PI_2,
+            pitch: 0.2,
+        };
+        assert!(forward(Gravity::Down, look).x > 0.9, "east");
+        let carried = carry(Gravity::Down, look, Gravity::West);
+        let ahead = forward(Gravity::West, carried);
+        // down the east face, as much down into the face as before
+        assert!(ahead.y < -0.9, "{ahead}");
+        assert!((carried.pitch - look.pitch).abs() < 1e-5);
+        // the same from every face to every face across an edge, whatever the look
+        for from in Gravity::ALL {
+            for to in Gravity::ALL {
+                if from.up().dot(to.up()) != 0.0 {
+                    continue;
+                }
+                for look in looks().filter(|look| look.pitch.abs() < 1.4) {
+                    let before = forward(from, look);
+                    let carried = carry(from, look, to);
+                    if before.dot(to.up()) <= 0.0 {
+                        // looking at the new face, not over the edge
+                        assert_eq!(carried, reupright(from, look, to));
+                        continue;
+                    }
+                    let after = forward(to, carried);
+                    let turn = Quat::from_rotation_arc(from.up(), to.up());
+                    assert!((turn * before - after).length() < 1e-4, "{from:?} {to:?}");
+                }
+            }
+        }
     }
 
     #[test]
