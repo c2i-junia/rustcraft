@@ -6,6 +6,12 @@ fn main() {
     let dirty = env!("RUSTCRAFT_DIRTY") == "1";
     client::set_build(env!("RUSTCRAFT_COMMIT"), env!("RUSTCRAFT_BRANCH"), dirty);
     server::set_build(env!("RUSTCRAFT_COMMIT"), dirty);
+    // the version of its channel and its notes (`build.rs`), for the menus
+    client::set_release(
+        env!("RUSTCRAFT_VERSION"),
+        env!("RUSTCRAFT_CHANNEL"),
+        include_str!(concat!(env!("OUT_DIR"), "/release-notes.md")),
+    );
     client::local_server::install(client::local_server::LocalServer {
         run: server::init,
         run_parked: server::init_parked,

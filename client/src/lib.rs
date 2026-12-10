@@ -41,7 +41,7 @@ mod ui;
 mod window_icon;
 mod world;
 
-pub use perf_report::info::set_build;
+pub use perf_report::info::{set_build, set_release};
 
 use app::ClientSettings;
 use bevy::{

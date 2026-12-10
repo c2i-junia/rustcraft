@@ -112,7 +112,7 @@ pub struct VersionLabel;
 /// What this build says of itself (`build_label`), on the main menu and on the About tab.
 pub fn current_build_label() -> String {
     build_label(
-        env!("CARGO_PKG_VERSION"),
+        crate::perf_report::info::version(),
         crate::perf_report::info::branch(),
         crate::perf_report::info::commit(),
         crate::perf_report::info::dirty(),

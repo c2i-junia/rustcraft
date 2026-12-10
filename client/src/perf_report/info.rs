@@ -33,6 +33,48 @@ pub fn set_build(commit: &'static str, branch: &'static str, dirty: bool) {
     });
 }
 
+/// The version of the game and its channel, and the notes of that version.
+struct ReleaseInfo {
+    version: &'static str,
+    channel: &'static str,
+    notes: &'static str,
+}
+
+/// Set once, at the start, by the game's binary (`set_release`).
+static RELEASE_INFO: OnceLock<ReleaseInfo> = OnceLock::new();
+
+/// Tells the version the game names itself (`0.26.0`, `0.27.0-nightly.20261210`), its channel
+/// (`dev`, `nightly`, `stable`) and the notes of that version in Markdown (empty when it has
+/// none), which the game's binary embeds (`crates/game/build.rs`). Only the first call counts.
+/// Without it (the tests), the version is the crate's and the channel `dev`.
+pub fn set_release(version: &'static str, channel: &'static str, notes: &'static str) {
+    let _ = RELEASE_INFO.set(ReleaseInfo {
+        version,
+        channel,
+        notes,
+    });
+}
+
+/// The version the game names itself (`set_release`), else the crate's.
+pub fn version() -> &'static str {
+    RELEASE_INFO
+        .get()
+        .map_or(env!("CARGO_PKG_VERSION"), |release| release.version)
+}
+
+/// The channel of the build (`set_release`): `dev`, `nightly` or `stable`.
+pub fn channel() -> &'static str {
+    RELEASE_INFO.get().map_or("dev", |release| release.channel)
+}
+
+/// The notes of the version (`set_release`) in Markdown; none when the build has none.
+pub fn release_notes() -> Option<&'static str> {
+    RELEASE_INFO
+        .get()
+        .map(|release| release.notes)
+        .filter(|notes| !notes.trim().is_empty())
+}
+
 /// The commit the game was built from (`set_build`): its short hash, `dev` in a dev build,
 /// `unknown` without git.
 pub fn commit() -> &'static str {
@@ -71,7 +113,7 @@ fn profile() -> String {
 /// The build, as telemetry sends it.
 pub fn build_info() -> Build {
     Build {
-        version: env!("CARGO_PKG_VERSION").into(),
+        version: version().into(),
         commit: commit().into(),
         dirty: dirty(),
         profile: profile(),
@@ -89,7 +131,7 @@ pub fn build() -> String {
     format!(
         "{} {}, commit {}{changes}, profile {}, {assertions}",
         env!("CARGO_PKG_NAME"),
-        env!("CARGO_PKG_VERSION"),
+        version(),
         commit(),
         profile(),
     )

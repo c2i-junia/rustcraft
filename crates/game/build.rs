@@ -19,6 +19,20 @@
 // game for a hash nobody reads in dev. `play`, release and CI builds still embed the hash and
 // the branch.
 //
+// It also names the build (`src/version.rs`): `RUSTCRAFT_VERSION`, the version the game shows, and
+// `RUSTCRAFT_CHANNEL`, from the environment variables of the same names:
+//
+// - `RUSTCRAFT_CHANNEL=nightly`: the next version and the day (`0.27.0-nightly.20261210`), the day
+//   from `RUSTCRAFT_NIGHTLY_DATE` (`YYYYMMDD`), else today in UTC;
+// - `RUSTCRAFT_CHANNEL=stable`, or a build that is not `dev`: the version of the crates (`0.26.0`);
+// - a dev build: the version of the crates too, its channel `dev`;
+// - `RUSTCRAFT_VERSION` given (what `cargo xtask version --nightly` prints, so that every job of
+//   a nightly names it alike) wins over both, and a nightly version makes the channel `nightly`.
+//
+// And it writes the notes of that version to `$OUT_DIR/release-notes.md`, which `main` embeds for
+// the About tab of the settings: the page `docs/releases/<version>.md` (or `archive/`) of a stable
+// build, the fragments of `changelog.d/` for a nightly, nothing for a dev build.
+//
 // The dedicated server (`server/src/main.rs`) has no build script: it takes `RUSTCRAFT_COMMIT`
 // and `RUSTCRAFT_DIRTY` from the environment of its build (Docker's build arguments), else
 // GitHub's `GITHUB_SHA`.
@@ -26,7 +40,14 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[allow(dead_code)]
+#[path = "src/version.rs"]
+mod version;
+
+use version::{Channel, Version};
+
 fn main() {
+    name_the_build();
     println!("cargo:rerun-if-env-changed=RUSTCRAFT_COMMIT");
     println!("cargo:rerun-if-env-changed=RUSTCRAFT_DIRTY");
     println!("cargo:rerun-if-env-changed=RUSTCRAFT_BRANCH");
@@ -144,4 +165,95 @@ fn watch(git_dir: &Path) {
     for file in files.into_iter().filter(|f| f.exists()) {
         println!("cargo:rerun-if-changed={}", file.display());
     }
+}
+
+/// `RUSTCRAFT_VERSION`, `RUSTCRAFT_CHANNEL` and the notes of the version (see the top of this
+/// file).
+fn name_the_build() {
+    println!("cargo:rerun-if-changed=src/version.rs");
+    println!("cargo:rerun-if-env-changed=RUSTCRAFT_VERSION");
+    println!("cargo:rerun-if-env-changed=RUSTCRAFT_CHANNEL");
+    println!("cargo:rerun-if-env-changed=RUSTCRAFT_NIGHTLY_DATE");
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
+    let root = manifest
+        .ancestors()
+        .nth(2)
+        .expect("crates/game is two folders under the root");
+    // the version of the game is the client's, which `cargo xtask release` sets
+    let client = root.join("client").join("Cargo.toml");
+    println!("cargo:rerun-if-changed={}", client.display());
+    let crates = std::fs::read_to_string(&client)
+        .ok()
+        .and_then(|text| version::package_version(&text).and_then(Version::parse))
+        .unwrap_or_else(|| panic!("{}: no version x.y.z in [package]", client.display()));
+    let asked = from_env("RUSTCRAFT_CHANNEL").map(|name| {
+        Channel::parse(&name)
+            .unwrap_or_else(|| panic!("RUSTCRAFT_CHANNEL={name}: dev, nightly or stable"))
+    });
+    let dev_profile = std::env::var("PROFILE").as_deref() == Ok("debug");
+    let (version, channel) = match from_env("RUSTCRAFT_VERSION") {
+        Some(text) => {
+            let version = Version::parse(&text)
+                .unwrap_or_else(|| panic!("RUSTCRAFT_VERSION={text}: not a version"));
+            let channel = if version.nightly.is_some() {
+                Channel::Nightly
+            } else {
+                asked.unwrap_or(Channel::Stable)
+            };
+            (version, channel)
+        }
+        None => match asked.unwrap_or(if dev_profile {
+            Channel::Dev
+        } else {
+            Channel::Stable
+        }) {
+            Channel::Nightly => {
+                let day = from_env("RUSTCRAFT_NIGHTLY_DATE").map_or_else(version::today, |day| {
+                    version::parse_day(&day)
+                        .unwrap_or_else(|| panic!("RUSTCRAFT_NIGHTLY_DATE={day}: not YYYYMMDD"))
+                });
+                (crates.nightly_after(day), Channel::Nightly)
+            }
+            channel => (crates, channel),
+        },
+    };
+    println!("cargo:rustc-env=RUSTCRAFT_VERSION={version}");
+    println!("cargo:rustc-env=RUSTCRAFT_CHANNEL={}", channel.name());
+    let notes = match channel {
+        // nothing to read again at each edit of the docs while iterating
+        Channel::Dev => String::new(),
+        Channel::Nightly => {
+            let folder = root.join("changelog.d");
+            // a folder: Cargo runs this again when a file is added to it, removed or edited
+            println!("cargo:rerun-if-changed={}", folder.display());
+            let fragments: Vec<(String, String)> = std::fs::read_dir(&folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    let text = std::fs::read_to_string(entry.path()).ok()?;
+                    Some((name, text))
+                })
+                .collect();
+            version::fragments_page(&fragments)
+        }
+        Channel::Stable => {
+            let releases = root.join("docs").join("releases");
+            println!("cargo:rerun-if-changed={}", releases.display());
+            version
+                .page()
+                .and_then(|page| {
+                    [
+                        releases.join(format!("{page}.md")),
+                        releases.join("archive").join(format!("{page}.md")),
+                    ]
+                    .into_iter()
+                    .find_map(|path| std::fs::read_to_string(path).ok())
+                })
+                .unwrap_or_default()
+        }
+    };
+    let out = PathBuf::from(std::env::var("OUT_DIR").expect("set by cargo"));
+    std::fs::write(out.join("release-notes.md"), notes).expect("write the notes of the version");
 }
