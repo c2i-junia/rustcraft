@@ -8,11 +8,12 @@
 //!
 //! The players build only in the corridor (`players::set_build_zones`), the keystone at its middle
 //! left out; a fall into the void, or a death, waits 2 s in the pen; one's own goal scores
-//! nothing. Each point gives the wool, the sword, the bow and the arrows again.
+//! nothing; both sides scoring in the same tick play the point again. Each point gives the wool,
+//! the sword, the bow and the arrows again.
 
 mod bots;
 
-use common::{Check, Row, FLOOR_Y};
+use common::{Check, Row, Scoring, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
     rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
@@ -30,6 +31,9 @@ const MIDDLE: Vec3 = Vec3 {
 };
 /// The most players a ghost is played to (`ghosts::play`).
 const MAX_VIEWERS: usize = 16;
+/// The seconds everyone waits in its pen when both sides scored in the same tick, before the
+/// point is played again.
+const BOTH_SCORED_SECS: u64 = 3;
 
 /// What the game is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,6 +259,35 @@ impl Passes {
         ));
     }
 
+    /// Players of both sides dropped into the other goal in the same tick: no goal, everyone
+    /// waits in its pen a moment, and the point is played again from the bases.
+    fn both_scored(&mut self, ctx: &mut Ctx) {
+        let now = ctx.now();
+        for index in 0..self.fighters.len() {
+            let player = self.fighters[index].player;
+            if !ctx.is_alive(player) {
+                continue;
+            }
+            if let Some(ghost) = ctx.host.record_stop(player) {
+                self.ghosts.push(ghost);
+            }
+        }
+        let until = now + BOTH_SCORED_SECS * TICKS_PER_SECOND;
+        for index in 0..self.fighters.len() {
+            if ctx.is_alive(self.fighters[index].player) {
+                self.pen(ctx, index, until);
+            }
+        }
+        self.step = Step::Goal(until);
+        let title = client::lang("pass.both_scored", &[]);
+        let again = client::lang("pass.both_scored.again", &[]);
+        for player in ctx.connected() {
+            ctx.host.show_title_lang(player, &title, &again);
+            ctx.host.play_sound_for(player, "ui/click", 1.0, 0.8);
+        }
+        ctx.tell_all_lang(&again);
+    }
+
     /// The replay is over: its ghosts go, and the players have their eyes back.
     fn end_replay(&mut self, ctx: &mut Ctx) {
         for player in ctx.connected() {
@@ -269,9 +302,11 @@ impl Passes {
     }
 
     /// Each player of a point: out of its pen when its time is up, else into it after a fall or
-    /// a drop into its own goal; a drop into the other goal scores.
+    /// a drop into its own goal; a drop into the other goal scores, unless a player of the other
+    /// side scored in the same tick too (`common::scoring`).
     fn watch(&mut self, ctx: &mut Ctx) {
         let now = ctx.now();
+        let mut scorers = Vec::new();
         for index in 0..self.fighters.len() {
             let fighter = &self.fighters[index];
             let (player, side) = (fighter.player, fighter.side);
@@ -291,10 +326,7 @@ impl Passes {
             };
             match common::check(side, feet) {
                 Check::Playing => {}
-                Check::Scored => {
-                    self.goal(ctx, index);
-                    return;
-                }
+                Check::Scored => scorers.push(index),
                 Check::OwnGoal | Check::Fell => {
                     let own = common::check(side, feet) == Check::OwnGoal;
                     let key = if own { "pass.own_goal" } else { "pass.fell" };
@@ -303,6 +335,11 @@ impl Passes {
                     ctx.host.play_sound_for(player, "player/hurt", 1.0, 1.0);
                 }
             }
+        }
+        match common::scoring(scorers.iter().map(|&i| self.fighters[i].side)) {
+            Scoring::Nobody => {}
+            Scoring::Side(_) => self.goal(ctx, scorers[0]),
+            Scoring::Both => self.both_scored(ctx),
         }
     }
 }

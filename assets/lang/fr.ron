@@ -2733,6 +2733,8 @@
     "overload.sidebar.row": "{0:<12}{1:>5}{2:>7}",
     "overload.sidebar.time": "Temps : {0}",
     "overload.sidebar.you": "Toi : {0} pts · chaîne x{1}",
+    "pass.both_scored": "EN MÊME TEMPS !",
+    "pass.both_scored.again": "Les deux camps ont marqué au même instant : le point est rejoué",
     "pass.chat.goal": "But de {0} : Braise {1} - {2} Givre",
     "pass.chat.welcome.duel": "Braise contre Givre : construis jusqu’à l’autre base et saute dans son but. Le premier à 5 buts gagne",
     "pass.fell": "Tu es tombé : retour à ta base dans 2 s",

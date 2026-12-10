@@ -2733,6 +2733,8 @@
     "overload.sidebar.row": "{0:<12}{1:>5}{2:>7}",
     "overload.sidebar.time": "Time: {0}",
     "overload.sidebar.you": "You: {0} pts · chain x{1}",
+    "pass.both_scored": "BOTH AT ONCE!",
+    "pass.both_scored.again": "Both sides scored in the same instant: the point is played again",
     "pass.chat.goal": "Goal by {0}: Braise {1} - {2} Givre",
     "pass.chat.welcome.duel": "Braise against Givre: build to the other base and drop into its goal. First to 5 goals",
     "pass.fell": "You fell: back to your base in 2 s",

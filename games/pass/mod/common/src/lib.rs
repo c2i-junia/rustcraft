@@ -293,6 +293,30 @@ pub fn check(side: usize, feet: [f32; 3]) -> Check {
     }
 }
 
+/// Who scores in a tick, by the sides of the players who dropped into the other side's goal in
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scoring {
+    Nobody,
+    /// One side, by one of its players or more.
+    Side(usize),
+    /// Both sides at once: the point is played again, no goal for either.
+    Both,
+}
+
+/// Who scores in a tick where players of `sides` dropped into the other side's goal.
+pub fn scoring(sides: impl IntoIterator<Item = usize>) -> Scoring {
+    let mut seen = [false; 2];
+    for side in sides {
+        seen[side % 2] = true;
+    }
+    match seen {
+        [false, false] => Scoring::Nobody,
+        [true, true] => Scoring::Both,
+        [braise, _] => Scoring::Side(usize::from(!braise)),
+    }
+}
+
 /// The ticks left of a game `elapsed` ticks in.
 pub fn left_ticks(elapsed: u64) -> u64 {
     (TIME_LIMIT_SECS * TICKS_PER_SECOND).saturating_sub(elapsed)
@@ -604,6 +628,16 @@ mod tests {
         let (givre, _) = start(1, 0, 2);
         assert_eq!(braise[0] - 0.5, -(givre[0] - 0.5));
         assert_eq!(braise[2], givre[2]);
+    }
+
+    #[test]
+    fn a_goal_of_both_sides_in_one_tick_replays_the_point_rather_than_the_first_listed() {
+        assert_eq!(scoring([]), Scoring::Nobody);
+        assert_eq!(scoring([0]), Scoring::Side(0));
+        assert_eq!(scoring([1]), Scoring::Side(1));
+        assert_eq!(scoring([1, 1]), Scoring::Side(1), "two of a side: one goal");
+        assert_eq!(scoring([0, 1]), Scoring::Both);
+        assert_eq!(scoring([1, 0]), Scoring::Both, "whatever the order");
     }
 
     #[test]

@@ -673,6 +673,7 @@ scores by building to the other base and dropping into its goal.
 | `corridor`, `build_zones`, `can_build` | the corridor, `-11..=11` on x, 11 wide, 4 under the floor and 24 over it (`CORRIDOR_UP`: the towers go high, under the floors of the pens and of the gallery, raised over its top, so that no tower reaches over their walls nor a fall from one into them), where the players build: `players::set_build_zones` with six boxes, the keystone's cell left out. The bases, their goals and the pens take no block |
 | `start`, `pen` | the starts of a point at the front of a base (four places 2 apart, facing the corridor), and the places over them in the pen |
 | `check` | what the feet of a player mean: a block down into a goal's hole (which only its opening leads to, the shaft walled by the base) scores for its side when it is the other side's goal (`Scored`), and nothing when it is its own (`OwnGoal`); under `FALL_Y` it fell (`Fell`) |
+| `scoring` | who scores in a tick, from the sides of all the players who dropped into the other goal in it: one side, or both, when the point is played again |
 | `decided`, `placements`, `won`, `replay_from`, `sidebar` | the first side to `GOALS_TO_WIN` (5) wins, or the side with more after `TIME_LIMIT_SECS` (10 minutes), a tie being a draw; the replay plays the last `REPLAY_SECS` (3) of the point; the side panel with the goals of each side, the time left and each player's goals and kills |
 
 A point puts each player at its start in survival with an `iron_sword` (slot 0), a stack of its
@@ -685,7 +686,10 @@ a drop into one's own goal (`pass.fell`, `pass.own_goal`) puts the player in its
 `RESPAWN_SECS` (2 s) with nothing in hand, in adventure, then back at its start armed again; a
 death does the same: `on_death` brings it back at once (`Host::respawn`) where it respawns, its
 place in the pen, and counts a kill for a killer of the other side. A drop into the other goal
-scores: everyone goes to its pen for `GOAL_SECS` (7 s), each sees the title `pass.goal` over
+scores (`watch` looks at every player of the tick first: when players of both sides dropped into
+the other goal in the same tick, nobody scores, everyone waits in its pen 3 s under
+`pass.both_scored` and the point is played again from the bases): everyone goes to its pen for
+`GOAL_SECS` (7 s), each sees the title `pass.goal` over
 `pass.goal.score` (the scorer, the goals of each side), its side hears `ui/victory` and the other
 `ui/refused`, and the last 3 s of the point play again to every player at half speed
 (`REPLAY_SPEED`, 6 s), each player drawn as itself, with its sword or its wool in hand
@@ -697,13 +701,14 @@ Then the replay goes, the corridor goes to air and its keystone is laid again (o
 ceremony: the card's goal and rules (`pass.intro.*`: the wool in the corridor, the goals and the
 first to 5, the pen), a bar of the time left (red in the last minute) and of the goals of Braise
 and Givre (`pass.hud.objective`), and in the results the goals of the player's side
-(`pass.results.goals`). `Game::reset` clears the corridor. Its 7 native tests check the map and
+(`pass.results.goals`). `Game::reset` clears the corridor. Its 9 native tests check the map and
 its symmetry, the goals and the falls, the corridor and its zones, the starts and the pens, the
-scoring and the side panel; `server/tests/pass_pack.rs` plays a duel (an own goal and a fall that
+scoring (two sides in one tick included) and the side panel; `server/tests/pass_pack.rs` plays a duel (an own goal and a fall that
 only pen, a goal that pens both and replays each player to each, the bridge cleared and the
 next point from the bases, five goals, the results and the way back to the lobby) and a duel
 ended by the clock (a kill and its pen, a deadly fall and its pen, the time limit and its draw,
-then played again on the corridor cleared). A game of two teams was played up to 8 players; the
+then played again on the corridor cleared), and a point where both sides score in the same tick
+(played again, no goal for either). A game of two teams was played up to 8 players; the
 owner made it a duel only (`max_players` 2, in the game's `Settings` and the hub's catalogue).
 
 ## The Cage

@@ -300,6 +300,20 @@ impl Game {
         self.tick(1);
     }
 
+    /// Ticks until `player` stands at `feet`, within `seconds`.
+    fn until_at(&mut self, player: u64, feet_at: Vec3, seconds: u64) {
+        for _ in 0..seconds * 20 {
+            if feet(&self.world_map, player) == feet_at {
+                return;
+            }
+            self.tick(1);
+        }
+        panic!(
+            "{player} never at {feet_at}: {}",
+            feet(&self.world_map, player)
+        );
+    }
+
     /// The results the hub got, once.
     fn results(&mut self, hub: &testing::FakeHub, within: u64) -> Vec<(String, u64, bool, i64)> {
         self.tick(within);
@@ -613,4 +627,50 @@ fn nothing_softens_a_fall_in_the_pass_and_one_of_23_blocks_kills() {
         "(blocks, thrown, whole, softened): {softened:?}"
     );
     assert!(dropped(&mut game, 1, floor, 23.0, None, false) >= MAX_HEALTH);
+}
+
+/// Both sides dropping into the other's goal in the same tick: the point is played again, and
+/// neither scores, rather than the one listed first.
+#[test]
+fn both_sides_scoring_in_the_same_tick_replay_the_point_and_score_nothing() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+    game.ready(&[1, 2]);
+    game.put(
+        1,
+        IVec3::new(-11, 64, 0),
+        BlockId::from_name("orange_wool").unwrap(),
+    );
+    stand(&mut game.world_map, 1, IN_GIVRE_GOAL);
+    stand(&mut game.world_map, 2, IN_BRAISE_GOAL);
+    game.tick(1);
+    // both wait in their pens, then the point starts again from the bases, its bridges gone
+    assert_eq!(feet(&game.world_map, 1), ANN_PEN);
+    assert_eq!(feet(&game.world_map, 2), BOB_PEN);
+    game.until_at(1, ANN_START, 10);
+    assert_eq!(feet(&game.world_map, 2), BOB_START);
+    assert_eq!(game.block(-11, 64, 0), None, "the corridor cleared");
+
+    // Ann scores to the end: the game counts her goals only, Bob none
+    let mut goals = 0;
+    loop {
+        game.drop_into(1, IN_GIVRE_GOAL);
+        goals += 1;
+        game.tick(7 * 20 + 1);
+        if feet(&game.world_map, 1) != ANN_START {
+            break;
+        }
+        assert!(goals < 100, "the game ends");
+    }
+    let standings = game.results(&hub, 1);
+    let score = |id| {
+        standings
+            .iter()
+            .find(|s| s.0 == account(id).to_string())
+            .unwrap()
+            .3
+    };
+    assert_eq!(score(1), goals, "none from the point replayed");
+    assert_eq!(score(2), 0);
 }
