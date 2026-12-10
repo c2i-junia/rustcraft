@@ -69,16 +69,16 @@ impl ExperiencePreset {
 /// then their ids). Fails with the file and the reason at the first that cannot be read, or
 /// that has the id of another.
 pub fn load_experiences(dir: &Path) -> Result<Vec<ExperiencePreset>, String> {
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+    let mut paths: Vec<PathBuf> = crate::web_files::read_dir(dir)
         .map_err(|err| format!("{}: {err}", dir.display()))?
-        .filter_map(|entry| Some(entry.ok()?.path()))
+        .into_iter()
         .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
         .collect();
     paths.sort();
     let mut experiences: Vec<ExperiencePreset> = Vec::with_capacity(paths.len());
     for path in paths {
         let fail = |reason: String| format!("{}: {reason}", path.display());
-        let text = std::fs::read_to_string(&path).map_err(|err| fail(err.to_string()))?;
+        let text = crate::web_files::read_to_string(&path).map_err(|err| fail(err.to_string()))?;
         let experience = ExperiencePreset::parse(&text).map_err(fail)?;
         if experiences.iter().any(|known| known.id == experience.id) {
             return Err(fail(format!(

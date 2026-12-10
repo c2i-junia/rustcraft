@@ -2442,17 +2442,22 @@ dependencies = [
  "ed25519-dalek",
  "egui",
  "fontique",
+ "getrandom 0.2.15",
+ "getrandom 0.4.3",
  "image",
  "jpeg-decoder",
  "jpeg-encoder",
+ "js-sys",
  "log",
  "notify",
  "opener",
  "profiling",
  "rand 0.8.6",
+ "ring",
  "ron 0.6.6",
  "rustcraft-protocol",
  "rustix 1.1.6",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "server",
@@ -2462,6 +2467,8 @@ dependencies = [
  "tempfile",
  "ureq",
  "uuid",
+ "wasm-bindgen",
+ "web-sys",
  "web-time",
  "wgpu",
  "winit",
@@ -3771,8 +3778,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c4567c8db10ae91089c99af84c68c38da3ec2f087c3f82960bcdbf3656b6f4d7"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi 0.11.0+wasi-snapshot-preview1",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -6268,6 +6277,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustcraft-web"
+version = "0.0.0"
+dependencies = [
+ "client",
+ "console_error_panic_hook",
+ "js-sys",
+ "shared",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "rustix"
 version = "0.38.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6324,6 +6344,7 @@ version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb"
 dependencies = [
+ "web-time",
  "zeroize",
 ]
 
@@ -8079,6 +8100,7 @@ dependencies = [
  "smallvec",
  "static_assertions",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
  "wgpu-core",
  "wgpu-hal",

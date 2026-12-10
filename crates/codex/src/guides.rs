@@ -128,18 +128,19 @@ pub fn pack_guides(content_dir: &std::path::Path) -> Vec<Guide> {
         let folder = pack
             .path
             .join(pack.manifest.assets.codex.as_deref().unwrap_or("codex"));
-        let Ok(entries) = std::fs::read_dir(&folder) else {
+        let Ok(entries) = shared::web_files::read_dir(&folder) else {
             continue;
         };
         let mut slugs: Vec<String> = entries
-            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .iter()
+            .filter_map(|path| path.file_name()?.to_str())
             .filter_map(|name| Some(name.strip_suffix(".en.md")?.to_string()))
             .filter(|slug| !slug.is_empty())
             .collect();
         slugs.sort();
         for slug in slugs {
             let read = |language: &str| -> &'static str {
-                std::fs::read_to_string(folder.join(format!("{slug}.{language}.md")))
+                shared::web_files::read_to_string(&folder.join(format!("{slug}.{language}.md")))
                     .unwrap_or_default()
                     .leak()
             };

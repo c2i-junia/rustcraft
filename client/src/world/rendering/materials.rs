@@ -31,7 +31,6 @@ use serde::Deserialize;
 use shared::world::{BlockId, GameElementId, ItemId};
 use shared::GameFolderPaths;
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -527,7 +526,7 @@ fn load_colormap(
     images: &mut Assets<Image>,
     path: &Path,
 ) -> Handle<Image> {
-    if path.is_file() {
+    if shared::web_files::is_file(path) {
         return asset_server.load(path.to_string_lossy().into_owned());
     }
     info!(
@@ -549,7 +548,7 @@ fn load_colormap(
 /// Starts loading every PNG texture of `folder`, each with the name of its file without the
 /// extension, which is the name of the block or the item it shows.
 fn load_textures(asset_server: &AssetServer, folder: &Path) -> Vec<(Handle<Image>, String)> {
-    let files = match fs::read_dir(folder) {
+    let files = match shared::web_files::read_dir(folder) {
         Ok(files) => files,
         Err(err) => {
             error!("Could not read the textures of {}: {err}", folder.display());
@@ -560,7 +559,7 @@ fn load_textures(asset_server: &AssetServer, folder: &Path) -> Vec<(Handle<Image
     // In the order of their names, not of the folder's listing, which differs from one checkout
     // to another: the atlas lays the textures out in that order, and the same textures must make
     // the same atlas
-    let mut paths: Vec<_> = files.filter_map(|file| Some(file.ok()?.path())).collect();
+    let mut paths = files;
     paths.sort();
     let textures: Vec<_> = paths
         .into_iter()
@@ -584,14 +583,14 @@ fn load_textures(asset_server: &AssetServer, folder: &Path) -> Vec<(Handle<Image
 /// The animations of the textures of `folder`, from its `<texture>.anim.ron` files. A file that
 /// cannot be read is left out, and its texture plays with the default animation.
 fn read_animations(folder: &Path) -> HashMap<String, TextureAnimation> {
-    let Ok(files) = fs::read_dir(folder) else {
+    let Ok(files) = shared::web_files::read_dir(folder) else {
         return HashMap::new();
     };
     files
-        .filter_map(|file| {
-            let path = file.ok()?.path();
+        .into_iter()
+        .filter_map(|path| {
             let name = path.file_name()?.to_str()?.strip_suffix(".anim.ron")?;
-            let animation = fs::read_to_string(&path)
+            let animation = shared::web_files::read_to_string(&path)
                 .map_err(|err| err.to_string())
                 .and_then(|text| ron::from_str(&text).map_err(|err| err.to_string()));
             match animation {
@@ -1031,6 +1030,7 @@ fn build_texture_atlas<T: GameElementId>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn the_climate_map_is_made_once_and_never_from_the_default_image() {

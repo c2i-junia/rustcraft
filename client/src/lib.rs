@@ -39,6 +39,7 @@ mod shader_assets;
 mod spells;
 mod state;
 mod ui;
+pub mod web;
 mod window_icon;
 mod world;
 
@@ -47,7 +48,6 @@ pub use perf_report::info::{set_build, set_release};
 use app::ClientSettings;
 use bevy::{
     app::PluginGroupBuilder,
-    asset::io::file::FileAssetReader,
     audio::{AudioPlugin, GlobalVolume, Volume},
     log::{LogPlugin, DEFAULT_FILTER},
     prelude::*,
@@ -133,6 +133,10 @@ pub fn run() {
         // at the start, before any other thread of the game
         std::env::set_var("BEVY_ASSET_ROOT", env!("CARGO_MANIFEST_DIR"));
     }
+    // a page has no command line: its arguments come after the `#` of its address
+    #[cfg(target_arch = "wasm32")]
+    let args = Args::parse_from(web::args());
+    #[cfg(not(target_arch = "wasm32"))]
     let args = Args::parse();
     let texture_path = if args.use_custom_textures {
         TEXTURE_PATH_CUSTOM
@@ -142,8 +146,11 @@ pub fn run() {
     let explicit_assets_folder = args.assets_folder_path.is_some();
     let mut game_folder_paths =
         get_game_folder_paths(args.game_folder_path, args.assets_folder_path);
-    if !explicit_assets_folder {
-        if let Some(folder) = bundled_assets_folder(&FileAssetReader::get_base_path()) {
+    if web::IS_WEB {
+        // a page reads its assets from the asset pack
+        game_folder_paths.assets_folder_path = web::assets_folder();
+    } else if !explicit_assets_folder {
+        if let Some(folder) = bundled_assets_folder(&shader_assets::asset_base_path()) {
             game_folder_paths.assets_folder_path = folder;
         }
     }
@@ -157,6 +164,8 @@ pub fn run() {
 
     // The noises of the terrain measure their spread once per process, about 70 ms the first
     // entry into a world would wait for in a frame: measured here, on a thread of their own
+    // (a page has no thread: there the first entry measures them)
+    #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(|| drop(shared::world::TerrainNoises::new(0)));
 
     let mut app = App::new();
@@ -173,6 +182,16 @@ pub fn run() {
             close_when_requested: false,
             ..default()
         });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        // in a page, a pipeline the browser refuses is logged and left out (Bevy logs each
+        // error it catches), not the end of the game
+        app.insert_resource(bevy::render::error_handler::RenderErrorHandler(
+            |_, _, _| bevy::render::error_handler::RenderErrorPolicy::Ignore,
+        ));
+        // before the `AssetPlugin`
+        web::register_pack_source(&mut app);
     }
     app.add_plugins(plugins);
     set_mesh_slabs(&mut app);
@@ -228,6 +247,8 @@ pub fn run() {
     if perf_probe::enabled() {
         perf_probe::plugin(&mut app);
     }
+    #[cfg(target_arch = "wasm32")]
+    app.add_plugins(web::plugin);
     app.run();
 }
 
@@ -281,7 +302,7 @@ fn bundled_assets_folder(base_path: &Path) -> Option<PathBuf> {
 
 /// Bevy's default plugins, set up for a pixel-art game in a native window.
 fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
-    DefaultPlugins
+    let plugins = DefaultPlugins
         .set(app::task_pool_plugin())
         // Ensures that pixel-art textures will remain pixelated, and not become a blurry mess
         .set(ImagePlugin::default_nearest())
@@ -305,10 +326,13 @@ fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
             ..default()
         })
         .set(AssetPlugin {
-            file_path: data_folder(&FileAssetReader::get_base_path()).to_string(),
+            file_path: data_folder(&shader_assets::asset_base_path()).to_string(),
             // The textures are loaded by absolute path from the assets folder, which the
             // command line can place anywhere: paths outside `file_path` must be allowed.
             unapproved_path_mode: bevy::asset::UnapprovedPathMode::Allow,
+            // no `.meta` files in a page's asset pack (`web::PackAssetReader`)
+            #[cfg(target_arch = "wasm32")]
+            meta_check: bevy::asset::AssetMetaCheck::Never,
             ..default()
         })
         .set(LogPlugin {
@@ -324,12 +348,25 @@ fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
                 title: "Rustcraft".to_string(),
                 name: Some(window_icon::APP_ID.to_string()),
                 present_mode: PresentMode::AutoVsync,
+                // in a page: its canvas, the size of the page, and the keys and the clicks for
+                // the game, not for the browser's shortcuts and menus
+                #[cfg(target_arch = "wasm32")]
+                canvas: Some("#rustcraft".to_string()),
+                #[cfg(target_arch = "wasm32")]
+                fit_canvas_to_parent: true,
+                #[cfg(target_arch = "wasm32")]
+                prevent_default_event_handling: true,
                 ..default()
             }),
             // the close button asks to quit: a world being played is saved first
             close_when_requested: false,
             ..default()
-        })
+        });
+    // a page's panic hook is the page's own, which shows the panic over it (`crates/web`):
+    // Bevy's would replace it
+    #[cfg(target_arch = "wasm32")]
+    let plugins = plugins.disable::<bevy::app::PanicHandlerPlugin>();
+    plugins
 }
 
 /// How large the GPU buffers Bevy packs the meshes into (its slabs) are: 32 MiB each, from the

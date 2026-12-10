@@ -5,7 +5,7 @@
 //! messages are split by how long they may wait, so that a burst of chunks never holds a block
 //! edit or a blow.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy_renet::renet::{ChannelConfig, ConnectionConfig, SendType};
 
@@ -22,10 +22,16 @@ const AVAILABLE_BYTES_PER_TICK: u64 = 48 * 1024;
 
 /// The size asked for the send and receive buffers of the game sockets. The system may grant
 /// less (`net.core.rmem_max` on Linux).
+#[cfg(not(target_arch = "wasm32"))]
 const SOCKET_BUFFER_BYTES: usize = 4 * 1024 * 1024;
+
+/// A browser has no UDP socket: nothing to enlarge.
+#[cfg(target_arch = "wasm32")]
+pub fn enlarge_socket_buffers(_socket: &std::net::UdpSocket) {}
 
 /// Enlarges the buffers of a game socket, so that a burst of chunks waits in its receive
 /// buffer for the next frame instead of being dropped. A refusal only leaves the system's size.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn enlarge_socket_buffers(socket: &std::net::UdpSocket) {
     let socket = socket2::SockRef::from(socket);
     if let Err(err) = socket
@@ -300,7 +306,7 @@ mod tests {
         };
         use bevy_renet::renet::{RenetClient, RenetServer, ServerEvent};
         use std::net::UdpSocket;
-        use std::time::SystemTime;
+        use web_time::SystemTime;
 
         /// The type of a netcode packet, in the low bits of its first byte.
         const KEEP_ALIVE: u8 = 4;

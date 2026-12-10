@@ -90,6 +90,21 @@ hot = ["bevy/hotpatching"]
 # brp`, `client/src/brp.rs`). Off by default: normal builds are unchanged.
 brp = ["bevy/bevy_remote"]
 
+# The game in a browser page (`crates/web`, `web/play/README.md`): WebGPU (the chunks read storage
+# buffers in their vertex shader, which WebGL2 lacks), and the randomness of the page for the
+# crates that ask the OS for it
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { workspace = true, features = ["webgpu"] }
+getrandom_02 = { workspace = true, features = ["js"] }
+getrandom_04 = { workspace = true, features = ["wasm_js"] }
+# The address of the page, which carries the arguments of the game
+web-sys = { workspace = true, features = ["Window", "Location"] }
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+# ureq's TLS compiles for the browser (its calls fail there: a page has no TCP socket)
+ring = { workspace = true, features = ["wasm32_unknown_unknown_js"] }
+rustls-pki-types = { workspace = true, features = ["web"] }
+
 [lints]
 workspace = true
 

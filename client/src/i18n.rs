@@ -108,7 +108,7 @@ fn read_with(
     let mut languages = Vec::with_capacity(Language::ALL.len());
     for language in Language::ALL {
         let path = folder.join(format!("{}.ron", language.code()));
-        let source = std::fs::read_to_string(&path)
+        let source = shared::web_files::read_to_string(&path)
             .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
         let mut texts: HashMap<String, String> = ron::from_str(&source)
             .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
@@ -186,7 +186,7 @@ pub fn load_pack_translations(
         }
     };
     let read_file = |path: &Path| -> Option<HashMap<String, String>> {
-        let source = std::fs::read_to_string(path).ok()?;
+        let source = shared::web_files::read_to_string(path).ok()?;
         ron::from_str(&source)
             .inspect_err(|e| bevy::log::warn!("{} cannot be read: {e}", path.display()))
             .ok()

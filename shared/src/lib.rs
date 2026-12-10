@@ -21,6 +21,7 @@ pub mod paths;
 pub mod perf;
 pub mod players;
 pub mod utils;
+pub mod web_files;
 pub mod world;
 
 pub use channels::*;

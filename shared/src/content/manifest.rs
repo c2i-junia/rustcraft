@@ -42,7 +42,7 @@ pub fn is_manifest_file(name: &std::ffi::OsStr) -> bool {
 pub fn manifest_path(pack_dir: &Path) -> PathBuf {
     let path = pack_dir.join(PACK_FILE);
     let legacy = pack_dir.join(LEGACY_PACK_FILE);
-    if !path.exists() && legacy.exists() {
+    if !crate::web_files::is_file(&path) && crate::web_files::is_file(&legacy) {
         legacy
     } else {
         path
@@ -398,7 +398,7 @@ impl PackManifest {
     /// file's path and the reason when it cannot be read or is not valid (`flaw`).
     pub fn load(pack_dir: &Path) -> Result<Option<PackManifest>, String> {
         let path = manifest_path(pack_dir);
-        let text = match std::fs::read_to_string(&path) {
+        let text = match crate::web_files::read_to_string(&path) {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(format!("{}: {err}", path.display())),
@@ -588,9 +588,9 @@ impl DiscoveredPack {
         let loaded = PackManifest::load(path)?;
         let synthesized = loaded.is_none();
         let manifest = loaded.unwrap_or_else(|| PackManifest::synthesized(&folder_name(path)));
-        let has_wasm = std::fs::read_dir(path).is_ok_and(|entries| {
+        let has_wasm = crate::web_files::read_dir(path).is_ok_and(|entries| {
             entries
-                .filter_map(|entry| Some(entry.ok()?.path()))
+                .into_iter()
                 .any(|file| file.extension().is_some_and(|ext| ext == "wasm"))
         });
         Ok(DiscoveredPack {
@@ -615,12 +615,12 @@ pub fn discover_pack_manifests(base: &Path) -> Result<Vec<DiscoveredPack>, Strin
 /// Every pack of the folder `dir`, one per subfolder, in the order of their names: the network
 /// packs of `games/`.
 pub fn discover_packs_in(dir: &Path) -> Result<Vec<DiscoveredPack>, String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = crate::web_files::read_dir(dir) else {
         return Ok(Vec::new());
     };
     let mut folders: Vec<PathBuf> = entries
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.is_dir())
+        .into_iter()
+        .filter(|path| crate::web_files::is_dir(path))
         .collect();
     folders.sort();
     folders

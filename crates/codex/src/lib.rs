@@ -30,6 +30,6 @@ fn data_dir() -> &'static Path {
 /// missing stops the game, naming it.
 fn read_data(path: &str) -> String {
     let path = data_dir().join(path);
-    std::fs::read_to_string(&path)
+    shared::web_files::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} cannot be read: {e}", path.display()))
 }

@@ -10,6 +10,7 @@ include = [
     "crates/protocol/Cargo.toml",
     "crates/codex/Cargo.toml",
     "crates/game/Cargo.toml",
+    "crates/web/Cargo.toml",
     "crates/rc_modhost/Cargo.toml",
     ".config/nextest.toml",
     "rust-toolchain.toml",

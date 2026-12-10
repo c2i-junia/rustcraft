@@ -16,6 +16,7 @@ Part of the [architecture reference](README.md); the map of the repository is
 | `server` | The authority on the world: it simulates the inputs of the players, generates and saves the world, and sends the changes. A library, plus the `server` binary for a dedicated server. | `shared`, `crates/rc_modhost` |
 | `client` | The game window: menus, rendering, inputs, and the prediction of the local player. A library: in solo mode it starts the server it is handed (`client/src/local_server.rs`) in a thread of its own process. It does not depend on `server`, so the two build side by side and an edit of the server does not rebuild it; its tests take `server` as a dev-dependency. | `shared`, `codex` |
 | `crates/game` | The game's binary, `client`: it hands the client the functions of the server it embeds (`server::init`, the server's measures), then runs it. | `client`, `server` |
+| `crates/web` | The game in a browser page, built for wasm32 (`web/play/README.md`): it installs the asset pack the page fetched (`shared::web_files`), then runs the client, with no server. | `client`, `shared` |
 
 Solo and multiplayer use the same code path: the client always talks to a server over UDP, on
 the loopback interface in solo. The only difference is `GameServerConfig::is_solo`: a solo

@@ -110,7 +110,7 @@ pub fn theme_file(assets_folder: &Path) -> PathBuf {
 
 /// Reads the theme from `path`, or says why it cannot.
 fn read(path: &Path) -> Result<Theme, String> {
-    let source = std::fs::read_to_string(path)
+    let source = shared::web_files::read_to_string(path)
         .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
     ron::from_str(&source).map_err(|e| format!("{} cannot be read: {e}", path.display()))
 }
@@ -150,7 +150,7 @@ pub fn load(assets_folder: &Path) {
         return;
     }
     let path = theme_file(assets_folder);
-    if !path.exists() {
+    if !shared::web_files::is_file(&path) {
         info!("No {}: the built-in theme is used", path.display());
         return;
     }

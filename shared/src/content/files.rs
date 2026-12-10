@@ -220,7 +220,8 @@ impl Content {
                 file: path.clone(),
                 reason,
             };
-            let text = std::fs::read_to_string(&path).map_err(|err| fail(err.to_string()))?;
+            let text =
+                crate::web_files::read_to_string(&path).map_err(|err| fail(err.to_string()))?;
             let defs: ContentFile =
                 ron::de::from_str(&text).map_err(|err| fail(err.to_string()))?;
             files.push((path, defs));
@@ -467,12 +468,12 @@ impl Content {
 /// The content files of `folder`: its `*.ron` but a manifest of before (`pack.ron`), in the
 /// order of their names.
 fn ron_files(folder: &Path) -> Result<Vec<PathBuf>, ContentError> {
-    let mut paths = std::fs::read_dir(folder)
+    let mut paths = crate::web_files::read_dir(folder)
         .map_err(|err| ContentError {
             file: folder.to_path_buf(),
             reason: err.to_string(),
         })?
-        .filter_map(|entry| Some(entry.ok()?.path()))
+        .into_iter()
         .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
         .filter(|path| path.file_name().is_none_or(|name| !is_manifest_file(name)))
         .collect::<Vec<_>>();

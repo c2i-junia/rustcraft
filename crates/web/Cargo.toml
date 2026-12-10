@@ -1,0 +1,26 @@
+[package]
+name = "rustcraft-web"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+
+# The game in a browser page: the client alone, which joins servers, built for
+# wasm32-unknown-unknown and bound to its page by wasm-bindgen (`tools/dev/web-build.sh`,
+# `web/play/README.md`). Elsewhere a binary without dependencies that only says so, which the
+# builds of the workspace pass over at once.
+[[bin]]
+name = "rustcraft-web"
+path = "src/main.rs"
+test = false
+doctest = false
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+client = { path = "../../client", default-features = false }
+shared = { path = "../../shared" }
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+# How Bevy logs a panic to the console, before the page shows it
+console_error_panic_hook.workspace = true
+
+[lints]
+workspace = true

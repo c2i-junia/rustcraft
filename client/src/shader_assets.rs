@@ -2,7 +2,6 @@
 //! source, so that a release needs no file next to it while a build with the `dev` feature
 //! (Bevy's `embedded_watcher`) reloads a shader when its file is saved.
 
-use bevy::asset::io::file::FileAssetReader;
 use bevy::asset::AssetPath;
 use bevy::shader::ShaderRef;
 use std::path::{Path, PathBuf};
@@ -38,11 +37,20 @@ pub fn watched_path(source_file: &str, path: &str) -> PathBuf {
         .parent()
         .expect("a source file is in a folder")
         .join(path);
-    match file.strip_prefix(FileAssetReader::get_base_path()) {
+    match file.strip_prefix(asset_base_path()) {
         Ok(relative) => relative.to_path_buf(),
         // The game runs away from its sources: there is nothing to watch
         Err(_) => file,
     }
+}
+
+/// Bevy's base path, the folder its file asset source reads from. A page has no files: its
+/// asset source is the asset pack (`web`), whose root is the empty path.
+pub fn asset_base_path() -> PathBuf {
+    #[cfg(not(target_arch = "wasm32"))]
+    return bevy::asset::io::file::FileAssetReader::get_base_path();
+    #[cfg(target_arch = "wasm32")]
+    PathBuf::new()
 }
 
 /// The shader of a material at `path` in the `embedded://` source, as `embedded_path!` names it

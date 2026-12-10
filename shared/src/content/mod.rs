@@ -330,12 +330,12 @@ pub fn folder(assets: &Path) -> PathBuf {
 /// The name and the folder of each pack beside `base`, the folder of the base game: every other
 /// folder of the folder that holds it (`content/`), in the order of their names.
 pub fn pack_folders(base: &Path) -> Vec<(String, PathBuf)> {
-    let Some(Ok(entries)) = base.parent().map(std::fs::read_dir) else {
+    let Some(Ok(entries)) = base.parent().map(crate::web_files::read_dir) else {
         return Vec::new();
     };
     let mut packs: Vec<(String, PathBuf)> = entries
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.is_dir() && path.file_name() != base.file_name())
+        .into_iter()
+        .filter(|path| crate::web_files::is_dir(path) && path.file_name() != base.file_name())
         .filter_map(|path| Some((path.file_name()?.to_str()?.to_string(), path)))
         .collect();
     packs.sort();
@@ -399,7 +399,7 @@ fn start_with(start: Content) -> &'static Content {
 pub fn files_folder(folder: &Path) -> Option<PathBuf> {
     [folder.to_path_buf(), source_folder()]
         .into_iter()
-        .find(|folder| folder.is_dir())
+        .find(|folder| crate::web_files::is_dir(folder))
 }
 
 /// Starts the process on the content files of `files_folder(folder)` and of the packs beside it

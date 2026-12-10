@@ -21,12 +21,15 @@ bevy_platform.workspace = true
 # std::time on the desktop, the clock of the page in a browser (where std's `Instant::now` panics)
 web-time.workspace = true
 noise.workspace = true
-socket2.workspace = true
 ed25519-dalek = { workspace = true, features = ["std"] }
 uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# No sockets in a browser
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+socket2.workspace = true
 
 [lints]
 workspace = true
