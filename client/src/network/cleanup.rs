@@ -457,9 +457,16 @@ mod tests {
             // the chunks around the player, made on the first tick after the authentication
             update_until(&mut self.app, "the first chunks", |app| {
                 let mut client = app.world_mut().resource_mut::<RenetClient>();
-                client
-                    .receive_game_message_by_channel(STC_CHUNK_DATA_CHANNEL)
-                    .is_some()
+                // the channel also carries the content and the scenery, sent before any chunk
+                std::iter::from_fn(|| {
+                    client.receive_game_message_by_channel(STC_CHUNK_DATA_CHANNEL)
+                })
+                .any(|message| {
+                    matches!(
+                        message,
+                        Ok(ServerToClientMessage::WorldUpdate(update)) if !update.new_map.is_empty()
+                    )
+                })
             });
         }
 
