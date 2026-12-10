@@ -25,6 +25,7 @@ use bevy::render::render_resource::{
     AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
     TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
 };
+use bevy::render::renderer::RenderDevice;
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
 use serde::Deserialize;
@@ -616,6 +617,7 @@ pub fn create_all_atlases(
     mut chunk_materials: ResMut<Assets<ChunkMaterial>>,
     graphics: Option<Res<GraphicsSettings>>,
     occlusion: Option<Res<OcclusionMap>>,
+    device: Option<Res<RenderDevice>>,
 ) {
     let graphics = graphics.map(|graphics| *graphics).unwrap_or_default();
     let textured = |texture: Option<Handle<Image>>, alpha_mode| StandardMaterial {
@@ -627,7 +629,8 @@ pub fn create_all_atlases(
     };
 
     if material_resource.blocks.is_none() {
-        if let Some((blocks, table)) = build_block_textures(&atlases.0, &mut images) {
+        let max_layers = max_layers(device.as_deref());
+        if let Some((blocks, table)) = build_block_textures(&atlases.0, &mut images, max_layers) {
             // The shader samples the layers itself: the standard material has no texture
             let extension = BlockLayers {
                 table,
@@ -710,6 +713,7 @@ pub struct TextureBuild<'w> {
     texture_atlases: ResMut<'w, Assets<TextureAtlasLayout>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     chunk_materials: ResMut<'w, Assets<ChunkMaterial>>,
+    device: Option<Res<'w, RenderDevice>>,
 }
 
 /// Builds the block textures, their table, `BlockLooks` and the item atlas again from their
@@ -727,12 +731,14 @@ pub fn rebuild_textures(build: &mut TextureBuild) -> bool {
         texture_atlases,
         materials,
         chunk_materials,
+        device,
     } = build;
     let (Some(_), Some(atlas)) = (&material_resource.blocks, &material_resource.items) else {
         return false;
     };
     let (texture, layout) = (atlas.texture.clone(), atlas.layout.clone());
-    let Some((block_textures, table)) = build_block_textures(blocks, images) else {
+    let max_layers = max_layers(device.as_deref());
+    let Some((block_textures, table)) = build_block_textures(blocks, images, max_layers) else {
         return false;
     };
     let Some(mut atlas) = build_texture_atlas(items, images, texture_atlases) else {
@@ -833,6 +839,34 @@ pub fn reload_modified_textures_system(
     }
 }
 
+/// Brings the frames of the block textures within `max_layers`, the most a texture array holds
+/// on the GPU: the animated textures keep their first frame, and past that the last textures
+/// are left out, their faces drawn as those of a missing texture.
+fn fit_layers<T>(textures: &mut Vec<(T, Vec<Vec<u8>>)>, max_layers: u32) {
+    let max_layers = max_layers as usize;
+    let count = |textures: &[(T, Vec<Vec<u8>>)]| -> usize {
+        textures.iter().map(|(_, frames)| frames.len()).sum()
+    };
+    if count(textures) <= max_layers {
+        return;
+    }
+    warn!(
+        "The GPU holds {max_layers} layers in a texture array, fewer than the {} of the block \
+         textures: they are not animated",
+        count(textures)
+    );
+    for (_, frames) in textures.iter_mut() {
+        frames.truncate(1);
+    }
+    if textures.len() > max_layers {
+        error!(
+            "{} block textures, but the GPU holds no more than {max_layers}",
+            textures.len()
+        );
+        textures.truncate(max_layers);
+    }
+}
+
 /// The frames of an image, as RGBA bytes each `size` wide and high: a square image is one
 /// frame, an image as many times higher as it is wide a vertical strip of frames, and any other
 /// image the square at its top. A frame of another size is scaled to `size`, keeping the
@@ -868,12 +902,21 @@ fn frames(image: &Image, size: u32) -> Option<Vec<Vec<u8>>> {
     Some(frames)
 }
 
+/// The most layers a texture array may have on the GPU of the game: 2048 on most, as few as 256
+/// on some (the least WebGPU grants a page).
+fn max_layers(device: Option<&RenderDevice>) -> u32 {
+    device.map_or(u32::MAX, |device| device.limits().max_texture_array_layers)
+}
+
 /// The texture array of the blocks and the table of `BlockLayers`, or `None` while some of
 /// the textures are still loading. Every layer is as large as the widest texture, and pixel
-/// art is sampled without smoothing.
+/// art is sampled without smoothing. On a GPU whose arrays hold fewer than `max_layers` layers,
+/// the animated textures keep their first frame, and past that the textures that do not fit
+/// are left out.
 fn build_block_textures(
     handles: &AtlasHandles<BlockId>,
     images: &mut Assets<Image>,
+    max_layers: u32,
 ) -> Option<(BlockTextures, [UVec4; MAX_TILES])> {
     let loaded: Vec<(&Image, &String)> = handles
         .handles
@@ -892,16 +935,25 @@ fn build_block_textures(
         .max()
         .unwrap_or(1);
 
+    let mut textures: Vec<(&String, Vec<Vec<u8>>)> = loaded
+        .into_iter()
+        .take(MAX_TILES)
+        .filter_map(|(image, name)| match frames(image, size) {
+            Some(frames) => Some((name, frames)),
+            None => {
+                error!("Could not read the texture {name}");
+                None
+            }
+        })
+        .collect();
+    fit_layers(&mut textures, max_layers);
+
     let mut bytes = Vec::new();
     let mut layers = 0;
     let mut tiles = HashMap::new();
     let mut table = [UVec4::ZERO; MAX_TILES];
     let mut opaque = Vec::new();
-    for (image, name) in loaded.into_iter().take(MAX_TILES) {
-        let Some(frames) = frames(image, size) else {
-            error!("Could not read the texture {name}");
-            continue;
-        };
+    for (name, frames) in textures {
         opaque.push(frames.iter().all(|frame| {
             frame
                 .as_chunks::<4>()
@@ -1501,6 +1553,32 @@ mod tests {
         let row = table_row(0, 1, TextureAnimation::default(), WetSurface::Dry);
         assert_eq!(row.w & 1, 0);
         assert_eq!(row.w >> 1, WetSurface::Dry as u32);
+    }
+
+    /// A GPU whose texture arrays hold fewer layers than the frames of the block textures
+    /// (WebGPU grants a page as few as 256) still draws every texture, on its first frame.
+    #[test]
+    fn a_gpu_with_fewer_layers_than_frames_draws_every_block_texture_unanimated() {
+        let frames = |count: usize| vec![vec![0u8; 4]; count];
+        let textures = vec![
+            ("stone", frames(1)),
+            ("water", frames(3)),
+            ("lava", frames(2)),
+        ];
+        let layers: usize = textures.iter().map(|(_, frames)| frames.len()).sum();
+
+        let mut fitting = textures.clone();
+        fit_layers(&mut fitting, layers as u32);
+        assert_eq!(fitting, textures, "nothing changes where they fit");
+
+        let mut fitted = textures.clone();
+        fit_layers(&mut fitted, layers as u32 - 1);
+        assert_eq!(fitted.len(), textures.len());
+        assert!(fitted.iter().all(|(_, frames)| frames.len() == 1));
+
+        let mut cut = textures.clone();
+        fit_layers(&mut cut, 2);
+        assert_eq!(cut.iter().map(|(_, f)| f.len()).sum::<usize>(), 2);
     }
 
     #[test]
