@@ -1,7 +1,9 @@
 //! The Pass's bots: each builds a bridge of its wool straight across the corridor, in the lane
 //! of its start, a block after the other from the edge of its base, standing on the last one it
 //! laid; the bridge whole (a player's or its own), it runs over it and drops into the other
-//! side's goal. A player of the other side within reach is struck first, the sword in hand.
+//! side's goal. A player of the other side within reach is struck first, the sword in hand. Wool
+//! across its way, where it walks (a wall a player built on the bridge, or over a cell it has yet
+//! to lay), it breaks from the cell before, the top first.
 //!
 //! Each plays its way, from its id and caution: a defender goes to meet a foe who comes over
 //! its half of the corridor, an attacker only strikes one at hand; some bridges turn a block
@@ -100,9 +102,30 @@ impl Passes {
         let lane = (start[2].floor() as i32).clamp(-CORRIDOR_HALF_Z + 1, CORRIDOR_HALF_Z - 1);
         let bridge = bridge(bot, side, lane);
         let end_lane = bridge.last().map_or(lane, |&(_, z)| z);
-        let hole = bridge
-            .into_iter()
-            .find(|&(x, z)| world::get_block(pos(x, z)) == AIR && [x, FLOOR_Y, z] != KEYSTONE);
+        let hole_at = bridge
+            .iter()
+            .position(|&(x, z)| world::get_block(pos(x, z)) == AIR && [x, FLOOR_Y, z] != KEYSTONE);
+        let hole = hole_at.map(|i| bridge[i]);
+        let past = common::u_of(other, feet.x.floor() as i32) >= BASE_NEAR;
+        // wool where it walks, from the cell of the bridge it is on to the other base: before
+        // the next hole, or over it, it is broken first
+        let wall = (!past)
+            .then(|| blocking(&bridge, feet))
+            .flatten()
+            .filter(|&(i, _)| hole_at.is_none_or(|hole| i <= hole));
+        if let Some((i, block)) = wall {
+            let before = match i {
+                0 => [common::x_of(side, BASE_NEAR), FLOOR_Y, bridge[0].1],
+                _ => [bridge[i - 1].0, FLOOR_Y, bridge[i - 1].1],
+            };
+            let orders = Orders {
+                goal: Some(bot_ai::on_top(before)),
+                mine: Some(block),
+                ..standing()
+            };
+            ctx.host.order_bot(bot, &orders);
+            return;
+        }
         let now = ctx.elapsed_ticks();
         let mut mind: BotMind = ctx.mind(bot);
         let out_of_wool = ctx.host.count_item(bot, self.items.wool[side]) == 0;
@@ -135,7 +158,6 @@ impl Passes {
                 // over the bridge, then straight into the goal at the back of the other base
                 let lane = end_lane;
                 let far_end = bot_ai::on_top([common::x_of(other, BASE_NEAR), FLOOR_Y, lane]);
-                let past = common::u_of(other, feet.x.floor() as i32) >= BASE_NEAR;
                 if mind.cell.is_some() {
                     // the bridge whole: a moment, maybe, before the run
                     mind.cell = None;
@@ -213,6 +235,25 @@ fn bridge(bot: PlayerId, side: usize, lane: i32) -> Vec<(i32, i32)> {
         (at, aside)
     });
     common::bridge(side, lane, turn)
+}
+
+/// The first block in the way of a bot whose feet are at `feet` along `bridge`, from the cell of
+/// it nearest to them on: where its body passes over a cell (the two blocks over the floor's
+/// height), the upper one first, which its eyes meet first. With its index in `bridge`.
+fn blocking(bridge: &[(i32, i32)], feet: Vec3) -> Option<(usize, BlockPos)> {
+    let off = |&(x, z): &(i32, i32)| bot_ai::across(feet, bot_ai::on_top([x, FLOOR_Y, z]));
+    let here = (0..bridge.len()).min_by(|&a, &b| off(&bridge[a]).total_cmp(&off(&bridge[b])))?;
+    bridge
+        .iter()
+        .enumerate()
+        .skip(here)
+        .find_map(|(i, &(x, z))| {
+            [FLOOR_Y + 2, FLOOR_Y + 1]
+                .into_iter()
+                .map(|y| bot_ai::cell(x, y, z))
+                .find(|&block| world::get_block(block) != AIR)
+                .map(|block| (i, block))
+        })
 }
 
 fn pos(x: i32, z: i32) -> BlockPos {

@@ -526,6 +526,47 @@ fn pass_breach_alone_with_a_bot() {
     ann_lost(&hub);
 }
 
+/// Walls of wool across the corridor, as a player builds to hold a bot back: one on a bridge of
+/// hers, from the floor's height up past a head, and one hanging over the void, over where the
+/// bot lays its bridge. The bot breaks through both and reaches her base.
+#[test]
+fn a_bot_of_the_pass_breaks_through_walls_of_wool_across_its_way() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "pass",
+        content.path(),
+        &hub,
+        (IVec3::new(-2, 3, -1), IVec3::new(1, 5, 1)),
+        Vec3::new(0.5, 93.0, 16.5),
+    );
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    until(&mut app, 20 * 20, "the go", |app| {
+        map(app).players[&bot].game_mode == GameMode::Survival
+    });
+    // the walls on Ann's half, across the whole corridor (11 cells each way of the keystone)
+    let toward_ann = -feet(&app, bot).x.signum() as i32;
+    {
+        let wool = BlockId::from_name("orange_wool").unwrap();
+        let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+        for z in -5..=5 {
+            for (u, ys) in [(3, 64..=66), (7, 65..=66)] {
+                for y in ys {
+                    let at = IVec3::new(toward_ann * u, y, z);
+                    world_map
+                        .chunks
+                        .set_block(at, BlockData::new(wool, BlockDirection::Front));
+                }
+            }
+        }
+    }
+    until(&mut app, 90 * 20, "the bot on Ann's base", |app| {
+        let at = feet(app, bot);
+        at.x * toward_ann as f32 >= 12.0 && at.y > 64.5
+    });
+}
+
 /// Breach: a bot throws a fireball at a foe out on the corridor, rather than go to meet it.
 #[test]
 fn a_bot_of_breach_throws_a_fireball_at_a_foe_out_on_the_corridor() {
