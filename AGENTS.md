@@ -17,7 +17,9 @@ files above the root of the repository reads it before anything else, if it exis
   library that does not depend on `server`), `crates/game` (the game's binary, `client`, which
   hands the client the server it embeds for Singleplayer), `crates/codex` (the Codex and the
   texts it reads), `crates/protocol`, `crates/rc_core` (the base under `shared`, with no game in
-  it) and `crates/rc_modhost` (the bindings of the mods' API that the server implements). Run the game with `cargo run -p rustcraft-game`.
+  it), `crates/rc_modhost` (the bindings of the mods' API that the server implements),
+  `crates/rc_audio` (the sound engine) and `crates/rc_perf` (the performance report). Run the
+  game with `cargo run -p rustcraft-game`.
 - Workspaces of their own, outside the root one: `hub/`, `crates/modapi`, `crates/minigame-kit`
   and the mods of the packs (`assets/content/*/mod`, `games/*/mod`).
 - Assets are in `assets/`, the packs of the official network in `games/` (a release puts them
@@ -33,8 +35,8 @@ files above the root of the repository reads it before anything else, if it exis
 - Benchmarks: `client/src/world/rendering/bench.rs`, `client/src/e2e/bench.rs` and
   `server/src/world/bench.rs`, run in release with `--ignored`. The rim bench (A/B of client
   binaries): `just bench-build PATH`, then `just bench-rim`; see `tools/bench-rim/run.sh`.
-- Performance reports: `<game folder>/perf-reports/<date>.txt` (`crates/rc_perf/`, fed by `client/src/perf_report/`), drawn
-  by `just perf-viewer`. A report given to you says how to read it. Time a span of code for it
+- Performance reports: `<game folder>/perf-reports/<date>.txt` (`crates/rc_perf/`, fed by
+  `client/src/perf_report/`), drawn by `just perf-viewer`. A report given to you says how to read it. Time a span of code for it
   with `shared::perf_scope!("client.name")`.
 - Telemetry (Video → "Send performance data"): the game sends each minute of a stay in a world
   to the hub (`client/src/perf_report/telemetry/`, types in `crates/protocol/src/telemetry.rs`,
@@ -69,8 +71,8 @@ What a change rebuilds:
 - `assets/content/**/*.ron` (blocks, items, recipes, mobs, tags...): nothing. See Content.
 - `assets/lang/*.ron` and `assets/codex/guides/*.md`: nothing. The client and `crates/codex` read
   them at run time.
-- A crate of ours: itself and the crates that depend on it. `shared`, `crates/rc_core` or `crates/protocol`
-  rebuilds `server`, `codex` and `client`; `server` and `client` rebuild themselves and relink
+- A crate of ours: itself and the crates that depend on it. `shared`, `crates/rc_core` or
+  `crates/protocol` rebuilds `server`, `codex` and `client`; `server` and `client` rebuild themselves and relink
   the game's binary (`crates/game`), not each other.
 - The dependencies (Bevy and the rest) are built once per `target/` and per profile, and never
   again unless `Cargo.lock`, the features, the rustflags or the toolchain change.

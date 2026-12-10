@@ -4,6 +4,7 @@ use bevy::{prelude::*, ui_widgets::ValueChange};
 use shared::GameFolderPaths;
 
 use crate::audio::settings::{write_audio_settings, AudioSettings, Channel};
+use crate::i18n::tr;
 use crate::ui::widgets::slider::{spawn_slider, SliderField, SliderScale};
 
 /// The slider of the volume of a channel.
@@ -19,7 +20,7 @@ pub fn spawn_audio_tab(
 ) {
     for channel in Channel::ALL {
         let field = SliderField {
-            label: channel.label(),
+            label: tr(channel.lang_key()),
             value: settings.get(channel),
             scale: SliderScale::PERCENT,
         };

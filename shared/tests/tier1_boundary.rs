@@ -30,7 +30,7 @@ const WATCHED: &[(&str, [usize; 5])] = &[
     ("shared/src/channels.rs", [0, 0, 1, 2, 0]),
     ("client/src/world/rendering/render.rs", [2, 0, 0, 0, 0]),
     ("client/src/world/rendering/meshing.rs", [0, 0, 0, 0, 0]),
-    ("client/src/audio/playback.rs", [3, 0, 0, 0, 0]),
+    ("crates/rc_audio/src/playback.rs", [3, 0, 0, 0, 0]),
 ];
 
 /// How many times each of `TOKENS` occurs in `text`, ignoring case.

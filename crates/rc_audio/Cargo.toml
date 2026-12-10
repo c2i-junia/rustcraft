@@ -1,0 +1,23 @@
+[package]
+name = "rc_audio"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+
+# The sound engine: the mix, its voices, the table of the sounds and what plays them. What
+# listens to the game and asks for the sounds stays in `client/src/audio/`.
+[dependencies]
+# The blocks, the creatures and the armours that have sounds
+shared = { path = "../../shared" }
+# The features of the client, for one build of Bevy
+bevy = { workspace = true, default-features = true, features = ["serialize"] }
+rand.workspace = true
+serde = { workspace = true, features = ["derive"] }
+web-time.workspace = true
+
+# No doc tests: `cargo test` would build the library once more for them, and it has none
+[lib]
+doctest = false
+
+[lints]
+workspace = true

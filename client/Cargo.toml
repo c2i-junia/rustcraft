@@ -27,6 +27,8 @@ fontique.workspace = true
 shared = { path = "../shared" }
 # The files written whole or not at all (`atomic_write`)
 rc_core = { path = "../crates/rc_core" }
+# The sound engine, which the triggers of `audio/` ask for sounds
+rc_audio = { path = "../crates/rc_audio" }
 # The performance report but what reads the game for it (`perf_report/`)
 rc_perf = { path = "../crates/rc_perf" }
 # The Codex's guides and tables, and the texts they embed

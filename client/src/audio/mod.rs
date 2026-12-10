@@ -1,8 +1,7 @@
 //! The sound effects. The gameplay never names a file: it sends a `PlaySound`, or a message
 //! that the triggers below turn into one. Every sound plays through the mix (`mix`, `voices`):
-//! on a bus, under a limiter.
+//! on a bus, under a limiter. That engine is `crates/rc_audio`; here is what listens to the game.
 
-use bevy::audio::AddAudioSource;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
@@ -18,35 +17,25 @@ mod blocks;
 mod blows;
 mod creatures;
 mod cues;
-mod decoded;
 mod footsteps;
 mod glide;
 mod gravity;
 mod inventory;
-pub(crate) mod mix;
 pub mod music;
-mod playback;
-#[cfg(test)]
-mod scenes;
 pub mod settings;
-pub(crate) mod sounds;
-pub(crate) mod voices;
 pub(crate) mod weather;
 mod zipline;
 
-pub(crate) use playback::{PlayNamedSound, PlaySound};
+pub(crate) use rc_audio::{
+    mix,
+    playback::{self, PlayNamedSound, PlaySound},
+    sounds::{self, Sound, SwingWeight},
+    voices::{self, Voice, VoiceSink},
+};
 use sounds::CreatureCall;
-pub(crate) use sounds::{Sound, SwingWeight};
-pub(crate) use voices::{Voice, VoiceSink};
 
 pub fn audio_plugin(app: &mut App) {
-    app.add_audio_source::<mix::MixBus>()
-        .add_plugins(voices::voices_plugin)
-        .add_message::<PlaySound>()
-        .add_message::<PlayNamedSound>()
-        .init_asset::<decoded::DecodedSound>()
-        .init_resource::<decoded::DecodedSounds>()
-        .init_resource::<sounds::NamedSounds>()
+    app.add_plugins(rc_audio::engine_plugin)
         .add_plugins((
             weather::weather_sound_plugin,
             glide::glide_sound_plugin,
@@ -96,7 +85,7 @@ pub fn audio_plugin(app: &mut App) {
                     .run_if(in_state(GameState::Game)),
                 // The credits roll from the menu too
                 cues::credits_cue,
-                decoded::keep_decoded_sounds,
+                rc_audio::decoded::keep_decoded_sounds,
                 playback::play_sounds,
                 playback::play_named_sounds,
             )

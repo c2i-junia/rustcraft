@@ -1,12 +1,7 @@
-//! The volumes the player chose, saved in `audio.ron` in the game folder.
+//! The volumes the player chose. The client saves them (`client/src/audio/settings.rs`).
 
-use crate::i18n::tr;
 use bevy::prelude::*;
-use ron::{from_str, ser::PrettyConfig};
 use serde::{Deserialize, Serialize};
-use shared::GameFolderPaths;
-
-use crate::constants::AUDIO_SETTINGS_PATH;
 
 /// A volume the player sets. Every sound plays on `Effects`, `Interface` or `Weather`, and the
 /// music on `Music`, scaled by `Master`.
@@ -30,13 +25,14 @@ impl Channel {
         Channel::Music,
     ];
 
-    pub fn label(self) -> &'static str {
+    /// The key of its name in the language files.
+    pub fn lang_key(self) -> &'static str {
         match self {
-            Channel::Master => tr("audio.master"),
-            Channel::Effects => tr("audio.effects"),
-            Channel::Interface => tr("audio.interface"),
-            Channel::Weather => tr("audio.weather"),
-            Channel::Music => tr("audio.music"),
+            Channel::Master => "audio.master",
+            Channel::Effects => "audio.effects",
+            Channel::Interface => "audio.interface",
+            Channel::Weather => "audio.weather",
+            Channel::Music => "audio.music",
         }
     }
 }
@@ -101,35 +97,9 @@ impl AudioSettings {
     }
 }
 
-/// The saved settings, or the default ones when none were saved or the file cannot be read.
-pub fn load_audio_settings(paths: &GameFolderPaths) -> AudioSettings {
-    let path = paths.game_folder_path.join(AUDIO_SETTINGS_PATH);
-    crate::storage::read_to_string(&path)
-        .ok()
-        .and_then(|content| from_str(&content).ok())
-        .unwrap_or_default()
-}
-
-/// Writes the settings to `audio.ron` in the game folder.
-pub fn write_audio_settings(settings: &AudioSettings, paths: &GameFolderPaths) {
-    let path = paths.game_folder_path.join(AUDIO_SETTINGS_PATH);
-    let serialized = match ron::ser::to_string_pretty(settings, PrettyConfig::new()) {
-        Ok(serialized) => serialized,
-        Err(e) => {
-            error!("Failed to serialize the audio settings: {e}");
-            return;
-        }
-    };
-    match crate::storage::write(&path, serialized) {
-        Ok(()) => info!("Audio settings saved to {path:?}"),
-        Err(e) => error!("Failed to save the audio settings to {path:?}: {e}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
     fn a_channel_is_scaled_by_the_master_volume() {
@@ -147,30 +117,6 @@ mod tests {
     }
 
     #[test]
-    fn saved_settings_are_loaded_back_from_the_game_folder() {
-        let dir = std::env::temp_dir().join(format!("rustcraft-audio-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let paths = GameFolderPaths {
-            game_folder_path: dir.clone(),
-            assets_folder_path: dir.join("assets"),
-        };
-        assert_eq!(load_audio_settings(&paths), AudioSettings::default());
-
-        let settings = AudioSettings {
-            master: 0.3,
-            effects: 0.6,
-            interface: 0.0,
-            weather: 0.25,
-            music: 0.35,
-        };
-        write_audio_settings(&settings, &paths);
-
-        let reloaded = load_audio_settings(&paths);
-        fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(reloaded, settings);
-    }
-
-    #[test]
     fn setting_a_volume_clamps_it() {
         let mut settings = AudioSettings::default();
         for (volume, expected) in [(1.4, 1.0), (-0.1, 0.0), (0.55, 0.55)] {
@@ -181,28 +127,5 @@ mod tests {
             settings.set(Channel::Music, volume);
             assert_eq!(settings.music, expected);
         }
-    }
-
-    #[test]
-    fn an_old_audio_file_still_loads() {
-        let dir = std::env::temp_dir().join(format!("rustcraft-old-audio-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let paths = GameFolderPaths {
-            game_folder_path: dir.clone(),
-            assets_folder_path: dir.join("assets"),
-        };
-        fs::write(dir.join(AUDIO_SETTINGS_PATH), "(master: 0.7)").unwrap();
-        let loaded = load_audio_settings(&paths);
-        fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(
-            loaded,
-            AudioSettings {
-                master: 0.7,
-                ..default()
-            }
-        );
-        // the weather, which came later, at full volume, and the music at its default
-        assert_eq!(loaded.weather, 1.0);
-        assert_eq!(loaded.music, DEFAULT_MUSIC_VOLUME);
     }
 }

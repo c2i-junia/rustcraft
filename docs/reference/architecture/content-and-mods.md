@@ -140,7 +140,7 @@ to write one: `docs/MODS.md`; the design: `docs/rfcs/wasm-mods.md`.
   `<world>/mods/<pack>.state` at each save, and handed back when the server starts.
   `--check-content` loads every built pack and runs its `init` (`mods::check`).
 - **Three messages**, appended to `ServerToClientMessage`: `ModSound` (a sound of the assets by
-  name, to the players within 48 blocks; `client/src/audio/playback.rs`), `ModTitle` (a title
+  name, to the players within 48 blocks; `crates/rc_audio/src/playback.rs`), `ModTitle` (a title
   and a line under it, `client/src/ui/hud/title.rs`) and `ModCommands` (the commands of the
   mods, after a reload changed them, for the completion of the chat; `AuthRegisterResponse`
   carries them at the join). Errors go to the log and to the chat of the operators.

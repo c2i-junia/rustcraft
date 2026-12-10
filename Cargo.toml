@@ -8,6 +8,7 @@ members = [
     "crates/protocol",
     "crates/codex",
     "crates/game",
+    "crates/rc_audio",
     "crates/rc_core",
     "crates/rc_modhost",
     "crates/rc_perf",

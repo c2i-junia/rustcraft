@@ -2454,6 +2454,7 @@ dependencies = [
  "opener",
  "profiling",
  "rand 0.8.6",
+ "rc_audio",
  "rc_core",
  "rc_perf",
  "renetcode",
@@ -6033,6 +6034,17 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
+]
+
+[[package]]
+name = "rc_audio"
+version = "0.0.0"
+dependencies = [
+ "bevy",
+ "rand 0.8.6",
+ "serde",
+ "shared",
+ "web-time",
 ]
 
 [[package]]
