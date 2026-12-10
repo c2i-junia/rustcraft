@@ -9,12 +9,35 @@ use crate::game::{Ctx, Member, Phase, Role, Settings, Standing, TICKS_PER_SECOND
 
 /// The lines a side panel shows at most.
 pub const MAX_LINES: usize = 15;
-/// The characters a line, or the title, shows at most.
+/// The characters a line, or the title, shows at most, its colour tags not counted.
 pub const MAX_CHARS: usize = 40;
+/// The colour tags of a line (`client::set_sidebar`), which colour what follows them: what the
+/// players read leaves them out.
+const TAGS: [&str; 8] = [
+    "{ember}", "{gold}", "{frost}", "{green}", "{red}", "{grey}", "{white}", "{/}",
+];
 
-/// `text` cut to [`MAX_CHARS`] characters.
+/// `text` cut to [`MAX_CHARS`] characters of what it reads, its colour tags not counted and
+/// never cut, as the server cuts it (`client::set_sidebar`): a line coloured to the full width
+/// keeps its last column.
 pub fn clip(text: &str) -> String {
-    text.chars().take(MAX_CHARS).collect()
+    let mut out = String::with_capacity(text.len());
+    let mut left = MAX_CHARS;
+    let mut rest = text;
+    while let Some(next) = rest.chars().next() {
+        if left == 0 {
+            break;
+        }
+        if let Some(tag) = TAGS.iter().find(|&&tag| rest.starts_with(tag)) {
+            out.push_str(tag);
+            rest = &rest[tag.len()..];
+        } else {
+            out.push(next);
+            left -= 1;
+            rest = &rest[next.len_utf8()..];
+        }
+    }
+    out
 }
 
 /// `lines` cut to [`MAX_LINES`] lines of [`MAX_CHARS`] characters; a line of the language files

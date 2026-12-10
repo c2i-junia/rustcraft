@@ -1249,6 +1249,46 @@ fn the_side_panel_follows_the_phases_and_is_sent_when_it_changes() {
 }
 
 #[test]
+fn a_line_of_the_side_panel_is_cut_to_what_it_reads_its_colour_tags_not_counted() {
+    let plain = |line: &str| {
+        let mut text = line.to_string();
+        for tag in [
+            "{ember}", "{gold}", "{frost}", "{green}", "{red}", "{grey}", "{white}", "{/}",
+        ] {
+            text = text.replace(tag, "");
+        }
+        text
+    };
+    let width = sidebar::MAX_CHARS;
+    // a row coloured from end to end, as wide as the panel: nothing of it is lost
+    let full = format!(
+        "{{ember}}{}{{/}}{}",
+        "a".repeat(width / 2),
+        "b".repeat(width / 2)
+    );
+    assert_eq!(sidebar::clip(&full), full);
+    // longer: cut to the width of what it reads, its last tag kept whole
+    let long = format!(
+        "{{frost}}{}{{/}}{}{{gold}}x",
+        "a".repeat(width),
+        "b".repeat(width)
+    );
+    let cut = sidebar::clip(&long);
+    assert_eq!(plain(&cut), "a".repeat(width));
+    assert!(cut.starts_with("{frost}"), "{cut}");
+    // no tag is ever cut in half, whatever the width it falls at
+    for at in 0..=width {
+        let line = format!("{}{{white}}{}", "c".repeat(at), "d".repeat(width));
+        let cut = sidebar::clip(&line);
+        assert_eq!(plain(&cut).chars().count(), width, "{cut}");
+        assert!(!cut.contains('{') || cut.contains("{white}"), "{cut}");
+    }
+    // braces that are no tag are text, counted as such
+    let braces = "{0}".repeat(width);
+    assert_eq!(sidebar::clip(&braces).chars().count(), width);
+}
+
+#[test]
 fn the_state_survives_a_reload() {
     let mut round = Round::playing(&[1, 2, 3], Last::default());
     round.ticks(30);
