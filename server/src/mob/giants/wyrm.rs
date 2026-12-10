@@ -346,8 +346,8 @@ fn cruise_height(mob: &ServerMob, giant: &Giant, chunks: &ChunkMap) -> Option<f3
 /// One tick of flight toward `to` at `speed` blocks a second: it turns at `turn` radians a
 /// second at its native size (slower the bigger), flies on along its way, climbs or sinks toward
 /// `to` at `CLIMB` of its speed, and keeps its body `CLEARANCE` over the ground. It flies on
-/// through the sky the server does not load over the world (`flies_through`); over the columns
-/// not loaded it waits.
+/// through the sky the server does not load over the world (`flies_through`); before the columns
+/// not loaded it turns where it is, toward `to`, until its way goes on through the world held.
 fn fly_to(
     mob: &mut ServerMob,
     giant: &mut Giant,
@@ -368,6 +368,8 @@ fn fly_to(
     let forward = Vec3::new(yaw.sin(), 0.0, yaw.cos());
     let mut next = centre + forward * (speed * delta).min(way.length().max(speed * delta * 0.25));
     if !flies_through(chunks, world_position_to_chunk_position(next)) {
+        // at the edge of the world held, it turns where it is
+        mob.rotation = Quat::from_rotation_y(yaw);
         hover(mob, giant);
         return;
     }

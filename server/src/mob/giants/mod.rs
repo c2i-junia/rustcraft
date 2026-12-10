@@ -1552,12 +1552,12 @@ mod tests {
     }
 
     #[test]
-    fn a_wyrm_hunting_a_player_lands_after_its_runs_whatever_its_size_through_the_sky_not_loaded() {
+    fn a_wyrm_hunting_a_player_lands_after_its_runs_whatever_its_size_amid_chunks_not_loaded() {
         for size in [40.0, 110.0] {
-            let wide = 384;
+            let wide = 160;
             let mut map = world(20.0, BlockId::Stone, None);
             // as a server holds no chunk high over its players, nor one as high as a big wyrm
-            // flies over the hills about them
+            // flies over the hills about them, nor one as far as it flies its runs
             map.chunks = ChunkMap::with_loaded_region(
                 IVec3::new(-wide, -32, -wide),
                 IVec3::new(wide - 1, 63, wide - 1),
