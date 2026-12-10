@@ -216,6 +216,15 @@ impl WorldGenSettings {
     pub fn wind_rivers(&self, seed: u32) -> Option<crate::world::WindRivers> {
         (self.preset != WorldPreset::Void).then(|| crate::world::WindRivers::of(seed))
     }
+
+    /// The bodies of the world of `seed`, whose ground `terrain` makes: its sky islets
+    /// (`bodies::SkyIslets`), which every kind of world has but the void.
+    pub fn bodies(&self, seed: u32, terrain: Arc<TerrainNoises>) -> crate::world::Bodies {
+        if self.preset == WorldPreset::Void {
+            return crate::world::Bodies::default();
+        }
+        crate::world::Bodies::of_islets(Arc::new(crate::world::SkyIslets::new(seed, terrain)))
+    }
 }
 
 /// The kinds of worlds.

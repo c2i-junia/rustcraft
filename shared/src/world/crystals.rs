@@ -100,17 +100,22 @@ pub fn crystals_near(map: &ChunkMap, point: Vec3) -> impl Iterator<Item = Crysta
 }
 
 /// What pulls a body whose centre is at `point` and whose gravity is `current`, by order of
-/// precedence: a lit crystal's field, whole (`crystal_gravity`); [the field of a body, the
-/// rounded cubes of `docs/rfcs/space-floating.md`, comes here]; else the zone it is in
-/// (`Zones::pull`, which may weigh nothing); else the world's (`Pull::WORLD`).
+/// precedence: a lit crystal's field, whole (`crystal_gravity`); else the field of a body, a
+/// rounded cube such as a sky islet (`Bodies::pull`: toward its dominant face, with its
+/// strength fading out to its reach); else the zone it is in (`Zones::pull`, which may weigh
+/// nothing); else the world's (`Pull::WORLD`).
 pub fn select_pull(map: &ChunkMap, point: Vec3, current: Gravity) -> Pull {
     if let Some(gravity) = crystal_gravity(map, point, current) {
         return Pull::full(gravity);
     }
+    if let Some(pull) = map.bodies().pull(point, current) {
+        return pull;
+    }
     map.zones().pull(point, current).unwrap_or(Pull::WORLD)
 }
 
-/// The gravity of `select_pull`: that of the crystals, else of the zones, else `Down`.
+/// The gravity of `select_pull`: that of the crystals, else of the bodies, else of the zones,
+/// else `Down`.
 pub fn select_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Gravity {
     select_pull(map, point, current).gravity
 }
@@ -145,10 +150,11 @@ fn crystal_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Option<Grav
 
 /// What pulls a small body centred at `centre`, of half size `half_size`, that does not turn
 /// with it: a dropped item, an arrow, a mob. That of the nearest lit field holding its centre,
-/// with no sticky rule; that of its zone outside every field (`Zones::pull`), else the world's;
-/// and the world's in a liquid, which flows to the world's down as for a player.
+/// with no sticky rule; that of a body's field (`Bodies::pull`, its current gravity taken as
+/// down), else of its zone outside every field (`Zones::pull`), else the world's; and the
+/// world's in a liquid, which flows to the world's down as for a player.
 pub fn body_pull(map: &ChunkMap, centre: Vec3, half_size: Vec3) -> Pull {
-    if !map.has_crystals() && map.zones().is_empty() {
+    if !map.has_crystals() && map.zones().is_empty() && !map.bodies().may_reach(centre) {
         return Pull::WORLD;
     }
     let pull = select_pull(map, centre, Gravity::Down);

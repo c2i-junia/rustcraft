@@ -12,6 +12,7 @@ use shared::world::depths::{Underground, ROUGH_BEDROCK};
 mod animals;
 pub mod caverns;
 pub mod dungeon;
+mod islets;
 mod jungle;
 pub mod ocean;
 mod ores;
@@ -992,6 +993,9 @@ pub struct WorldGenerator {
     mods: Option<Arc<WorldgenMods>>,
     /// Whether the world is a `WorldPreset::Void`: the engine makes nothing, only the mods do.
     void: bool,
+    /// The bodies of its sky, its islets (`WorldGenSettings::bodies`), which the server's
+    /// `ChunkMap` holds too.
+    bodies: Bodies,
 }
 
 impl WorldGenerator {
@@ -1003,6 +1007,7 @@ impl WorldGenerator {
     /// The generator of the world of `seed` and `settings`, whose biomes are `biomes`.
     pub fn with(seed: u32, settings: &WorldGenSettings, biomes: Arc<Biomes>) -> Self {
         let terrain = Arc::new(TerrainNoises::with(seed, settings, biomes));
+        let bodies = settings.bodies(seed, terrain.clone());
         let underground = settings.underground();
         let void = settings.preset == WorldPreset::Void;
         Self {
@@ -1026,6 +1031,7 @@ impl WorldGenerator {
             seas: ocean::Seas::new(seed),
             mods: None,
             void,
+            bodies,
         }
     }
 
@@ -1218,8 +1224,37 @@ impl WorldGenerator {
         chunk
     }
 
-    /// The chunk at `chunk_pos` as the engine makes it, before the mods.
+    /// The bodies of the world's sky: its islets.
+    pub fn bodies(&self) -> &Bodies {
+        &self.bodies
+    }
+
+    /// The chunk at `chunk_pos` as the engine makes it, before the mods: its ground, and the
+    /// sky islets over it (`islets`).
     fn engine_chunk(&self, chunk_pos: IVec3) -> Chunk {
+        let mut chunk = self.ground_chunk(chunk_pos);
+        self.place_islets(&mut chunk, chunk_pos);
+        chunk
+    }
+
+    /// Places the cells of the sky islet of the region of the chunk at `chunk_pos` that lie in
+    /// it: nothing is looked up for the chunks out of the heights of the islets.
+    fn place_islets(&self, chunk: &mut Chunk, chunk_pos: IVec3) {
+        let Some(islets) = self.bodies.islets() else {
+            return;
+        };
+        let origin = chunk_pos * CHUNK_SIZE;
+        if !bodies::islet_cells_meet(origin.y, origin.y + CHUNK_SIZE - 1) {
+            return;
+        }
+        // a region holds whole chunks: its side is a multiple of theirs
+        if let Some(islet) = islets.islet(bodies::region_of(origin.x, origin.z)) {
+            islets::place(&islet, chunk, chunk_pos);
+        }
+    }
+
+    /// The chunk at `chunk_pos` as the engine makes its ground.
+    fn ground_chunk(&self, chunk_pos: IVec3) -> Chunk {
         if self.void {
             return Chunk::new();
         }
@@ -3461,6 +3496,98 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn no_sky_islet_hangs_over_the_spawn() {
+        for seed in [0, 1, 69, 1234, 987_654, 31_337] {
+            let generator = WorldGenerator::new(seed);
+            let spawn = generator.spawn_position();
+            let bodies = generator.bodies();
+            for y in spawn.y as i32..400 {
+                let point = spawn.with_y(y as f32);
+                assert_eq!(bodies.reaching(point), None, "seed {seed}: over {spawn}");
+            }
+        }
+    }
+
+    /// The first sky islet of the world of `generator` in the regions around the origin.
+    fn first_islet(generator: &WorldGenerator) -> shared::world::Islet {
+        let islets = generator.bodies().islets().expect("a world with islets");
+        (-4..4)
+            .flat_map(|x| (-4..4).map(move |z| IVec2::new(x, z)))
+            .find_map(|region| islets.islet(region))
+            .expect("an islet near the origin")
+    }
+
+    #[test]
+    fn a_sky_islet_is_generated_above_the_heights_of_the_ground_with_its_crystal_at_heart() {
+        let generator = WorldGenerator::new(42);
+        let islet = first_islet(&generator);
+        let body = islet.body;
+        let chunk_of = |cell: IVec3| cell.div_euclid(IVec3::splat(CHUNK_SIZE));
+        let block_at = |cell: IVec3| {
+            let chunk = generator.generate_chunk(chunk_of(cell));
+            chunk
+                .get(cell.rem_euclid(IVec3::splat(CHUNK_SIZE)))
+                .copied()
+        };
+        // its top, over the heights the ground's chunks stop at
+        let top = (body.centre.y..)
+            .map(|y| body.centre.with_y(y))
+            .take_while(|cell| body.holds_cell(*cell))
+            .last()
+            .unwrap();
+        assert!(top.y > (HIGHEST_SURFACE + STRUCTURE_HEIGHT).max(SEA_LEVEL));
+        assert!(block_at(top).is_some(), "{top}");
+        // every cell of a line through it is built, and none beyond it below
+        for y in body.centre.y - body.half as i32..=top.y {
+            let cell = body.centre.with_y(y);
+            if body.holds_cell(cell) && (cell - body.centre).abs().max_element() > 1 {
+                assert!(block_at(cell).is_some(), "{cell}");
+            }
+        }
+        let under = body
+            .centre
+            .with_y(body.lowest_cell(body.centre.x, body.centre.z).unwrap() - 1);
+        assert!(block_at(under).is_none_or(|block| block.id.get_hitbox() == BlockHitbox::None));
+        // the native crystal at its heart, lit, pulling down
+        let heart = block_at(body.centre).expect("its heart");
+        assert_eq!(
+            shared::world::crystals::Crystal::of_block(body.centre, &heart)
+                .map(|c| (c.pull, c.lit)),
+            Some((shared::gravity::Gravity::Down, true))
+        );
+        // the ore of the sky in it
+        let ore = BlockId::from_name("meteoric_iron_ore").unwrap();
+        let (low, high) = body.cell_bounds();
+        let mut chunks = HashSet::new();
+        for x in (low.x..=high.x).step_by(CHUNK_SIZE as usize) {
+            for y in (low.y..=high.y).step_by(CHUNK_SIZE as usize) {
+                for z in (low.z..=high.z).step_by(CHUNK_SIZE as usize) {
+                    chunks.insert(chunk_of(IVec3::new(x, y, z)));
+                }
+            }
+        }
+        chunks.insert(chunk_of(high));
+        let ores = chunks
+            .iter()
+            .map(|pos| generator.generate_chunk(*pos))
+            .map(|chunk| chunk.iter().filter(|(_, block)| block.id == ore).count())
+            .sum::<usize>();
+        assert!(ores > 0);
+    }
+
+    #[test]
+    fn the_sky_away_from_the_islets_stays_empty() {
+        // the corner of an islet's region, at its height: no islet comes near the borders
+        let generator = WorldGenerator::new(42);
+        let islet = first_islet(&generator);
+        let centre = islet.body.centre;
+        let region = bodies::region_of(centre.x, centre.z);
+        let corner = (region * bodies::REGION + 4).extend(centre.y).xzy();
+        let chunk = generator.generate_chunk(corner.div_euclid(IVec3::splat(CHUNK_SIZE)));
+        assert!(chunk.is_empty());
     }
 
     #[test]

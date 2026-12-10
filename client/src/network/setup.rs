@@ -797,6 +797,7 @@ pub fn establish_authenticated_connection_to_server(
                     shared::perf_scope!("client.net.world_noises");
                     world_noises(message.seed, &message.generation, message.biomes)
                 };
+                let noises = Arc::new(noises);
                 let underground = message.generation.underground();
                 world_map.blocks.set_underground(underground);
                 world_map
@@ -805,6 +806,10 @@ pub fn establish_authenticated_connection_to_server(
                 world_map
                     .blocks
                     .set_wind_rivers(message.generation.wind_rivers(message.seed));
+                // the sky islets, from the seed and the ground, as the server places them
+                world_map
+                    .blocks
+                    .set_bodies(message.generation.bodies(message.seed, noises.clone()));
                 let lair = {
                     shared::perf_scope!("client.net.lair");
                     message
@@ -813,7 +818,7 @@ pub fn establish_authenticated_connection_to_server(
                         .then(|| lair::heart(lair::centre(message.seed, &noises, underground)))
                 };
                 commands.insert_resource(LairPlace(lair));
-                commands.insert_resource(WorldBiomes(Arc::new(noises)));
+                commands.insert_resource(WorldBiomes(noises));
                 commands.insert_resource(WorldSkyWells(Arc::from(message.sky_wells)));
                 if let Some(warning) = warning {
                     warn!("{warning}");

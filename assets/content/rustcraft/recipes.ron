@@ -116,6 +116,7 @@
         ("diamond_ore", "diamond"),
         ("clay", "fired_brick"),
         ("copper_ore", "copper_ingot"),
+        ("meteoric_iron_ore", "meteoric_iron_ingot"),
         ("tin_ore", "tin_ingot"),
         ("mushroom", "roast_mushroom"),
         ("raw_mutton", "roast_mutton"),

@@ -304,7 +304,7 @@ fn move_along(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{BlockId, FaceDirection, ItemId, Portal, PortalColor};
+    use crate::world::{BlockData, BlockId, FaceDirection, ItemId, Portal, PortalColor};
     use bevy::math::IVec3;
 
     #[test]
@@ -388,6 +388,50 @@ mod tests {
             thrown.velocity
         );
         assert!(thrown.position.x > start.x && thrown.position.y > start.y);
+    }
+
+    #[test]
+    fn an_item_dropped_beside_a_body_falls_onto_its_face() {
+        // a body of stone of half size 6 round (0, 56, 0), under nothing else
+        let body = crate::world::Body {
+            centre: IVec3::new(0, 56, 0),
+            half: 6.0,
+            strength: crate::world::bodies::STRENGTH,
+        };
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-16, 32, -16), IVec3::new(15, 79, 15));
+        let (low, high) = body.cell_bounds();
+        for x in low.x..=high.x {
+            for y in low.y..=high.y {
+                for z in low.z..=high.z {
+                    if body.holds_cell(IVec3::new(x, y, z)) {
+                        world.set_block(
+                            IVec3::new(x, y, z),
+                            BlockData::new(BlockId::Stone, crate::world::BlockDirection::Front),
+                        );
+                    }
+                }
+            }
+        }
+        world.set_bodies(crate::world::Bodies::new(vec![body]));
+        // west of its west face, at the height of its middle
+        let start = body.middle() - Vec3::X * (body.half + 2.0);
+        let mut item = DroppedItem::new(stack(ItemId::Dirt, 1), start, Vec3::ZERO);
+        run(&mut item, &world, 0.05, 5.0);
+        assert!(item.on_ground);
+        // against the face, not fallen down beside it
+        assert!(
+            (item.position.y - start.y).abs() < 0.01,
+            "{}",
+            item.position
+        );
+        assert!(item.position.x > start.x, "{}", item.position);
+        let face = world.get_block(
+            (item.position + Vec3::X * DROPPED_ITEM_SIZE)
+                .floor()
+                .as_ivec3(),
+        );
+        assert!(face.is_some(), "{}", item.position);
     }
 
     #[test]

@@ -40,6 +40,9 @@ pub struct ChunkMap {
     /// The zones the worldgen mods declare (`zones`): their gravity, read by
     /// `crystals::select_gravity`. None until the server or the client sets them.
     zones: crate::world::Zones,
+    /// The bodies with a gravity of their own (`bodies`): the sky islets of the world's seed,
+    /// read by `crystals::select_pull`. None until the server or the client sets them.
+    bodies: crate::world::Bodies,
     /// The cables strung between zipline posts, whose chunks need not be loaded.
     ziplines: Ziplines,
     /// The rising columns of the ether runes (`world::ether`), whose chunks need not be loaded.
@@ -267,6 +270,14 @@ impl ChunkMap {
 
     pub fn set_zones(&mut self, zones: crate::world::Zones) {
         self.zones = zones;
+    }
+
+    pub fn bodies(&self) -> &crate::world::Bodies {
+        &self.bodies
+    }
+
+    pub fn set_bodies(&mut self, bodies: crate::world::Bodies) {
+        self.bodies = bodies;
     }
 
     pub fn ziplines(&self) -> &Ziplines {

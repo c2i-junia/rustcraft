@@ -437,8 +437,9 @@ pub struct LoadedAround {
 pub struct LoadedGenerator(pub Arc<WorldGenerator>);
 
 /// Makes the generator of the world of `seed` made as `generation` says (the base game's
-/// without), with the worldgen mods of `mods`, which read its own noises, and sets the floor of
-/// `chunks` to their regions, or to the lowest floor the world ever had (`Mods::lowest_floor`).
+/// without), with the worldgen mods of `mods`, which read its own noises, sets the floor of
+/// `chunks` to their regions, or to the lowest floor the world ever had (`Mods::lowest_floor`),
+/// and gives `chunks` the bodies of its sky (`WorldGenerator::bodies`).
 /// The server makes it once, when it starts, before the first player
 /// joins, who is sent the sky wells of the mods; a server that did not (the apps of the tests)
 /// makes it when a player joins or sends inputs, whichever comes first.

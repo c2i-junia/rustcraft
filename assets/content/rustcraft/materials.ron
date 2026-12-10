@@ -33,6 +33,7 @@
         "flint": (category: Materials),
         "copper_ingot": (category: Materials),
         "tin_ingot": (category: Materials),
+        "meteoric_iron_ingot": (category: Materials),
         "bronze_ingot": (category: Materials),
         "roast_mushroom": (food_value: (4, 4.8), category: Materials),
         "rye": (category: Materials, places: "rye_sprout"),

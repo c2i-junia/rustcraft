@@ -8024,4 +8024,127 @@ mod tests {
             assert_eq!(player.velocity, Vec3::ZERO, "{actions:?}");
         }
     }
+
+    // Bodies: the rounded cubes of the sky, walked on all six faces
+
+    /// A body of stone of half size 8 round the cell (0, 100, 0), in loaded chunks around its
+    /// field, with nothing else.
+    fn islet_world() -> (ChunkMap, crate::world::Body) {
+        let body = crate::world::Body {
+            centre: IVec3::new(0, 100, 0),
+            half: 8.0,
+            strength: crate::world::bodies::STRENGTH,
+        };
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-32, 80, -32), IVec3::new(31, 127, 31));
+        let (low, high) = body.cell_bounds();
+        for x in low.x..=high.x {
+            for y in low.y..=high.y {
+                for z in low.z..=high.z {
+                    let cell = IVec3::new(x, y, z);
+                    if body.holds_cell(cell) {
+                        world
+                            .set_block(cell, BlockData::new(BlockId::Stone, BlockDirection::Front));
+                    }
+                }
+            }
+        }
+        world.set_bodies(crate::world::Bodies::new(vec![body]));
+        (world, body)
+    }
+
+    /// A player standing on the top face of the body of `islet_world`, over the column `x`.
+    fn on_the_islet(world: &ChunkMap, body: &crate::world::Body, x: i32) -> Player {
+        let mut player = standing_player();
+        let top = (body.centre.y..)
+            .find(|&y| world.get_block(IVec3::new(x, y, 0)).is_none())
+            .unwrap();
+        player.position = Vec3::new(x as f32 + 0.5, top as f32 + 0.9 + CONTACT_GAP, 0.5);
+        player.on_ground = true;
+        player
+    }
+
+    #[test]
+    fn walking_over_the_edge_of_a_body_turns_the_walker_onto_the_next_face_and_keeps_it_there() {
+        let (world, body) = islet_world();
+        let mut player = on_the_islet(&world, &body, 2);
+        // walking east, looking ahead, the camera turning with the body over each edge as the
+        // client turns it (`camera::carry`)
+        let mut camera = Transform::default().looking_to(Vec3::X, Vec3::Y);
+        let mut faces = vec![player.gravity];
+        for _ in 0..360 {
+            let mut input = frame(&[NetworkAction::MoveForward]);
+            input.camera = camera;
+            let from = player.gravity;
+            simulate_player_movement(&mut player, &world, &input);
+            if player.gravity != from {
+                camera.rotation =
+                    Quat::from_rotation_arc(from.up(), player.gravity.up()) * camera.rotation;
+                faces.push(player.gravity);
+            }
+            // it never leaves the surface for the sky
+            assert!(
+                body.norm(player.position) < body.half + 3.0,
+                "{} {:?}",
+                player.position,
+                player.gravity
+            );
+        }
+        // over the east edge, onto the east face, then on
+        assert_eq!(faces[..2], [Gravity::Down, Gravity::West], "{faces:?}");
+        // standing still, it stands on its face
+        simulate(&mut player, &world, &[], 60);
+        assert!(player.on_ground, "{} {:?}", player.position, player.gravity);
+    }
+
+    #[test]
+    fn a_flip_out_to_where_the_body_would_not_hold_it_is_refused() {
+        let (world, body) = islet_world();
+        // on the east side, near the reach: the body turns it west, but with its feet kept,
+        // its centre would go out of the field, where the world turns it down again
+        let at = body.middle() + Vec3::new(body.reach() - 0.3, 0.0, 0.0);
+        assert_eq!(
+            crystals::select_gravity(&world, at, Gravity::Down),
+            Gravity::West
+        );
+        let placed = crystals::reanchor(&world, at, Gravity::Down, Gravity::West, 0.6, 1.8);
+        assert_eq!(placed, None);
+        let mut player = standing_player();
+        player.on_ground = false;
+        player.position = at;
+        let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
+        assert_eq!(outcome.regravitated, None);
+        assert_eq!(player.gravity, Gravity::Down);
+    }
+
+    /// How high a jump from standing rises above where it started, along the up.
+    fn jump_rise(player: &mut Player, world: &ChunkMap) -> f32 {
+        let up = player.gravity.up();
+        let start = player.position.dot(up);
+        let mut highest = start;
+        simulate(player, world, &[NetworkAction::JumpOrFlyUp], 1);
+        for _ in 0..240 {
+            simulate(player, world, &[], 1);
+            highest = highest.max(player.position.dot(up));
+        }
+        assert!(player.on_ground, "landed again");
+        highest - start
+    }
+
+    #[test]
+    fn a_jump_on_a_body_rises_higher_than_in_the_world() {
+        let (islet, body) = islet_world();
+        let mut on_islet = on_the_islet(&islet, &body, 0);
+        let mut in_world = standing_player();
+        let world = flat_world();
+        simulate(&mut on_islet, &islet, &[], 2);
+        simulate(&mut in_world, &world, &[], 2);
+        assert!(on_islet.weight < in_world.weight);
+        let (light, heavy) = (
+            jump_rise(&mut on_islet, &islet),
+            jump_rise(&mut in_world, &world),
+        );
+        assert!(light > heavy * 1.5, "{light} against {heavy}");
+        assert_eq!(on_islet.gravity, Gravity::Down);
+    }
 }
