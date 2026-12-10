@@ -47,7 +47,7 @@ impl Worldgen for Lanes {
             gold: block("gold_block"),
             wall: block("black_concrete"),
             frame: block("black_concrete"),
-            gate: block("red_stained_glass"),
+            gate: block("red_wool"),
         };
         (lanes, regions)
     }

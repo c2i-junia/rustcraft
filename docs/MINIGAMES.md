@@ -1247,7 +1247,7 @@ dagger, an arrow) or when its runner runs into it (`common::runs_into`, the body
 tick to the next, so a dash of more than a block a tick does not pass through); one gone with no
 blow seen counts if its runner is within 48 blocks (an arrow finished it), and stands again later
 if not (its chunk went). Each kill: `recharge-moves`, a sound that climbs with the combo, the count
-in the action bar; the last one of a section opens its gate (a title, glass breaking).
+in the action bar; the last one of a section opens its gate (a title, a crash).
 
 **Lanes.** Each player runs its own copy of the circuit, in a lane of its own
 (`common::lane_origin`: 8 lanes a circuit, 16 blocks apart along z, the circuits taking turns, so
@@ -1260,7 +1260,7 @@ runner back to its last checkpoint, and the targets of its section and those aft
 | Item of `common` | What it is |
 |---|---|
 | `physics` | the moves the circuits are built on, copied from `shared::players` (gravity, jump, sprint, slide and long jump, mantle, wall kick, the air jump, the dash: 25 b/s for 200 ms, out at 9, cooldown 1.2 s): `fly` flies a plan of moves (air jump, dash, kill) a millisecond at a time; `chain(kills)` lays a chain from a reference flight at 85 % of the game's speeds (`CHAIN_SLACK`), each target where it dashes through it, 0.2 s to react after each kill; `reach_without_kills` bounds from above what every move at once reaches with no kill (two dashes, a ground one off the edge and the air one its cooldown allows, the coyote time, the air jump, a mantle catching the far edge: 21.6 blocks) |
-| `course::Build`, `circuits()` | the three circuits, built step by step in the coordinates of a lane: floors three wide (`white_concrete`, `red_concrete` at an edge to take off from), leaps (`Leap::Sprint`, `Long`, `AirJump`, `Dash`), walls a mantle climbs, chimneys climbed by wall kicks (The Skyway's), chains of two or three kills, and targets on the runway, hanging over a dash's gap, along a chain, or aside over the void for the bow (`TargetKind`). Each section ends on its gate (`red_stained_glass` panes in a `black_concrete` frame) and a light blue checkpoint, the last on the gold finish. **La Ligne** (`ligne`), **Le Fil** (`fil`), **La Crête** (`crete`): about 30 s each for a clean run, 13 to 17 targets |
+| `course::Build`, `circuits()` | the three circuits, built step by step in the coordinates of a lane: floors three wide (`white_concrete`, `red_concrete` at an edge to take off from), leaps (`Leap::Sprint`, `Long`, `AirJump`, `Dash`), walls a mantle climbs, chimneys climbed by wall kicks (The Skyway's), chains of two or three kills, and targets on the runway, hanging over a dash's gap, along a chain, or aside over the void for the bow (`TargetKind`). Each section ends on its gate (`red_wool` panes in a `black_concrete` frame, opaque and frankly red from afar) and a light blue checkpoint, the last on the gold finish. **La Ligne** (`ligne`), **Le Fil** (`fil`), **La Crête** (`crete`): about 30 s each for a clean run, 13 to 17 targets |
 | `Map` | the glass box at the spawn and every lane of every circuit: what the worldgen lays, a region a lane, the gates closed |
 | `Lane` | a runner's targets (`Standing::Pending`, `Up(mob)`, `Down`) and its open gates: `strike`, `fall`, `counts(checkpoint)` |
 | `medals(circuit)` | from the circuit's clean run at the game's speeds (`par_secs`): the ember ×1.15, gold ×1.4, silver ×1.8, bronze ×2.5, rounded up to half a second |

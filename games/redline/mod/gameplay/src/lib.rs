@@ -173,7 +173,7 @@ impl Redline {
             orders.push(work);
         }
         let circuit = &self.circuits[self.circuit];
-        let gate_block = block("red_stained_glass");
+        let gate_block = block("red_wool");
         for work in orders {
             let Some(gate) = circuit.gates.get(work.section) else {
                 continue;
@@ -374,7 +374,7 @@ impl Game for Redline {
         settings.intro_rules = vec![
             rule("dagger", "redline.intro.targets"),
             rule("dash_bracer", "redline.intro.refresh"),
-            rule("red_stained_glass", "redline.intro.gates"),
+            rule("red_wool", "redline.intro.gates"),
             rule("gold_block", "course.intro.medals"),
         ];
         settings

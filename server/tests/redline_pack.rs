@@ -236,7 +236,7 @@ impl Game {
         let (gold, pad, gate) = (
             block("gold_block"),
             block("light_blue_wool"),
-            block("red_stained_glass"),
+            block("red_wool"),
         );
         let mut runs: Vec<(i32, i32, i32)> = Vec::new();
         let mut gates = Vec::new();
@@ -308,7 +308,7 @@ impl Game {
     /// Whether the gate `gate` of `lane` is shut: its middle pane is there.
     fn shut(&self, lane: &Lane, gate: usize) -> bool {
         let (x, y) = lane.gates[gate];
-        self.block_at(IVec3::new(x, y, lane.z)) == Some(block("red_stained_glass"))
+        self.block_at(IVec3::new(x, y, lane.z)) == Some(block("red_wool"))
     }
 
     /// The verdict the last results showed `player`, if any since the last call.
