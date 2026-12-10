@@ -958,7 +958,8 @@ interface client {
 /// `climbing` (the ice axes bite the walls), `air_jumping` (the Gust Anklet's air jump),
 /// `rocketing` (the Rocket Boots' thrust), `slow_falling` (the Down Cape's slow fall),
 /// `charged_jumping` (the Spring Soles' charged jump), `slamming` (the Anvil Heels' slam),
-/// `gusting` (the Gust Bellows' gust) and `dashing` (the Dash Bracer's dash).
+/// `gusting` (the Gust Bellows' gust), `dashing` (the Dash Bracer's dash), `jetpacking` (the
+/// jetpack's thrust and dampeners) and `magnetising` (the magnetic boots' hold).
 /// `flapping` also holds the wingbeats of the flying
 /// mounts, which then only glide down. Every rule but `keep_inventory` is on in a new world, which
 /// keeps them when it is saved.

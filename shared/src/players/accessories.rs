@@ -106,11 +106,16 @@ pub enum AccessoryMove {
     Gust,
     /// A short dash across on a press of the key of the accessory (the Dash Bracer, active).
     Dash,
+    /// The thrust of the walking keys, jump and sneak, and the dampeners, where the player
+    /// weighs little (the jetpack, in the back slot).
+    Jetpack,
+    /// A hold onto what a drifter meets, its gravity turned there (the magnetic boots).
+    Magnetise,
 }
 
 impl AccessoryMove {
     /// Every move, in their order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Roll,
         Self::Slide,
         Self::Mantle,
@@ -128,6 +133,8 @@ impl AccessoryMove {
         Self::Slam,
         Self::Gust,
         Self::Dash,
+        Self::Jetpack,
+        Self::Magnetise,
     ];
 }
 
@@ -443,6 +450,8 @@ impl ForbiddenMoves {
             AccessoryMove::Slam => self.slamming,
             AccessoryMove::Gust => self.gusting,
             AccessoryMove::Dash => self.dashing,
+            AccessoryMove::Jetpack => self.jetpacking,
+            AccessoryMove::Magnetise => self.magnetising,
         }
     }
 }

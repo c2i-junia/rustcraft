@@ -23,7 +23,8 @@ raised, an ether bridge opened and one of its slabs fading; and the ice axes bit
 wall, and the wingbeat of a ridden wyvern; and the air accessories: the whoof of an air jump,
 the Rocket Boots catching fire, their roar, a seamless loop, and their cough as the fuel runs
 out; the creak of the Spring Soles fully charged and the twang of their jump, and the thud of
-the Anvil Heels' slam; the blow of the Gust Bellows and the whoosh of the Dash Bracer.
+the Anvil Heels' slam; the blow of the Gust Bellows and the whoosh of the Dash Bracer; and the
+hiss of the jetpack, a seamless loop, and the clank of the magnetic boots catching a wall.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -1115,6 +1116,31 @@ def build_dash_whoosh(rng):
     return finish(outdoors(rng, rush + low + ring, 0.12), -20)
 
 
+# --- the accessories of weightlessness --------------------------------------
+
+
+def build_jetpack_hiss(rng):
+    """Seamless 2 s loop of the jetpack pushing: a cold hiss of gas through its two nozzles,
+    brighter and thinner than the Rocket Boots' roar, over a faint whistle. The noise is
+    crossfaded at the seam with equal power."""
+    d, xf = 2.0, 0.4
+    gas = band(colored(rng, d + xf, 0.6), 1800, 9000, order=2)
+    body = band(colored(rng, d + xf, 1.2), 300, 1600, order=2) * 0.35
+    jet = (gas + body) * loop_swell(rng, d + xf, d, 0.12, (1, 2, 4))
+    jet = seam(jet, d, xf)
+    return jet * 10 ** ((-24 - loudness(jet)) / 20)
+
+
+def build_magnet_clank(rng):
+    """The magnetic boots catching a wall: a heavy iron clank, the soles slapping on, and a
+    short ring of the plates."""
+    d = 0.5
+    knock = thump(rng, d, 170, 65, 0.025) * 0.8
+    slap = band(colored(rng, d, 1), 400, 3000, order=2) * env(d, 0.001, 0.015) * 0.5
+    ring = modes(rng, d, [(640, 0.12, 1.0), (1530, 0.07, 0.6), (2380, 0.05, 0.4)]) * 0.25
+    return finish(outdoors(rng, knock + slap + ring), -20)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1456,6 +1482,8 @@ def main():
     write_ogg("player/slam_thud", build_slam_thud)
     write_ogg("player/gust_bellows", build_gust_bellows)
     write_ogg("player/dash_whoosh", build_dash_whoosh)
+    write_ogg("player/jetpack_hiss", build_jetpack_hiss)
+    write_ogg("player/magnet_clank", build_magnet_clank)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 //! the ones worn in the open passive slots, after the move each grants: pads on the knees,
 //! gloves on the hands, plates on the shins, soles under the feet, the ice axes hung at the back
 //! of the belt, a band round the ankles with a feather hanging from it, iron boots on copper
-//! nozzles, soles on springs and iron heels. The local player's are read
+//! nozzles, soles on springs and iron heels, boots of meteoric iron on thick magnet soles. The local player's are read
 //! from its inventory, the others' are sent by the server (`PlayerStateView::passives`).
 
 use bevy::camera::visibility::RenderLayers;
@@ -38,6 +38,9 @@ const HAFT: Srgba = Srgba::rgb(0.42, 0.29, 0.17);
 const COPPER: Srgba = Srgba::rgb(0.72, 0.4, 0.23);
 /// The pale blue of a gust feather.
 const GUST: Srgba = Srgba::rgb(0.78, 0.9, 0.95);
+/// The dark blue-grey of meteoric iron, and the red of a magnet's pole.
+const METEORIC: Srgba = Srgba::rgb(0.33, 0.36, 0.43);
+const POLE: Srgba = Srgba::rgb(0.7, 0.18, 0.16);
 
 /// The boxes of an accessory granting `granted`, on both sides, from the skin out past the
 /// armour (`armour::boxes`: the boots stand 0.8 pixel out of the legs, the chestplate 0.8 out
@@ -138,7 +141,19 @@ fn pieces(granted: AccessoryMove) -> Vec<Piece> {
             ),
         ]
         .concat(),
+        // Boots of meteoric iron over the feet, on thick soles with a red pole at the toe
+        AccessoryMove::Magnetise => [
+            on_legs(
+                Vec3::new(0.0, -10.5, 0.0),
+                Vec3::new(5.8, 3.2, 5.8),
+                METEORIC,
+            ),
+            on_legs(Vec3::new(0.0, -12.4, -0.2), Vec3::new(5.9, 1.2, 6.3), IRON),
+            on_legs(Vec3::new(0.0, -12.4, -3.2), Vec3::new(4.0, 1.0, 0.6), POLE),
+        ]
+        .concat(),
         AccessoryMove::Glide
+        | AccessoryMove::Jetpack
         | AccessoryMove::SlowFall
         | AccessoryMove::Grapple
         | AccessoryMove::Blink

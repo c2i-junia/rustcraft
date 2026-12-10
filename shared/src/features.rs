@@ -73,6 +73,8 @@ const GATES: [(&str, &[&str]); 4] = [
             "slamming",
             "gusting",
             "dashing",
+            "jetpacking",
+            "magnetising",
         ],
     ),
     (
@@ -330,7 +332,7 @@ impl MovementRules {
     }
 
     /// At least one of the moves of the air accessories: air jumps, rockets, slow falls,
-    /// charged jumps, slams, gusts or dashes.
+    /// charged jumps, slams, gusts, dashes, the jetpack or the magnetic boots.
     pub fn can_air_moves(&self) -> bool {
         let rules = &self.rules;
         self.air_mobility
@@ -340,7 +342,9 @@ impl MovementRules {
                 || rules.charged_jumping
                 || rules.slamming
                 || rules.gusting
-                || rules.dashing)
+                || rules.dashing
+                || rules.jetpacking
+                || rules.magnetising)
     }
 
     /// Casting the wizard spells, which no rule holds.
@@ -514,18 +518,22 @@ mod tests {
         assert!(!some.can_glide() && !some.can_cast_ether());
         assert!(some.can_cast_spells() && some.can_air_moves());
         // the air moves while any of them is on
-        for rule in [
-            "air_jumping",
-            "rocketing",
-            "slow_falling",
-            "charged_jumping",
-            "slamming",
-            "gusting",
-        ] {
+        let air = GATES
+            .iter()
+            .find(|(module, _)| *module == ids::AIR_MOBILITY)
+            .map(|(_, names)| {
+                names
+                    .iter()
+                    .filter(|name| !["gliding", "flapping"].contains(name))
+            })
+            .unwrap();
+        for rule in air {
+            assert!(
+                MovementRules::from_world(&rules, &ActiveFeatures::all_default()).can_air_moves(),
+                "{rule}"
+            );
             rules.set(rule, false);
         }
-        assert!(MovementRules::from_world(&rules, &ActiveFeatures::all_default()).can_air_moves());
-        rules.dashing = false;
         assert!(!MovementRules::from_world(&rules, &ActiveFeatures::all_default()).can_air_moves());
 
         // the core alone, as the gates of the modules leave the rules

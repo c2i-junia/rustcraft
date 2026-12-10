@@ -53,6 +53,9 @@ pub enum NetworkAction {
     /// Sent while the right button is held with a staff in hand: the player traces a glyph
     /// (`spells`), its view held still, and the others see its staff raised.
     Trace,
+    /// Sent while the key of the dampeners is held: a press of it turns the dampeners of the
+    /// jetpack on or off (`space_moves`).
+    ToggleDampeners,
 }
 
 #[derive(Serialize, Deserialize, Default, PartialEq, Debug, Clone)]

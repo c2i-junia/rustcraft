@@ -92,6 +92,8 @@ Une règle par famille de mouvements, que les jeux du réseau officiel règlent 
 - *slamming* : les [[AnvilHeels|talons d’enclume]] écrasent sur un appui de S’accroupir en l’air. Coupée, ils n’écrasent pas.
 - *gusting* : le [[GustBellows|soufflet de rafale]] souffle sur un appui de la touche d’accessoire. Coupée, il ne souffle rien.
 - *dashing* : le [[DashBracer|brassard de ruée]] fonce sur un appui de la touche d’accessoire. Coupée, il ne fonce pas.
+- *jetpacking* : le [[Jetpack|jetpack]] pousse et freine là où tu pèses peu. Coupée, il ne pousse rien.
+- *magnetising* : les [[MagneticBoots|bottes magnétiques]] te tiennent à ce contre quoi tu dérives. Coupée, elles n’attrapent rien et lâchent.
 
 ## /difficulty
 

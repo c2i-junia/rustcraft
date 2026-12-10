@@ -9,9 +9,9 @@ Son infobulle nomme le mouvement qu’il donne et comment le faire, et la premi�
 
 | Emplacement | Prend | Touche |
 |---|---|---|
-| Dos | Une paire d’ailes, ou la cape de duvet | Sauter en tombant |
+| Dos | Une paire d’ailes, la cape de duvet ou le jetpack | Sauter en tombant |
 | Actif | Un grappin, une rune, le soufflet de rafale ou le brassard de ruée | La touche d’accessoire (V) |
-| Passif, 4 | Genouillères, gants, jambières, semelles, piolets, la chevillière, les bottes-fusées, les semelles-ressort, les talons d’enclume | Les touches que tu utilises déjà |
+| Passif, 4 | Genouillères, gants, jambières, semelles, piolets, la chevillière, les bottes-fusées, les semelles-ressort, les talons d’enclume, les bottes magnétiques | Les touches que tu utilises déjà |
 
 - Deux emplacements passifs sont ouverts au départ ; chaque boucle de harnais (plus bas) en ouvre un de plus, pour de bon. En créatif, les quatre sont ouverts.
 - Un emplacement ne prend qu’un accessoire de sa sorte, et chaque accessoire se porte une fois : pas deux fois le même dans les emplacements passifs.
@@ -31,6 +31,8 @@ Son infobulle nomme le mouvement qu’il donne et comment le faire, et la premi�
 | [[SpringSoles|Semelles-ressort]] | Passif | Saut chargé | Garder S’accroupir enfoncé au sol 0,6 s, puis sauter : 3,5 blocs | Un [[BounceMushroomCap|chapeau de champignon rebondissant]], du fer et du cuir |
 | [[AnvilHeels|Talons d’enclume]] | Passif | Écrasement | Appuyer sur S’accroupir haut en l’air : droit vers le bas, en blessant autour | Fer et cuir |
 | [[DownCape|Cape de duvet]] | Dos | Chute lente | Garder Sauter enfoncé en tombant : 4 blocs par seconde | Laine et plumes |
+| [[Jetpack|Jetpack]] | Dos | Jetpack | Là où tu pèses peu : les touches de marche, Sauter et S’accroupir poussent ; voir [[guide:weightlessness|l’apesanteur]] | Fer météorique, cuivre et charbon |
+| [[MagneticBoots|Bottes magnétiques]] | Passif | Aimantation | En apesanteur, toucher un bloc : tu t’y tiens ; Sauter lâche | Fer météorique, cuir et fer |
 | [[Elytra|Ailes de Braise]] | Dos | Vol plané, 3 battements, piqué de braise | Sauter en tombant ; sauter pour battre | La [[guide:ember-mother|Mère des Braises]] |
 | [[StormWings|Ailes d’Orage]] | Dos | Vol plané, ruée d’orage | Sauter en tombant ; s’accroupir chargées à bloc | La foudre qui frappe les Ailes de Braise |
 | [[VeilWings|Ailes du Voile]] | Dos | Vol plané lent, surplace | Sauter en tombant ; garder Sauter enfoncé pour le surplace | La Vieille de l’Abysse |

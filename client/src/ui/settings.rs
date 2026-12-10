@@ -197,6 +197,7 @@ pub struct HudGaugeSettings {
     pub wings: bool,
     pub ice_axes: bool,
     pub rocket_fuel: bool,
+    pub jetpack_fuel: bool,
     pub accessory: bool,
     pub grapple_hint: bool,
     pub posture: bool,
@@ -221,6 +222,7 @@ impl HudGaugeSettings {
             wings: true,
             ice_axes: true,
             rocket_fuel: true,
+            jetpack_fuel: true,
             accessory: true,
             grapple_hint: true,
             posture: true,
@@ -235,6 +237,7 @@ impl HudGaugeSettings {
             wings: false,
             ice_axes: false,
             rocket_fuel: false,
+            jetpack_fuel: false,
             accessory: false,
             grapple_hint: false,
             posture: false,
@@ -255,6 +258,7 @@ pub enum HudGauge {
     Wings,
     IceAxes,
     RocketFuel,
+    JetpackFuel,
     Accessory,
     GrappleHint,
     Posture,
@@ -262,7 +266,7 @@ pub enum HudGauge {
 
 impl HudGauge {
     #[cfg(test)]
-    pub const ALL: [HudGauge; 12] = [
+    pub const ALL: [HudGauge; 13] = [
         HudGauge::Hearts,
         HudGauge::Armour,
         HudGauge::Hunger,
@@ -272,6 +276,7 @@ impl HudGauge {
         HudGauge::Wings,
         HudGauge::IceAxes,
         HudGauge::RocketFuel,
+        HudGauge::JetpackFuel,
         HudGauge::Accessory,
         HudGauge::GrappleHint,
         HudGauge::Posture,
@@ -288,6 +293,7 @@ impl HudGauge {
             HudGauge::Wings => tr("settings.hud.wings"),
             HudGauge::IceAxes => tr("settings.hud.ice_axes"),
             HudGauge::RocketFuel => tr("settings.hud.rocket_fuel"),
+            HudGauge::JetpackFuel => tr("settings.hud.jetpack_fuel"),
             HudGauge::Accessory => tr("settings.hud.accessory"),
             HudGauge::GrappleHint => tr("settings.hud.grapple_hint"),
             HudGauge::Posture => tr("settings.hud.posture"),
@@ -306,7 +312,9 @@ impl HudGauge {
             | HudGauge::Accessory => None,
             HudGauge::Hunger => Some(ids::SURVIVAL),
             HudGauge::Ether => Some(ids::MAGIC),
-            HudGauge::Wings | HudGauge::RocketFuel => Some(ids::AIR_MOBILITY),
+            HudGauge::Wings | HudGauge::RocketFuel | HudGauge::JetpackFuel => {
+                Some(ids::AIR_MOBILITY)
+            }
             HudGauge::IceAxes | HudGauge::GrappleHint => Some(ids::TRAVERSAL),
             HudGauge::Posture => Some(ids::COMBAT),
         }
@@ -334,6 +342,7 @@ impl HudGauge {
             HudGauge::Wings => &mut hud.wings,
             HudGauge::IceAxes => &mut hud.ice_axes,
             HudGauge::RocketFuel => &mut hud.rocket_fuel,
+            HudGauge::JetpackFuel => &mut hud.jetpack_fuel,
             HudGauge::Accessory => &mut hud.accessory,
             HudGauge::GrappleHint => &mut hud.grapple_hint,
             HudGauge::Posture => &mut hud.posture,

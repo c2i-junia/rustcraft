@@ -9,9 +9,9 @@ Its tooltip names the move it gives and how to make it, and the first time a mov
 
 | Slot | Takes | Input |
 |---|---|---|
-| Back | One pair of wings, or the down cape | Jump while falling |
+| Back | One pair of wings, the down cape or the jetpack | Jump while falling |
 | Active | A grapple, a rune, the gust bellows or the dash bracer | The accessory key (V) |
-| Passive, 4 | Knee pads, gloves, greaves, soles, ice axes, the anklet, the rocket boots, the spring soles, the anvil heels | The keys you already use |
+| Passive, 4 | Knee pads, gloves, greaves, soles, ice axes, the anklet, the rocket boots, the spring soles, the anvil heels, the magnetic boots | The keys you already use |
 
 - Two passive slots are open at the start; each harness buckle (below) opens one more, for good. In Creative, all four are open.
 - A slot takes only an accessory of its kind, and each accessory is worn once: no two of the same in the passive slots.
@@ -31,6 +31,8 @@ Its tooltip names the move it gives and how to make it, and the first time a mov
 | [[SpringSoles]] | Passive | Charged jump | Hold Sneak on the ground 0.6 s, then jump: 3.5 blocks | A [[BounceMushroomCap|bounce mushroom cap]], iron and leather |
 | [[AnvilHeels]] | Passive | Slam | Press Sneak high in the air: straight down, hurting around | Iron and leather |
 | [[DownCape]] | Back | Slow fall | Hold Jump while falling: 4 blocks a second | Wool and feathers |
+| [[Jetpack]] | Back | Jetpack | Where you weigh little: the walking keys, Jump and Sneak push; see [[guide:weightlessness|weightlessness]] | Meteoric iron, copper and coal |
+| [[MagneticBoots]] | Passive | Magnetise | Weightless, touch a block: you stand on it; Jump lets go | Meteoric iron, leather and iron |
 | [[Elytra]] | Back | Glide, 3 flaps, ember dive | Jump while falling; jump to flap | The [[guide:ember-mother|Ember Mother]] |
 | [[StormWings]] | Back | Glide, storm dash | Jump while falling; sneak with a full charge | Lightning striking the Ember Wings |
 | [[VeilWings]] | Back | Slow glide, hover | Jump while falling; hold Jump to hover | The Old One of the Abyss |

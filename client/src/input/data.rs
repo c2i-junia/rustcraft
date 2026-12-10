@@ -75,6 +75,9 @@ pub enum GameAction {
     /// The spell wheel of a staff: tapped, the glyph ready before is ready again; held, the wheel
     /// of the glyphs shows and picks the ready one (`crate::spells`).
     SpellWheel,
+    /// Turns the dampeners of the jetpack on or off (`shared::players::space_moves`): off, a
+    /// drifter coasts on its momentum.
+    ToggleDampeners,
 }
 
 /// The actions of the options of the rules of the waiting room, the first option first: Match and
@@ -123,7 +126,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 42] = [
+    pub const LISTED: [GameAction; 43] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -136,6 +139,7 @@ impl GameAction {
         GameAction::FlyDown,
         GameAction::UseAccessory,
         GameAction::SpellWheel,
+        GameAction::ToggleDampeners,
         GameAction::ToggleInventory,
         GameAction::Drop,
         GameAction::SwapHands,
@@ -214,6 +218,7 @@ impl GameAction {
             GameAction::UseAccessory => tr("action.use_accessory"),
             GameAction::SlideOrRoll => tr("action.slide_or_roll"),
             GameAction::SpellWheel => tr("action.spell_wheel"),
+            GameAction::ToggleDampeners => tr("action.toggle_dampeners"),
         }
     }
 
@@ -231,6 +236,7 @@ impl GameAction {
             | GameAction::FlyDown
             | GameAction::UseAccessory
             | GameAction::SpellWheel
+            | GameAction::ToggleDampeners
             | GameAction::SlideOrRoll => ActionCategory::Movement,
             GameAction::Escape
             | GameAction::ToggleInventory
@@ -273,6 +279,7 @@ impl GameAction {
         use shared::features::ids;
         match self {
             GameAction::SpellWheel => Some(ids::MAGIC),
+            GameAction::ToggleDampeners => Some(ids::AIR_MOBILITY),
             GameAction::ToggleReady
             | GameAction::BackToLobby
             | GameAction::RoomOption1

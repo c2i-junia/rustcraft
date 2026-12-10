@@ -33,6 +33,7 @@ use crate::{
         grapple::{hold_rope, reel, swing, tighten_rope, update_grapple, vault},
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
         ice_axes::Climb,
+        space_moves::{jetpack, jump_off, refill_jetpack, toggle_dampeners},
         thermal::thermal_under,
         wings::{charge_in_storm, dashing, hover, ride_wind, storm_dash, Glide, WingKind},
     },
@@ -282,6 +283,22 @@ pub struct Footwork {
     pub air_dashed: bool,
     /// How many dashes of the Dash Bracer the player made, wrapping: the client hears each one.
     pub bracer_dashes: u8,
+    /// The fuel of the jetpack spent, in ms (`JETPACK_FUEL_MS` in all): 0 is full.
+    pub jet_spent_ms: u32,
+    /// The push of the jetpack in this input, a direction of the world as long as the share of
+    /// its full thrust it pushed; zero when it does not push (`space_moves::jetpack`): the client
+    /// shows its flames, the other way.
+    pub jet_thrust: Vec3,
+    /// Whether the player turned the dampeners of its jetpack off: it coasts on its momentum.
+    pub dampeners_off: bool,
+    /// Whether the key of the dampeners (`NetworkAction::ToggleDampeners`) was held in the last
+    /// input: a press of it turns them on or off.
+    pub dampeners_key_held: bool,
+    /// Whether the magnetic boots hold the player to the face under its feet, its gravity theirs
+    /// (`space_moves::magnetise`).
+    pub magnetised: bool,
+    /// How many times the magnetic boots caught, wrapping: the client hears each one.
+    pub magnet_catches: u8,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -425,6 +442,7 @@ fn move_player(
     // The Rocket Boots thrust, and the Down Cape holds, in this input only if they do again
     player.footwork.rocketing = false;
     player.footwork.caped = false;
+    player.footwork.jet_thrust = Vec3::ZERO;
     // How fast the input moves the player, which a move in the frame tells
     player.pace = Vec2::ZERO;
     // A dead player waits for its respawn, its grapple let go
@@ -435,6 +453,7 @@ fn move_player(
         player.footwork.rope = None;
         player.footwork.zip = None;
         player.footwork.cling = None;
+        player.footwork.magnetised = false;
         return MovementOutcome::default();
     }
     draw_bow(player, action);
@@ -443,6 +462,8 @@ fn move_player(
     // counts it as the server does
     let delta = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
     player.pearl_wait_ms = player.pearl_wait_ms.saturating_sub(delta);
+    // The magnetic boots let go where they hold no more, before the weight that they make
+    super::space_moves::keep_hold(player, world_map);
     // How strongly the gravity pulls it where it is, which tells whether it drifts
     player.weight = weight_at(player, world_map);
     // Hold the player still until its terrain has arrived
@@ -478,12 +499,19 @@ fn move_player(
         player.footwork.rope = None;
         player.footwork.zip = None;
         player.footwork.cling = None;
+        player.footwork.magnetised = false;
         let held_back = player.footwork.landing.take().map(|landing| landing.fallen);
         outcome.fallen = outcome.fallen.or(held_back);
         return outcome;
     }
-    // The crystals around decide where the gravity pulls
-    let regravitated = regravitate(player, world_map);
+    // The crystals around decide where the gravity pulls, but under the feet the magnetic boots
+    // hold
+    let held = player.footwork.magnetised;
+    let regravitated = if held {
+        None
+    } else {
+        regravitate(player, world_map)
+    };
     if regravitated.is_some() {
         // A dash goes across the frame it started in
         player.footwork.bracer_ms = 0;
@@ -503,15 +531,24 @@ fn move_player(
         player.footwork.slamming = false;
         player.fencing.plunging = false;
         player.footwork.bracer_ms = 0;
+        player.footwork.magnetised = false;
         give_air_jumps_back(player);
         return MovementOutcome {
             regravitated,
             ..outcome
         };
     }
+    let going = player.velocity;
+    let outcome = move_in_frame(player, world_map, action);
+    // What a body that weighs little meets, the magnetic boots catch, and the edge walked off
+    // they let go
+    let caught = super::space_moves::magnetise(player, world_map, going, held);
+    if caught.is_some() {
+        player.weight = weight_at(player, world_map);
+    }
     MovementOutcome {
-        regravitated,
-        ..move_in_frame(player, world_map, action)
+        regravitated: regravitated.or(caught),
+        ..outcome
     }
 }
 
@@ -544,6 +581,7 @@ pub(super) fn move_in_frame(
     let use_key = action.is_pressed(NetworkAction::UseAccessory);
     let use_tapped = use_key && !player.footwork.accessory_key_held;
     player.footwork.accessory_key_held = use_key;
+    toggle_dampeners(player, action);
     count_down_dash(player, action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32);
     // The hook is thrown from the eyes and caught in the world, before the player turns into
     // its frame, which takes the anchor of the chain with it; a press of jump that lets the chain
@@ -697,6 +735,7 @@ pub(super) fn move_in_frame(
     let gusted = gust(player, look, use_tapped, in_liquid || roped)
         .then(|| action.camera.forward().as_vec3());
     let top = world_map.to_local(action.camera.up().as_vec3());
+    let right = world_map.to_local(action.camera.right().as_vec3());
     start_dash(
         player,
         direction,
@@ -761,6 +800,7 @@ pub(super) fn move_in_frame(
         }
     } else if drifting {
         jumped = drift(player, world_map, look, delta);
+        jetpack(player, action, look, right, roped, delta, delta_ms as u32);
     } else if dash(player, delta, delta_ms as u32) {
         // Level and straight: the keys do not walk, nor does the gravity pull
         dashed = true;
@@ -774,9 +814,14 @@ pub(super) fn move_in_frame(
         }
         let blocked = roped || ladder || levitating;
         let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
-        // A plunge dives; a press of sneak in the air slams with the Anvil Heels; held jump
-        // thrusts with the Rocket Boots, then holds the fall with the Down Cape once they do not
-        if plunge(player, blocked) || slam(player, world_map, sneak_tapped, blocked) {
+        // Where the player weighs little, the jetpack pushes it where its keys lead, or brakes
+        // it; else a plunge dives; a press of sneak in the air slams with the Anvil Heels; held
+        // jump thrusts with the Rocket Boots, then holds the fall with the Down Cape once they
+        // do not
+        if jetpack(player, action, look, right, blocked, delta, delta_ms as u32) {
+            // The jetpack steers: the keys walk no more on top of it
+            direction = Vec3::ZERO;
+        } else if plunge(player, blocked) || slam(player, world_map, sneak_tapped, blocked) {
             // Straight down: the keys do not walk
             direction *= Vec3::Y;
         } else if !thrust(player, held, blocked, delta, delta_ms as u32)
@@ -844,6 +889,7 @@ pub(super) fn move_in_frame(
         give_air_jumps_back(player);
     }
     refuel(player, world_map.map, column, delta_ms as u32);
+    refill_jetpack(player, delta_ms as u32);
     if player.on_ground {
         recharge_gusts(player, delta_ms as u32);
         player.footwork.flaps = 0;
@@ -993,8 +1039,13 @@ pub(super) fn move_in_frame(
 
 /// The weight of `player` where it is (`Player::weight`): that of `crystals::select_pull` at its
 /// centre under its gravity, and the world's whole in a liquid, whose rules a swimmer keeps (as
-/// `gravity_at`). The client and the server compute it alike, from the map, at each input.
+/// `gravity_at`). The client and the server compute it alike, from the map, at each input. Held
+/// by its magnetic boots (`Footwork::magnetised`), the world's.
 pub fn weight_at(player: &Player, world_map: &ChunkMap) -> f32 {
+    // Held by its magnetic boots, it weighs the world's
+    if player.footwork.magnetised {
+        return 1.0;
+    }
     let weight = crystals::select_pull(world_map, player.position, player.gravity).weight;
     if weight != 1.0 && world_map.touches_liquid(&Aabb3d::new(player.position, player.half_size()))
     {
@@ -1372,6 +1423,8 @@ fn apply_vertical_velocity(player: &mut Player, delta: f32, sliding: bool) -> bo
     let coyote = footwork.coyote_ms > 0 && player.velocity.y <= 0.0;
     let jumps = (player.on_ground || coyote) && footwork.jump_buffer_ms > 0;
     if jumps {
+        // A jump leaves the face the magnetic boots hold
+        jump_off(player);
         // Charged, the Spring Soles leave higher
         player.velocity.y =
             spring_velocity(player).unwrap_or_else(|| jump_velocity(player.jump_boost));

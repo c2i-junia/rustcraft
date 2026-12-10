@@ -87,7 +87,7 @@ pub fn local_player_is_simulated(
 }
 
 /// The movement keys, held down, and the action each of them sends to the server.
-const HELD_ACTIONS: [(GameAction, NetworkAction); 8] = [
+const HELD_ACTIONS: [(GameAction, NetworkAction); 9] = [
     (GameAction::MoveBackward, NetworkAction::MoveBackward),
     (GameAction::MoveForward, NetworkAction::MoveForward),
     (GameAction::MoveLeft, NetworkAction::MoveLeft),
@@ -98,6 +98,8 @@ const HELD_ACTIONS: [(GameAction, NetworkAction); 8] = [
     (GameAction::SlideOrRoll, NetworkAction::SlideOrRoll),
     // Held: a grapple holds while it is, a rune casts on its press (`accessories::ACTIVE_SLOT`)
     (GameAction::UseAccessory, NetworkAction::UseAccessory),
+    // Held: a press of it turns the dampeners of the jetpack on or off
+    (GameAction::ToggleDampeners, NetworkAction::ToggleDampeners),
 ];
 
 /// The local player moved by one predicted fixed step. Replays of the reconciliation are not

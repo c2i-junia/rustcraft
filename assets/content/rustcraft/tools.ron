@@ -96,6 +96,10 @@
         // a bracer that dashes
         "gust_bellows": (stack: 1, category: Tools, accessory: (slot: Active, grants: [Gust])),
         "dash_bracer": (stack: 1, category: Tools, accessory: (slot: Active, grants: [Dash])),
+        // The accessories of weightlessness (docs/rfcs/space-floating.md): a jetpack worn on the
+        // back in place of wings, boots that hold a drifter to the walls
+        "jetpack": (stack: 1, category: Tools, accessory: (slot: Back, grants: [Jetpack])),
+        "magnetic_boots": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Magnetise])),
         // The harness buckles (shared/src/players/accessories.rs): used, each opens one more
         // passive accessory slot for good, once per kind
         "iron_buckle": (stack: 16, category: Tools),

@@ -145,6 +145,12 @@
         // bracer set with a crystal shard, a feather at its wrist
         (out: "gust_bellows", pattern: [" F ", "LCL", " C "], key: {'F': "gust_feather", 'L': "leather", 'C': "copper_ingot"}),
         (out: "dash_bracer", pattern: ["BSB", " F "], key: {'B': "bronze_ingot", 'S': "crystal_shard", 'F': "feather"}),
+        // The accessories of weightlessness, of the meteoric iron of the sky islets: a tank of
+        // meteoric iron on two copper nozzles, burning coal or charcoal; boots of meteoric iron,
+        // its pull in the soles, on iron heels and a leather strap
+        (out: "jetpack", pattern: ["MCM", "MKM", "C C"], key: {'M': "meteoric_iron_ingot", 'C': "copper_ingot", 'K': "coal"}),
+        (out: "jetpack", pattern: ["MCM", "MKM", "C C"], key: {'M': "meteoric_iron_ingot", 'C': "copper_ingot", 'K': "charcoal"}),
+        (out: "magnetic_boots", pattern: ["M M", "MLM", "I I"], key: {'M': "meteoric_iron_ingot", 'L': "leather", 'I': "iron_ingot"}),
         // The harness buckles, each opening a passive accessory slot once used: an iron frame around
         // a leather strap, and a Mother's Ember set in one
         (out: "iron_buckle", pattern: [" I ", "ILI", " I "], key: {'I': "iron_ingot", 'L': "leather"}),

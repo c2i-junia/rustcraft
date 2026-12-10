@@ -49,6 +49,7 @@ pub mod hit_marker;
 pub mod hotbar;
 pub mod inventory;
 pub mod item_browser;
+pub mod jetpack_fuel;
 pub mod minimap;
 pub mod mount;
 pub mod party;
@@ -67,6 +68,7 @@ pub mod stamina;
 pub mod title;
 mod ui_mode;
 pub mod waiting_room;
+pub mod weight;
 pub mod wings;
 
 pub use inventory::*;
@@ -126,6 +128,7 @@ pub fn hud_plugin(app: &mut App) {
                 spawn_top_left_column,
                 setup_hud,
                 effects::spawn_effects_column,
+                weight::spawn_weight_cue,
                 party::spawn_party_panel,
             )
                 .chain(),
@@ -166,6 +169,7 @@ pub fn hud_plugin(app: &mut App) {
                 wings::spawn_flaps_bar,
                 stamina::spawn_stamina_gauge,
                 rocket_fuel::spawn_rocket_fuel_gauge,
+                jetpack_fuel::spawn_jetpack_fuel_gauge,
                 active_accessory::spawn_active_accessory,
             )
                 .chain(),
@@ -360,6 +364,8 @@ pub fn hud_plugin(app: &mut App) {
             wings::update_flaps_bar,
             stamina::update_stamina_gauge,
             rocket_fuel::update_rocket_fuel_gauge,
+            jetpack_fuel::update_jetpack_fuel_gauge,
+            weight::update_weight_cue,
             active_accessory::update_active_accessory,
             accessory_feedback::tell_new_moves,
             accessory_feedback::tell_buckles,

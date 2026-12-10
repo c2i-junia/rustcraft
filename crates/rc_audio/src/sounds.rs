@@ -408,6 +408,11 @@ pub enum Sound {
     GustBellows,
     /// A dash of the Dash Bracer: a short sharp whoosh.
     DashWhoosh,
+    /// The jetpack pushing: a hiss of gas, looped under the local player's, short bursts of it
+    /// at the others'.
+    JetpackHiss,
+    /// The magnetic boots catching a wall: a heavy iron clank.
+    MagnetClank,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -619,6 +624,8 @@ impl Sound {
                 Sound::SlamThud,
                 Sound::GustBellows,
                 Sound::DashWhoosh,
+                Sound::JetpackHiss,
+                Sound::MagnetClank,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -818,6 +825,8 @@ impl Sound {
             Sound::SlamThud => one("player/slam_thud"),
             Sound::GustBellows => one("player/gust_bellows"),
             Sound::DashWhoosh => one("player/dash_whoosh"),
+            Sound::JetpackHiss => one("player/jetpack_hiss"),
+            Sound::MagnetClank => one("player/magnet_clank"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

@@ -637,7 +637,8 @@ pub const STATE_EPSILON: f32 = 1e-3;
 
 impl MovementState {
     /// Whether `self` and `other` are the same state: their continuous values (the position, the
-    /// velocity, the fall, the ether, the posture, the length of the chain of a grapple) within
+    /// velocity, the fall, the ether, the posture, the push of the jetpack, the length of the
+    /// chain of a grapple) within
     /// `STATE_EPSILON` of each other, and every other field (the flags, the timers, the states of
     /// the moves, `teleport_epoch`) equal. The reconciliation compares the prediction with the
     /// server's state by it.
@@ -652,6 +653,10 @@ impl MovementState {
             && near(self.fall_distance, other.fall_distance)
             && near(self.spellbook.ether, other.spellbook.ether)
             && near(self.fencing.posture, other.fencing.posture)
+            && self
+                .footwork
+                .jet_thrust
+                .abs_diff_eq(other.footwork.jet_thrust, STATE_EPSILON)
             && ropes_near;
         if !continuous_near {
             return false;
@@ -663,6 +668,7 @@ impl MovementState {
         aligned.fall_distance = self.fall_distance;
         aligned.spellbook.ether = self.spellbook.ether;
         aligned.fencing.posture = self.fencing.posture;
+        aligned.footwork.jet_thrust = self.footwork.jet_thrust;
         if let (Some(mine), Some(theirs)) = (self.footwork.rope, aligned.footwork.rope.as_mut()) {
             theirs.length = mine.length;
         }
@@ -1513,6 +1519,8 @@ mod tests {
         close.velocity -= Vec3::X * 9e-4;
         close.fall_distance += 9e-4;
         close.spellbook.ether -= 9e-4;
+        // the push of the jetpack follows the velocity it brakes: as near as it
+        close.footwork.jet_thrust += Vec3::Y * 9e-4;
         assert!(state.approx_eq(&close) && close.approx_eq(&state));
         assert_ne!(state, close, "not equal bit for bit");
 
@@ -1521,6 +1529,9 @@ mod tests {
         assert!(!state.approx_eq(&far));
         let mut far = state;
         far.velocity.z += 2e-3;
+        assert!(!state.approx_eq(&far));
+        let mut far = state;
+        far.footwork.jet_thrust.x += 2e-3;
         assert!(!state.approx_eq(&far));
         // A flag, a timer or a teleport is never near another
         let mut other = close;

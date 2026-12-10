@@ -345,7 +345,7 @@ pub(crate) fn use_accessory_key(key_map: Option<&KeyMap>) -> String {
 }
 
 /// The name of the first key bound to `action`, the default one without a key map.
-fn bound_key(key_map: Option<&KeyMap>, action: GameAction) -> String {
+pub(crate) fn bound_key(key_map: Option<&KeyMap>, action: GameAction) -> String {
     key_map
         .and_then(|map| map.map.get(&action)?.first().copied())
         .or_else(|| default_bindings().map[&action].first().copied())
@@ -359,6 +359,8 @@ pub(crate) struct MoveKeys {
     pub accessory: String,
     /// The key of the slide and the roll (`GameAction::SlideOrRoll`).
     pub slide: String,
+    /// The key of the dampeners of the jetpack (`GameAction::ToggleDampeners`).
+    pub dampeners: String,
 }
 
 impl MoveKeys {
@@ -367,6 +369,7 @@ impl MoveKeys {
         MoveKeys {
             accessory: use_accessory_key(key_map),
             slide: bound_key(key_map, GameAction::SlideOrRoll),
+            dampeners: bound_key(key_map, GameAction::ToggleDampeners),
         }
     }
 
@@ -374,6 +377,7 @@ impl MoveKeys {
     pub(crate) fn of_move(&self, granted: AccessoryMove) -> &str {
         match granted {
             AccessoryMove::Roll | AccessoryMove::Slide => &self.slide,
+            AccessoryMove::Jetpack => &self.dampeners,
             _ => &self.accessory,
         }
     }

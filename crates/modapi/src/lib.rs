@@ -194,10 +194,11 @@ pub mod rules {
     /// axes), `rift_pearls` (the rift pearls are thrown), `air_jumping` (the Gust Anklet's air
     /// jump), `rocketing` (the Rocket Boots' thrust), `slow_falling` (the Down Cape's slow fall),
     /// `charged_jumping` (the Spring Soles' charged jump), `slamming` (the Anvil Heels' slam),
-    /// `gusting` (the Gust Bellows' gust) and `dashing` (the Dash Bracer's dash). Off, the shared
+    /// `gusting` (the Gust Bellows' gust), `dashing` (the Dash Bracer's dash), `jetpacking` (the
+    /// jetpack's thrust and dampeners) and `magnetising` (the magnetic boots' hold). Off, the shared
     /// simulation never does the move, for the client nor the server.
     /// `flapping` holds the wingbeats of the flying mounts too.
-    pub const MOVES: [&str; 18] = [
+    pub const MOVES: [&str; 20] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -216,6 +217,8 @@ pub mod rules {
         "slamming",
         "gusting",
         "dashing",
+        "jetpacking",
+        "magnetising",
     ];
 }
 

@@ -13,6 +13,11 @@
 //! its blow; a click as a held blow of the duel is charged (`Fencing::charged`); the plunge of the duel as a slam: a streak behind its dive
 //! (`Fencing::plunging`), a thud and a ring of dust where it lands (`Fencing::plunges`). The
 //! roar of the local player's boots is a loop of `audio::glide`.
+//!
+//! And the accessories of weightlessness (`shared::players::space_moves`): small flames out of
+//! the two nozzles of a jetpack, against the way it pushes (`Footwork::jet_thrust`), with its
+//! hiss in bursts for the others (the local player's is a loop of `audio::glide`), and the clank
+//! of the magnetic boots as they catch (`Footwork::magnet_catches`).
 
 use std::collections::HashMap;
 
@@ -25,6 +30,7 @@ use shared::world::CombatStyle;
 
 use crate::audio::sounds::Sound;
 use crate::audio::PlaySound;
+use crate::player::CurrentPlayerMarker;
 use crate::portal::particles::spawn_particle;
 
 /// The mesh and the materials of the wind, the flames, the dust and the streak, made once.
@@ -73,6 +79,18 @@ const CHARGED_PITCH: f32 = 1.3;
 /// How long the boots must have been cold, in seconds, for the pop of their burner to be heard
 /// again: their thrust comes and goes as they hold a climb.
 const COLD_SECONDS: f32 = 0.4;
+/// Flames a second out of each nozzle of a jetpack at its full thrust.
+const JET_RATE: f32 = 45.0;
+/// How far apart the two nozzles of a jetpack are, from the middle of the back, how far behind
+/// it, and how far under the middle of the body, in blocks.
+const NOZZLE_SPREAD: f32 = 0.13;
+const NOZZLE_BACK: f32 = 0.3;
+const NOZZLE_DOWN: f32 = 0.15;
+/// How fast the flames of a jetpack leave its nozzles, in blocks/s.
+const JET_SPEED: f32 = 4.0;
+/// Every how many seconds the hiss of another player's jetpack is heard again while it pushes:
+/// a little less than its loop lasts.
+const HISS_SECONDS: f32 = 1.6;
 
 /// What a player was last seen doing in the air.
 #[derive(Clone, Copy, Default)]
@@ -89,6 +107,9 @@ pub struct Seen {
     charged: bool,
     /// Seconds since the boots last thrust.
     cold: f32,
+    magnet_catches: u8,
+    /// Seconds until the hiss of the jetpack is heard again, while it pushes.
+    hiss: f32,
 }
 
 fn assets(
@@ -129,7 +150,7 @@ fn assets(
 pub fn show_air_moves(
     mut commands: Commands,
     time: Res<Time>,
-    players: Query<(&Player, &Transform)>,
+    players: Query<(&Player, &Transform, Has<CurrentPlayerMarker>)>,
     mut seen: Local<HashMap<PlayerId, Seen>>,
     mut air: ResMut<AirAssets>,
     mut sounds: MessageWriter<PlaySound>,
@@ -150,8 +171,8 @@ pub fn show_air_moves(
         streak,
     } = assets(&mut air, &mut meshes, &mut materials);
     let mut rng = rand::thread_rng();
-    seen.retain(|id, _| players.iter().any(|(player, _)| player.id == *id));
-    for (player, drawn) in &players {
+    seen.retain(|id, _| players.iter().any(|(player, ..)| player.id == *id));
+    for (player, drawn, local) in &players {
         let footwork = &player.footwork;
         let thrusting = footwork.rocketing && !player.is_dead();
         let charged = player.combat == CombatStyle::Crossed && player.fencing.charged();
@@ -168,6 +189,8 @@ pub fn show_air_moves(
             dodges: player.fencing.dodges,
             charged,
             cold: 0.0,
+            magnet_catches: footwork.magnet_catches,
+            hiss: 0.0,
         };
         let before = seen.get(&player.id).copied().unwrap_or(now);
         let cold = if thrusting {
@@ -175,7 +198,23 @@ pub fn show_air_moves(
         } else {
             before.cold + time.delta_secs()
         };
-        seen.insert(player.id, Seen { cold, ..now });
+        let jet = if player.is_dead() {
+            Vec3::ZERO
+        } else {
+            footwork.jet_thrust
+        };
+        // The hiss of the others' jetpacks in bursts, the local player's is a loop
+        let hiss = if jet == Vec3::ZERO {
+            0.0
+        } else if before.hiss <= 0.0 {
+            if !local {
+                sounds.write(PlaySound::at(Sound::JetpackHiss, drawn.translation));
+            }
+            HISS_SECONDS
+        } else {
+            before.hiss - time.delta_secs()
+        };
+        seen.insert(player.id, Seen { cold, hiss, ..now });
         let up = player.gravity.up();
         let feet = drawn.translation - up * (player.height / 2.0);
         if footwork.air_jumped != before.air_jumped {
@@ -251,6 +290,37 @@ pub fn show_air_moves(
         if footwork.bracer_dashes != before.bracer_dashes || player.fencing.dodges != before.dodges
         {
             sounds.write(PlaySound::at(Sound::DashWhoosh, drawn.translation));
+        }
+        if footwork.magnet_catches != before.magnet_catches {
+            sounds.write(PlaySound::at(Sound::MagnetClank, feet));
+        }
+        if jet != Vec3::ZERO {
+            // Out of the two nozzles at the back, the other way from the push
+            let side = drawn.rotation * Vec3::X;
+            let back = drawn.rotation * Vec3::Z;
+            let share = jet.length().min(1.0);
+            let out = -jet.normalize();
+            for nozzle in [-NOZZLE_SPREAD, NOZZLE_SPREAD] {
+                let jets = JET_RATE * share * time.delta_secs();
+                let count =
+                    jets.floor() as usize + usize::from(rng.gen_range(0.0..1.0) < jets.fract());
+                for _ in 0..count {
+                    let spread = Vec3::new(
+                        rng.gen_range(-1.0..1.0),
+                        rng.gen_range(-1.0..1.0),
+                        rng.gen_range(-1.0..1.0),
+                    ) * 0.4;
+                    let hot = rng.gen_range(0.0..1.0) < 0.4;
+                    commands.queue(spawn_particle(
+                        mesh.clone(),
+                        if hot { core.clone() } else { flame.clone() },
+                        drawn.translation + side * nozzle + back * NOZZLE_BACK - up * NOZZLE_DOWN,
+                        rng.gen_range(0.1..0.22),
+                        rng.gen_range(0.04..0.07) * (0.5 + share / 2.0),
+                        out * JET_SPEED + spread + player.velocity,
+                    ));
+                }
+            }
         }
         if charged && !before.charged && !player.is_dead() {
             sounds.write(PlaySound {

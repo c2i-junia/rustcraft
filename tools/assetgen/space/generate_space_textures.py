@@ -6,6 +6,8 @@
 - items/Jetpack.png: drawn, two metal tanks with red caps and orange nozzles.
 - items/MagneticBoots.png: the Iron Boots of the pack, red magnet cuff with silver tips and a
   red sole plate.
+- hud/weightless.png (9x9): a small ringed moon, the cue of the HUD that the player weighs less
+  than the world (`client/src/ui/hud/weight.rs`), in the outline of hud/rocket_fuel.png.
 
 Pixel Perfection has none of them. Usage: python3 tools/assetgen/space/generate_space_textures.py
 """
@@ -14,6 +16,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[3] / "assets/graphics/base_textures"
 ITEMS, BLOCKS = ROOT / "items", ROOT / "blocks"
+HUD = ROOT.parent / "hud"
 
 
 def rgba(code):
@@ -115,9 +118,32 @@ def magnetic_boots():
     return img
 
 
+def weightless():
+    img = Image.new("RGBA", (9, 9), (0, 0, 0, 0))
+    c = {"a": "2b2f36", "h": "e4f1fb", "b": "a9d4f5", "c": "6aa5d8", "d": "3f6fa3",
+         "r": "f3dc8a", "s": "b8973f"}
+    rows = [
+        "......rs.",
+        "...aaar..",
+        "..abhrca.",
+        ".abbrccda",
+        ".abrccdda",
+        ".arccddda",
+        "rrcccddaa",
+        "s.adddda.",
+        "...aaaa..",
+    ]
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch != ".":
+                img.putpixel((x, y), rgba(c[ch]))
+    return img
+
+
 def main():
     for path, im in [(BLOCKS / "MeteoricIronOre.png", ore()), (ITEMS / "MeteoricIronIngot.png", ingot()),
-                     (ITEMS / "Jetpack.png", jetpack()), (ITEMS / "MagneticBoots.png", magnetic_boots())]:
+                     (ITEMS / "Jetpack.png", jetpack()), (ITEMS / "MagneticBoots.png", magnetic_boots()),
+                     (HUD / "weightless.png", weightless())]:
         im.save(path)
         print("wrote", path)
 

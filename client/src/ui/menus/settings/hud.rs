@@ -40,6 +40,7 @@ const COLUMNS: [&[(&str, &[HudGauge])]; 2] = [
             &[
                 HudGauge::Wings,
                 HudGauge::RocketFuel,
+                HudGauge::JetpackFuel,
                 HudGauge::Accessory,
                 HudGauge::IceAxes,
                 HudGauge::GrappleHint,

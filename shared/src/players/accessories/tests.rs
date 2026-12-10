@@ -394,6 +394,8 @@ fn a_move_needs_its_accessory_and_its_rule() {
             Slam,
             Gust,
             Dash,
+            Jetpack,
+            Magnetise,
         ]
         .into_iter()
         .filter(|&granted| forbidden.forbids(granted))
@@ -417,6 +419,8 @@ fn a_move_needs_its_accessory_and_its_rule() {
     assert_eq!(rules(|f| f.slamming = true), [Slam]);
     assert_eq!(rules(|f| f.gusting = true), [Gust]);
     assert_eq!(rules(|f| f.dashing = true), [Dash]);
+    assert_eq!(rules(|f| f.jetpacking = true), [Jetpack]);
+    assert_eq!(rules(|f| f.magnetising = true), [Magnetise]);
     player.forbidden_moves.mantling = true;
     assert!(!player.may(Mantle) && player.may(WallKick));
     // Out of Creative, the slots the buckles opened stay open; without them, the last two close

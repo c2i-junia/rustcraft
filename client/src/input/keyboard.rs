@@ -75,6 +75,8 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::ToggleFlyMode, vec![KeyCode::KeyF]);
     map.insert(GameAction::SwapHands, vec![KeyCode::KeyX]);
     map.insert(GameAction::UseAccessory, vec![KeyCode::KeyV]);
+    // Every letter is taken: the key under Escape, by the left hand on the movement keys
+    map.insert(GameAction::ToggleDampeners, vec![KeyCode::Backquote]);
     map.insert(GameAction::SpellWheel, vec![KeyCode::KeyR]);
     map.insert(GameAction::FlyUp, vec![KeyCode::Space]);
     map.insert(GameAction::FlyDown, vec![KeyCode::ShiftLeft]);

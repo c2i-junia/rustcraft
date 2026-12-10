@@ -168,14 +168,14 @@ help = { en = "Cast the passage spells of the ether runes.", fr = "Lancer les so
 [[modules]]
 id = "rustcraft:air_mobility"
 name = { en = "Air Mobility", fr = "Mobilité aérienne" }
-summary = { en = "Wings and the air accessories: air jumps, rockets, slow falls, slams, gusts and dashes.", fr = "Les ailes et les accessoires aériens : sauts en l'air, fusées, chutes lentes, écrasements, bourrasques et élans." }
+summary = { en = "Wings and the air accessories: air jumps, rockets, slow falls, slams, gusts, dashes, the jetpack and the magnetic boots.", fr = "Les ailes et les accessoires aériens : sauts en l'air, fusées, chutes lentes, écrasements, bourrasques, élans, le réacteur dorsal et les bottes magnétiques." }
 files = []
 features = ["wings", "air_accessories"]
 requires = []
 default_enabled = true
 locked = false
-extra_keybinds = 1
-extra_hud_gauges = 1
+extra_keybinds = 2
+extra_hud_gauges = 2
 
 [[modules.settings]]
 key = "gliding"
@@ -239,6 +239,20 @@ kind = { Bool = true }
 rule = "dashing"
 label = { en = "Dashes", fr = "Élans" }
 help = { en = "The Dash Bracer's dash.", fr = "L'élan du Brassard d'élan." }
+
+[[modules.settings]]
+key = "jetpacking"
+kind = { Bool = true }
+rule = "jetpacking"
+label = { en = "Jetpack", fr = "Réacteur dorsal" }
+help = { en = "The jetpack's thrust and dampeners, where one weighs little.", fr = "La poussée et les amortisseurs du réacteur dorsal, là où l'on pèse peu." }
+
+[[modules.settings]]
+key = "magnetising"
+kind = { Bool = true }
+rule = "magnetising"
+label = { en = "Magnetic boots", fr = "Bottes magnétiques" }
+help = { en = "The magnetic boots hold a drifter to the walls.", fr = "Les bottes magnétiques retiennent aux parois qui flotte." }
 
 [[modules]]
 id = "rustcraft:traversal"

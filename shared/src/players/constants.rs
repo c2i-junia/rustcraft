@@ -410,3 +410,23 @@ pub const DASH_MS: u32 = 200;
 pub const DASH_EXIT: f32 = 9.0;
 /// The ms of input between the starts of two dashes.
 pub const DASH_COOLDOWN_MS: u32 = 1200;
+
+// The accessories of weightlessness (`space_moves`, `docs/rfcs/space-floating.md`): the
+// jetpack and the magnetic boots.
+/// Below this weight the jetpack thrusts and the magnetic boots catch: never in the world's
+/// full gravity, so that the jetpack does not stand for Creative flight. At least it, standing,
+/// the jetpack fills again.
+pub const JETPACK_MAX_WEIGHT: f32 = 0.5;
+/// The push of the jetpack, in blocks/s per second, along where its keys lead, and the brake of
+/// its dampeners.
+pub const JETPACK_THRUST: f32 = 15.0;
+/// The fuel of the jetpack, in ms of full thrust or braking.
+pub const JETPACK_FUEL_MS: u32 = 30_000;
+/// How many ms of fuel each ms standing where the world weighs gives back: full in 5 s.
+pub const JETPACK_REFUEL: u32 = 6;
+/// How near a side of the box of a body that weighs little a block must be for the magnetic
+/// boots to catch it, in blocks: a body against it, not one leaving it.
+pub const MAGNET_REACH: f32 = 0.05;
+/// How far under the feet of a body the magnetic boots hold a block must be for them to keep
+/// holding, in blocks: a step down holds, an edge walked off lets go.
+pub const MAGNET_GRIP: f32 = 1.0;

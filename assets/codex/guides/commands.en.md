@@ -92,6 +92,8 @@ One rule per family of moves, which the games of the official network set for th
 - *slamming*: the [[AnvilHeels|Anvil Heels]] slam down on a press of Sneak in the air. Off, they do not.
 - *gusting*: the [[GustBellows|Gust Bellows]] blow on a press of the accessory key. Off, they blow nothing.
 - *dashing*: the [[DashBracer|Dash Bracer]] dashes on a press of the accessory key. Off, it does not.
+- *jetpacking*: the [[Jetpack|jetpack]] thrusts and brakes where you weigh little. Off, it pushes nothing.
+- *magnetising*: the [[MagneticBoots|magnetic boots]] hold you to what you drift against. Off, they catch nothing and let go.
 
 ## /difficulty
 

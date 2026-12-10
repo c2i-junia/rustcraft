@@ -105,6 +105,12 @@ pub struct WorldRules {
     /// The players may print the shots of their cameras (`photos`): off, the server prints
     /// none, and the prints there are stay as they are.
     pub photography: bool,
+    /// The players may thrust with the jetpack worn where they weigh little
+    /// (`players::space_moves`): off, it pushes and brakes nothing.
+    pub jetpacking: bool,
+    /// The magnetic boots worn hold their wearer to what it drifts against
+    /// (`players::space_moves`): off, they catch nothing and let go.
+    pub magnetising: bool,
     /// The points of health a rift pearl takes from its thrower where it lands
     /// (`pearl::PEARL_DAMAGE` by default).
     pub rift_pearl_damage: u32,
@@ -187,6 +193,10 @@ pub struct ForbiddenMoves {
     pub gusting: bool,
     /// The dash of the Dash Bracer (`WorldRules::dashing` off).
     pub dashing: bool,
+    /// The thrust and the dampeners of the jetpack (`WorldRules::jetpacking` off).
+    pub jetpacking: bool,
+    /// The hold of the magnetic boots (`WorldRules::magnetising` off).
+    pub magnetising: bool,
 }
 
 impl Default for WorldRules {
@@ -222,6 +232,8 @@ impl Default for WorldRules {
             gusting: true,
             dashing: true,
             photography: true,
+            jetpacking: true,
+            magnetising: true,
             rift_pearl_damage: super::pearl::PEARL_DAMAGE,
             rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
             combat: CombatStyle::default(),
@@ -231,7 +243,7 @@ impl Default for WorldRules {
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 30] = [
+    pub const NAMES: [&'static str; 32] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -262,6 +274,8 @@ impl WorldRules {
         "gusting",
         "dashing",
         "photography",
+        "jetpacking",
+        "magnetising",
     ];
 
     /// The names of the rules that hold a number, as the mods write them (`get_number`).
@@ -273,8 +287,8 @@ impl WorldRules {
 
     /// Every name `/gamerule` takes: the switches (`NAMES`), then the rules of a few words
     /// (`CHOICE_NAMES`).
-    pub const COMMAND_NAMES: [&'static str; 31] = {
-        let mut names = [""; 31];
+    pub const COMMAND_NAMES: [&'static str; 33] = {
+        let mut names = [""; 33];
         let mut i = 0;
         while i < Self::NAMES.len() {
             names[i] = Self::NAMES[i];
@@ -314,7 +328,7 @@ impl WorldRules {
 
     /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
     /// spells them.
-    pub const MOVE_NAMES: [&'static str; 18] = [
+    pub const MOVE_NAMES: [&'static str; 20] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -333,6 +347,8 @@ impl WorldRules {
         "slamming",
         "gusting",
         "dashing",
+        "jetpacking",
+        "magnetising",
     ];
 
     /// The moves these rules forbid.
@@ -356,6 +372,8 @@ impl WorldRules {
             slamming: !self.slamming,
             gusting: !self.gusting,
             dashing: !self.dashing,
+            jetpacking: !self.jetpacking,
+            magnetising: !self.magnetising,
         }
     }
 
@@ -392,6 +410,8 @@ impl WorldRules {
             "gusting" => &mut self.gusting,
             "dashing" => &mut self.dashing,
             "photography" => &mut self.photography,
+            "jetpacking" => &mut self.jetpacking,
+            "magnetising" => &mut self.magnetising,
             _ => return None,
         })
     }
@@ -527,6 +547,8 @@ mod tests {
                 gusting: false,
                 dashing: false,
                 photography: false,
+                jetpacking: false,
+                magnetising: false,
                 ..WorldRules::default()
             }
         );
@@ -560,6 +582,8 @@ mod tests {
                 forbidden.slamming,
                 forbidden.gusting,
                 forbidden.dashing,
+                forbidden.jetpacking,
+                forbidden.magnetising,
             ];
             assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
         }
