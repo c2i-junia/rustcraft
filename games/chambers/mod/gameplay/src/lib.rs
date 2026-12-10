@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 use common::{clock, Course, CHAMBERS, FINISH, TIME_LIMIT_SECS};
 use rustcraft_minigame_kit::race::{self, Moment, Race, Track};
 use rustcraft_minigame_kit::{rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing};
-use rustcraft_modapi::client::{lang, lang_line, RoundHud};
+use rustcraft_modapi::client::{lang, lang_line, RoundHud, Verdict};
 use rustcraft_modapi::network::LoadedGhost;
 use rustcraft_modapi::players::PlacedPortal;
 use rustcraft_modapi::prelude::*;
@@ -330,19 +330,36 @@ impl Game for Chambers {
         )
     }
 
-    /// A finisher's time and medal, the others' airlocks; and the portals each one placed.
+    /// A finisher's time, the others' airlocks out of the finish, each followed by the portals it
+    /// placed and their word, then the medal: "1:23.4 · 7 portals, gold medal", "2/5 · 4 portals".
+    /// The client writes the score, then the text of the stat's key, which takes no number: the
+    /// count of portals ends the score so that the word right after it is its own.
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
         let line = race::result_line_of(&course().medals, standing, FINISH);
         let stat = match line.stat.rsplit('.').next() {
-            Some(medal @ ("ember" | "gold" | "silver" | "bronze")) => {
+            Some(medal @ ("ember" | "gold" | "silver" | "bronze"))
+                if standing.time_ms.is_some() =>
+            {
                 format!("chambers.results.{medal}")
             }
-            _ if standing.time_ms.is_some() => "chambers.results.time".to_string(),
-            _ => "chambers.results.checkpoints".to_string(),
+            _ => "chambers.results.portals".to_string(),
         };
         ResultLine {
             score: format!("{} · {}", line.score, self.placed(standing.player)),
             stat,
+        }
+    }
+
+    /// Alone, a run that reached the finish is a victory and one the clock stopped a defeat, not
+    /// the kit's draw of a round nobody won; a race keeps the kit's verdict.
+    fn verdict(&self, ctx: &Ctx, viewer: PlayerId) -> Option<Verdict> {
+        match self.race.results(ctx).as_slice() {
+            [alone] if alone.player == viewer => Some(if alone.time_ms.is_some() {
+                Verdict::Victory
+            } else {
+                Verdict::Defeat
+            }),
+            _ => None,
         }
     }
 

@@ -1529,13 +1529,16 @@ The gameplay:
   emancipation grid), and a title names the next chamber with a hint;
 - it counts the shots that open a portal, from `Host::portals` read each tick: the count is on
   the action bar beside the clock (`chambers.bar`), on the side panel, in the chat at the
-  finish, on the result line and in the round's stats (`portals`);
+  finish, on the result line after the time or the airlocks ("1:23.4 · 7 portals, gold
+  medal", "2/5 · 4 portals") and in the round's stats (`portals`);
 - a player stuck at the bottom of a chute 2 s (no way out but a portal it cannot aim) goes back
   to its airlock;
 - a player alone who beats its best sees its run played back at half speed from the finish
   (`Race::best_ghost`, `Host::play_replay`), and races the ghost of its best (course
   `chambers-1`). The kit's replay of the round (`Settings::replay_secs`) stays off: it records
   the last seconds after `on_start`, over the race's recording of the ghost.
+- alone, the results say a victory at the finish and a defeat when the clock stopped the run
+  (`Game::verdict`), not the kit's draw of a round nobody won; a race keeps the kit's verdict.
 
 Its native tests (`common/src/tests.rs`) fly every move of every chamber with the player's
 physics (gravity, jump, air control, terminal velocity, ground friction) from every point of
