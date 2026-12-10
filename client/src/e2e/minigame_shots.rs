@@ -9,7 +9,8 @@
 //! final kill and a victory, the dragons); a home island of Skyblock, its generator, its merchant's
 //! shop, Le Comptoir and the ring of islands; the stages of the Skyway's advanced route; the
 //! kick-off of The Orb, the orb thrown by a spell, a goal and the stadium; the room of The Room
-//! Without Up from a wall, a shot, a hit, a drift and a corner.
+//! Without Up from a wall, a shot, a hit, a drift and a corner; a run of La Ligne Rouge
+//! (`games/redline/`) to its results, and the ghost of it in the next round.
 
 use web_time::{Duration, Instant};
 
@@ -32,7 +33,7 @@ use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::round_intro::RoundIntro;
 use crate::ui::menus::round_results::RoundResults;
 use crate::world::ClientWorldMap;
-use shared::world::MobKind;
+use shared::world::{BlockId, MobKind};
 
 /// The local player's position.
 fn centre(h: &mut Harness) -> Vec3 {
@@ -1092,4 +1093,180 @@ fn snapshot_the_room_without_up() {
         Vec3::new(0.0, 101.0, 0.0),
     );
     h.snapshot("weightless_room");
+}
+
+/// The feet of the player as the client draws it.
+fn feet_of(h: &mut Harness) -> Vec3 {
+    centre(h) - Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0
+}
+
+/// The checkpoints of a lane of La Ligne Rouge east of `after`, along its middle row `z`, as the
+/// client holds its blocks: each the feet of a runner on the middle of a gold or light blue pad.
+fn redline_pads(h: &Harness, z: i32, after: f32) -> Vec<Vec3> {
+    let (gold, pad) = (
+        BlockId::from_name("gold_block").unwrap(),
+        BlockId::from_name("light_blue_wool").unwrap(),
+    );
+    let map = h.world().resource::<ClientWorldMap>();
+    let mut runs: Vec<(i32, i32, i32)> = Vec::new();
+    for x in after.floor() as i32 + 1..after.floor() as i32 + 400 {
+        for y in 32..128 {
+            let here = map.blocks.get_block(IVec3::new(x, y, z)).map(|b| b.id);
+            if here == Some(gold) || here == Some(pad) {
+                match runs.last_mut() {
+                    Some(run) if run.1 == x - 1 && run.2 == y => run.1 = x,
+                    _ => runs.push((x, x, y)),
+                }
+            }
+        }
+    }
+    runs.iter()
+        .map(|&(x0, x1, y)| Vec3::new((x0 + x1 + 1) as f32 / 2.0, (y + 1) as f32, z as f32 + 0.5))
+        .collect()
+}
+
+/// The teleports to send in the next frame, without typing them in the chat.
+#[derive(Resource, Default)]
+struct Teleports(Vec<Vec3>);
+
+/// Sends the teleports asked, as lines of the chat: in a frame, while the client holds its
+/// connection (between frames, the network pump does).
+fn send_teleports(mut asked: ResMut<Teleports>, client: Option<ResMut<bevy_renet::RenetClient>>) {
+    use crate::network::SendGameMessageExtension;
+    let Some(mut client) = client else {
+        return;
+    };
+    for to in asked.0.drain(..) {
+        client.send_game_message(shared::messages::ClientToServerMessage::ChatMessage(
+            shared::messages::ChatMessageRequest {
+                content: format!("/tp {} {} {}", to.x, to.y, to.z),
+            },
+        ));
+    }
+}
+
+/// Asks the server to teleport the player's feet to `to`, in the next frame.
+fn send_tp(h: &mut Harness, to: Vec3) {
+    h.world_mut().resource_mut::<Teleports>().0.push(to);
+}
+
+/// Teleports the player's feet to `to` and waits for the client to draw it there.
+fn tp_to(h: &mut Harness, to: Vec3) {
+    send_tp(h, to);
+    h.wait_until("teleported", SERVER, |w| {
+        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+        players
+            .as_mut()
+            .and_then(|q| q.single(w).ok())
+            .is_some_and(|at| at.translation.distance(to) < 2.5)
+    });
+}
+
+/// Strikes down every target of the lane of middle row `z` the client draws, west to east: the
+/// player held in each, which it runs into tick after tick, then back on `safe` before it falls
+/// (a fall would stand the section's targets up again).
+fn redline_strike(h: &mut Harness, z: i32, safe: Vec3) {
+    let kind = MobKind::named("redline_target").expect("the targets' kind");
+    let lane = move |w: &World| {
+        let mut targets: Vec<Vec3> = mobs_of(w, kind)
+            .into_iter()
+            .filter(|at| (at.z - z as f32 - 0.5).abs() < 8.0)
+            .collect();
+        targets.sort_by(|a, b| a.x.total_cmp(&b.x));
+        targets
+    };
+    let mut tries = (Vec3::ZERO, 0);
+    while let Some(&target) = lane(h.world()).first() {
+        tries = if tries.0.distance(target) < 0.5 {
+            (target, tries.1 + 1)
+        } else {
+            (target, 1)
+        };
+        assert!(tries.1 < 8, "a target that does not go down at {target}");
+        // its feet, the drawn mob being its body's centre: put there again each frame, so that
+        // the body stays in it over a few ticks of the server
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(2)
+            && lane(h.world()).iter().any(|at| at.distance(target) < 0.5)
+        {
+            send_tp(h, target - Vec3::Y * 0.8);
+            h.frames(1);
+        }
+        tp_to(h, safe);
+    }
+}
+
+/// Alone on La Ligne Rouge (`games/redline/`, built by `just build-mods redline`): a run struck
+/// to the finish, the player an operator put in each target (`/tp`) and on each checkpoint in
+/// turn; the results with the medal, then Play again and the ghost of that run racing the
+/// player in the next round. Saved with `UI_SNAPSHOTS=1`, as `redline_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_la_ligne_rouge_finished() {
+    let addr = spawn_pack_server_with_ops("redline", &["Tester"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 8)")
+        .with_servers(&[("Redline", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.app.init_resource::<Teleports>();
+    h.app.add_systems(Update, send_teleports);
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
+    h.join_server_card("Redline");
+    h.wait_for_game_state(GameState::Game, SERVER);
+    h.wait_for(&L::lang("waiting_room.ready"), SERVER);
+    h.frames(30);
+    h.press(KeyCode::KeyG);
+    h.wait_until("the race", Duration::from_secs(60), |w| {
+        w.resource::<RoundHud>().0.is_some() && w.resource::<RoundIntro>().0.is_none()
+    });
+    settle(&mut h);
+    let start = feet_of(&mut h);
+    let z = start.z.floor() as i32;
+    h.snapshot("redline_start");
+
+    // section after section: its targets down, then its checkpoint, to the gold finish
+    let mut at = start;
+    loop {
+        redline_strike(&mut h, z, at);
+        h.frames(30);
+        redline_strike(&mut h, z, at);
+        let next = *redline_pads(&h, z, at.x + 1.0)
+            .first()
+            .expect("a checkpoint ahead");
+        tp_to(&mut h, next);
+        h.frames(20);
+        at = next;
+        if poll(&mut h, 3, |w| w.resource::<RoundResults>().0.is_some()) {
+            break;
+        }
+        assert!(at.x < start.x + 600.0, "past the lane");
+    }
+    h.frames(10);
+    h.snapshot("redline_finish");
+    h.wait_for(
+        &L::marker::<crate::ui::menus::round_results::RoundResultsRoot>(),
+        SERVER,
+    );
+    h.frames(60);
+    h.snapshot("redline_results");
+
+    // Play again: the ghost of the run races the player from the start
+    h.press(KeyCode::KeyG);
+    h.wait_until("the next race", Duration::from_secs(60), |w| {
+        w.resource::<RoundHud>().0.is_some() && w.resource::<RoundIntro>().0.is_none()
+    });
+    let ghost = |w: &World| {
+        w.try_query_filtered::<&GlobalTransform, With<crate::player::ghost::Ghost>>()
+            .and_then(|mut q| q.iter(w).next().map(|at| at.translation()))
+    };
+    if poll(&mut h, 10, |w| ghost(w).is_some()) {
+        h.frames(30);
+        let shown = ghost(h.world()).unwrap();
+        glance(&mut h, shown + Vec3::new(-6.0, 3.0, 4.0), shown);
+        h.snapshot("redline_ghost");
+        to_the_player(&mut h);
+    }
+    h.frames(30);
+    h.snapshot("redline_again");
 }
