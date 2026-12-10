@@ -58,6 +58,9 @@ pub struct ChunkMap {
     /// The wind rivers of its sky (`wind`), by the seed of the world: none in a void world, nor
     /// until the server or the client sets them.
     wind_rivers: Option<crate::world::WindRivers>,
+    /// The natural disasters running in the world (`disasters`), whose fields push the players
+    /// in the shared movement step: none until the server or the client starts one.
+    pub disasters: crate::world::disasters::ActiveDisasters,
     /// The lowest height of the world, under which a player or an item falls out of it: the
     /// engine's bottom, or lower where the worldgen mods declare regions under it; the deepest
     /// world's bottom until the server sets it (`floor`).

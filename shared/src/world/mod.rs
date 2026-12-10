@@ -14,6 +14,7 @@ pub mod crystals;
 pub mod data;
 pub mod decor;
 pub mod depths;
+pub mod disasters;
 pub mod dropped_items;
 pub mod enchantments;
 pub mod ether;

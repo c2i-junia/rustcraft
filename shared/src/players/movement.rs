@@ -853,6 +853,10 @@ pub(super) fn move_in_frame(
             direction *= Vec3::Y;
         }
     }
+    // The air of a tornado, the water of a wave: a push the land shelters from
+    if player.gravity == Gravity::Down {
+        crate::world::disasters::push_player(player, world_map.map, action.remote_tick, delta);
+    }
     let pull = reel(player, world_map, action, delta, delta_ms as u32);
     hold_rope(player, delta, pull);
     if drifting {
