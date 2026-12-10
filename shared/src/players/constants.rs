@@ -414,9 +414,9 @@ pub const DASH_COOLDOWN_MS: u32 = 1200;
 // The accessories of weightlessness (`space_moves`, `docs/rfcs/space-floating.md`): the
 // jetpack and the magnetic boots.
 /// Below this weight the jetpack thrusts and the magnetic boots catch: never in the world's
-/// full gravity, so that the jetpack does not stand for Creative flight. At least it, standing,
-/// the jetpack fills again.
-pub const JETPACK_MAX_WEIGHT: f32 = 0.5;
+/// full gravity, so that the jetpack does not stand for Creative flight, but on the sky islets
+/// (`bodies`), which pull with less. At least it, standing, the jetpack fills again.
+pub const JETPACK_MAX_WEIGHT: f32 = 0.6;
 /// The push of the jetpack, in blocks/s per second, along where its keys lead, and the brake of
 /// its dampeners.
 pub const JETPACK_THRUST: f32 = 15.0;

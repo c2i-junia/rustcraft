@@ -118,7 +118,7 @@ Two accessories of `docs/rfcs/accessories.md`, each with its `AccessoryMove` (ap
 
 **Jetpack** (fr "réacteur dorsal"), `jetpack`, back slot (it takes the wings' place).
 
-- It pushes only where the weight is below `JETPACK_MAX_WEIGHT` (0.5): never in the world's
+- It pushes only where the weight is below `JETPACK_MAX_WEIGHT` (0.6, above the islets' 0.5): never in the world's
   full gravity, so it does not replace Creative flight or the Rocket Boots.
 - Thrust `JETPACK_THRUST` (about 15 blocks/s²) along the camera's forward / right (the walking
   keys, full 3D) and the frame's up / down (jump / sneak).
@@ -131,7 +131,7 @@ Two accessories of `docs/rfcs/accessories.md`, each with its `AccessoryMove` (ap
 
 **Magnetic boots** (fr "bottes magnétiques"), `magnetic_boots`, passive slot.
 
-- Only while drifting or in a weak field (weight below 0.5).
+- Only while drifting or in a weak field (weight below `JETPACK_MAX_WEIGHT`).
 - When the box meets a block on one of its six sides, the gravity turns toward that side
   (re-anchored as above) and the body is **stuck**: it walks there as at weight 1, its view
   turning as at a crystal.
@@ -368,7 +368,7 @@ nothing (drifting) before the world's gravity takes it back, as the design says.
 
 Built on `feat/space`, 2026-12-10.
 
-**Constants** (`shared/src/players/constants.rs`): `JETPACK_MAX_WEIGHT` 0.5 (strictly below it
+**Constants** (`shared/src/players/constants.rs`): `JETPACK_MAX_WEIGHT` 0.6 (raised from 0.5 after lot 3; strictly below it
 the jetpack pushes and the boots catch; at it or above, standing, the jetpack fills again),
 `JETPACK_THRUST` 15 blocks/s², `JETPACK_FUEL_MS` 30 000, `JETPACK_REFUEL` 6 (full in 5 s),
 `MAGNET_REACH` 0.05 block (how near a side a block must be to catch), `MAGNET_GRIP` 1 block (how
@@ -432,7 +432,8 @@ back opposite `jet_thrust`, for everyone (`player/air_moves.rs`); the hiss loops
 player (`audio/glide.rs`, `Air::Jet`) and comes in bursts from the others; a clank on each
 catch. The boots draw on the legs; the jetpack is not drawn on the model.
 
-**Deviations**: on an islet's faces the weight is exactly `STRENGTH` (0.5), so the jetpack does
-not push there and the boots do not catch there: both work in the fading field around it and in
-weightless zones. The jetpack refills while held to a wall (held, the body weighs 1 and stands).
+**Deviations**: built with `JETPACK_MAX_WEIGHT` 0.5, which left the islets' faces (exactly
+`STRENGTH`, 0.5) out; raised to 0.6 afterwards so that the jetpack pushes and the boots hold on
+the islets too, never in the world (a test ties `STRENGTH` < `JETPACK_MAX_WEIGHT` < 1). The
+jetpack refills only where the world weighs (standing at 0.6 or more). The jetpack refills while held to a wall (held, the body weighs 1 and stands).
 An edge walked off leaves at the walking pace.

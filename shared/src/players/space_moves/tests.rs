@@ -462,3 +462,10 @@ fn a_held_player_resumed_from_its_state_moves_as_the_server_moves_it() {
         }
     }
 }
+
+#[test]
+fn on_a_sky_islet_the_jetpack_pushes_and_the_boots_hold_but_never_in_the_world() {
+    // The islets pull with less than the jetpack's ceiling, the world with more
+    assert!(crate::world::bodies::STRENGTH < JETPACK_MAX_WEIGHT);
+    assert!(JETPACK_MAX_WEIGHT < 1.0);
+}
