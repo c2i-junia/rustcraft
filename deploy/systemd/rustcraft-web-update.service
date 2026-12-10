@@ -1,0 +1,36 @@
+# Installs the browser game that rustcraft.dev serves at /play/: the newest build of the protocol
+# the official server speaks (see the script). Started by rustcraft-web-update.timer; its
+# settings are in /etc/default/rustcraft-update. Installed by web/play/README.md, "Deploy".
+#
+# It runs as root with no capability at all: root's files are open to it as their owner, nothing
+# else is. It writes only to /srv/rustcraft-play, which must exist; it reads `built` in the
+# updater's folder and the checkout, and downloads from GitHub. It restarts nothing.
+[Unit]
+Description=Rustcraft: install the browser game of the official server's protocol
+Documentation=https://github.com/c2i-junia/rustcraft/blob/main/web/play/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/rustcraft-update
+ExecStart=/usr/local/sbin/rustcraft-web-update.sh
+TimeoutStartSec=20min
+# It yields to the hub, Caddy and the worlds
+Nice=10
+IOSchedulingClass=idle
+
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/rustcraft-play
+# an empty home: git reads no configuration of root's, and finds none rather than one it may
+# not open
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes

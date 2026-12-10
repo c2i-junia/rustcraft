@@ -77,7 +77,7 @@ VPS_PATHS=(
     ':(exclude,glob)deploy/systemd/*.service' ':(exclude,glob)deploy/systemd/*.timer'
     ':(exclude,glob)deploy/systemd/*.path' ':(exclude)deploy/systemd/rustcraft-backup.sh'
     ':(exclude)deploy/systemd/rustcraft-docker-firewall.sh'
-    ':(exclude)deploy/systemd/probe-status.sh'
+    ':(exclude)deploy/systemd/probe-status.sh' ':(exclude)deploy/systemd/rustcraft-web-update.sh'
 )
 
 # The steps of `ci.yml` that check what the machine runs, as `job/step` (`job/*`: the whole
