@@ -164,6 +164,25 @@
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("pointerdown", () => canvas.focus());
 
+    // --- Sound: a browser starts an AudioContext made before the page was clicked or a key ---
+    // --- pressed suspended, as the game's, made at its start: it resumes at the first -------
+    const audioContexts = [];
+    if (window.AudioContext) {
+      window.AudioContext = class extends window.AudioContext {
+        constructor(...args) {
+          super(...args);
+          audioContexts.push(this);
+        }
+      };
+    }
+    const resumeAudio = () => {
+      for (const context of audioContexts) {
+        if (context.state === "suspended") context.resume().catch(() => {});
+      }
+    };
+    window.addEventListener("pointerdown", resumeAudio, true);
+    window.addEventListener("keydown", resumeAudio, true);
+
     // --- WebGPU --------------------------------------------------------------------------------
     if (window.GPUDevice) {
       // wgpu reads a device's limits from the page at each `Device::limits()`, one call per
