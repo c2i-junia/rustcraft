@@ -1,0 +1,126 @@
+"""Draws the space-tier textures (16x16) into assets/graphics/base_textures/:
+
+- blocks/MeteoricIronOre.png: Stone of the pack with dark blue-purple metallic flecks.
+- items/MeteoricIronIngot.png: the Iron Ingot of the pack recoloured dark steel-blue, with
+  a faint purple sheen and Widmanstatten streaks.
+- items/Jetpack.png: drawn, two metal tanks with red caps and orange nozzles.
+- items/MagneticBoots.png: the Iron Boots of the pack, red magnet cuff with silver tips and a
+  red sole plate.
+
+Pixel Perfection has none of them. Usage: python3 tools/assetgen/space/generate_space_textures.py
+"""
+from pathlib import Path
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[3] / "assets/graphics/base_textures"
+ITEMS, BLOCKS = ROOT / "items", ROOT / "blocks"
+
+
+def rgba(code):
+    return tuple(int(code[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
+
+
+def ore():
+    img = Image.open(BLOCKS / "Stone.png").convert("RGBA")
+    pal = {"d": "262a3c", "m": "3b4263", "h": "5d6a96", "p": "6b5a8e"}
+    blobs = [  # (x, y, rows)
+        (2, 2, ["dm", "mhd", ".dm"]),
+        (9, 1, ["dd", "mpm", "dmh"]),
+        (5, 8, ["dmd.", "mhpd", "dmmd", ".dd."]),
+        (12, 10, ["dm", "mhd"]),
+        (1, 12, ["dm", "dd"]),
+        (10, 14, ["md"]),
+        (14, 5, ["d", "m"]),
+    ]
+    for bx, by, rows in blobs:
+        for dy, row in enumerate(rows):
+            for dx, c in enumerate(row):
+                if c != ".":
+                    img.putpixel(((bx + dx) % 16, (by + dy) % 16), rgba(pal[c]))
+    return img
+
+
+def ingot():
+    img = Image.open(ITEMS / "IronIngot.png").convert("RGBA")
+    ramp = {"e5e4e0": "8d98bd", "c9c7c1": "707ca3", "afaca5": "5b6690", "938e88": "4c5578",
+            "847e77": "434a69", "6b635e": "363b57", "54514f": "262a40"}
+    for y in range(16):
+        for x in range(16):
+            r, g, b, a = img.getpixel((x, y))
+            if a:
+                img.putpixel((x, y), rgba(ramp["%02x%02x%02x" % (r, g, b)]))
+    # purple sheen and a few Widmanstatten streaks
+    for x, y in [(7, 4), (8, 5), (9, 6), (6, 7), (7, 8), (8, 9), (10, 10), (11, 11)]:
+        img.putpixel((x, y), rgba("7c6fa8" if (x + y) % 2 else "6a73a0"))
+    for x, y in [(8, 3), (6, 9), (4, 10), (10, 6)]:
+        img.putpixel((x, y), rgba("9b8ec4"))
+    return img
+
+
+def jetpack():
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    c = {"o": "2b2f36", "h": "e4e8ec", "l": "b9c0c8", "m": "98a0aa", "d": "6d747e",
+         "r": "c03c0e", "R": "e5572a", "y": "fd9a32", "Y": "ffec96", "k": "4a5b73"}
+    tank = [
+        "oooooo",
+        "oRyyro",
+        "orrrro",
+        "ohlmdo",
+        "ohlmdo",
+        "orrrro",
+        "ohlmdo",
+        "ohlmdo",
+        "olmmdo",
+        "oddddo",
+    ]
+    nozzle = ["okkko", "oyyro", "oYyro", ".rr.."]
+    for x0 in (1, 9):
+        for dy, row in enumerate(tank):
+            for dx, ch in enumerate(row):
+                img.putpixel((x0 + dx, 2 + dy), rgba(c[ch]))
+        for dy, row in enumerate(["okko", "oyro", "oYyr", ".rr."]):
+            for dx, ch in enumerate(row):
+                if ch != ".":
+                    img.putpixel((x0 + 1 + dx, 12 + dy), rgba(c[ch]))
+    # connector pipe between the tanks, and a strap hint
+    for y, cols in ((5, "mm"), (9, "mm")):
+        for dx, ch in enumerate(cols):
+            img.putpixel((7 + dx, y), rgba(c["m"]))
+    for x in (7, 8):
+        img.putpixel((x, 4), rgba(c["o"]))
+        img.putpixel((x, 6), rgba(c["o"]))
+        img.putpixel((x, 8), rgba(c["o"]))
+        img.putpixel((x, 10), rgba(c["o"]))
+    return img
+
+
+def magnetic_boots():
+    img = Image.open(ITEMS / "IronBoots.png").convert("RGBA")
+    for x0 in (0, 8):
+        # magnet cuff: red with silver tips
+        img.putpixel((x0 + 2, 4), rgba("e0463a"))
+        img.putpixel((x0 + 3, 4), rgba("b02a2a"))
+        img.putpixel((x0 + 2, 5), rgba("b02a2a"))
+        img.putpixel((x0 + 3, 5), rgba("8a1f24"))
+        for x in range(x0 + 2, x0 + 4):
+            img.putpixel((x, 3), rgba("2b2f36"))
+        img.putpixel((x0 + 2, 6), rgba("e4e8ec"))
+        img.putpixel((x0 + 3, 6), rgba("b9c0c8"))
+        # sole plate: red with silver end caps
+        row = ["b9c0c8", "e0463a", "c03030", "c03030", "a82828", "8a1f24", "b9c0c8"]
+        for i, col in enumerate(row):
+            img.putpixel((x0 + 1 + i, 11), rgba(col))
+        for i in range(1, 8):
+            img.putpixel((x0 + i, 12), rgba("2b2f36"))
+    return img
+
+
+def main():
+    for path, im in [(BLOCKS / "MeteoricIronOre.png", ore()), (ITEMS / "MeteoricIronIngot.png", ingot()),
+                     (ITEMS / "Jetpack.png", jetpack()), (ITEMS / "MagneticBoots.png", magnetic_boots())]:
+        im.save(path)
+        print("wrote", path)
+
+
+if __name__ == "__main__":
+    main()
