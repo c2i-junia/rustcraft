@@ -58,8 +58,9 @@
             name: (en: "Sky Coin", fr: "Pièce céleste"),
         ),
     },
-    // The mobs of Bed Wars, kinds of a pack that only its mod moves (`docs/MODS.md`, Mob kinds):
-    // the Dream Defender and the bed bug its players call, the dragons of its sudden death.
+    // The mobs of the mini-games, kinds of a pack that only their mods move (`docs/MODS.md`, Mob
+    // kinds): the Dream Defender and the bed bug the players of Bed Wars call, the dragons of its
+    // sudden death, and the targets of La Ligne Rouge.
     // Their numbers make them a delay, not a win: a defender falls to a dozen blows of an iron
     // sword, a bug to two, a dragon to a long fight.
     mobs: {
@@ -84,6 +85,14 @@
             // the Abyss's wyvern, its wings 13 blocks wide
             model: "models/animated/AbyssWyvern.glb", clips: [Attack, Idle, Walk],
             sounds: "abyss_wyvern",
+        ),
+        // The targets of La Ligne Rouge (games/redline/): a cinder hung over the void, which
+        // never moves nor strikes, and falls to any blow, an arrow or a runner going through it.
+        "redline_target": (
+            name: (en: "Redline Target", fr: "Cible rouge"),
+            health: 1, size: (0.7, 1.6, 0.7), walk_speed: 0.0, body: Flyer,
+            model: "models/animated/Cinderling.glb", clips: [Attack, Idle, Walk],
+            sounds: "cinderling",
         ),
     },
     recipes: [

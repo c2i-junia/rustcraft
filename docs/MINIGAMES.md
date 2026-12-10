@@ -5,7 +5,7 @@ step; this page is the reference: the round, the trait, the context, the bots, a
 each game of the network.
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
-`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`, `weightless`, `vertigo`, `pit`) is a network pack: a
+`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`, `weightless`, `vertigo`, `pit`, `redline`) is a network pack: a
 folder of `games/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -1223,6 +1223,64 @@ Brasier"). `server/tests/skyway_pack.rs` plays rounds on two courses
 (the kit per checkpoint, the falls, the zipline, the ghosts, `/skyway`) and one on the advanced
 route (each stage's gear, its ghost), `skyway_runs.rs` replays the runs of both routes, and the
 native tests of `common` check the modules, the 81 courses and their medals.
+
+## La Ligne Rouge
+
+La Ligne Rouge (`games/redline/`, The Red Line in English, 1 to 8 players) is a kill-to-move
+speedrun over the void, on the kit's race (`rustcraft_minigame_kit::race`, above): each section of
+a circuit holds fragile targets, struck down by one blow, and ends on a red gate, the red line,
+that opens once each of them is down. A checkpoint counts only past it, and the finish only with
+every target of the circuit down. Each kill gives the runner its moves back at once, in the air
+too (`players.recharge-moves`, `docs/MODS.md`): its air jump and its dash, and the widest gaps,
+the **chains**, are crossed only by striking their targets on the way. The rules are The Maze's
+(no fight, hunger, mobs, drops or fall damage, adventure, gates for a race of three or more, a
+round of 4 minutes at most), the slide, the mantle and the wall kick on.
+
+**The kit.** The loadout, lent and locked from the box on: the Dash Bracer (the active slot),
+the Gust Anklet, the crampon soles, the grip gloves and the slide greaves (the four passive
+slots); in hand a dagger, a bow and 32 arrows, given again at each checkpoint, fall and respawn.
+
+**The targets.** `redline_target` (`assets/content/rustcraft/minigames.ron`), a mob of one health
+with no behaviour, `body: Flyer`, which the gameplay spawns and pins (`mobs.spawn`, `mobs.pin`)
+where the circuit says, once its chunk is there. A target is down when its health drops (the
+dagger, an arrow) or when its runner runs into it (`common::runs_into`, the body swept from one
+tick to the next, so a dash of more than a block a tick does not pass through); one gone with no
+blow seen counts if its runner is within 48 blocks (an arrow finished it), and stands again later
+if not (its chunk went). Each kill: `recharge-moves`, a sound that climbs with the combo, the count
+in the action bar; the last one of a section opens its gate (a title, glass breaking).
+
+**Lanes.** Each player runs its own copy of the circuit, in a lane of its own
+(`common::lane_origin`: 8 lanes a circuit, 16 blocks apart along z, the circuits taking turns, so
+that the first lane of each is by the box). The race puts the players on their starts in the
+order of `ctx.alive()`, which is the order of the lanes (`common::Round`, the kit's `Track`, with
+`lane_respawn`, and the per-runner `checkpoint_of` and `action_bar_for` the race calls). A fall takes a
+runner back to its last checkpoint, and the targets of its section and those after stand again
+(`Lane::fall`), their gates closed; the gates of the sections it closed stay open.
+
+| Item of `common` | What it is |
+|---|---|
+| `physics` | the moves the circuits are built on, copied from `shared::players` (gravity, jump, sprint, slide and long jump, mantle, wall kick, the air jump, the dash: 25 b/s for 200 ms, out at 9, cooldown 1.2 s): `fly` flies a plan of moves (air jump, dash, kill) a millisecond at a time; `chain(kills)` lays a chain from a reference flight at 85 % of the game's speeds (`CHAIN_SLACK`), each target where it dashes through it, 0.2 s to react after each kill; `reach_without_kills` bounds from above what every move at once reaches with no kill (two dashes, a ground one off the edge and the air one its cooldown allows, the coyote time, the air jump, a mantle catching the far edge: 21.6 blocks) |
+| `course::Build`, `circuits()` | the three circuits, built step by step in the coordinates of a lane: floors three wide (`white_concrete`, `red_concrete` at an edge to take off from), leaps (`Leap::Sprint`, `Long`, `AirJump`, `Dash`), walls a mantle climbs, chimneys climbed by wall kicks (The Skyway's), chains of two or three kills, and targets on the runway, hanging over a dash's gap, along a chain, or aside over the void for the bow (`TargetKind`). Each section ends on its gate (`red_stained_glass` panes in a `black_concrete` frame) and a light blue checkpoint, the last on the gold finish. **La Ligne** (`ligne`), **Le Fil** (`fil`), **La Crête** (`crete`): about 30 s each for a clean run, 13 to 17 targets |
+| `Map` | the glass box at the spawn and every lane of every circuit: what the worldgen lays, a region a lane, the gates closed |
+| `Lane` | a runner's targets (`Standing::Pending`, `Up(mob)`, `Down`) and its open gates: `strike`, `fall`, `counts(checkpoint)` |
+| `medals(circuit)` | from the circuit's clean run at the game's speeds (`par_secs`): the ember ×1.15, gold ×1.4, silver ×1.8, bronze ×2.5, rounded up to half a second |
+
+The circuit is the option `circuit` of the waiting room (`redline.circuit.*`); its records and
+ghosts are `redline-<circuit>`, recorded and played alone only (`has_ghosts`): a run recorded in
+one lane would play in another.
+
+**Tests.** The native tests of `common` (`tools/dev/check.sh`) fly every leap of every circuit
+against its move, check every wall and chimney, cross every chain with its kills and never
+without, strike every target with the flight that should, and check the lanes, the gates, the
+checkpoints, the medals and the bookkeeping of a lane. `server/tests/redline_pack.rs` plays a run
+alone (the checkpoint shut while targets stand, a blow and a run-into, the moves given back, the
+gate opening, a fall standing the section's targets again, the finish only with every target down,
+the ghost and the results) and a race of three (a lane each, kills that count for their runner
+only, the first gate shutting the last one out).
+
+**The hub.** The game is in the bench (`just bench redline`, and the *Mini-game bench* of the
+main menu, from `games/*/mod/`), but not yet in the hub's catalogue nor on an islet of Le Brasier:
+publishing it takes a migration of the hub, as `0031_skyway.sql` did, and a portal in the lobby.
 
 ## Skyblock
 

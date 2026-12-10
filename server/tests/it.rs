@@ -90,6 +90,8 @@ mod pit_pack;
 mod placeholder_block;
 #[path = "recipes_live.rs"]
 mod recipes_live;
+#[path = "redline_pack.rs"]
+mod redline_pack;
 #[path = "removed_pack.rs"]
 mod removed_pack;
 #[path = "replica_pack.rs"]
