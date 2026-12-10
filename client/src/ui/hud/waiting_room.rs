@@ -19,6 +19,7 @@ use shared::messages::{ChatMessageRequest, ClientToServerMessage, WaitingRoomVie
 use crate::i18n::{tr, trf};
 use crate::input::data::{GameAction, ROOM_OPTIONS};
 use crate::input::keyboard::is_action_just_pressed;
+use crate::input::touch::{shown_keys, ActiveInput};
 use crate::network::extensions::SendGameMessageExtension;
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::FONT_PATH;
@@ -148,11 +149,15 @@ pub fn draw_waiting_room(
     mut commands: Commands,
     room: Res<WaitingRoom>,
     key_map: Res<KeyMap>,
+    active: Option<Res<ActiveInput>>,
     roots: Query<(Entity, Ref<WaitingRoomRoot>)>,
     assets: Res<AssetServer>,
 ) {
+    let keys_changed = key_map.is_changed() || active.as_ref().is_some_and(Res::is_changed);
+    // the fingers tap the buttons: no key before their labels
+    let key_map = shown_keys(&key_map, active.as_deref());
     for (root, marker) in &roots {
-        if !room.is_changed() && !key_map.is_changed() && !marker.is_added() {
+        if !room.is_changed() && !keys_changed && !marker.is_added() {
             continue;
         }
         commands.entity(root).despawn_children();
@@ -271,7 +276,7 @@ pub fn draw_waiting_room(
             commands
                 .spawn((
                     button(
-                        &option_label(index, &option.value, &key_map),
+                        &option_label(index, &option.value, key_map),
                         ButtonVariant::Default,
                         font.clone(),
                     ),
@@ -288,8 +293,8 @@ pub fn draw_waiting_room(
             ButtonVariant::Primary
         };
         for (label, variant, command) in [
-            (ready_label(room.ready, &key_map), variant, READY_COMMAND),
-            (lobby_label(&key_map), ButtonVariant::Default, LOBBY_COMMAND),
+            (ready_label(room.ready, key_map), variant, READY_COMMAND),
+            (lobby_label(key_map), ButtonVariant::Default, LOBBY_COMMAND),
         ] {
             commands
                 .spawn((

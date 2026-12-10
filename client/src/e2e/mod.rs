@@ -79,6 +79,7 @@ mod spells;
 mod staging;
 mod survival;
 mod telemetry;
+mod touch;
 mod transfer;
 mod vehicles;
 mod veil;

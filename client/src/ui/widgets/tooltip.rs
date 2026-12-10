@@ -162,7 +162,10 @@ fn show_tooltip(
             Without<TooltipLine>,
         ),
     >,
-    window: Single<&Window, With<PrimaryWindow>>,
+    (window, touch): (
+        Single<&Window, With<PrimaryWindow>>,
+        Option<Res<crate::input::touch::TouchCursor>>,
+    ),
     ui_scale: Res<UiScale>,
 ) {
     let shown = |tooltip: &Tooltip, visible: &InheritedVisibility| {
@@ -186,7 +189,10 @@ fn show_tooltip(
         None => tooltips
             .iter()
             .find(|(tooltip, hovered, visible, ..)| hovered.0 && shown(tooltip, visible))
-            .zip(window.cursor_position())
+            .zip(crate::input::touch::cursor_position(
+                &window,
+                touch.as_deref(),
+            ))
             .map(|((tooltip, _, _, _, picture), cursor)| {
                 let cursor = cursor / ui_scale.0;
                 (tooltip, picture, Rect::from_center_size(cursor, Vec2::ZERO))

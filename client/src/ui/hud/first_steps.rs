@@ -18,6 +18,7 @@ use super::{InventoryRoot, UIMode};
 use crate::bench::BenchSession;
 use crate::camera::CameraController;
 use crate::input::data::GameAction;
+use crate::input::touch::ActiveInput;
 use crate::network::session::SessionOrigin;
 use crate::network::SendGameMessageExtension;
 use crate::player::CurrentPlayerMarker;
@@ -68,6 +69,19 @@ fn parts(step: FirstStep) -> &'static [Part] {
         ],
         FirstStep::Torch => &[Cap("hint.first.right_click"), Text("hint.first.torches")],
         FirstStep::Achievements => &[Keys(&[GameAction::Escape]), Text("hint.first.progress")],
+    }
+}
+
+/// The wording of the text `text` for the fingers, which have no key to name: the touch controls
+/// instead of the keys and the mouse.
+fn touch_wording(text: &'static str) -> &'static str {
+    match text {
+        "hint.first.walk" => "hint.first.touch.walk",
+        "hint.first.wood" => "hint.first.touch.wood",
+        "hint.first.inventory" => "hint.first.touch.inventory",
+        "hint.first.torches" => "hint.first.touch.torches",
+        "hint.first.progress" => "hint.first.touch.progress",
+        other => other,
     }
 }
 
@@ -204,11 +218,12 @@ fn show_step(
     hints: Query<(Entity, &FirstStepHint)>,
     ui_mode: Res<UIMode>,
     key_map: Res<KeyMap>,
+    active: Option<Res<ActiveInput>>,
     assets: Res<AssetServer>,
     corner: Single<Entity, With<TopLeftColumn>>,
     mut commands: Commands,
 ) {
-    if key_map.is_changed() {
+    if key_map.is_changed() || active.as_ref().is_some_and(Res::is_changed) {
         for (hint, _) in &hints {
             commands.entity(hint).despawn();
         }
@@ -254,8 +269,11 @@ fn show_step(
             ChildOf(caps),
         ));
     };
+    // the fingers press no key: the hint says what to touch
+    let touch = active.is_some_and(|active| active.is_touch());
     for part in parts(step) {
         match part {
+            Part::Cap(_) | Part::Keys(_) if touch => {}
             Part::Cap(label) => cap(&mut commands, tr(label)),
             Part::Keys(actions) => {
                 for action in *actions {
@@ -267,6 +285,7 @@ fn show_step(
                 }
             }
             Part::Text(text) => {
+                let text = if touch { touch_wording(text) } else { text };
                 commands.spawn((
                     Text::new(tr(text)),
                     TextFont {
@@ -356,6 +375,23 @@ mod tests {
         assert_eq!(next_step(&progress, &[]), Some(FirstStep::Torch));
         progress.steps = FirstStep::ALL.to_vec();
         assert_eq!(next_step(&progress, &[]), None);
+    }
+
+    #[test]
+    fn every_hint_has_a_text_for_the_fingers() {
+        for step in FirstStep::ALL {
+            let texts = parts(step).iter().filter_map(|part| match part {
+                Part::Text(text) => Some(*text),
+                _ => None,
+            });
+            for text in texts {
+                let touch = touch_wording(text);
+                assert!(
+                    crate::i18n::tr_known(touch).is_some(),
+                    "{step:?}: no text {touch:?} in the language files"
+                );
+            }
+        }
     }
 
     #[test]

@@ -43,6 +43,10 @@ pub struct SlotCount;
 #[derive(Component)]
 pub struct SlotDurability;
 
+/// The number of a slot of the hotbar: the digit key that selects it.
+#[derive(Component)]
+pub struct SlotNumber;
+
 /// The gem in the top-right corner of a slot whose item is enchanted.
 #[derive(Component)]
 pub struct SlotGem;
@@ -180,6 +184,7 @@ pub fn slot(label: &str, number: Option<u32>, icon: ImageNode, font: Handle<Font
     let (background, border) = slot_colors(false, false);
     let number = number.map(|number| {
         (
+            SlotNumber,
             Text::new(number.to_string()),
             TextFont {
                 font: font.clone().into(),

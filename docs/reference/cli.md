@@ -22,6 +22,7 @@ a game mode). Under `cargo run`, the options go after `--`:
 | `--hub <HUB>` | `https://hub.rustcraft.dev` | The hub that accounts are made on and logged in to: https://, or http:// on this computer only. |
 | `--bench <GAME>` |  | Opens a game of the official network on the bench, without the hub: the network pack GAME (games/GAME, data/network/GAME in a release), whose mod is swapped in at each build (docs/MINIGAMES.md, "The bench"); or, for a pack of the content (abyss), a new world of it, in Creative at the rim of its place. |
 | `--join <ADDRESS>` |  | Joins the server at ADDRESS (ip:port) at once, as `just bench GAME N` does for each of its clients. Not with `--bench`. |
+| `--touch` |  | Plays with the fingers whatever is used: the touch controls show at once and stay, even after a key or a click. |
 
 ## The server (`rustcraft-server`)
 

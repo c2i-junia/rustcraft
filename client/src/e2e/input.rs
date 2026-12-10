@@ -4,6 +4,7 @@ use bevy::{
     input::{
         keyboard::{Key, KeyboardInput, NativeKey, NativeKeyCode},
         mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
+        touch::{TouchInput, TouchPhase},
         ButtonState,
     },
     prelude::*,
@@ -288,6 +289,75 @@ impl Harness {
         // Picking reads the window events only
         self.world_mut()
             .write_message(WindowEvent::MouseButtonInput(input));
+        self.frames(1);
+    }
+
+    /// Plays with the fingers from now on, as the first touch of a player does: the touch
+    /// controls show from the next frame.
+    pub fn use_touch(&mut self) {
+        self.world_mut()
+            .insert_resource(crate::input::touch::ActiveInput::Touch);
+        self.frames(1);
+    }
+
+    /// Puts the finger `id` down at `position`, in physical pixels, for a frame.
+    pub fn touch_down(&mut self, id: u64, position: Vec2) {
+        self.touch(id, position, TouchPhase::Started);
+    }
+
+    /// Moves the finger `id`, down, to `position`, in physical pixels, for a frame.
+    pub fn touch_move(&mut self, id: u64, position: Vec2) {
+        self.touch(id, position, TouchPhase::Moved);
+    }
+
+    /// Lifts the finger `id` at `position`, in physical pixels, for a frame.
+    pub fn touch_up(&mut self, id: u64, position: Vec2) {
+        self.touch(id, position, TouchPhase::Ended);
+    }
+
+    /// Loses the finger `id`, as a system gesture or a call takes it, for a frame.
+    pub fn touch_cancel(&mut self, id: u64, position: Vec2) {
+        self.touch(id, position, TouchPhase::Canceled);
+    }
+
+    /// Taps the centre of the element with a finger: down for a frame, then up.
+    #[track_caller]
+    pub fn tap(&mut self, locator: &Locator) {
+        let center = self.center_of(locator);
+        self.tap_at(center);
+    }
+
+    /// Taps a point of the window, in physical pixels, with a finger: down for a frame, then up.
+    pub fn tap_at(&mut self, position: Vec2) {
+        self.touch_down(0, position);
+        self.touch_up(0, position);
+    }
+
+    /// Drags the finger `id` from `from` to `to`, in physical pixels, over `steps` frames, and
+    /// lifts it there.
+    pub fn touch_drag(&mut self, id: u64, from: Vec2, to: Vec2, steps: usize) {
+        self.touch_down(id, from);
+        for step in 1..=steps {
+            self.touch_move(id, from.lerp(to, step as f32 / steps as f32));
+        }
+        self.touch_up(id, to);
+    }
+
+    /// Writes a touch of the finger `id` at `position`, in physical pixels, and runs a frame: as
+    /// the input that the game reads, and as the window event that picking reads.
+    fn touch(&mut self, id: u64, position: Vec2, phase: TouchPhase) {
+        let window = self.window();
+        let scale_factor = self.world().get::<Window>(window).unwrap().scale_factor();
+        let input = TouchInput {
+            phase,
+            position: position / scale_factor,
+            window,
+            force: None,
+            id,
+        };
+        self.world_mut().write_message(input);
+        self.world_mut()
+            .write_message(WindowEvent::TouchInput(input));
         self.frames(1);
     }
 

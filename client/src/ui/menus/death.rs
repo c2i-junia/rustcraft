@@ -20,6 +20,7 @@ use shared::players::{game_mode::DeathCause, Player};
 
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
+use crate::input::touch::{shown_keys, ActiveInput};
 use crate::network::session::SessionOrigin;
 use crate::network::SendGameMessageExtension;
 use crate::player::killcam::Killcam;
@@ -94,7 +95,7 @@ fn show_death_screen(
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
     origin: Option<Res<SessionOrigin>>,
     assets: Res<AssetServer>,
-    key_map: Res<KeyMap>,
+    (key_map, active): (Res<KeyMap>, Option<Res<ActiveInput>>),
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
     killcam: Option<Res<Killcam>>,
@@ -120,7 +121,8 @@ fn show_death_screen(
             spawn_death_screen(
                 &mut commands,
                 &assets,
-                &key_map,
+                // the fingers tap the buttons: no key before their labels
+                shown_keys(&key_map, active.as_deref()),
                 cause.as_deref(),
                 origin.as_deref(),
             );

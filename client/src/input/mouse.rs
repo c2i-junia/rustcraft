@@ -1,3 +1,5 @@
+use crate::input::touch::ActiveInput;
+use crate::platform::IS_ANDROID;
 use crate::state::GameState;
 use crate::ui::hud::UIMode;
 use bevy::prelude::*;
@@ -9,11 +11,13 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 /// locked and hidden in the title menus, for good. The options are
 /// written only when they change: bevy_winit grabs the cursor again through the windowing
 /// system at each change of them, a round trip to the X server or the compositor that each
-/// frame would otherwise pay.
+/// frame would otherwise pay. Played with the fingers, or on Android, the cursor is never
+/// locked: there is none to lock, and a finger lands anywhere.
 pub fn handle_mouse_system(
     mut cursors: Query<&mut CursorOptions, With<PrimaryWindow>>,
     ui_mode: Res<UIMode>,
     state: Res<State<GameState>>,
+    active: Option<Res<ActiveInput>>,
 ) {
     // The window can be missing while the app is closing
     let Ok(mut cursor) = cursors.single_mut() else {
@@ -21,7 +25,8 @@ pub fn handle_mouse_system(
     };
 
     let is_playing = *state.get() == GameState::Game && *ui_mode == UIMode::Closed;
-    let grab_mode = if is_playing {
+    let touch = IS_ANDROID || active.is_some_and(|active| active.is_touch());
+    let grab_mode = if is_playing && !touch {
         CursorGrabMode::Locked
     } else {
         CursorGrabMode::None

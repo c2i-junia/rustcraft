@@ -123,6 +123,12 @@ struct Args {
         help = "Joins the server at ADDRESS (ip:port) at once, as `just bench GAME N` does for each of its clients"
     )]
     join: Option<std::net::SocketAddr>,
+
+    #[arg(
+        long,
+        help = "Plays with the fingers whatever is used: the touch controls show at once and stay, even after a key or a click"
+    )]
+    touch: bool,
 }
 
 /// Runs the game, with the arguments of the command line. The game's binary installs the local
@@ -260,6 +266,9 @@ pub fn run() {
     }
     if let Some(address) = args.join {
         app.insert_resource(bench::JoinAtStart(address));
+    }
+    if args.touch {
+        input::touch::force_touch(&mut app);
     }
     #[cfg(feature = "dev")]
     app.add_plugins((i18n::watch::watch_plugin, ui::theme::watch::watch_plugin));

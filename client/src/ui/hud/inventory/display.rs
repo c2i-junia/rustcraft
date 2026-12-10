@@ -402,7 +402,10 @@ pub fn display_inventory_system(
     pictures: SlotPictures,
     inventory_root: Query<&Visibility, With<InventoryRoot>>,
     hotbar: Query<&Hotbar>,
-    window: Query<&Window, With<PrimaryWindow>>,
+    (window, touch): (
+        Query<&Window, With<PrimaryWindow>>,
+        Option<Res<crate::input::touch::TouchCursor>>,
+    ),
     ui_scale: Res<UiScale>,
     (focus, focus_visible): (Res<InputFocus>, Res<InputFocusVisible>),
     (gestures, key_map): (Res<CellGestures>, Option<Res<KeyMap>>),
@@ -454,7 +457,8 @@ pub fn display_inventory_system(
             .map(|(transform, slot)| transform.translation * slot.inverse_scale_factor());
         // `Val::Px` is multiplied by the UI scale: the window position is divided by it
         let cursor = || {
-            let cursor = window.single().ok()?.cursor_position()?;
+            let window = window.single().ok()?;
+            let cursor = crate::input::touch::cursor_position(window, touch.as_deref())?;
             Some(cursor / ui_scale.0)
         };
         if let Some(center) = focused_slot.or_else(cursor) {

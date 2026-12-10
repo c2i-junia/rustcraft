@@ -13,6 +13,7 @@ use shared::players::Inventory;
 use super::{CellGestures, InventoryDialog, InventoryRoot};
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
+use crate::input::touch::{cursor_position, TouchCursor};
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::state::KeyMap;
 use crate::ui::hud::hotbar::Hotbar;
@@ -28,17 +29,15 @@ pub struct InventoryPointer<'w, 's> {
     panel:
         Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<InventoryDialog>>,
     browser: Query<'w, 's, &'static Hovered, Or<(With<ItemBrowser>, With<DrawerHandle>)>>,
+    touch: Option<Res<'w, TouchCursor>>,
 }
 
 impl InventoryPointer<'_, '_> {
     /// Whether the pointer is in the window, beside neither the panel nor the item browser.
     fn is_outside(&self) -> bool {
-        let Some(cursor) = self
-            .window
-            .single()
-            .ok()
-            .and_then(Window::physical_cursor_position)
-        else {
+        let Some(cursor) = self.window.single().ok().and_then(|window| {
+            cursor_position(window, self.touch.as_deref()).map(|at| at * window.scale_factor())
+        }) else {
             return false;
         };
         let in_panel = self
