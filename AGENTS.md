@@ -36,8 +36,8 @@ files above the root of the repository reads it before anything else, if it exis
   `server/src/world/bench.rs`, run in release with `--ignored`. The rim bench (A/B of client
   binaries): `just bench-build PATH`, then `just bench-rim`; see `tools/bench-rim/run.sh`.
 - Performance reports: `<game folder>/perf-reports/<date>.txt` (`crates/rc_perf/`, fed by
-  `client/src/perf_report/`), drawn by `just perf-viewer`. A report given to you says how to read it. Time a span of code for it
-  with `shared::perf_scope!("client.name")`.
+  `client/src/perf_report/`), drawn by `just perf-viewer`. A report given to you says how to read
+  it. Time a span of code for it with `shared::perf_scope!("client.name")`.
 - Telemetry (Video → "Send performance data"): the game sends each minute of a stay in a world
   to the hub (`client/src/perf_report/telemetry/`, types in `crates/protocol/src/telemetry.rs`,
   the hub's side in `hub/src/telemetry/`); servers with a realm send theirs
@@ -72,8 +72,8 @@ What a change rebuilds:
 - `assets/lang/*.ron` and `assets/codex/guides/*.md`: nothing. The client and `crates/codex` read
   them at run time.
 - A crate of ours: itself and the crates that depend on it. `shared`, `crates/rc_core` or
-  `crates/protocol` rebuilds `server`, `codex` and `client`; `server` and `client` rebuild themselves and relink
-  the game's binary (`crates/game`), not each other.
+  `crates/protocol` rebuilds `server`, `codex` and `client`; `server` and `client` rebuild
+  themselves and relink the game's binary (`crates/game`), not each other.
 - The dependencies (Bevy and the rest) are built once per `target/` and per profile, and never
   again unless `Cargo.lock`, the features, the rustflags or the toolchain change.
 
@@ -85,8 +85,8 @@ So, to rebuild as little as possible:
 - Do not build before testing out of habit: `cargo test` compiles a crate again with its tests
   (`cfg(test)`) and reuses nothing of `cargo build` for that crate (the client's tests are a
   second compile of the client). Run the tests you need straight away.
-- Group the edits of `shared` and `crates/protocol`: each one rebuilds `server`, `codex` and
-  `client`.
+- Group the edits of `shared`, `crates/rc_core` and `crates/protocol`: each one rebuilds `server`,
+  `codex` and `client`.
 - Commit when it suits you: only the game's binary embeds the commit (`crates/game/build.rs`),
   never `client` or `server`. A dev build embeds `dev` and reads nothing of git, so a commit, a
   `git add` or a checkout rebuilds nothing; a `play` or release build relinks the binary after a
