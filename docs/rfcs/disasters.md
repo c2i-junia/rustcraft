@@ -409,6 +409,12 @@ the volumes pass shares code with the Veil, how held-light slots are extended.
   the cone outlived the cooling, for good after a restart (the flow is not saved). When it
   settles, its lava, crusted or not, cools at once rather than through the edit stream, and the
   blocks still flying fall straight to the ground instead of staying in the air.
+- Nothing an eruption lays stays in the air: a bomb or a block that crashes into a wall comes
+  down at its foot, and nothing comes to rest on leaves (a pyroclastic flow takes them). The
+  bombs dig no crater (a cell taken from under the growing cone, or from under a block beside
+  it, left that block in the air), and the fires they light go out when the eruption settles.
+  The edit stream reads an edit decided on a cell against the edit already waiting there (a
+  fire lit on a cell the cone is about to fill no longer takes its block).
 - An engine fix came with the eruption: a meshing task re-requested before it finished never
   showed its meshes, so a group of chunks under constant edits (a growing cone) stayed invisible.
   A mesh more than 250 ms old is now shown even when a newer one is on its way

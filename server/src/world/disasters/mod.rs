@@ -70,6 +70,8 @@ struct Running {
     launched: u32,
     /// The blocks it threw this tick, to tell.
     thrown: Vec<DebrisLaunch>,
+    /// The fires its volcanic bombs lit on themselves, put out when it settles.
+    lit: Vec<IVec3>,
 }
 
 enum KindState {
@@ -79,13 +81,20 @@ enum KindState {
 }
 
 impl Running {
-    /// What must change for it to be settled now: lava cooled, sea refilled.
+    /// What must change for it to be settled now: lava cooled, fires put out, sea refilled.
     fn leftovers(&self) -> Vec<Patch> {
-        match &self.state {
+        let mut patches = match &self.state {
             KindState::Tornado(_) => Vec::new(),
             KindState::Eruption(state) => state.leftovers(),
             KindState::Tsunami(state) => state.leftovers(),
-        }
+        };
+        patches.extend(self.lit.iter().map(|&pos| Patch {
+            base: pos,
+            height: 1,
+            to: None,
+            only_if: Some(BlockId::Fire),
+        }));
+        patches
     }
 }
 
@@ -384,6 +393,7 @@ fn run_order(
                 flights: Vec::new(),
                 launched: 0,
                 thrown: Vec::new(),
+                lit: Vec::new(),
             });
             disasters.record_stale = true;
             let offset = origin.as_vec3().xz() - request.feet.xz();
@@ -527,16 +537,32 @@ fn fly(
     }
     for &(index, landing) in landed.iter().rev() {
         let (launch, flight) = running.flights.swap_remove(index);
-        land(launch, flight, landing, &active, edits, rng);
+        let lit = &mut running.lit;
+        land(
+            launch,
+            flight,
+            landing,
+            &active,
+            &map.chunks,
+            edits,
+            lit,
+            rng,
+        );
     }
 }
 
+/// Lays the block of a flight where it came down, on solid ground: one that crashed into a wall
+/// slides down it rather than stay in the air beside it. The fire a volcanic bomb lights goes
+/// to `lit`.
+#[allow(clippy::too_many_arguments)]
 fn land(
     launch: DebrisLaunch,
     flight: Flight,
     landing: Landing,
     active: &ActiveDisaster,
+    world: &ChunkMap,
     edits: &mut EditStream,
+    lit: &mut Vec<IVec3>,
     rng: &mut impl Rng,
 ) {
     let (cell, rests) = match landing {
@@ -544,25 +570,22 @@ fn land(
         Landing::Crash(cell) => (cell, false),
         Landing::Lost => return,
     };
+    let Landing::Rest(cell) = dropped(world, cell.as_vec3() + Vec3::splat(0.5)) else {
+        return;
+    };
     if !active.in_footprint(cell.as_vec3()) {
         return;
     }
-    // a volcanic bomb lands as cinder, still molten now and then, setting fire to what it lands
-    // on, and digs a small crater when the eruption is strong
+    // a volcanic bomb lands as cinder, still molten now and then and alight. It digs no crater:
+    // a cell taken from under the cone, or from a block beside it, left that block in the air.
     if launch.block == BlockId::Magma && launch.mode == DebrisMode::Ballistic {
         if rng.gen_bool(0.3) {
             edits.push(cell, Edit::put(BlockId::Magma).only_if(None));
             edits.push(cell + IVec3::Y, Edit::put(BlockId::Fire).only_if(None));
+            lit.push(cell + IVec3::Y);
         } else {
             let cinder = BlockId::from_name("cinder").unwrap_or(BlockId::Basalt);
             edits.push(cell, Edit::put(cinder).only_if(None));
-        }
-        if active.spec.power >= 4 {
-            for side in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
-                if rng.gen_bool(0.5) {
-                    edits.push(cell - IVec3::Y + side, Edit::break_block(false));
-                }
-            }
         }
         return;
     }
@@ -584,7 +607,7 @@ fn finish(
     let Some(index) = disasters.running.iter().position(|r| r.spec.id == id) else {
         return;
     };
-    let running = disasters.running.swap_remove(index);
+    let mut running = disasters.running.swap_remove(index);
     let mut rng = rand::thread_rng();
     // the blocks still flying fall straight down
     if let Some(active) = map.chunks.disasters.get(id).cloned() {
@@ -595,7 +618,9 @@ fn finish(
                 *flight,
                 landing,
                 &active,
+                &map.chunks,
                 &mut disasters.edits,
+                &mut running.lit,
                 &mut rng,
             );
         }
@@ -615,9 +640,9 @@ fn finish(
     );
 }
 
-/// Where a block flying at `position` comes down when it falls straight from there: on the
-/// first solid block under it, as a flight lands; lost in a liquid, over unloaded land or inside
-/// a block.
+/// Where a block at `position` comes down when it falls straight from there: on the first solid
+/// block under it, leaves aside (a fire or a pyroclastic flow takes them away, which would leave
+/// it in the air); lost in a liquid, over unloaded land or inside a block.
 fn dropped(world: &ChunkMap, position: Vec3) -> Landing {
     let visibility = |cell: IVec3| world.get_block(cell).map(|block| block.id.get_visibility());
     let mut cell = position.floor().as_ivec3();
@@ -625,13 +650,18 @@ fn dropped(world: &ChunkMap, position: Vec3) -> Landing {
         return Landing::Lost;
     }
     while cell.y > world.floor() {
-        if !world.is_chunk_loaded(global_block_to_chunk_pos(&(cell - IVec3::Y))) {
+        let under = cell - IVec3::Y;
+        if !world.is_chunk_loaded(global_block_to_chunk_pos(&under)) {
             return Landing::Lost;
         }
-        match visibility(cell - IVec3::Y) {
-            Some(BlockTransparency::Solid) => return Landing::Rest(cell),
-            Some(BlockTransparency::Liquid) => return Landing::Lost,
-            _ => cell -= IVec3::Y,
+        match world.get_block(under) {
+            Some(block) if eruption::is_leaves(block.id) => cell = under,
+            Some(block) => match block.id.get_visibility() {
+                BlockTransparency::Solid => return Landing::Rest(cell),
+                BlockTransparency::Liquid => return Landing::Lost,
+                _ => cell = under,
+            },
+            None => cell = under,
         }
     }
     Landing::Lost
@@ -778,5 +808,98 @@ mod tests {
         );
         // over water it sinks, it does not float
         assert_eq!(dropped(&world, Vec3::new(10.5, high, 10.5)), Landing::Lost);
+    }
+
+    #[test]
+    fn a_bomb_that_crashes_into_a_wall_comes_down_at_its_foot_and_its_fire_goes_out_when_settled() {
+        let ground = 4;
+        let mut map = ServerWorldMap {
+            chunks: ChunkMap::with_loaded_region(IVec3::new(-8, 0, -8), IVec3::new(15, 63, 15)),
+            ..Default::default()
+        };
+        map.chunks.fill_box(
+            IVec3::new(-8, 0, -8),
+            IVec3::new(15, ground, 15),
+            BlockId::Stone,
+        );
+        // a wall at x = 4, ten blocks high
+        map.chunks.fill_box(
+            IVec3::new(4, ground + 1, -8),
+            IVec3::new(4, ground + 10, 15),
+            BlockId::Stone,
+        );
+        let spec = DisasterSpec {
+            id: DisasterId(1),
+            kind: DisasterKind::Eruption,
+            seed: 1,
+            origin: IVec3::new(0, ground + 1, 0),
+            heading: Vec2::X,
+            power: 1,
+            start_tick: 0,
+        };
+        let launch = DebrisLaunch {
+            id: 1,
+            disaster: spec.id,
+            block: BlockId::Magma,
+            from: Vec3::ZERO,
+            velocity: Vec3::X,
+            spin: Vec3::ZERO,
+            tick: 0,
+            mode: DebrisMode::Ballistic,
+        };
+        let rules = shared::world::WorldRules::default();
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(3);
+        let mut lit = Vec::new();
+        let mut edits = EditStream::default();
+        // many bombs crash into the wall well above the ground, beside it
+        for z in -6..14 {
+            let beside = IVec3::new(3, ground + 6, z);
+            land(
+                launch,
+                Flight::of(&launch),
+                Landing::Crash(beside),
+                &ActiveDisaster::new(spec),
+                &map.chunks,
+                &mut edits,
+                &mut lit,
+                &mut rng,
+            );
+        }
+        while !edits.is_empty() {
+            edits.apply(&mut map, &rules, BUDGET, &mut rng);
+        }
+        for z in -6..14 {
+            let foot = IVec3::new(3, ground + 1, z);
+            assert!(map.chunks.get_block(foot).is_some(), "nothing at the foot");
+            for y in ground + 3..ground + 10 {
+                let air = map.chunks.get_block(IVec3::new(3, y, z));
+                assert!(air.is_none(), "a block in the air at {y}");
+            }
+        }
+        assert!(!lit.is_empty(), "no bomb lit a fire");
+        // settled: their fires go out
+        let running = Running {
+            spec,
+            state: KindState::Tornado(tornado::TornadoState::default()),
+            flights: Vec::new(),
+            launched: 0,
+            thrown: Vec::new(),
+            lit,
+        };
+        for patch in running.leftovers() {
+            for (pos, edit) in patch.edits() {
+                edits.push(pos, edit);
+            }
+        }
+        while !edits.is_empty() {
+            edits.apply(&mut map, &rules, BUDGET, &mut rng);
+        }
+        for z in -6..14 {
+            let above = map.chunks.get_block(IVec3::new(3, ground + 2, z));
+            assert!(
+                above.is_none_or(|block| block.id != BlockId::Fire),
+                "a fire left"
+            );
+        }
     }
 }

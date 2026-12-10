@@ -237,3 +237,53 @@ fn a_tsunami_with_no_sea_within_reach_is_refused() {
     );
     assert!(map(&app).disasters.specs().next().is_none());
 }
+
+#[test]
+fn a_stopped_eruption_leaves_no_block_without_support_nor_fire_on_its_bombs() {
+    let mut app = tick_app(world(), 1);
+    // strong, and started in its rise: its bombs fall on a cone still growing
+    order(
+        &mut app,
+        Order::Start {
+            kind: DisasterKind::Eruption,
+            power: Some(4),
+            distance: Some(60),
+            seconds_in: Some(60),
+        },
+    );
+    for _ in 0..400 {
+        app.update();
+    }
+    order(&mut app, Order::Stop);
+    for _ in 0..200 {
+        app.update();
+    }
+    let chunks = &map(&app).chunks;
+    let mut floating = Vec::new();
+    let mut fires = Vec::new();
+    for x in -HALF..HALF {
+        for z in -HALF..HALF {
+            for y in -15..47 {
+                let pos = IVec3::new(x, y, z);
+                let under = pos - IVec3::Y;
+                if chunks.get_block(pos).is_none()
+                    || !chunks.is_chunk_loaded(shared::world::global_block_to_chunk_pos(&under))
+                {
+                    continue;
+                }
+                let on_fire = chunks.get_block(pos).map(|block| block.id) == Some(BlockId::Fire);
+                match chunks.get_block(under).map(|block| block.id) {
+                    // a fire with nothing under it goes out on its own
+                    None if !on_fire => floating.push(pos),
+                    Some(BlockId::Magma) if on_fire => fires.push(pos),
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(
+        floating.is_empty(),
+        "blocks with air under them: {floating:?}"
+    );
+    assert!(fires.is_empty(), "fires left on magma: {fires:?}");
+}

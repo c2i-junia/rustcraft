@@ -113,7 +113,25 @@ pub struct EditStream {
 }
 
 impl EditStream {
+    /// Queues `edit` at `pos`, in place of the edit waiting there. An edit with a condition was
+    /// decided on the cell as it stands; when the edit waiting there is sure to change it, the
+    /// condition is read against what that one leaves: the edit is given up if it fails there
+    /// (a fire or a bomb on a cell the growing cone is about to fill, which would have taken the
+    /// cone's block and, the fire gone, left a hole in it), and laid without it if it holds.
     pub fn push(&mut self, pos: IVec3, edit: Edit) {
+        if let (Some(waiting), Some(expected)) = (self.pending.get(&pos), edit.only_if) {
+            if waiting.only_if.is_none() {
+                if waiting.to.map(|block| block.id) != expected {
+                    return;
+                }
+                let edit = Edit {
+                    only_if: None,
+                    ..edit
+                };
+                self.pending.insert(pos, edit);
+                return;
+            }
+        }
         self.pending.insert(pos, edit);
     }
 
@@ -135,9 +153,10 @@ impl EditStream {
             .collect()
     }
 
-    /// Applies `edit` at `pos` at once, outside the budget, in place of the edit of the cell
-    /// that waits: the cooling of a settled eruption, which leaves the flow no tick to spread
-    /// its lava.
+    /// Applies `edit` at `pos` at once, outside the budget, after the edit of the cell that
+    /// waits, applied at once too: the cooling of a settled eruption, which leaves the flow no
+    /// tick to spread its lava. The edit waiting is laid first so that its block is not lost (a
+    /// cell of the cone under the lava it was about to hold).
     pub fn apply_now(
         &mut self,
         map: &mut ServerWorldMap,
@@ -146,7 +165,9 @@ impl EditStream {
         edit: Edit,
         rng: &mut impl Rng,
     ) {
-        self.pending.remove(&pos);
+        if let Some(waiting) = self.pending.remove(&pos) {
+            apply_edit(map, rules, pos, waiting, rng);
+        }
         apply_edit(map, rules, pos, edit, rng);
     }
 
@@ -291,5 +312,71 @@ fn apply_edit(
                 Applied::Placed
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::world::ChunkMap;
+
+    fn map() -> ServerWorldMap {
+        let mut chunks = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+        chunks.fill_box(IVec3::ZERO, IVec3::new(15, 0, 15), BlockId::Stone);
+        ServerWorldMap {
+            chunks,
+            ..Default::default()
+        }
+    }
+
+    fn drain(edits: &mut EditStream, map: &mut ServerWorldMap) {
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(1);
+        while !edits.is_empty() {
+            edits.apply(map, &WorldRules::default(), BUDGET, &mut rng);
+        }
+    }
+
+    #[test]
+    fn a_fire_decided_on_a_cell_the_cone_is_about_to_fill_does_not_take_its_block() {
+        let mut map = map();
+        let mut edits = EditStream::default();
+        let cell = IVec3::new(4, 1, 4);
+        edits.push(cell, Edit::put(BlockId::Basalt).forced());
+        // the cell still empty in the world, a fire is lit there
+        edits.push(cell, Edit::put(BlockId::Fire).only_if(None));
+        drain(&mut edits, &mut map);
+        let block = map.chunks.get_block(cell).map(|block| block.id);
+        assert_eq!(block, Some(BlockId::Basalt));
+    }
+
+    #[test]
+    fn lava_cooling_before_it_was_laid_still_turns_its_cell_to_basalt() {
+        let mut map = map();
+        let mut edits = EditStream::default();
+        let cell = IVec3::new(4, 1, 4);
+        edits.push(cell, Edit::put(BlockId::Lava).forced());
+        let cool = Edit::put(BlockId::Basalt)
+            .only_if(Some(BlockId::Lava))
+            .forced();
+        edits.push(cell, cool);
+        drain(&mut edits, &mut map);
+        let block = map.chunks.get_block(cell).map(|block| block.id);
+        assert_eq!(block, Some(BlockId::Basalt));
+    }
+
+    #[test]
+    fn an_edit_applied_at_once_lays_the_one_waiting_in_its_cell_first() {
+        let mut map = map();
+        let mut edits = EditStream::default();
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(1);
+        let cell = IVec3::new(4, 1, 4);
+        edits.push(cell, Edit::put(BlockId::Lava).forced());
+        let cool = Edit::put(BlockId::Basalt)
+            .only_if(Some(BlockId::Lava))
+            .forced();
+        edits.apply_now(&mut map, &WorldRules::default(), cell, cool, &mut rng);
+        assert!(edits.is_empty());
+        let block = map.chunks.get_block(cell).map(|block| block.id);
+        assert_eq!(block, Some(BlockId::Basalt));
     }
 }
