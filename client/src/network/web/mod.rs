@@ -93,3 +93,17 @@ pub fn every(every: Duration, tick: impl FnMut() + 'static) {
     // the timer runs as long as the page
     tick.forget();
 }
+
+/// Calls `leave` as the page goes away, closed, reloaded or left for another address
+/// (`pagehide`): it runs no frame after.
+pub fn on_leave(leave: impl FnMut() + 'static) {
+    use wasm_bindgen::prelude::*;
+    use wasm_bindgen::JsCast;
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let leave = Closure::<dyn FnMut()>::new(leave);
+    let _ = window.add_event_listener_with_callback("pagehide", leave.as_ref().unchecked_ref());
+    // listens as long as the page
+    leave.forget();
+}

@@ -222,6 +222,7 @@ fn spawn_pump_thread(pump: Weak<Mutex<Pumped>>) {
 /// each datagram comes.
 #[cfg(target_arch = "wasm32")]
 fn start_page_pump(pump: Weak<Mutex<Pumped>>) {
+    let leaving = pump.clone();
     let service = move || {
         if let Some(pump) = pump.upgrade() {
             NetworkPump(pump).service();
@@ -229,6 +230,13 @@ fn start_page_pump(pump: Weak<Mutex<Pumped>>) {
     };
     super::web::on_datagram(service.clone());
     super::web::every(PUMP_INTERVAL, service);
+    // A reload would otherwise find the server still holding the player, for its timeout: the
+    // new connection, under the same name, waits for it
+    super::web::on_leave(move || {
+        if let Some(pump) = leaving.upgrade() {
+            NetworkPump(pump).leave();
+        }
+    });
 }
 
 impl NetworkPump {
@@ -248,6 +256,17 @@ impl NetworkPump {
         if transport.update(elapsed, client).is_ok() {
             let _ = transport.send_packets(client);
         }
+    }
+
+    /// Tells the server the player leaves, at once, as the page goes: the connection lent by
+    /// the last frame, which no frame takes back.
+    #[cfg(target_arch = "wasm32")]
+    fn leave(&self) {
+        let Some((mut client, mut transport)) = self.lock().link.take() else {
+            return;
+        };
+        super::cleanup::send_exit(&mut client, &mut transport);
+        transport.disconnect();
     }
 }
 
