@@ -46,6 +46,10 @@ pub struct RoundIntro(pub Option<RoundIntroView>);
 #[derive(Component)]
 pub struct RoundIntroRoot;
 
+/// The card, under the root.
+#[derive(Component)]
+pub struct RoundIntroCard;
+
 /// Forgets the card of an earlier session.
 pub fn forget_round_intro(mut intro: ResMut<RoundIntro>) {
     intro.0 = None;
@@ -126,8 +130,24 @@ pub fn draw_round_intro(
             ));
             continue;
         }
+        // The card in a row as wide as the screen: there its width is the row's main size,
+        // bounded before its height is laid out. Straight in the column, its height was laid
+        // out at its width before the bounds (Taffy's flex basis): a name that fitted on one
+        // line there, wrapped once bounded, spilled the rules out of the card.
+        let row = commands
+            .spawn((
+                Node {
+                    width: percent(100),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(root),
+            ))
+            .id();
         let card = commands
             .spawn((
+                RoundIntroCard,
                 Node {
                     width: percent(CARD_WIDTH),
                     min_width: px(CARD_MIN_WIDTH),
@@ -146,7 +166,7 @@ pub fn draw_round_intro(
                     ..BorderColor::all(FROST.with_alpha(0.55))
                 },
                 Pickable::IGNORE,
-                ChildOf(root),
+                ChildOf(row),
             ))
             .id();
         commands.spawn((
@@ -324,6 +344,74 @@ mod tests {
         golden.run_system(draw_round_intro);
         golden.wait_for_fonts();
         golden.assert_matches("round_intro");
+    }
+
+    /// The rectangle of the laid out node `entity`, in physical pixels.
+    fn rect_of(world: &World, entity: Entity) -> Rect {
+        let centre = world.get::<UiGlobalTransform>(entity).unwrap().translation;
+        let size = world.get::<ComputedNode>(entity).unwrap().size();
+        Rect::from_center_size(centre, size)
+    }
+
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn a_name_on_two_lines_pushes_the_rules_down_and_the_card_grows_round_them() {
+        let mut ui = crate::ui::golden::UiGolden::with_size(1280, 720);
+        // a first card, which loads the font, then the next beats', drawn anew with it loaded
+        // as in a game
+        ui.world_mut()
+            .insert_resource(RoundIntro(Some(card(Some(3)))));
+        ui.run_system(spawn_round_intro);
+        ui.run_system(draw_round_intro);
+        ui.wait_for_fonts();
+        // a name that wraps only once the card is bounded (as wide as 44 % of 1280 px it fits
+        // on one line: the recette's of 2026-12-10), and a name far too long for one line
+        for name in [
+            "The Room Without Up",
+            "A name long enough to need a second line on the card",
+        ] {
+            let mut intro = card(Some(2));
+            intro.title = name.to_string();
+            ui.world_mut().insert_resource(RoundIntro(Some(intro)));
+            ui.run_system(draw_round_intro);
+            ui.frames(3);
+            let world = ui.world_mut();
+            let root = world
+                .query_filtered::<Entity, With<RoundIntroRoot>>()
+                .single(world)
+                .unwrap();
+            let card = world
+                .query_filtered::<Entity, With<RoundIntroCard>>()
+                .single(world)
+                .unwrap();
+            let countdown = *world.get::<Children>(root).unwrap().last().unwrap();
+            let title = world.get::<Children>(card).unwrap()[0];
+            let lines = world
+                .get::<bevy::text::TextLayoutInfo>(title)
+                .unwrap()
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.line_index)
+                .max();
+            assert!(lines >= Some(1), "{name}: wraps, {lines:?}");
+            // every part of the card lies inside it, its countdown under it
+            let frame = rect_of(world, card);
+            let mut parts: Vec<Entity> = world.get::<Children>(card).unwrap().to_vec();
+            while let Some(part) = parts.pop() {
+                let inside = rect_of(world, part);
+                assert!(
+                    inside.min.y >= frame.min.y - 0.5 && inside.max.y <= frame.max.y + 0.5,
+                    "{name}: {inside:?} out of the card {frame:?}"
+                );
+                if let Some(children) = world.get::<Children>(part) {
+                    parts.extend(children.iter());
+                }
+            }
+            assert!(
+                rect_of(world, countdown).min.y >= frame.max.y - 0.5,
+                "{name}"
+            );
+        }
     }
 
     #[test]

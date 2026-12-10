@@ -1023,9 +1023,9 @@ fn snapshot_the_orb() {
 }
 
 /// A duel of The Room Without Up (`games/weightless/`, built by `just build-mods weightless`):
-/// the window of the room from the gallery, the start held to Braise's wall, an arrow loosed at
-/// the player across, its hit, a drift off the wall, and the room from a corner. Saved with
-/// `UI_SNAPSHOTS=1`, as `weightless_*`.
+/// the window of the room from the gallery, its card, the start held to Braise's wall, an arrow
+/// loosed at the player across, its hit, a drift off the wall, and the room from a corner. Saved
+/// with `UI_SNAPSHOTS=1`, as `weightless_*`.
 #[test]
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
 fn snapshot_the_room_without_up() {
@@ -1048,6 +1048,15 @@ fn snapshot_the_room_without_up() {
     friend.wait_ready(SERVER);
     friend.run_command("/start", SERVER);
     h.press(KeyCode::KeyG);
+    // its card, the countdown beating under it
+    h.wait_until("the card", Duration::from_secs(60), |w| {
+        w.resource::<RoundIntro>()
+            .0
+            .as_ref()
+            .is_some_and(|intro| intro.countdown.is_some_and(|beat| beat > 0))
+    });
+    h.frames(10);
+    h.snapshot("weightless_intro");
     h.wait_until("the round", Duration::from_secs(60), |w| {
         w.resource::<RoundHud>()
             .0
