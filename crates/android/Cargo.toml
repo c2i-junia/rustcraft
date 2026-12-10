@@ -4,18 +4,21 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# The game as the shared library an Android activity loads (study/android probe): the same
-# client and embedded server as `crates/game`, behind `android_main` instead of `main`.
+# The game on Android: the shared library that the activity of `android/` (a GameActivity) loads,
+# with the same client and embedded server as `crates/game`, behind `android_main` instead of
+# `main`. Built for Android only (`tools/dev/android.sh`). Elsewhere an empty library: its
+# dependencies are Android's alone, so that they never join the features of the desktop's build
+# of Bevy.
 [lib]
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 test = false
 doctest = false
 
-[dependencies]
+[target.'cfg(target_os = "android")'.dependencies]
 client = { path = "../../client", default-features = false }
 server = { path = "../../server", default-features = false }
-bevy = { workspace = true, features = ["android-native-activity"] }
+bevy = { workspace = true, features = ["android-game-activity"] }
 
 [lints]
 workspace = true

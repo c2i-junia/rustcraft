@@ -144,13 +144,10 @@ renetcode.workspace = true
 ring = { workspace = true, features = ["wasm32_unknown_unknown_js"] }
 rustls-pki-types = { workspace = true, features = ["web"] }
 
-# Android (study/android probe): the activity winit runs in. NativeActivity needs no Java code.
-# The clipboard of the system: arboard has no Android backend (Android counts as `unix`)
+# The clipboard of the system: arboard has no Android backend (Android counts as `unix`). The
+# activity of Android is `crates/android`'s choice.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 bevy = { workspace = true, default-features = true, features = ["system_clipboard"] }
-
-[target.'cfg(target_os = "android")'.dependencies]
-bevy = { workspace = true, default-features = true, features = ["android-native-activity"] }
 
 [lints]
 workspace = true

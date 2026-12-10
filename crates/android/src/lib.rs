@@ -6,11 +6,9 @@
 //! `BEVY_ASSET_ROOT` point the game at it (saves under `.local/share/rustcraft`, settings under
 //! `.config/rustcraft`, the assets under `data`, read as `bin/../data`, as in a release).
 
-use bevy::prelude::bevy_main;
-
-#[bevy_main]
+#[cfg(target_os = "android")]
+#[bevy::prelude::bevy_main]
 fn main() {
-    #[cfg(target_os = "android")]
     if let Some(app) = bevy::android::ANDROID_APP.get() {
         if let Some(folder) = app.internal_data_path() {
             // Bevy's base path: the game reads `../data` from it, so `<folder>/data`
