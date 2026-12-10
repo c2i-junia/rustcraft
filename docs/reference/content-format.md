@@ -1,4 +1,7 @@
-# Content files
+# Content format
+
+The reference of the content files: every key, its type and what it does. To add a block step
+by step, see [Add a block](../how-to/add-a-block.md).
 
 The blocks, items, recipes, smelting, fuel, tags, families and mobs of the base game are
 data, in `assets/content/rustcraft/*.ron`. Adding a block, a recipe or a wood is an edit to those

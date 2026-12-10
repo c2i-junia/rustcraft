@@ -493,7 +493,7 @@ a series to the next), never sent to the hub; the next waiting fills the round a
 whose last player left takes its bots away, and ends.
 
 **Habitants.** On the official network (`Host::habitants`: `network::instance` is some, the bench
-aside) the bots are habitants (`docs/HABITANTS.md`, In the mini-games): personas of
+aside) the bots are habitants (`docs/reference/architecture/habitants.md`, In the mini-games): personas of
 `rustcraft-habitants` online now, under their own names, with their skin and level. They come to
 the waiting room all at once, the tick after a person, so that the round is full at once, say they are ready in their time (soon once every
 person is), choose to play again on the results or leave after their losses, feel their rounds,
@@ -501,7 +501,7 @@ are set to the people's level between rounds, and talk in the chat (the kit rela
 `chat`). The waiting room shows the option Bots there too: a player can always play without bots
 (`/option bots off`); the operators, and the server's tests of the network packs, also set it with
 `/seats off|min|max` (`kit::SEATS`), an operator's shorthand of every game of the kit. Off the network, the bots stay the kit's own. The hub's policy has the last word
-(`Host::habitants_policy`, `docs/HABITANTS.md`, The hub): no persona it excludes is drawn, and
+(`Host::habitants_policy`, `docs/reference/architecture/habitants.md`, The hub): no persona it excludes is drawn, and
 while the admins turned the habitants off a waiting room takes no bot at all (those in it leave
 one by one, those of a round play it out); the kit tells the hub its habitants at its first tick
 and at each change (`Host::report_habitants`).
@@ -1081,7 +1081,7 @@ in the next 8 s (a fall into the void too: it kills at once, below y 48, 6 block
 lowest bridge, or below the rising void of the sudden death) is that enemy's kill, and a final
 kill once its bed is gone, which its killer sees as a title (`bedwars.final_kill`). Teammates do
 not hurt each other (`players::set_team`), nor do their fireballs and TNT. Breaking a block
-follows its hardness and the tool (`docs/CONTENT.md`); one's own bed cannot be broken, the
+follows its hardness and the tool (`docs/reference/content-format.md`); one's own bed cannot be broken, the
 blocks the players place break for good (to the breaker's hand), every other block is put back,
 and the players build freely on the islands, around their bed and their forge: a block goes
 nowhere but in the cell of a spawn and the one over it, the two cells over a generator's pad, and
@@ -1617,7 +1617,7 @@ labels, which fill a tick's quota of messages. The lobby calls no `set_phase`, w
 counts the players of a lobby itself. A new game gets an islet in `ISLETS` (its slot, colour, film,
 host, height and signature), a plinth in `HALL_GAMES`, and its lang keys.
 
-**The habitants.** Le Brasier holds a few habitants (`docs/HABITANTS.md`), AI players of the
+**The habitants.** Le Brasier holds a few habitants (`docs/reference/architecture/habitants.md`), AI players of the
 network that its people cannot tell apart from one another (`gameplay/src/habitants.rs`, plans
 drawn by `common::habitants`). Every 10 s the lobby weighs how many it wants from the people
 connected and the hub's policy (`common::habitants::wanted`: none while the admins turned them

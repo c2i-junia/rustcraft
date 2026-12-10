@@ -150,7 +150,7 @@ brp seconds="240" *args="": create-game-folders build-mods
 
 # Validates the content files (`assets/content/rustcraft/*.ron`) as the game reads them, without a
 # world, a window or a network: the errors name the file and the key. Pass a folder of `*.ron`
-# files to check that one instead. Builds the server only. See docs/CONTENT.md.
+# files to check that one instead. Builds the server only. See docs/reference/content-format.md.
 check-content *args:
     cargo run --quiet --package server --bin server -- \
         --assets-folder-path {{justfile_directory()}}/assets --check-content {{args}}

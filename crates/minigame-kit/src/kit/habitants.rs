@@ -1,8 +1,8 @@
 //! The habitants of the kit: on the official network ([`Host::habitants`]) the bots that fill a
-//! round are habitants (`docs/HABITANTS.md`), players of the crate `rustcraft-habitants` whom the
-//! people of the game do not tell from a person: a persona of the population online now, never
-//! twice on the server nor named as a player there, its skin, its level, a skill set against the
-//! people of the round between rounds, and a mood.
+//! round are habitants (`docs/reference/architecture/habitants.md`), players of the crate
+//! `rustcraft-habitants` whom the people of the game do not tell from a person: a persona of the
+//! population online now, never twice on the server nor named as a player there, its skin, its
+//! level, a skill set against the people of the round between rounds, and a mood.
 //!
 //! The hub's policy ([`Host::habitants_policy`]) has the last word: no persona it excludes
 //! (another server runs it, or an account has its name) is drawn, and one already there leaves

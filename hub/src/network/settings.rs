@@ -4,8 +4,9 @@
 //! each of its checks. A value never set is the monitor's own (`realms::monitor::Timings`: 10
 //! minutes, 30 seconds).
 //!
-//! And the habitants of the network (`crate::habitants`, `docs/HABITANTS.md`): whether the
-//! servers run any, and how many against what they would run alone.
+//! And the habitants of the network (`crate::habitants`,
+//! `docs/reference/architecture/habitants.md`): whether the servers run any, and how many against
+//! what they would run alone.
 
 use serde::Serialize;
 use serde_json::json;

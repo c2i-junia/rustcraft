@@ -3,8 +3,9 @@
 //!
 //! This crate holds the data and the decisions only: it calls nothing of the game, depends on
 //! `serde` alone, and builds for `wasm32-wasip2` (the kit of the mini-games, the lobby's mod) as
-//! natively (the hub). Everything it draws is deterministic: the same seed gives the same
-//! answer on every machine. The design, the guardrails and how to use it: `docs/HABITANTS.md`.
+//! natively (the hub). Everything it draws is deterministic: the same seed gives the same answer on
+//! every machine. The design, the guardrails and how to use it:
+//! `docs/reference/architecture/habitants.md`.
 //!
 //! - [`persona`]: who a habitant is. [`population`] is a fixed list of [`POPULATION_SIZE`]
 //!   personas, found by [`by_id`] or [`by_name`]; each has a name, an [`Archetype`], its

@@ -336,7 +336,8 @@ impl Ctx<'_> {
         }
     }
 
-    /// Whether `player` is a habitant: a bot that plays as a person (`docs/HABITANTS.md`).
+    /// Whether `player` is a habitant: a bot that plays as a person
+    /// (`docs/reference/architecture/habitants.md`).
     pub fn is_habitant(&self, player: PlayerId) -> bool {
         self.roster
             .get(player)

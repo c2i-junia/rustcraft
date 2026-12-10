@@ -8,7 +8,7 @@
 //! habitant at most answers a line (the one it names, else one drawn among those it concerns);
 //! a habitant never answers itself and seldom another habitant. A second "are you a bot?" to the
 //! same habitant within a few minutes is an insistence, which it answers plainly
-//! (`docs/HABITANTS.md`): a habitant never claims to be a person.
+//! (`docs/reference/architecture/habitants.md`): a habitant never claims to be a person.
 
 use rustcraft_habitants::speech::{
     self, classify::name_forms, safety::normalize, Context, Trigger,

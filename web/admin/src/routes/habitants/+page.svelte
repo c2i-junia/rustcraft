@@ -1,4 +1,4 @@
-<!-- Habitants: the players of the official network that are no players (docs/HABITANTS.md). The
+<!-- Habitants: the players of the official network that are no players (docs/reference/architecture/habitants.md). The
      switch and the population factor (admins), who runs where now, as the servers report it
      every 30 seconds, and the names the accounts hold. A moderator reads it. -->
 <script lang="ts">

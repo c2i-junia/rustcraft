@@ -1069,8 +1069,9 @@ pub struct PartyPresence {
 }
 
 /// `PUT /v1/network/habitants`, by a server of the network every 30 seconds and when its
-/// habitants change (`docs/HABITANTS.md`): the personas it runs now (`crates/habitants`). The
-/// hub keeps them for a while, and answers the [`HabitantsPolicy`] of the server.
+/// habitants change (`docs/reference/architecture/habitants.md`): the personas it runs now
+/// (`crates/habitants`). The hub keeps them for a while, and answers the [`HabitantsPolicy`] of the
+/// server.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HabitantsReport {
     pub habitants: Vec<u32>,

@@ -2,7 +2,7 @@
 
 This page maps every gameplay feature of Rustcraft to the code that owns it, the content data it
 reads and the toggles that turn it off, and defines the three tiers that features are sorted
-into. [ARCHITECTURE.md](./ARCHITECTURE.md) explains the crates; this page explains where a
+into. [ARCHITECTURE.md](../ARCHITECTURE.md) explains the crates; this page explains where a
 feature lives inside them.
 
 ## The three tiers
@@ -25,7 +25,7 @@ the game: the `.ron` files of `assets/content/rustcraft/`, the content packs bes
 `assets/content/abyss/`) and the network packs of the official server (`games/*/`). Their
 mods are Rust built for `wasm32-wasip2` against `crates/modapi` (and `crates/minigame-kit` for
 the mini-games); see [MODS.md](./MODS.md), [MINIGAMES.md](./MINIGAMES.md) and
-[CONTENT.md](./CONTENT.md).
+[content-format.md](./reference/content-format.md).
 
 ## Guardrails for a new feature
 
@@ -75,7 +75,7 @@ parts inside Tier-1 files), **pack** (Tier 3, loaded at run time).
 | `villages` (villagers, trade, orders, cartography) | 2 | shared: `shared/src/world/trade.rs`, `shared/src/world/orders.rs`, `shared/src/world/cartography.rs` / server: `server/src/mob/villager.rs`, `server/src/mob/village.rs`, `server/src/world/orders.rs`, `server/src/world/cartography.rs`, `server/src/world/generation/village/` / client: `client/src/ui/hud/inventory/trade.rs`, `client/src/ui/hud/minimap/cartography.rs` | `villages.ron`, `mobs.ron` | — | module |
 | `boss` (Ember Mother, guardians, dungeons, depths) | 2 | shared: `shared/src/world/lair.rs`, `shared/src/world/depths.rs` / server: `server/src/mob/boss.rs`, `server/src/mob/cinder.rs`, `server/src/mob/guardians.rs`, `server/src/mob/guards.rs`, `server/src/world/generation/dungeon/` / client: `client/src/ui/hud/boss.rs`, `client/src/ui/hud/depths.rs` | `guardians.ron`, `emberforged.ron`, `mobs.ron` | — | module |
 | `bots_ghosts` (bots and race ghosts for mods) | 2 | server: `server/src/bots.rs`, `server/src/bots/hand.rs`, `server/src/ghosts.rs` / client: `client/src/player/ghost.rs` / kit: `crates/minigame-kit/src/bot_ai.rs`, `crates/minigame-kit/src/ghost.rs` | — | used only by mods that ask for them | module (driven by the mod API) |
-| `habitants` (AI players of the official network) | 3 | `crates/habitants/` (separate workspace); server: `server/src/bots.rs` (`spawn_habitant`), `server/src/mods/host.rs`, `server/src/init.rs` (`ServerOptions::habitants`); used by `games/lobby/mod/` and `hub/` | — | `ServerOptions::habitants` | pack-side library; see [HABITANTS.md](./HABITANTS.md) |
+| `habitants` (AI players of the official network) | 3 | `crates/habitants/` (separate workspace); server: `server/src/bots.rs` (`spawn_habitant`), `server/src/mods/host.rs`, `server/src/init.rs` (`ServerOptions::habitants`); used by `games/lobby/mod/` and `hub/` | — | `ServerOptions::habitants` | pack-side library; see [habitants.md](./reference/architecture/habitants.md) |
 | `abyss` (the Abyss shaft, the Veil, its creatures) | 3 | pack: `assets/content/abyss/mod/` (`common`, `worldgen`, `gameplay`); server host: `server/src/mods/`; shared: `shared/src/world/sky_wells.rs`, `shared/src/world/zones.rs` / client: `client/src/scenery/veil.rs`, `client/src/world/under_veil.rs`, `client/src/world/clouds/veil.rs`, `client/src/world/zone_look.rs` | `assets/content/abyss/abyss.ron` | always loaded when the pack folder is present (`shared/src/content/files.rs`, `load_packs`) | tangled: the pack is Tier 3 but the client and `shared` still name it (audit test) |
 | `minigames` (network packs, Le Brasier, the kit) | 3 | packs: `games/{arena,bedwars,course,descent,floor,lobby,pass,replica,skyway,wall}/mod/`; kit: `crates/minigame-kit/`; API: `crates/modapi/`; server: `server/src/mods/network.rs`, `server/src/mods/maps.rs`, `server/src/world/saved_map.rs` / client: `client/src/ui/hud/round_hud.rs`, `client/src/ui/hud/waiting_room.rs`, `client/src/ui/menus/round_results.rs`, `client/src/ui/menus/shop.rs`, `client/src/ui/menus/workshop.rs`, `client/src/ui/menus/game_night.rs`; hub: `hub/` | `minigames.ron`, `games/*/maps/` | `--network-pack` (`ServerOptions`), rules set per map by the mods | pack; a few names (`bedwars`) remain in `shared/src/commands.rs` and the client |
 | `mods.host` (the WASM runtime and the mod API) | 1 | server: `server/src/mods/` / API: `crates/modapi/` (separate workspace) | packs' `*.wasm` (built by `just build-mods`) | none (packs present are loaded) | core; the extension point for Tier 3 |

@@ -22,7 +22,8 @@ files above the root of the repository reads it before anything else, if it exis
 - Assets are in `assets/`, the packs of the official network in `games/` (a release puts them
   in `data/` and `data/network/` beside `bin/`), the generators of the assets in
   `tools/assetgen/`, the development scripts in `tools/dev/`, recipes in `Justfile`, and the
-  architecture in `docs/ARCHITECTURE.md`. Never `find /`.
+  map of the architecture in `ARCHITECTURE.md` (details in `docs/reference/architecture/`).
+  Never `find /`.
 - UI goldens: `client/tests/golden/`. `UPDATE_GOLDEN=1` rewrites the ones a test run touches.
   Writing and updating the UI tests (goldens, end-to-end): `docs/TESTING.md`.
 - Benchmarks: `client/src/world/rendering/bench.rs`, `client/src/e2e/bench.rs` and
@@ -191,7 +192,8 @@ Blocks, items, recipes, smelting, fuel, tags, families, aliases and mobs are dat
 `assets/content/rustcraft/*.ron`: adding or tuning one is an edit there, with no Rust and no build.
 Then run `just check-content` instead of building: it names the file, the key and the reason of
 the first error (about 0.5 s once the server is built; it builds the server, never the client).
-In a running game or server, `/reload` reads them again. Schema and examples: `docs/CONTENT.md`.
+In a running game or server, `/reload` reads them again. Schema and examples:
+`docs/reference/content-format.md`.
 
 For the texture of a new block or item, take it from the Pixel Perfection pack and draw one only
 when the pack has none: `docs/TEXTURES.md`.

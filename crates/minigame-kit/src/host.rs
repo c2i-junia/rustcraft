@@ -538,8 +538,8 @@ pub trait Host {
         None
     }
     /// Whether the bots of the kit are habitants here ([`spawn_habitant`](Host::spawn_habitant),
-    /// `docs/HABITANTS.md`): on the official network, its bench aside. False by default: the
-    /// bots are then the kit's `Bot` ones, and the option Bots shows.
+    /// `docs/reference/architecture/habitants.md`): on the official network, its bench aside. False
+    /// by default: the bots are then the kit's `Bot` ones, and the option Bots shows.
     fn habitants(&self) -> bool {
         false
     }

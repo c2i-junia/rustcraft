@@ -8,8 +8,9 @@ see [SECURITY.md](./SECURITY.md).
 Everything in the repository is in English: code, comments, commits, the changelog.
 
 - How to build and run the game: [README.md](./README.md#running-the-project).
-- How the crates fit together, the order of a server tick and of a client frame, and the save
-  format: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
+- How the crates fit together, the order of a server tick and of a client frame, and what must
+  stay true: [ARCHITECTURE.md](./ARCHITECTURE.md), the map, and
+  [docs/reference/architecture/](./docs/reference/architecture/README.md), the details.
 - The rules the coding agents follow, which also describe what a change rebuilds and how to write
   a test: [AGENTS.md](./AGENTS.md).
 
@@ -25,7 +26,8 @@ the formatting, and clippy on what changed. `just install-hooks` makes git run i
 push.
 
 A change of the content alone (`assets/content/**/*.ron`) needs no build: `just check-content`
-names the file, the key and the reason of the first error ([docs/CONTENT.md](./docs/CONTENT.md)).
+names the file, the key and the reason of the first error
+([docs/reference/content-format.md](./docs/reference/content-format.md)).
 
 Three more checks are local only, each with a tool to install (the recipe says how when it is
 missing):

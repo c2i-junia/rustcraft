@@ -448,7 +448,7 @@ session on this repo, including tests; they are judgment calls, not measurements
 | 6 | **Recipes, smelting, fuel in data**, reloadable; tags. Replaces `RECIPES`, the `OnceLock` and the furnace matches. | 2 | none | Recipes edited live |
 | 7 | **Families**: template expansion; convert `palette.rs` (1326 lines) and `palette_recipes`; shrink the engine lists to the names Rust really uses (113 blocks / 134 items today). | 2 | none | A new wood / rock / colour = one word + textures |
 | 8 | **Mob data**: stats, hunt, strike, drops, model, clips, sounds in `mobs.ron`; `MobKind` stays. | 2 | none | Mob tuning live; fewer files per new mob |
-| 9 | **Agent ergonomics**: `docs/CONTENT.md` (schema + examples), `--check-content` CLI that validates without starting a world, CLAUDE.md note, error messages with file/key. | 1 | none | Agents validate content in about a second, no build |
+| 9 | **Agent ergonomics**: `docs/reference/content-format.md` (schema + examples), `--check-content` CLI that validates without starting a world, CLAUDE.md note, error messages with file/key. | 1 | none | Agents validate content in about a second, no build |
 
 Total about 20-21 days. Lots 0-2 (about 5 days) can stop there and still pay for themselves
 for tuning work. Lots 6 and 8 depend only on lot 2's machinery plus (for 6) lot 5.

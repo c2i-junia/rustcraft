@@ -1,6 +1,6 @@
 // The Habitants page's calls: the settings and the habitants each server of the network runs
 // now (GET /v1/admin/habitants, admins and moderators), and the settings changed
-// (PUT /v1/admin/habitants/settings, admins only). See docs/HABITANTS.md.
+// (PUT /v1/admin/habitants/settings, admins only). See docs/reference/architecture/habitants.md.
 
 import { request } from './client.ts';
 

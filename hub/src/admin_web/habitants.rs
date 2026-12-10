@@ -1,7 +1,7 @@
-//! The Habitants page of the web admin (`docs/HABITANTS.md`): `GET /v1/admin/habitants`, the
-//! settings and the habitants each server of the network runs now, as they reported them
-//! (`crate::habitants`); `PUT /v1/admin/habitants/settings`, an admin's, the switch and the
-//! population factor, audited `habitants_set`. A moderator reads the page.
+//! The Habitants page of the web admin (`docs/reference/architecture/habitants.md`): `GET
+//! /v1/admin/habitants`, the settings and the habitants each server of the network runs now, as
+//! they reported them (`crate::habitants`); `PUT /v1/admin/habitants/settings`, an admin's, the
+//! switch and the population factor, audited `habitants_set`. A moderator reads the page.
 
 use std::collections::HashMap;
 

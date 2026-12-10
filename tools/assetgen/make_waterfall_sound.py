@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Synthesises the waterfall loop into assets/sounds/waterfall.ogg: the sound the blocks that
-declare `ambience: "waterfall"` are heard by (docs/CONTENT.md).
+declare `ambience: "waterfall"` are heard by (docs/reference/content-format.md).
 
 A seamless 8 s loop of falling water: a deep brown rumble where the water lands, a pink roar
 of the falling sheet, low-passed so that it does not hiss, and a little spray on top, each

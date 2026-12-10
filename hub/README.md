@@ -374,7 +374,7 @@ A player opens a world of solo to friends ("Open to friends") and gives them a c
 with it. As either side may be unable to take a connection in (a phone's 4G behind its carrier's
 NAT), the game's packets cross a UDP relay run by the hub. Its sessions are in memory only: a
 restart of the hub ends them all. The packets and the bridges of the game are in
-`docs/ARCHITECTURE.md`, "Network"; the code in `src/hosting/`.
+`docs/reference/architecture/network.md`; the code in `src/hosting/`.
 
 - `POST /v1/hosting` (logged in) opens a session for the account and answers
   `{code, host_token, relay}`: the code, 6 characters of `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no
@@ -506,7 +506,7 @@ Two accounts are friends once one sent a request and the other accepted it. The 
 ## Official network
 
 The official network is a lobby that every account joins, and the instances of its games, which
-players reach from it (the plan: `docs/ARCHITECTURE.md`, "Hub"). Both are realms of their own
+players reach from it (the plan: `docs/reference/architecture/hub.md`). Both are realms of their own
 kind (`realms.kind`: `hosted`, `lobby` or `game`, migration `0004_network.sql`), without an
 owner, with the `game` of a game instance and its `phase` (`waiting`, `playing`, `ending`). They
 live as hosted worlds do (the monitor stops them after 10 minutes at 0 players, or the time the
@@ -829,7 +829,7 @@ Every server, of the network or not, takes 5 chat messages in 10 seconds from a 
 
 ### Habitants
 
-The habitants are the AI players of the official network (`docs/HABITANTS.md`): personas of
+The habitants are the AI players of the official network (`docs/reference/architecture/habitants.md`): personas of
 `crates/habitants`, which the servers run as players without an account. The hub
 (`src/habitants.rs`):
 

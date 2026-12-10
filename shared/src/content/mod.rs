@@ -671,12 +671,13 @@ mod tests {
         );
     }
 
-    /// The examples of `docs/CONTENT.md`: each ```ron block is added to a copy of the game's
-    /// files and loaded; a ```ron schema-only one (a mob of the engine, which a file cannot
-    /// add) is parsed.
+    /// The examples of `docs/reference/content-format.md`: each ```ron block is added to a copy
+    /// of the game's files and loaded; a ```ron schema-only one (a mob of the engine, which a
+    /// file cannot add) is parsed.
     #[test]
     fn docs_examples_validate() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/CONTENT.md");
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/reference/content-format.md");
         let text = std::fs::read_to_string(path).unwrap();
         let mut examples = Vec::new();
         let mut open: Option<(String, String)> = None;

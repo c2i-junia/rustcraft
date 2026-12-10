@@ -4,7 +4,7 @@ Status: design approved by the owner, 2026-11-28. Branch `feat/wasm-mods`, from 
 
 ## 1. Goal and scope
 
-The properties of the content are data since the content registry (`docs/CONTENT.md`). Its
+The properties of the content are data since the content registry (`docs/reference/content-format.md`). Its
 *behaviour* is still Rust in the engine: a new rule recompiles `shared`, `server` and `client`.
 This feature moves the behaviour of **new** content into mods: Rust crates compiled to
 WebAssembly components, loaded by the server with wasmtime, and replaced while it runs, their

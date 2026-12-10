@@ -173,7 +173,7 @@ async fn sign_up(
     .await?;
     let _slot = state.signups.enter(ip_key, room)?;
     // A habitant's name is taken, as an account's: refused alike, so that nothing tells them
-    // apart (`docs/HABITANTS.md`).
+    // apart (`docs/reference/architecture/habitants.md`).
     let taken: bool = rustcraft_habitants::is_habitant_name(&request.username)
         || sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE username = $1::citext)")
             .bind(&request.username)

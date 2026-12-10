@@ -1,6 +1,6 @@
 # Writing a mod
 
-The properties of the content are data (`docs/CONTENT.md`). Its behaviour, for new content, is a
+The properties of the content are data (`docs/reference/content-format.md`). Its behaviour, for new content, is a
 mod: a Rust crate compiled to a WebAssembly component, which the server loads with wasmtime and
 replaces while it runs, keeping its state. The engine stays Rust; a mod adds rules to it without
 a build of the game. The design, with its reasons, is `docs/rfcs/wasm-mods.md`.
@@ -16,7 +16,7 @@ A pack is a folder of `assets/content/`, beside the base game's `rustcraft/`. It
 
 ```
 server/tests/fixtures/packs/shaft/
-  shaft.ron                      its content: blocks, items, recipes, mobs (docs/CONTENT.md)
+  shaft.ron                      its content: blocks, items, recipes, mobs (docs/reference/content-format.md)
   gameplay.wasm                  built from mod/gameplay, ignored by git
   worldgen.wasm                  built from mod/worldgen, ignored by git
   mod/Cargo.toml                 a cargo workspace of its own: gameplay, worldgen, common
@@ -26,7 +26,7 @@ server/tests/fixtures/packs/shaft/
 
 - Its `.ron` files are read after those of the base game, packs in the order of their names.
   Names are global: a pack prefixes its own (`abyss_seal`, `abyss_key`). Its items may be
-  accessories that grant the engine's moves (`accessory`, `docs/CONTENT.md`).
+  accessories that grant the engine's moves (`accessory`, `docs/reference/content-format.md`).
 - Its mods are two components, both optional: `gameplay.wasm` (hooks on blocks, mobs, commands,
   timers, a state) and `worldgen.wasm` (what the pack adds to the chunks the world generates). A
   crate named `gameplay` builds the first, a crate named `worldgen` the second: the file is
@@ -372,7 +372,7 @@ tick, at the end of the simulation (`mods::network_system`), to the export that 
 | `open_screen(p, screen)` | opens a screen of the network for `p`, as its command: `profile` (`/profile`), `rivals` (the profile on its Carnet des rivalités) or `workshop` (`/workshop`, `docs/MINIGAMES.md`): an error when `p` is not connected or has no account, or for another screen | none: the screen opens once the hub answered |
 | `set_hall(plinths)` | shows the Hall of Records (`docs/MINIGAMES.md`) on `plinths` to every player of the lobby, in place of those before: `Plinth { at, yaw, slot }`, the feet of the statue, the way it looks in degrees (as `teleport_facing`), and `HallSlot::GameRecord(game)` or `HallSlot::Crown(rank)` (0 the last crowned); the server asks the hub at once and every minute after; an empty list takes the statues away; an error off the lobby of the network, past 16 plinths or for one not finite | none: the statues stand once the hub answered |
 | `season()` | the week of the season of the network running (`docs/MINIGAMES.md`, "Seasons"): `Some(SeasonWeek { number, week, featured })`, the season from 1, its week from 1 to 6 and the id of the featured mode of the week, whose rounds the hub credits with twice their experience, as the hub last told it; `None` off the network and while no season runs. A mod only shows it: the hub counts the experience | at once |
-| `habitants_policy()` | the hub's policy for the habitants of this server (`docs/HABITANTS.md`): `HabitantPolicy { enabled, population_factor, excluded }`, the admins' switch, the factor of the number of habitants the server would run (0 to 3) and the personas it must not run (those another server runs, and those whose name an account has), as the hub last answered a report. The first call of it or of `report_habitants` starts the reports; until the hub answered, and off the network, the default: enabled, 1, none excluded | at once |
+| `habitants_policy()` | the hub's policy for the habitants of this server (`docs/reference/architecture/habitants.md`): `HabitantPolicy { enabled, population_factor, excluded }`, the admins' switch, the factor of the number of habitants the server would run (0 to 3) and the personas it must not run (those another server runs, and those whose name an account has), as the hub last answered a report. The first call of it or of `report_habitants` starts the reports; until the hub answered, and off the network, the default: enabled, 1, none excluded | at once |
 | `report_habitants(ids)` | tells the hub the personas (`crates/habitants`) of all the habitants this server runs now, at each change: the server sends them at once when they changed, and again every 30 seconds (`PUT /v1/network/habitants`), and the hub forgets them 90 seconds after the last report. The hub counts them among the players of their game in `games()`, and keeps them from the policy of the other servers; nothing off the network | none; the answer is the next `habitants_policy()` |
 
 `QueueOutcome` is `Sent`, `Starting`, `Full` or `Failed(why)`. When the hub gives a place, the
@@ -699,7 +699,7 @@ mobs: {
 `clips` name the animations of the `.glb` in their order in the file (`GlassMoth.glb` has
 Attack, Idle and Walk, in that order); they need `Idle` and `Walk`. `body: Flyer` has no
 gravity; `mount: true`, on a `Flyer`, makes a tamed one a flying mount (`mobs::tame`). The fields
-are in `docs/CONTENT.md`, Mobs.
+are in `docs/reference/content-format.md`, Mobs.
 
 A pack kind has no engine behaviour at all: the engine never spawns, breeds, tames, leashes or
 grazes it (its mod may tame it, `mobs::tame`). It has health, takes blows, drops its `drops`, and is saved with the world; a world

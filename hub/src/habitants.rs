@@ -1,8 +1,8 @@
-//! The habitants of the official network (`docs/HABITANTS.md`, `crates/habitants`): players of
-//! the network's servers that have no account. The hub keeps their names from the accounts
-//! (`accounts`), answers a friend request to one as one to a player that never answers
-//! (`friends`), and holds which habitants each server says it runs ([`Habitants`]), for the
-//! policy it gives the servers (`network::habitants`) and for the web admin.
+//! The habitants of the official network (`docs/reference/architecture/habitants.md`,
+//! `crates/habitants`): players of the network's servers that have no account. The hub keeps their
+//! names from the accounts (`accounts`), answers a friend request to one as one to a player that
+//! never answers (`friends`), and holds which habitants each server says it runs ([`Habitants`]),
+//! for the policy it gives the servers (`network::habitants`) and for the web admin.
 
 use std::{
     collections::HashMap,

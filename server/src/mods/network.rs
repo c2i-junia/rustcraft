@@ -9,10 +9,10 @@
 //! `profile-result`, `games-result`, `report-result`, `ghost-saved`, `ghost-loaded`). The ghosts
 //! saved and loaded have a thread each, as the profiles.
 //!
-//! The habitants (`docs/HABITANTS.md`) have a thread of their own, started by the first call of
-//! `habitants-policy` or `report-habitants`: it tells the hub the personas the server runs, at
-//! once and every [`HABITANTS_EVERY`] after, and keeps the policy the hub answers, which
-//! `habitants-policy` reads without waiting.
+//! The habitants (`docs/reference/architecture/habitants.md`) have a thread of their own, started
+//! by the first call of `habitants-policy` or `report-habitants`: it tells the hub the personas
+//! the server runs, at once and every [`HABITANTS_EVERY`] after, and keeps the policy the hub
+//! answers, which `habitants-policy` reads without waiting.
 //!
 //! An instance still starting (202) is asked again by the thread of the request, every
 //! `NetworkHandle::retry_every`, at most `PLACE_TRIES` times and for `PLACE_GIVE_UP`, while its

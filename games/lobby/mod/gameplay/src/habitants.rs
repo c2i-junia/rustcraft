@@ -1,10 +1,10 @@
-//! The habitants who live in Le Brasier (`docs/HABITANTS.md`): AI players of the network, bots
-//! of the server with a persona of `rustcraft-habitants`, who come and go one at a time as their
-//! sessions say (`presence`), stroll, take the pads, try the parkour of The Maze, run La Voie du
-//! Vertige after its embers, look at the crystal or the statues of the Hall, go AFK, follow a
-//! person, crouch in front of one, jump into the void for a laugh, and walk into a portal to a
-//! game, coming back later (`common::habitants` draws their plans, checked against the map); and
-//! who talk in the chat as people do, one at a time and late (`heard`).
+//! The habitants who live in Le Brasier (`docs/reference/architecture/habitants.md`): AI players of
+//! the network, bots of the server with a persona of `rustcraft-habitants`, who come and go one at
+//! a time as their sessions say (`presence`), stroll, take the pads, try the parkour of The Maze,
+//! run La Voie du Vertige after its embers, look at the crystal or the statues of the Hall, go AFK,
+//! follow a person, crouch in front of one, jump into the void for a laugh, and walk into a portal
+//! to a game, coming back later (`common::habitants` draws their plans, checked against the map);
+//! and who talk in the chat as people do, one at a time and late (`heard`).
 //!
 //! The hub's policy (`network::habitants_policy`) says how many: none while the admins turned
 //! them off (those there leave one by one within seconds), the population's target times its

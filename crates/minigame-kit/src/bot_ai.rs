@@ -26,7 +26,8 @@ pub struct BotMind {
 
 /// How a bot feels and plays now, which the tactics of a game may follow
 /// ([`Ctx::temper`](crate::Ctx::temper)): a habitant's comes from its level for the round and its
-/// mood (`docs/HABITANTS.md`); a bot of the kit has the default, an average player at ease.
+/// mood (`docs/reference/architecture/habitants.md`); a bot of the kit has the default, an average
+/// player at ease.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Temper {
     /// How well it plays, 0 a beginner, 0.5 an average player, 1 a very good one: its level for

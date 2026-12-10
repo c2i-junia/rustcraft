@@ -1,8 +1,8 @@
-//! The habitants of Le Brasier (`docs/HABITANTS.md`): what one does in the lobby, as a plan of
-//! steps over the map (`plan`), chosen from its persona, its habits and its mood (`choose`); and
-//! which of them answers a line of the chat (`answer`). Pure: the lobby's gameplay carries the
-//! plans out with the bots of the server and sends the lines; the tests check every way a plan
-//! takes against the map.
+//! The habitants of Le Brasier (`docs/reference/architecture/habitants.md`): what one does in the
+//! lobby, as a plan of steps over the map (`plan`), chosen from its persona, its habits and its
+//! mood (`choose`); and which of them answers a line of the chat (`answer`). Pure: the lobby's
+//! gameplay carries the plans out with the bots of the server and sends the lines; the tests check
+//! every way a plan takes against the map.
 
 use rustcraft_habitants::rng::Rng;
 use rustcraft_habitants::{classify, should_speak, Archetype, Mood, Persona, Trigger};

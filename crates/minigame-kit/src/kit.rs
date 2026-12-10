@@ -94,7 +94,8 @@ pub struct KitState {
     /// The ticks the results of this round show in all ([`Phase::Ending`] counts them down).
     #[serde(default)]
     pub ending_ticks: u64,
-    /// The habitants among the bots, on the official network (`docs/HABITANTS.md`).
+    /// The habitants among the bots, on the official network
+    /// (`docs/reference/architecture/habitants.md`).
     #[serde(default)]
     pub habitants: habitants::Habitants,
     /// The ticks the waiting room still waits for people while bots are in it

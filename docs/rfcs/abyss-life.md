@@ -61,7 +61,7 @@ at 18000. Dusk is `t >= 21600` (the last two minutes of the day).
 
 A block may declare `cushion: true`. A player who lands on such a block (the block under the
 feet when the fall ends) takes no fall damage, whatever the height, as in water. Default false.
-Generic; documented in `docs/CONTENT.md`.
+Generic; documented in `docs/reference/content-format.md`.
 
 ### Climbable blocks (content, `shared`)
 
