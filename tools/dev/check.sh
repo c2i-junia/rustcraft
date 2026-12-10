@@ -103,6 +103,8 @@ native=(
     "target/mods/network-replica games/replica/mod/Cargo.toml -p common"
     # The platform, the walls and their holes, the waves and the scoring of The Wall
     "target/mods/network-wall games/wall/mod/Cargo.toml -p common"
+    # The shaft, its strata, the slam and the combo, the ceiling and the scoring of The Pit
+    "target/mods/network-pit games/pit/mod/Cargo.toml -p common"
     # The map, the goals, the corridor and its zones, the starts and the scoring of The Pass
     "target/mods/network-pass games/pass/mod/Cargo.toml -p common"
     # The course of The Skyway, its modules and their saved files, the kit of each checkpoint

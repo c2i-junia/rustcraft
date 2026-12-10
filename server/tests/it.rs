@@ -84,6 +84,8 @@ mod overload_pack;
 mod pass_pack;
 #[path = "photos.rs"]
 mod photos;
+#[path = "pit_pack.rs"]
+mod pit_pack;
 #[path = "placeholder_block.rs"]
 mod placeholder_block;
 #[path = "recipes_live.rs"]

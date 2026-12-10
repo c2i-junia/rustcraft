@@ -5,7 +5,7 @@ step; this page is the reference: the round, the trait, the context, the bots, a
 each game of the network.
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
-`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`, `weightless`, `vertigo`) is a network pack: a
+`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`, `weightless`, `vertigo`, `pit`) is a network pack: a
 folder of `games/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -468,6 +468,7 @@ mood, an average player's otherwise), and the imperfections of a person's choice
 | Collapse | Keep moving over snow still whole, a few blocks at a time, away from the crumbling and the edge; dig the snow under a player near them (some whenever they can, some never). A timid one keeps to the middle, which everyone crumbles; a weak or tilted one sees worse where the snow holds; left on a few blocks of snow, a nervous one panics and jumps for a moment. |
 | The Cage | Walk to the pedestal of the blade or the shield while the kits are chosen, as their style and caution lean (a fickle one first to the other); in the fight, go after a player of another side in sight, mostly the nearest, the one who put them out last round first if they hold grudges, or hold the zone (some keep to it, looking only 6 blocks around); a pause to size up a new foe, slower thinking the weaker they are, and backing off toward the middle once hit often, the more careful the sooner (cornered, they fight back). |
 | The Wall | Walk to the hole of the next wall nearest across, down into its trench or up on its step. They read each wall late (2 to 14 ticks, the weaker the later, with a pause now and then), keeping on where they went meanwhile; when they err, they make first for a hole 2 blocks or more off, or for the false slot of a decoy, and turn to the true hole once the wall is as near as their sprint to it needs, plus 2 to 14 ticks as they are good: a weak one may be caught. |
+| The Pit | Steer their fall over a way down through the next stratum under them (a window of 2 by 2 cells of air or glass, never magma: glass first for a good one, for the combo, an open hole first for a weak one), and slam the glass they fall on, tapping sneak once they have room to (a weak one misses taps now and then). Stood on a floor of glass, they wait for it to crack; stood on a ledge, they walk off it at the opening nearest. |
 | The Maze | Run a line of each section, platform after platform, jumping at the edges; a fall brings them back to their checkpoint. A daring one (its leaning, confidence and skill, less its caution) takes the expert line of a section, letting go of the sprint over its short drops (`sprint_overshoots`), and keeps to the normal line of a section after two falls from its expert one; now and then a bot stops a moment before a jump, or jumps without its run-up. |
 | The Pass | Bridge the corridor with their wool in the lane of their start, then run over and drop into the other goal; strike a player of the other side at hand. A defender (from its id and caution) goes to meet a foe come over its half of the corridor, 10 blocks away; a crooked bridge turns a block aside once (`common::bridge`, a step laid to the side); now and then a bot walks to the edge without sneaking and may fall (a weak, tilted or tired one more), or stops a moment before its run. |
 | Replica | Look at the model, then copy it a block at a time at a quick player's pace, layer after layer from the bottom up, with a wrong colour now and then, mostly put right at once. They lay their blocks through the game, not from an inventory. Each has its order within a layer (along x or z first, from either end), a pace and mistakes as good, tilted and tired as it is; a wrong block now and then goes unnoticed until the bot looks back at the model, every 6 to 18 blocks for 1 to 2.5 s, and always once the rest is done, so that it finishes. |
@@ -1731,6 +1732,53 @@ the results, the stats, the record kept and told on the next round after `/again
 round without a medal a defeat) and one of two (a quick chain beats a slow hunt, a body thrown out comes back, an
 ember shard with the surges). No bots yet, and the game is not yet in the hub's catalogue, the
 lobby or the Codex: the bench opens it (`just bench vertigo`).
+
+## The Pit
+
+The Pit (`games/pit/`, La Fosse in French, 1 to 8 players) is a vertical dive: an octagonal
+shaft 17 wide and 192 deep, crossed by strata, that the divers go down with the Anvil Heels,
+the Gust Bellows and the Gust Anklet lent (`Settings::loadout`). A slam (sneak in the air)
+shatters the glass under it; each hit in a row (glass shattered, a target crushed, a golden
+ring dived through) grows the combo, whose multiplier goes x1, x2, x4, x8 every three hits, and
+gives the moves of the air back (`players::recharge_moves`); standing a few ticks on
+anything ends it. Magma burns, and an ember ceiling comes down the shaft behind them, faster and
+faster. No fall damage, no hunger.
+
+| Item of `common` | What it is |
+|---|---|
+| `cell`, `region()`, `surface`, `inside`, `inside_boxes` | the shaft: an octagon (`HALF` 8, corners cut at `CORNER`) walled with `polished_basalt` 2 thick, rings of `glowcrystal` every 16 blocks, a lid of `white_concrete` at `RIM_Y` (176), a floor of `glowcrystal` round a heart of `gold_block` at `BOTTOM_Y`, a parapet over the lid, and the glass gallery south of it where the players wait and those out watch. `surface` gives the bottom inside the shaft, a well of sky that lets the server load its chunks down to it |
+| `Tile`, `Kind`, `Stratum`, `Layout`, `layout(seed)` | the strata of a round, every 7 to 10 blocks from 9 under the lid: `Shatter` (a floor of stained glass, a few `ember_heart`s), `Sieve` (glass with holes), `Ledges` (neutral ledges on the walls, `training_dummy` targets on some), `Hazard` (glass with patches of magma), `Grate` (ledges and slabs of magma in the open) and `Rings` (a golden ring to dive through). The first is glass, never three open ones in a row, more magma deeper (at most 45% of a stratum), each passable (a window of 2 by 2 cells of air or glass) |
+| `under_box`, `shatter_cells`, `crushes`, `through_ring` | a slam: the cells under a diver's box, the glass it shatters (`SHATTER_RADIUS` about it, looking `LOOKAHEAD` blocks ahead of a slam on its way down), a target crushed by a slam landing near it (which throws the diver back up, `CRUSH_BOUNCE`), a ring dived through between two ticks; glass stood on for `CRACK_TICKS` (a second) cracks under the diver, for no points, since a jump off a floor of glass leaves no room for a slam |
+| `Hit`, `Diver`, `multiplier` | the combo and the points: glass 10, an ember heart 25, a target 30, a ring 50, each times the multiplier; a burn costs 50 |
+| `Pace`, `ceiling`, `burnt_by_ceiling` | the ember ceiling: still for 3 s after the go, then down from over the parapet at a speed that grows, by the option `pace` (calm, normal, fierce), stopping over the heads of those at the bottom |
+| `Mode`, `Goal`, `placements`, `won`, `medal`, `time_bonus`, `arrival_bonus` | the scores: alone, the points and a time bonus under the par, for a medal (Bronze at the bottom, Silver, Gold, Braise by points); two or more, by the option `goal`, a race (the arrivals first by time, then those out by depth) or a round for points (a bonus by order of arrival) |
+| `sidebar` | the side panel: the ceiling's depth, then alone the depth, points, combo and medals, with more who still dives and the divers by rank |
+
+The engine tells a mod no slam: each tick the gameplay reads each diver's air moves
+(`players::air_moves`): a slam landed when their count of slams changed, and while one falls
+(`slamming`) the glass ahead of it within `LOOKAHEAD` shatters before it lands, so that a slam
+goes on through. A mod writes only loaded cells, and the chunks of an ephemeral world are
+generated again once forgotten: the gameplay lays the strata, the lid, the ceiling and the
+targets chunk layer by chunk layer as they are loaded (`lay_loaded`, two a tick at most, from
+the top down), and again when one comes back. The round puts the divers on the shut lid for 3 s (a step off it puts back), opens it
+(`minigame.go`), and runs until no one dives any more, or 150 s. In two or more, magma under a
+diver on the ground or the ceiling on its head puts it out (`pit.out.magma`, `pit.out.ceiling`),
+to the gallery; alone, magma burns 50 points and throws it up (`pit.burn`), and the ceiling ends
+the run. Each hit shows the combo in the action bar (`pit.combo`, `.ember`, `.crush`, `.ring`)
+with a sound that rises with it, and the end of a combo of three or more (`pit.combo.end`). Fire
+Resistance keeps the engine's magma from hurting: it is the game's. Its ceremony: the card's goal
+and rules (`pit.intro.*`), a bar with the time of the dive (red with the ceiling near) and each
+diver's points, depth or time (`pit.hud.*`), and in the results the points, the time to the
+bottom or the depth (`pit.results.*`). `Game::stats` reports `shattered`, `best_combo` and
+`crushed`. Its 15 native tests check over 300 seeds that every stratum is passable, the shaft
+open from the lid to its bottom, the gaps within bounds, the kinds' order and the magma's share,
+the targets on ledges and the rings framed, the slam, the combo, the ceiling, the rankings, the
+medals and the side panel; `server/tests/pit_pack.rs` plays a dive alone (the gallery, the lid
+shut then opened at the go, a slam shattering the glass about it and giving the gusts back, the
+glass stood on cracking, the bottom ending the run won, Play again shutting the lid and taking the
+title of the end and the combo away) and a race of three (a step off the lid put back, one out on magma,
+the first at the bottom winning, the ceiling catching the one at the top, those out ranked by
+depth).
 
 ## The hub: Le Brasier
 
