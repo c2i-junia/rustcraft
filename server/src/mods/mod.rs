@@ -1103,10 +1103,10 @@ impl Mods {
             .any(|known| known.name == pack && known.disabled)
     }
 
-    /// The lines the mods told the players and the titles they showed them since the last call,
-    /// in order, for the tests of a pack: each a player and its text (a title, its title then
-    /// its line; a plain text as a key without arguments). Taken out of what the server's flush
-    /// would send.
+    /// The lines the mods told the players, the titles and the lines over the hotbar they showed
+    /// them since the last call, in order, for the tests of a pack: each a player and its text (a
+    /// title, its title then its line; a plain text as a key without arguments; an empty one takes
+    /// a title or a line away). Taken out of what the server's flush would send.
     pub fn take_told(&mut self) -> Vec<(PlayerId, shared::messages::LangText)> {
         self.packs.iter_mut().flat_map(Pack::take_told).collect()
     }

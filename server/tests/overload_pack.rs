@@ -16,6 +16,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::messages::LangText;
 use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT};
 use shared::players::constants::{GUST_CHARGES, GUST_RECHARGE_MS, ROCKET_FUEL_MS};
 use shared::players::game_mode::GameMode;
@@ -197,7 +198,12 @@ impl Game {
     fn tick(&mut self, ticks: u64) {
         for _ in 0..ticks {
             self.now += 1;
+            self.mods.set_now(self.now);
             self.mods.tick(self.now, &mut self.world_map);
+            // the end of the server's tick: the events of the mods (`events_system`), and the
+            // budget of the tick closed
+            self.mods.events(&mut self.world_map);
+            self.mods.end_tick();
         }
     }
 
@@ -401,11 +407,33 @@ fn alone_a_crystal_buys_time_and_the_run_ends_when_the_overload_blows() {
     assert_eq!((placement, won), (1, false), "alone, a run wins nothing");
     assert!(score > 0, "the crystal's points");
 
-    // Play again: the crystals go with the round
+    // Play again: the crystals go with the round, and so do the title of its end and the clock
+    // over the hotbar, which would stay their few seconds over the waiting room and the intro
+    let ended: Vec<_> = game.mods.take_told();
+    let told_ann = |told: &[(u64, LangText)]| -> Vec<LangText> {
+        told.iter()
+            .filter(|(to, _)| *to == 1)
+            .map(|(_, text)| text.clone())
+            .collect()
+    };
+    assert!(
+        told_ann(&ended)
+            .iter()
+            .any(|text| text.key.starts_with("overload.out")),
+        "the end of the run as a title: {ended:?}"
+    );
     let chosen = game.mods.run_command("again", 1, &mut game.world_map);
     assert_eq!(chosen.as_deref(), Some(""));
     game.tick(1);
     assert_eq!(game.crystals(), (Vec::new(), Vec::new()));
+    let again = told_ann(&game.mods.take_told());
+    // an empty line over the hotbar, then an empty title and the empty line under it
+    assert!(
+        again
+            .windows(3)
+            .any(|taken| taken.iter().all(|text| text.key.is_empty())),
+        "the bar and the title taken away: {again:?}"
+    );
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
 }
 

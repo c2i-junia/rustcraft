@@ -482,8 +482,14 @@ impl Game for Overload {
         ]
     }
 
-    /// Before each round of the kit, and once the players chose to play again: the crystals go.
-    fn reset(&mut self, _: &mut Ctx) {
+    /// Once the players chose to play again: the crystals go, and so do the title of the end of
+    /// the run and the clock over the hotbar, which would otherwise stay their few seconds over
+    /// the waiting room and the next intro (an empty title takes the one shown away).
+    fn reset(&mut self, ctx: &mut Ctx) {
+        for seat in &self.seats {
+            ctx.host.action_bar(seat.player, "");
+            ctx.host.show_title(seat.player, "", "");
+        }
         self.clear_crystals();
         self.seats.clear();
         self.level = 1;
