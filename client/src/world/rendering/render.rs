@@ -61,12 +61,19 @@ use super::meshing::{
     liquid_mesh, turned_away, BlockLooks, GroupMeshes, Lighting, LiquidFaces, Unshown,
 };
 
+/// How long a task may have been meshing before its outdated meshes are shown all the same
+/// (`MeshingTask::stale`): a group whose blocks change more often than a mesh of it takes (the
+/// ash and the lava of an eruption falling on it) would otherwise never be shown again, each of
+/// its meshes outdated before it is done. Such a mesh is still newer than the one shown.
+const OUTDATED_SHOWN_AFTER: Duration = Duration::from_millis(250);
+
 /// The meshes of groups of the same columns, made by one task: lit by one light of them all.
 #[derive(Debug)]
 pub struct MeshingTask {
     pub groups: Vec<IVec3>,
     /// Of `groups`, those asked for again since the task started: their meshes would be
-    /// outdated, and are not shown. The task goes on for the others.
+    /// outdated, and are not shown, unless the task has been meshing for
+    /// `OUTDATED_SHOWN_AFTER`. The task goes on for the others.
     pub stale: Vec<IVec3>,
     pub mesh_request_ts: Instant,
     /// The meshes of each of `groups`, in their order
@@ -86,6 +93,13 @@ const MESHES_IN_FLIGHT: usize = 1024;
 /// (`client.meshing.system` up to 142 ms in a flight at a render distance of 31). The threads
 /// of the task pool make far fewer in a frame: this keeps them busy all the same.
 const GROUPS_STARTED_PER_FRAME: usize = 64;
+
+impl MeshingTask {
+    /// Whether its outdated meshes are shown all the same (`OUTDATED_SHOWN_AFTER`).
+    fn shows_outdated(&self) -> bool {
+        self.mesh_request_ts.elapsed() >= OUTDATED_SHOWN_AFTER
+    }
+}
 
 impl QueuedMeshes {
     /// How many group meshes are being made, but those that will not be shown.
@@ -115,7 +129,8 @@ impl QueuedMeshes {
     /// outdated, and is not shown (`MeshingTask::stale`). Its task goes on for its other groups:
     /// they were asked to wait again before, while the task, which was dropped but had started,
     /// made their meshes all the same, to throw them away. A task whose every mesh is outdated
-    /// is dropped, which cancels it if it has not started.
+    /// is dropped, which cancels it if it has not started, unless it has been meshing for
+    /// `OUTDATED_SHOWN_AFTER`: its meshes are shown all the same.
     fn request(&mut self, groups: Vec<IVec3>) {
         if !self.meshes.is_empty() {
             let remeshed: HashSet<IVec3> = groups.iter().copied().collect();
@@ -125,7 +140,7 @@ impl QueuedMeshes {
                         task.stale.push(*group);
                     }
                 }
-                task.stale.len() < task.groups.len()
+                task.stale.len() < task.groups.len() || task.shows_outdated()
             });
         }
         for group in groups {
@@ -1193,8 +1208,9 @@ pub fn world_render_system(
         // which it must not replace
         let request_ts = task.mesh_request_ts;
         let stale = &task.stale;
+        let outdated_shown = task.shows_outdated();
         let wanted = |render: &fast::HashMap<IVec3, ChunkRender>, group: &IVec3| {
-            !stale.contains(group)
+            (outdated_shown || !stale.contains(group))
                 && render
                     .get(group)
                     .is_some_and(|chunk| chunk.is_newer_than_displayed(request_ts))
@@ -3163,6 +3179,21 @@ mod tests {
         // Every group of a task asked for again: the task is dropped
         queued.request(vec![above, next]);
         assert_eq!(queued.meshes.len(), 0);
+
+        // Unless it has been meshing long: a group whose blocks keep changing is still shown
+        let mut tasks = spawn_meshing_tasks(
+            &world,
+            world.portals(),
+            &looks,
+            vec![(next, Vec::new(), Shading::Near, 0)],
+            (None, true, false),
+            |_| true,
+        );
+        tasks[0].mesh_request_ts = Instant::now() - OUTDATED_SHOWN_AFTER * 2;
+        queued.meshes = tasks;
+        queued.request(vec![next]);
+        assert_eq!(queued.meshes.len(), 1, "an old task is kept");
+        assert!(queued.meshes[0].shows_outdated());
         assert_eq!(queued.in_flight(), 0);
     }
 
