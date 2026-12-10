@@ -7,19 +7,26 @@
 //! of netcode: after its 15 s without a packet, the server dropped the player, and the client
 //! dropped the server as soon as its next frame counted the time gone by.
 //!
+//! On Wayland the last case is the rule, with vertical sync: where the compositor has no
+//! `wp_fifo_manager_v1` (Sway, wlroots 0.20), Mesa's `vkQueuePresentKHR` waits, with no limit of
+//! time, for the frame callback of the image before, which a window on a hidden workspace never
+//! gets. The render thread is held there, and the main thread at the end of its frame, where it
+//! waits for the render thread to extract: the loss of the focus waits unread behind it.
+//!
 //! So the connection (`RenetClient` and `ClientTransport`) is serviced here instead of
-//! by the plugins of bevy_renet: while the window has not the focus, each frame takes it out of
-//! the world once over (`LendSchedule`, after `Last`) and puts it back first thing
+//! by the plugins of bevy_renet: each frame takes it out of the world once over (`LendSchedule`,
+//! after `Last`, before the render world extracts) and puts it back first thing
 //! (`TakeBackSchedule`, before `First`), and in between a thread services it whenever no frame
-//! did for `PUMP_AFTER`. The messages it receives
-//! wait in the client for the next frame. A frame and the thread count the time from the last
+//! did for `PUMP_AFTER`. Whether the window has the focus says nothing: the frame that is held
+//! began while it had it. The reliable messages it receives wait in the client for the next
+//! frame, with the room of `connection_config`; the snapshots are dropped past `STALE_AFTER`,
+//! each replaced by the next. A frame and the thread count the time from the last
 //! service, whoever made it, so that none of it is counted twice. A frame without a connection
 //! forgets the last service: the next connection counts its time from its own first frame, not
 //! from the last service of the one before.
 //!
 //! A page has no thread, and gets no frames while its tab is hidden: there a timer of the page
-//! services the connection lent, and so does each datagram that comes (`network::web`); the
-//! connection is lent after each frame, since the tab may be hidden before the next one.
+//! services the connection lent, and so does each datagram that comes (`network::web`).
 
 use std::sync::{Arc, Mutex, Weak};
 use web_time::{Duration, Instant};
@@ -29,7 +36,9 @@ use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_renet::netcode::NetcodeErrorEvent;
+use bevy_renet::renet::{ConnectionConfig, SendType};
 use bevy_renet::{RenetClient, RenetReceive, RenetSend};
+use shared::{get_shared_renet_config, STC_SNAPSHOT_CHANNEL};
 
 use super::transport::ClientTransport;
 
@@ -40,10 +49,32 @@ const PUMP_AFTER: Duration = Duration::from_millis(100);
 /// How often the thread looks whether the connection needs it.
 const PUMP_INTERVAL: Duration = Duration::from_millis(20);
 
-/// The connection between two frames, and when it was last serviced.
+/// How long the app may go without a frame before the snapshots that wait for it are dropped:
+/// a frame that comes back hours later would read them all, the oldest first, and the channel,
+/// once full, drops the new ones.
+const STALE_AFTER: Duration = Duration::from_secs(1);
+
+/// The most bytes of the messages of a reliable channel that wait for a frame. Past it the
+/// client leaves the server, as none may be lost: far above what a server sends a player who is
+/// away for a day, without taking all the memory of the machine.
+const MOST_WAITING_BYTES: usize = 1024 * 1024 * 1024;
+
+/// The channels of the game, with the room for what a client receives while it runs no frames.
+pub fn connection_config() -> ConnectionConfig {
+    let mut config = get_shared_renet_config();
+    for channel in &mut config.server_channels_config {
+        if !matches!(channel.send_type, SendType::Unreliable) {
+            channel.max_memory_usage_bytes = MOST_WAITING_BYTES;
+        }
+    }
+    config
+}
+
+/// The connection between two frames, when it was lent, and when it was last serviced.
 #[derive(Default)]
 struct Pumped {
     link: Option<(RenetClient, ClientTransport)>,
+    lent: Option<Instant>,
     serviced: Option<Instant>,
 }
 
@@ -164,18 +195,16 @@ pub fn disconnect_on_exit(mut transport: ResMut<ClientTransport>) {
     transport.disconnect();
 }
 
-/// Lends the connection to the thread until the next frame, when there is one and the window
-/// lost the focus: a window may go without frames only once it is minimized, hidden or behind
-/// others, which takes the focus from it. While the window has it, and in an app without one,
-/// the connection stays in the world between frames, for whoever looks at it there. A page lends
-/// it after every frame: its tab may be hidden before the next one, focused or not, and then no
-/// frame comes to lend it.
+/// Lends the connection to the thread until the next frame, when there is one, focused or not:
+/// the window may be hidden before the next frame, and then no frame comes to lend it. In an app
+/// without a window, whose frames nothing holds, it stays in the world between frames.
 fn lend_connection(world: &mut World) {
-    let unfocused = world
-        .query_filtered::<&Window, With<PrimaryWindow>>()
+    let windowed = world
+        .query_filtered::<(), (With<Window>, With<PrimaryWindow>)>()
         .iter(world)
-        .any(|window| !window.focused);
-    if !(unfocused || cfg!(target_arch = "wasm32"))
+        .next()
+        .is_some();
+    if !windowed
         || !world.contains_resource::<RenetClient>()
         || !world.contains_resource::<ClientTransport>()
     {
@@ -184,7 +213,9 @@ fn lend_connection(world: &mut World) {
     let pump = world.resource::<NetworkPump>().clone();
     let client = world.remove_resource::<RenetClient>();
     let transport = world.remove_resource::<ClientTransport>();
-    pump.lock().link = client.zip(transport);
+    let mut pumped = pump.lock();
+    pumped.link = client.zip(transport);
+    pumped.lent = Some(Instant::now());
 }
 
 /// Takes back the connection the last frame lent, serviced or not since.
@@ -248,6 +279,7 @@ impl NetworkPump {
             return;
         }
         let elapsed = pumped.elapsed(PUMP_AFTER);
+        let stale = pumped.lent.is_some_and(|at| at.elapsed() >= STALE_AFTER);
         let Some((client, transport)) = pumped.link.as_mut() else {
             return;
         };
@@ -256,6 +288,15 @@ impl NetworkPump {
         if transport.update(elapsed, client).is_ok() {
             let _ = transport.send_packets(client);
         }
+        if stale {
+            while client.receive_message(STC_SNAPSHOT_CHANNEL).is_some() {}
+        }
+    }
+
+    /// Runs `look` on the client lent since the last frame, if any.
+    #[cfg(test)]
+    pub fn with_lent<R>(&self, look: impl FnOnce(Option<&mut RenetClient>) -> R) -> R {
+        look(self.lock().link.as_mut().map(|(client, _)| client))
     }
 
     /// Tells the server the player leaves, at once, as the page goes: the connection lent by
@@ -278,7 +319,7 @@ mod tests {
         ServerAuthentication, ServerConfig, NETCODE_KEY_BYTES,
     };
     use bevy_renet::RenetServer;
-    use shared::{get_shared_renet_config, PROTOCOL_HASH};
+    use shared::{PROTOCOL_HASH, STC_GAMEPLAY_CHANNEL};
     use std::net::UdpSocket;
     use web_time::SystemTime;
 
@@ -306,15 +347,15 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
         pump_plugin(&mut app);
-        // in the background, as minimized
+        // with the focus, as the frame that a hidden workspace holds still has it
         app.world_mut().spawn((
             Window {
-                focused: false,
+                focused: true,
                 ..default()
             },
             PrimaryWindow,
         ));
-        app.insert_resource(RenetClient::new(get_shared_renet_config()))
+        app.insert_resource(RenetClient::new(connection_config()))
             .insert_resource(transport);
         connect(&mut app, &mut server, &mut server_transport);
         (app, server, server_transport, client_id)
@@ -379,8 +420,10 @@ mod tests {
         transport.send_packets(server);
     }
 
-    /// Frames stop for three times the timeout of netcode, as those of a minimized window:
-    /// the server keeps the player, and the client its connection once frames come back. A
+    /// Frames stop for three times the timeout of netcode while the window still has the focus,
+    /// as when its workspace is left: the server keeps the player, and the client its connection
+    /// once frames come back, with every reliable message, and of the snapshots the last ones
+    /// only. A
     /// timeout of 3 s, not 1: the client counts the real time, and a thread of a machine loaded
     /// with other tests was once kept off its core long enough for the client to drop the server.
     #[test]
@@ -388,13 +431,37 @@ mod tests {
         let (mut app, mut server, mut server_transport, client_id) = connected(3);
 
         let stalled = Instant::now();
+        let mut sent = 0u32;
         while stalled.elapsed() < Duration::from_secs(9) {
+            sent += 1;
+            let payload = sent.to_le_bytes().to_vec();
+            server.send_message(client_id, STC_GAMEPLAY_CHANNEL, payload.clone());
+            server.send_message(client_id, STC_SNAPSHOT_CHANNEL, payload);
             serve(&mut server, &mut server_transport);
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(
             server.clients_id().contains(&client_id),
             "the server dropped the player"
+        );
+
+        let received = app.world().resource::<NetworkPump>().with_lent(|client| {
+            let client = client.expect("the connection is lent");
+            [STC_GAMEPLAY_CHANNEL, STC_SNAPSHOT_CHANNEL].map(|channel| {
+                std::iter::from_fn(|| client.receive_message(channel))
+                    .map(|payload| u32::from_le_bytes(payload[..].try_into().unwrap()))
+                    .collect::<Vec<_>>()
+            })
+        });
+        let [reliable, snapshots] = received;
+        assert!(!reliable.is_empty());
+        assert!(
+            reliable.iter().copied().eq(1..=reliable.len() as u32),
+            "a reliable message was lost"
+        );
+        assert!(
+            snapshots.iter().all(|&snapshot| snapshot > sent / 2),
+            "the snapshots of the whole absence wait for the frame"
         );
 
         for _ in 0..3 {
@@ -409,12 +476,13 @@ mod tests {
         assert!(server.clients_id().contains(&client_id));
     }
 
-    /// While the window has the focus, the connection stays in the world between frames.
+    /// Nothing holds the frames of an app without a window: its connection stays in the world.
     #[test]
-    fn the_connection_is_lent_only_while_the_window_has_not_the_focus() {
+    fn the_connection_of_an_app_without_a_window_is_not_lent() {
         let (mut app, ..) = connected(15);
-        let mut windows = app.world_mut().query::<&mut Window>();
-        windows.single_mut(app.world_mut()).unwrap().focused = true;
+        let mut windows = app.world_mut().query_filtered::<Entity, With<Window>>();
+        let window = windows.single(app.world()).unwrap();
+        app.world_mut().despawn(window);
         app.update();
         assert!(app.world().contains_resource::<RenetClient>());
         assert!(app.world().contains_resource::<NetcodeClientTransport>());
@@ -453,7 +521,7 @@ mod tests {
         }
 
         let addr = server_transport.addresses()[0];
-        app.insert_resource(RenetClient::new(get_shared_renet_config()))
+        app.insert_resource(RenetClient::new(connection_config()))
             .insert_resource(client_transport(addr, 8, 60, 15));
         connect(&mut app, &mut server, &mut server_transport);
         assert!(server.clients_id().contains(&8));

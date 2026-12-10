@@ -26,6 +26,7 @@ use super::raw_client::RawClient;
 use super::seed::GameFolder;
 use super::solo::selected_world;
 use crate::constants::SAVE_PATH;
+use crate::network::pump::NetworkPump;
 use crate::network::session::{
     chunks_around, ConnectStep, ConnectTimeout, ConnectWatch, SessionEnd, CONNECT_TIMEOUT,
 };
@@ -119,6 +120,14 @@ fn join_nowhere() -> Harness {
     h.join_server_card("Nowhere");
     h.wait_for_game_state(GameState::PreGameLoading, SCREEN);
     h
+}
+
+/// No connection is open, in the world or lent to the pump between two frames.
+#[track_caller]
+fn assert_no_connection(world: &World) {
+    assert!(!world.contains_resource::<NetcodeClientTransport>());
+    let lent = world.resource::<NetworkPump>();
+    assert!(lent.with_lent(|client| client.is_none()));
 }
 
 /// The error card titled `title`.
@@ -408,7 +417,7 @@ fn an_invalid_player_name_is_said_before_connecting() {
     let invalid_name = error_card("Your name is not accepted");
     h.wait_for(&invalid_name, SCREEN);
     // no packet left: no connection was opened
-    assert!(!h.world().contains_resource::<NetcodeClientTransport>());
+    assert_no_connection(h.world());
     // trying again cannot help: only the way back is offered
     h.frames(1);
     assert!(!h.is_visible(&L::lang(TRY_AGAIN).within(invalid_name)));
@@ -430,6 +439,7 @@ fn an_invalid_player_name_is_said_before_connecting() {
 
     // the session that ended took its connection away: the next one says the same without one
     assert!(!h.world().contains_resource::<RenetClient>());
+    assert_no_connection(h.world());
     h.join_server_card("Nowhere");
     h.wait_for(&error_card("Your name is not accepted"), SCREEN);
 }
@@ -574,7 +584,7 @@ fn a_refused_join_says_why_and_a_stopped_server_sends_the_player_back_to_its_car
     // the session is torn down: nothing of it is left for the next one
     let world = h.world();
     assert!(!world.contains_resource::<RenetClient>());
-    assert!(!world.contains_resource::<NetcodeClientTransport>());
+    assert_no_connection(world);
     assert!(!world.contains_resource::<SessionEnd>());
     assert_eq!(
         world.resource::<TargetServer>().state,

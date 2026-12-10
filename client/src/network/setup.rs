@@ -9,7 +9,7 @@ use bevy_renet::RenetClient;
 use rand::Rng;
 use shared::world::lair;
 use shared::world::{BiomeDef, Biomes, TerrainNoises, WorldGenSettings};
-use shared::{get_shared_renet_config, GameServerConfig, SaveCounter, STC_AUTH_CHANNEL};
+use shared::{GameServerConfig, SaveCounter, STC_AUTH_CHANNEL};
 
 use crate::account::Account;
 use crate::menus::solo::SelectedWorld;
@@ -52,6 +52,7 @@ use shared::GameFolderPaths;
 use super::cleanup::{close_session_on_app_exit, join_local_server, ExitSent};
 use super::gateway::Route;
 use super::leave::STOP_TIMEOUT;
+use super::pump::connection_config;
 use super::transport::{open_transport, ClientTransport};
 use super::SendGameMessageExtension;
 
@@ -140,7 +141,7 @@ pub struct TargetServer {
 }
 
 pub fn add_base_netcode(app: &mut App) {
-    let client = RenetClient::new(get_shared_renet_config());
+    let client = RenetClient::new(connection_config());
     app.insert_resource(client);
 
     // The client and its transport are serviced by the pump rather than by the plugins of
@@ -615,7 +616,7 @@ pub fn open_connection_with(
     );
 
     let transport = open_transport(current_time, authentication, route)?;
-    Ok((RenetClient::new(get_shared_renet_config()), transport))
+    Ok((RenetClient::new(connection_config()), transport))
 }
 
 /// Connects to the server of the session, or ends it with `NoConnection`. Stands down when the

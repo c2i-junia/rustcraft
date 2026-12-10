@@ -5,7 +5,6 @@ use web_time::Instant;
 
 use accesskit::Role;
 use bevy::prelude::*;
-use bevy_renet::RenetClient;
 use shared::messages::ClientToServerMessage;
 use shared::players::progress::{Achievement, FirstStep};
 use shared::world::{ItemId, ItemStack};
@@ -14,6 +13,7 @@ use super::game::enter_world_with;
 use super::harness::{Options, SCREEN, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
+use crate::network::pump::NetworkPump;
 use crate::network::SendGameMessageExtension;
 use crate::ui::credits::CreditsDue;
 use crate::ui::hud::debug::HudRoot;
@@ -108,9 +108,11 @@ fn a_new_player_is_shown_the_first_steps_one_after_the_other() {
         h.snapshot("move");
     }
     for step in [FirstStep::Move, FirstStep::Wood, FirstStep::Inventory] {
-        h.world_mut()
-            .resource_mut::<RenetClient>()
-            .send_game_message(ClientToServerMessage::FirstStep(step));
+        // between two frames, the connection is lent to the pump
+        h.world().resource::<NetworkPump>().with_lent(|client| {
+            let client = client.expect("connected");
+            client.send_game_message(ClientToServerMessage::FirstStep(step));
+        });
     }
     let text = L::text("Make planks of the wood, then a crafting table of four planks");
     h.wait_for(&text, SERVER);
