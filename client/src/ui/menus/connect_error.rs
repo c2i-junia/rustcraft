@@ -42,8 +42,18 @@ use crate::ui::widgets::hints::Hint;
 /// The primary action of the card, which opens the session again.
 pub const TRY_AGAIN: &str = "connect.try_again";
 
+/// The action of the card of another version in a page, in place of Try again: the page
+/// reloaded loads the game anew, the version the servers run once they were updated.
+pub const RELOAD_PAGE: &str = "connect.reload_page";
+
 /// The index of Try again among the actions of the card: after Back.
 const TRY_AGAIN_ACTION: usize = 1;
+
+/// Whether the card of `error` offers to reload the page: in a page, on a server of another
+/// version.
+fn reloads_the_page(error: &ConnectError) -> bool {
+    crate::web::IS_WEB && matches!(error, ConnectError::Incompatible)
+}
 
 /// The key hints of the card; without `Tab Move` when the card has a single action.
 pub const ERROR_HINTS: [Hint; 3] = [
@@ -127,7 +137,11 @@ pub fn error_text(error: &ConnectError, origin: &SessionOrigin) -> (String, Stri
         },
         ConnectError::Incompatible => (
             trf("connect.incompatible", &[("name", &name)]),
-            tr("connect.incompatible.body").to_string(),
+            if crate::web::IS_WEB {
+                tr("connect.incompatible.body.web").to_string()
+            } else {
+                tr("connect.incompatible.body").to_string()
+            },
         ),
         ConnectError::Unreadable => (
             trf("connect.unreadable", &[("name", &name)]),
@@ -291,12 +305,14 @@ pub(super) fn spawn_error_card(
     let (title, body) = error_text(error, origin);
     let retry = can_try_again(error);
     let back = (back_label(origin), ButtonVariant::Default);
+    let reload = reloads_the_page(error);
     let last = match offer {
         Some(offer) => offer_label(offer),
+        None if reload => crate::i18n::tr(RELOAD_PAGE),
         None => crate::i18n::tr(TRY_AGAIN),
     };
     let actions = [back, (last, ButtonVariant::Primary)];
-    let two = retry || offer.is_some();
+    let two = retry || reload || offer.is_some();
     let actions = if two { &actions[..] } else { &actions[..1] };
     let dialog = Dialog {
         title: &title,
@@ -323,7 +339,7 @@ pub(super) fn spawn_error_card(
 }
 
 /// Try again opens the session again, as it was started; Back and Escape go to the list it came
-/// from, which focuses its card.
+/// from, which focuses its card. In a page, the card of another version reloads it instead.
 #[allow(clippy::too_many_arguments)]
 fn act_on_error_card(
     closed: On<DialogClosed>,
@@ -340,6 +356,10 @@ fn act_on_error_card(
     let Some(end) = end else {
         return;
     };
+    if closed.action == Some(TRY_AGAIN_ACTION) && end.error.as_ref().is_some_and(reloads_the_page) {
+        crate::web::reload_page();
+        return;
+    }
     let hosted = end.origin.realm();
     // a friend's world is joined again through the hub: its guest token is spent
     let relay = relay.filter(|relay| relay.is_of(&end.origin));

@@ -33,6 +33,14 @@ pub fn set_fullscreen(on: bool) {
     let _ = on;
 }
 
+/// Loads the page again, the game with it: in a page only.
+pub fn reload_page() {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window() {
+        let _ = window.location().reload();
+    }
+}
+
 /// The assets folder in a browser: the root of the asset pack.
 pub fn assets_folder() -> PathBuf {
     PathBuf::new()
