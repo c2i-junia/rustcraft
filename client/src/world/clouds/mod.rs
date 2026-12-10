@@ -39,6 +39,8 @@ pub const THICKNESS: i32 = 4;
 
 /// The height of the bottom of the clouds: the highest ridges stay under ~180.
 pub const ALTITUDE: i32 = 192;
+// the sky islets are placed above the clouds' top
+const _: () = assert!(ALTITUDE + THICKNESS <= shared::world::bodies::CLOUDS_TOP);
 
 /// The pattern repeats every `PERIOD` cells along X and along Z.
 pub const PERIOD: i32 = 256;

@@ -277,12 +277,25 @@ const CHANCE: u64 = 50;
 /// The half sizes of the islets, in blocks, both included.
 pub const SMALLEST: i32 = 8;
 pub const LARGEST: i32 = 18;
-/// The heights of their centres as drawn, both included: around the clouds (192).
-pub const LOWEST_CENTRE: i32 = 196;
-pub const HIGHEST_DRAWN: i32 = 236;
+/// The top of the clouds the client draws (`client::world::clouds`, `ALTITUDE + THICKNESS`),
+/// which checks it at compile time: the islets float above them.
+pub const CLOUDS_TOP: i32 = 196;
+/// How many blocks of air there are at least between the top of the clouds and the lowest cell
+/// of an islet.
+pub const CLOUDS_MARGIN: i32 = 4;
+/// The lowest an islet of half size `half` is drawn: its lowest cell `CLOUDS_MARGIN` above the
+/// clouds.
+pub const fn lowest_centre(half: i32) -> i32 {
+    CLOUDS_TOP + CLOUDS_MARGIN + half
+}
+/// How much higher than its lowest an islet's centre may be drawn.
+pub const DRAWN_SPAN: i32 = 40;
+/// The lowest centre of any islet.
+pub const LOWEST_CENTRE: i32 = lowest_centre(SMALLEST);
 /// An islet whose field would come nearer the ground under it than `CLEARANCE` is raised; one
-/// that would be raised above `HIGHEST_CENTRE` is not made.
-pub const HIGHEST_CENTRE: i32 = 256;
+/// that would be raised above `HIGHEST_CENTRE` is not made. Its highest cells stay within
+/// `BODY_VERTICAL_REACH` of the sea (a test checks it).
+pub const HIGHEST_CENTRE: i32 = lowest_centre(LARGEST) + DRAWN_SPAN + 20;
 const CLEARANCE: i32 = 32;
 /// The ground under a field is read every this many blocks.
 const GROUND_STEP: i32 = 8;
@@ -390,7 +403,7 @@ impl SkyIslets {
         let span = REGION - 2 * INSET;
         let column = region * REGION + INSET + IVec2::new(draw(span), draw(span));
         let half = SMALLEST + draw(LARGEST - SMALLEST + 1);
-        let drawn = LOWEST_CENTRE + draw(HIGHEST_DRAWN - LOWEST_CENTRE + 1);
+        let drawn = lowest_centre(half) + draw(DRAWN_SPAN + 1);
         let reach = (REACH_SCALE * half as f32).ceil() as i32;
         if column.as_vec2().length() - reach as f32 <= SPAWN_CLEAR {
             return None;
@@ -421,6 +434,7 @@ impl SkyIslets {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::BODY_VERTICAL_REACH;
 
     fn body() -> Body {
         Body {
@@ -553,7 +567,15 @@ mod tests {
                 let body = islet.body;
                 assert!(body.holds_cell(body.centre), "its heart");
                 assert!((SMALLEST..=LARGEST).contains(&(body.half as i32)));
-                assert!((LOWEST_CENTRE..=HIGHEST_CENTRE).contains(&body.centre.y));
+                assert!(body.centre.y <= HIGHEST_CENTRE);
+                // above the clouds, with a margin of air, and within reach of the sea's surface
+                let low = body.lowest_cell(body.centre.x, body.centre.z).unwrap();
+                assert!(low >= CLOUDS_TOP + CLOUDS_MARGIN, "{seed} {region} {low}");
+                let top = body.cell_bounds().1.y + ISLET_ABOVE;
+                assert!(
+                    top.div_euclid(CHUNK_SIZE) - SEA_LEVEL.div_euclid(CHUNK_SIZE)
+                        <= BODY_VERTICAL_REACH
+                );
                 let reach = body.reach().ceil() as i32;
                 // its field stays in its region, so a point asks its own region only
                 for corner in [IVec2::splat(-reach), IVec2::splat(reach)] {
@@ -573,6 +595,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_islet_floats_above_the_clouds_and_within_the_vertical_reach_of_the_sea() {
+        for half in SMALLEST..=LARGEST {
+            let body = Body {
+                centre: IVec3::new(0, lowest_centre(half), 0),
+                half: half as f32,
+                strength: STRENGTH,
+            };
+            let low = body.lowest_cell(0, 0).unwrap();
+            assert!(low - ISLET_BELOW > CLOUDS_TOP, "{half}: its vines too");
+        }
+        let top = HIGHEST_CENTRE + LARGEST + ISLET_ABOVE;
+        assert!(
+            top.div_euclid(CHUNK_SIZE) - SEA_LEVEL.div_euclid(CHUNK_SIZE) <= BODY_VERTICAL_REACH
+        );
     }
 
     #[test]

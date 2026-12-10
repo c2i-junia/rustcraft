@@ -282,9 +282,16 @@ heights of the islets' fields, a range check). The turn and its refusals are the
 the void. Regions of `REGION` 320 blocks (a multiple of the chunk), one islet in half of them
 (drawn by `splitmix64` from the seed and the region), its centre at least 48 blocks inside it
 (more than the widest field, 29: a point asks the islet of its own region only, and fields never
-meet). Half size 8 to 18, centre drawn from y 196 to 236, `STRENGTH` 0.5. An islet whose field
-would come within `CLEARANCE` (32) of the highest ground under it (read from the noises every 8
-blocks, the sea's surface at least) is raised, and dropped if that puts it over y 256; none whose
+meet). Half size 8 to 18, `STRENGTH` 0.5. The islets float above the clouds the client draws (y 192
+to 196, `CLOUDS_TOP`, which the client's clouds check at compile time): an islet of half size
+`h` is drawn with its centre from `CLOUDS_TOP + CLOUDS_MARGIN (4) + h` up to 40 blocks higher
+(`lowest_centre`, `DRAWN_SPAN`), so that its lowest cell is 5 blocks over the clouds and its
+vines clear them (y 208–248 for the smallest, 218–258 for the largest). A first version drew
+the centres from y 196 to 236 whatever the size, and the clouds sliced through the islets. An
+islet whose field would come within `CLEARANCE` (32) of the highest ground under it (read from
+the noises every 8 blocks, the sea's surface at least) is raised, and dropped if that puts it
+over `HIGHEST_CENTRE` (y 278: its trees then end at y 304, in the 16th chunk over the sea's,
+`BODY_VERTICAL_REACH`, which a test checks); none whose
 field comes within `SPAWN_CLEAR` (192 blocks) of the origin's column, where the spawn is looked
 for first. The ground is read with the `TerrainNoises` both sides have (the client's are those it
 finds the biomes with), so each region's islet is worked out once per process when first asked
