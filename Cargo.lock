@@ -6257,7 +6257,7 @@ dependencies = [
 
 [[package]]
 name = "rustcraft-game"
-version = "0.0.0"
+version = "0.26.0"
 dependencies = [
  "client",
  "server",

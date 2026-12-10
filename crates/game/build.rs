@@ -33,9 +33,9 @@
 // the About tab of the settings: the page `docs/releases/<version>.md` (or `archive/`) of a stable
 // build, the fragments of `changelog.d/` for a nightly, nothing for a dev build.
 //
-// The dedicated server (`server/src/main.rs`) has no build script: it takes `RUSTCRAFT_COMMIT`
-// and `RUSTCRAFT_DIRTY` from the environment of its build (Docker's build arguments), else
-// GitHub's `GITHUB_SHA`.
+// The dedicated server (`server/src/main.rs`) has no build script: it takes `RUSTCRAFT_VERSION`,
+// `RUSTCRAFT_COMMIT` and `RUSTCRAFT_DIRTY` from the environment of its build (Docker's build
+// arguments); without them its version is the crate's and its commit GitHub's `GITHUB_SHA`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -179,13 +179,11 @@ fn name_the_build() {
         .ancestors()
         .nth(2)
         .expect("crates/game is two folders under the root");
-    // the version of the game is the client's, which `cargo xtask release` sets
-    let client = root.join("client").join("Cargo.toml");
-    println!("cargo:rerun-if-changed={}", client.display());
-    let crates = std::fs::read_to_string(&client)
-        .ok()
-        .and_then(|text| version::package_version(&text).and_then(Version::parse))
-        .unwrap_or_else(|| panic!("{}: no version x.y.z in [package]", client.display()));
+    // this package's version is the game's, inherited from the workspace; Cargo runs this again
+    // when it changes
+    let crates = std::env::var("CARGO_PKG_VERSION").expect("set by cargo");
+    let crates = Version::parse(&crates)
+        .unwrap_or_else(|| panic!("the version of the workspace, {crates}, is not x.y.z"));
     let asked = from_env("RUSTCRAFT_CHANNEL").map(|name| {
         Channel::parse(&name)
             .unwrap_or_else(|| panic!("RUSTCRAFT_CHANNEL={name}: dev, nightly or stable"))

@@ -2,7 +2,7 @@
 //! script of the game (`build.rs`) names the build with it, and `cargo xtask version` prints the
 //! same name (`tools/xtask` includes this file, which is where its tests run).
 //!
-//! - `stable`: `x.y.z`, the version of the game's crates (`client`, `server`, `shared`), as a
+//! - `stable`: `x.y.z`, the version of the workspace (`[workspace.package]` of `Cargo.toml`), as a
 //!   tag `vx.y` releases it (`x.y.0` is written `x.y` by the tags and the pages of the versions);
 //! - `nightly`: `x.(y+1).0-nightly.YYYYMMDD`, the next version and the day it was built: after
 //!   the stable release before it, before the stable release it leads to;
@@ -199,16 +199,17 @@ pub fn today() -> u32 {
     day_of_days((seconds / 86_400) as i64)
 }
 
-/// The `version = "…"` of the `[package]` table of a manifest.
-pub fn package_version(manifest: &str) -> Option<&str> {
-    let mut in_package = false;
+/// The `version = "…"` of the `[workspace.package]` table of the root's manifest: the version of
+/// the game.
+pub fn workspace_version(manifest: &str) -> Option<&str> {
+    let mut inside = false;
     for line in manifest.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            in_package = line == "[package]";
+            inside = line == "[workspace.package]";
             continue;
         }
-        if !in_package {
+        if !inside {
             continue;
         }
         if let Some((key, value)) = line.split_once('=') {
@@ -336,11 +337,11 @@ mod tests {
     }
 
     #[test]
-    fn the_version_of_a_manifest_is_the_one_of_its_package() {
-        let manifest = "[workspace]\nversion = \"9.9.9\"\n\n[package]\nname = \"client\"\n\
-                        version = \"0.26.0\" # the game\n\n[dependencies]\nversion = \"1\"\n";
-        assert_eq!(package_version(manifest), Some("0.26.0"));
-        assert_eq!(package_version("[dependencies]\nversion = \"1\"\n"), None);
+    fn the_version_of_the_game_is_the_one_of_the_workspace() {
+        let manifest = "[package]\nversion = \"9.9.9\"\n\n[workspace.package]\nedition = \"2021\"\n\
+                        version = \"0.26.0\" # the game\n\n[workspace.dependencies]\nversion = \"1\"\n";
+        assert_eq!(workspace_version(manifest), Some("0.26.0"));
+        assert_eq!(workspace_version("[package]\nversion = \"1.0.0\"\n"), None);
     }
 
     #[test]

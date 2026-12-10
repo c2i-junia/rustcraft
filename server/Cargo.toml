@@ -1,6 +1,6 @@
 [package]
 name = "server"
-version = "0.26.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 # The integration tests are one binary (`tests/it.rs`), not one per file of `tests/`

@@ -1,5 +1,5 @@
 //! `cargo xtask release <version>`: the fragments of `changelog.d/` become the page of a
-//! version, `CHANGELOG.md` is generated again and the crates of the game take the version. In
+//! version, `CHANGELOG.md` is generated again and the workspace takes the version. In
 //! the working tree only: no commit, no tag, no pull request.
 
 use crate::{
@@ -20,10 +20,6 @@ const INDEX: &str = "docs/releases/README.md";
 const CHANGELOG: &str = "CHANGELOG.md";
 /// How many versions `CHANGELOG.md` holds.
 const RECENT: usize = 5;
-/// The crates that carry the version of the game, which the release workflow compares to the
-/// tag.
-pub const GAME_CRATES: [&str; 3] = ["client", "server", "shared"];
-
 /// A version of the game: `x.y.z`, written `x.y` when `z` is 0, as the tags are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(u32, u32, u32);
@@ -154,7 +150,7 @@ fn area_heading(area: &str) -> String {
 /// The changes of `fragments` as the sections of a page: a `##` per kind, in the order of
 /// `Kind::ALL`, a `###` per area in alphabetical order, and under it the changes, the newest
 /// file first.
-fn sections(fragments: &[Fragment]) -> String {
+pub fn sections(fragments: &[Fragment]) -> String {
     let mut sorted: Vec<&Fragment> = fragments.iter().collect();
     sorted.sort_by(|a, b| {
         (a.kind, &a.area)
@@ -186,7 +182,7 @@ fn sections(fragments: &[Fragment]) -> String {
 }
 
 /// The line of a page about the network protocol.
-fn protocol_line(fragments: &[Fragment], protocol: u64) -> String {
+pub fn protocol_line(fragments: &[Fragment], protocol: u64) -> String {
     if fragments.iter().any(|fragment| fragment.protocol) {
         format!(
             "Network protocol {protocol}: it changed, a game and a server of an earlier version \
@@ -235,7 +231,7 @@ pub fn preview(fragments: &[Fragment], protocol: u64) -> String {
 }
 
 /// The versions that have a page, with the path of each from the root, the newest first.
-fn released(root: &Path) -> Result<Vec<(Version, String)>, String> {
+pub fn released(root: &Path) -> Result<Vec<(Version, String)>, String> {
     let mut pages = Vec::new();
     for folder in [RELEASES, ARCHIVE] {
         let Ok(entries) = fs::read_dir(root.join(folder)) else {
@@ -390,48 +386,49 @@ fn with_locked_version(lock: &str, name: &str, version: &str) -> Option<String> 
     done.then_some(out)
 }
 
-/// Sets the version of the game in the manifests under `root` and in `Cargo.lock`: the
-/// `[workspace.package]` of the root when it has one, and each crate of the game that writes
-/// its own. Returns the files changed.
+/// The packages of the workspace `manifest` (the root's) that take its version
+/// (`version.workspace = true`), from the manifests of its members.
+fn versioned_packages(root: &Path, manifest: &str) -> Result<Vec<String>, String> {
+    let members = manifest
+        .split_once("members = [")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map(|(members, _)| members)
+        .ok_or("Cargo.toml: no `members = [` in [workspace]")?;
+    let mut names = Vec::new();
+    // what is between two quotes: every second piece
+    for member in members.split('"').skip(1).step_by(2) {
+        let path = format!("{member}/Cargo.toml");
+        let text = fs::read_to_string(root.join(&path)).map_err(|err| format!("{path}: {err}"))?;
+        let mut lines = text.lines().map(str::trim);
+        if !lines.clone().any(|line| line == "version.workspace = true") {
+            continue;
+        }
+        let name = lines
+            .find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))
+            .ok_or_else(|| format!("{path}: no name"))?;
+        names.push(name.to_string());
+    }
+    Ok(names)
+}
+
+/// Sets the version of the game, `[workspace.package]` of the root's manifest, and that of the
+/// packages that take it in `Cargo.lock` (the builds of the packages refuse a lock to update).
+/// Returns the files changed.
 fn set_version(root: &Path, version: &Version) -> Result<Vec<String>, String> {
     let full = version.full();
     let read =
         |path: &str| fs::read_to_string(root.join(path)).map_err(|err| format!("{path}: {err}"));
-    let mut changed = Vec::new();
-    if let Some(manifest) = with_version(&read("Cargo.toml")?, "workspace.package", &full) {
-        write(root, "Cargo.toml", &manifest)?;
-        changed.push("Cargo.toml".to_string());
+    let manifest = read("Cargo.toml")?;
+    let updated = with_version(&manifest, "workspace.package", &full)
+        .ok_or("Cargo.toml: no version in [workspace.package]")?;
+    let mut lock = read("Cargo.lock")?;
+    for name in versioned_packages(root, &manifest)? {
+        lock = with_locked_version(&lock, &name, &full)
+            .ok_or_else(|| format!("Cargo.lock: no package {name}"))?;
     }
-    let mut lock = fs::read_to_string(root.join("Cargo.lock")).ok();
-    for name in GAME_CRATES {
-        let path = format!("{name}/Cargo.toml");
-        let Ok(manifest) = fs::read_to_string(root.join(&path)) else {
-            continue;
-        };
-        if let Some(manifest) = with_version(&manifest, "package", &full) {
-            write(root, &path, &manifest)?;
-            changed.push(path);
-        }
-        // a crate that inherits the version of the workspace is locked at it too
-        if let Some(updated) = lock
-            .as_deref()
-            .and_then(|lock| with_locked_version(lock, name, &full))
-        {
-            lock = Some(updated);
-        }
-    }
-    if changed.is_empty() {
-        return Err(format!(
-            "no version to set: neither [workspace.package] of Cargo.toml nor the manifests of {} \
-             write one",
-            GAME_CRATES.join(", ")
-        ));
-    }
-    if let Some(lock) = lock {
-        write(root, "Cargo.lock", &lock)?;
-        changed.push("Cargo.lock".to_string());
-    }
-    Ok(changed)
+    write(root, "Cargo.toml", &updated)?;
+    write(root, "Cargo.lock", &lock)?;
+    Ok(vec!["Cargo.toml".to_string(), "Cargo.lock".to_string()])
 }
 
 /// Assembles the version `options.version` in the checkout at `root`. Returns what was done, to
@@ -511,14 +508,19 @@ mod tests {
         let scratch = Scratch::new();
         scratch.write(
             "Cargo.toml",
-            "[workspace]\nmembers = [\"client\", \"server\", \"shared\"]\n",
+            "[workspace]\nmembers = [\n    \"client\",\n    \"server\",\n    \"tool\",\n]\n\n\
+             [workspace.package]\nversion = \"0.26.0\"\nedition = \"2021\"\n\n\
+             [workspace.dependencies]\nserde = { version = \"1.0.210\" }\n",
         );
-        for name in GAME_CRATES {
+        for (name, version) in [
+            ("client", "version.workspace = true"),
+            ("server", "version.workspace = true"),
+            ("tool", "version = \"0.0.0\""),
+        ] {
             scratch.write(
                 &format!("{name}/Cargo.toml"),
                 &format!(
-                    "[package]\nname = \"{name}\"\nversion = \"0.26.0\"\nedition = \"2021\"\n\n\
-                     [dependencies]\nserde = {{ version = \"1.0.210\" }}\n"
+                    "[package]\nname = \"{name}\"\n{version}\n\n[dependencies]\nserde.workspace = true\n"
                 ),
             );
         }
@@ -527,7 +529,7 @@ mod tests {
             "[[package]]\nname = \"client\"\nversion = \"0.26.0\"\n\n\
              [[package]]\nname = \"serde\"\nversion = \"1.0.210\"\n\n\
              [[package]]\nname = \"server\"\nversion = \"0.26.0\"\n\n\
-             [[package]]\nname = \"shared\"\nversion = \"0.26.0\"\n",
+             [[package]]\nname = \"tool\"\nversion = \"0.0.0\"\n",
         );
         scratch.write(
             "crates/protocol/changes/0001-baseline-149.md",
@@ -628,52 +630,39 @@ mod tests {
     }
 
     #[test]
-    fn a_release_sets_the_version_of_the_game_and_leaves_the_dependencies_alone() {
+    fn a_release_sets_the_version_of_the_workspace_and_leaves_the_rest_alone() {
         let scratch = checkout();
-
-        release(scratch.root(), &options("0.27.0")).unwrap();
-
-        for name in GAME_CRATES {
-            let manifest = scratch.read(&format!("{name}/Cargo.toml"));
-            at(&manifest, "version = \"0.27.0\"\nedition");
-            at(&manifest, "serde = { version = \"1.0.210\" }");
-        }
-        let lock = scratch.read("Cargo.lock");
-        for name in GAME_CRATES {
-            at(&lock, &format!("name = \"{name}\"\nversion = \"0.27.0\"\n"));
-        }
-        at(&lock, "name = \"serde\"\nversion = \"1.0.210\"\n");
-    }
-
-    #[test]
-    fn a_workspace_that_carries_the_version_has_it_set_there() {
-        let scratch = checkout();
-        scratch.write(
-            "Cargo.toml",
-            "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"0.26.0\"\nedition = \"2021\"\n\n\
-             [workspace.dependencies]\nserde = { version = \"1.0.210\" }\n",
-        );
-        for name in GAME_CRATES {
-            scratch.write(
-                &format!("{name}/Cargo.toml"),
-                &format!("[package]\nname = \"{name}\"\nversion.workspace = true\n"),
-            );
-        }
 
         release(scratch.root(), &options("0.27.1")).unwrap();
 
         let root = scratch.read("Cargo.toml");
         at(&root, "[workspace.package]\nversion = \"0.27.1\"\nedition");
         at(&root, "serde = { version = \"1.0.210\" }");
-        at(
-            &scratch.read("client/Cargo.toml"),
-            "version.workspace = true",
-        );
-        at(
-            &scratch.read("Cargo.lock"),
-            "name = \"client\"\nversion = \"0.27.1\"\n",
-        );
+        // the lock follows for the packages that take the version, and for them only
+        let lock = scratch.read("Cargo.lock");
+        at(&lock, "name = \"client\"\nversion = \"0.27.1\"\n");
+        at(&lock, "name = \"server\"\nversion = \"0.27.1\"\n");
+        at(&lock, "name = \"tool\"\nversion = \"0.0.0\"\n");
+        at(&lock, "name = \"serde\"\nversion = \"1.0.210\"\n");
+        at(&scratch.read("tool/Cargo.toml"), "version = \"0.0.0\"");
         assert!(scratch.exists("docs/releases/0.27.1.md"));
+    }
+
+    #[test]
+    fn the_lock_of_the_repository_has_every_package_that_takes_the_version() {
+        // a manifest written another way would leave the lock behind at the next release
+        let root = crate::repository();
+        let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        let lock = fs::read_to_string(root.join("Cargo.lock")).unwrap();
+        let version = crate::game_version::workspace_version(&manifest).unwrap();
+        let names = versioned_packages(&root, &manifest).unwrap();
+        assert!(names.iter().any(|name| name == "client"), "{names:?}");
+        for name in names {
+            at(
+                &lock,
+                &format!("name = \"{name}\"\nversion = \"{version}\"\n"),
+            );
+        }
     }
 
     #[test]
@@ -720,7 +709,7 @@ mod tests {
         assert!(older.contains("older"), "{older}");
         assert_eq!(fragments::read_all(scratch.root()).unwrap().len(), 3);
         assert!(!scratch.exists("CHANGELOG.md"));
-        at(&scratch.read("client/Cargo.toml"), "version = \"0.26.0\"");
+        at(&scratch.read("Cargo.toml"), "version = \"0.26.0\"");
     }
 
     #[test]

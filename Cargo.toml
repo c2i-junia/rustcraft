@@ -13,9 +13,11 @@ members = [
     "tools/xtask",
 ]
 
-# What every crate of the workspace says the same way. The version of the game stays in
-# `client`, `server` and `shared`: the release workflow reads it there.
+# What every crate of the workspace says the same way. `version` is the version of the game, written
+# here only: `cargo xtask release` sets it, and `client`, `server`, `shared` and `rustcraft-game`
+# take it (`version.workspace = true`). The other crates are never released and stay at 0.0.0.
 [workspace.package]
+version = "0.26.0"
 edition = "2021"
 license = "MIT"
 

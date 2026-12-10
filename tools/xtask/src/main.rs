@@ -42,7 +42,7 @@ Tasks:
         1. writes docs/releases/<version>.md, grouped by kind then area;
         2. regenerates CHANGELOG.md (the last 5 versions), docs/releases/README.md and
            docs/reference/protocol.md;
-        3. sets the version of the game's crates (Cargo.toml and Cargo.lock);
+        3. sets the version of the workspace (Cargo.toml and Cargo.lock);
         4. removes the fragments it used.
       It creates no commit, no tag and no pull request: look at the diff, commit it as
       `release: <version>`, then tag. <version> is x.y or x.y.z; x.y.0 is written x.y.
@@ -53,10 +53,11 @@ Tasks:
       the PROTOCOL_ID and the PROTOCOL_HASH the build counts from that folder (`151
       0x0123456789abcdef`): what the browser game's version.json tells (.github/workflows/web.yml).
 
-  version [--nightly [--date YYYYMMDD]]
-      Prints the version of a channel, from the version of the game's crates: x.y.z for a
+  version [--nightly [--date YYYYMMDD] | --tag <tag>]
+      Prints the version of a channel, from the version of the workspace: x.y.z for a
       stable release, x.(y+1).0-nightly.YYYYMMDD for the nightly of that day (today, UTC,
       without --date). A build given it in RUSTCRAFT_VERSION shows it (crates/game/build.rs).
+      --tag fails unless <tag> names this version (v0.27, v0.27.1) and it has its page.
 
   aur <version> [--sums <SHA256SUMS.txt>] [--source <tag.tar.gz>] [--pkgrel <n>]
       Sets the version, the tag and the checksums of the AUR packages (deploy/aur/) and
