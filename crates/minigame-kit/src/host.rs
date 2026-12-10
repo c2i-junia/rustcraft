@@ -12,7 +12,7 @@ use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
 use rustcraft_modapi::mobs::{FireballFlight, MobHealth};
 use rustcraft_modapi::network::{GameResult, HabitantPolicy, Phase, RoundStat};
-use rustcraft_modapi::players::{Effect, Enchantment, TradeOffer, WornAccessories};
+use rustcraft_modapi::players::{Effect, Enchantment, PlacedPortal, TradeOffer, WornAccessories};
 use rustcraft_modapi::world::{Blast, BlastResult};
 use rustcraft_modapi::{
     BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
@@ -222,6 +222,18 @@ pub trait Host {
     /// Nothing by default.
     fn set_build_zones(&mut self, player: PlayerId, zones: Option<&[Region]>) {
         let _ = (player, zones);
+    }
+    /// The portals `player` placed with its portal gun, the blue first (`players::portals`);
+    /// none by default.
+    fn portals(&self, player: PlayerId) -> Vec<PlacedPortal> {
+        let _ = player;
+        Vec::new()
+    }
+    /// Closes both portals of `player`, as an emancipation grid does (`players::clear_portals`):
+    /// whether it had one; false by default.
+    fn clear_portals(&mut self, player: PlayerId) -> bool {
+        let _ = player;
+        false
     }
     /// Moves `player`, its feet at `to`, looking toward `yaw` and `pitch` in degrees
     /// (`players::teleport_facing`); false when it could not, and by default.
@@ -800,6 +812,14 @@ impl Host for ModHost {
 
     fn set_build_zones(&mut self, player: PlayerId, zones: Option<&[Region]>) {
         rustcraft_modapi::players::set_build_zones(player, zones);
+    }
+
+    fn portals(&self, player: PlayerId) -> Vec<PlacedPortal> {
+        rustcraft_modapi::players::portals(player)
+    }
+
+    fn clear_portals(&mut self, player: PlayerId) -> bool {
+        rustcraft_modapi::players::clear_portals(player)
     }
 
     fn teleport_facing(&mut self, player: PlayerId, to: Vec3, yaw: f32, pitch: f32) -> bool {

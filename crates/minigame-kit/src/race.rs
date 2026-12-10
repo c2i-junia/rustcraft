@@ -330,6 +330,21 @@ pub trait Track {
     fn finish(&self) -> usize {
         FINISH
     }
+    /// Where the runner of the lane `lane` goes back to once it reached `checkpoint` and fell:
+    /// [`Track::respawn`] by default. A track that gives each runner a lane of its own (The
+    /// Chambers) says where in that lane; a runner's lane is its rank among the starts of
+    /// [`Track::start_positions`].
+    fn lane_respawn(&self, lane: usize, checkpoint: usize) -> [f32; 3] {
+        let _ = lane;
+        self.respawn(checkpoint)
+    }
+    /// Whether a round of `runners` records their runs and plays them ghosts. True by default;
+    /// a track that gives each runner a lane of its own says false for a race of several, where
+    /// a run recorded in one lane would play in another.
+    fn has_ghosts(&self, runners: usize) -> bool {
+        let _ = runners;
+        true
+    }
 }
 
 /// What happened to a runner in a tick of [`Race::tick`], for the game to add its own.
@@ -355,6 +370,8 @@ struct Progress {
     finished_ms: Option<u64>,
     /// How many times it fell.
     falls: u32,
+    /// Its lane: its rank among the starts of the round ([`Track::lane_respawn`]).
+    lane: usize,
 }
 
 impl Progress {
@@ -468,6 +485,11 @@ impl Race {
         self.get(player).falls
     }
 
+    /// The lane of `player` this round: its rank among the starts ([`Track::lane_respawn`]).
+    pub fn lane(&self, player: PlayerId) -> usize {
+        self.get(player).lane
+    }
+
     /// Whether this round has gates: a race of three or more.
     pub fn has_gates(&self) -> bool {
         self.gates.is_some()
@@ -491,6 +513,13 @@ impl Race {
 
     fn best(&self, player: PlayerId) -> Option<&Best> {
         self.bests.iter().find(|best| best.player == player)
+    }
+
+    /// The ghost of `player`'s best run and its time, if it has one: the run it just finished
+    /// when that was its best, for a game to play it back (`Host::play_replay`). The race keeps
+    /// it; the game does not forget it.
+    pub fn best_ghost(&self, player: PlayerId) -> Option<(u64, u64)> {
+        self.best(player).map(|best| (best.ghost, best.time_ms))
     }
 
     /// Keeps `ghost` of `player`'s run of `time_ms` when it is its best, and tells the hub;
@@ -616,16 +645,22 @@ impl Race {
         self.finish = track.finish();
         self.gates = gate_places_of(players.len(), self.finish);
         self.closed = 0;
-        let start = vec3(track.respawn(0));
         let course = track.ghost_course();
-        for (&player, at) in players.iter().zip(track.start_positions(players.len())) {
+        let ghosts = track.has_ghosts(players.len());
+        let starts = track.start_positions(players.len());
+        for (lane, (&player, at)) in players.iter().zip(starts).enumerate() {
             ctx.host.teleport(player, vec3(at));
-            ctx.host.set_spawn(player, Some(start));
+            ctx.host
+                .set_spawn(player, Some(vec3(track.lane_respawn(lane, 0))));
             ctx.host.set_game_mode(player, GameMode::Adventure);
             self.progress.push(Progress {
                 player,
+                lane,
                 ..Default::default()
             });
+            if !ghosts {
+                continue;
+            }
             ctx.host.record_start(player);
             // the best on the hub, for the next start
             if self.best(player).is_none() {
@@ -636,7 +671,9 @@ impl Race {
                 }
             }
         }
-        self.start_chases(ctx);
+        if ghosts {
+            self.start_chases(ctx);
+        }
         ctx.tell_all_lang(&lang(welcome, &[]));
         if let Some(places) = &self.gates {
             ctx.tell_all_lang(&lang("minigame.race.chat.gates", &[&places[0].to_string()]));
@@ -666,7 +703,8 @@ impl Race {
                     entry.checkpoint = index;
                     entry.reached_ms = now;
                     changed = true;
-                    ctx.host.set_spawn(player, Some(vec3(track.respawn(index))));
+                    let back = track.lane_respawn(progress.lane, index);
+                    ctx.host.set_spawn(player, Some(vec3(back)));
                     let name = ctx.name(player);
                     // the gap to the ghost it races, where it stands
                     let gap = self
@@ -709,8 +747,8 @@ impl Race {
             }
             let progress = self.get(player);
             if track.fallen(feet, progress.checkpoint) {
-                ctx.host
-                    .teleport(player, vec3(track.respawn(progress.checkpoint)));
+                let back = track.lane_respawn(progress.lane, progress.checkpoint);
+                ctx.host.teleport(player, vec3(back));
                 self.get_mut(player).falls += 1;
                 moments.push(Moment::Fell {
                     player,
