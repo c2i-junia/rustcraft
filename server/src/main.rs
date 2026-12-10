@@ -54,7 +54,7 @@ enum AuthFlag {
 }
 
 #[derive(Parser, Debug)]
-#[command(version, about, long_about = None)]
+#[command(version = build_version(), about, long_about = None)]
 struct Args {
     /// The UDP port of the game; the server also answers the status requests of the server list
     /// on the port after it
@@ -313,6 +313,16 @@ fn precompile_mods(assets: Option<String>) -> Result<usize, String> {
     Ok(files.len())
 }
 
+/// The version this binary names itself (`--version`, its log, its telemetry): `RUSTCRAFT_VERSION`
+/// of the environment of its build, as `cargo xtask version` prints it (the game's archives and
+/// Docker's build argument), else the crate's.
+fn build_version() -> &'static str {
+    match option_env!("RUSTCRAFT_VERSION") {
+        Some(version) if !version.trim().is_empty() => version.trim(),
+        _ => env!("CARGO_PKG_VERSION"),
+    }
+}
+
 /// The commit this binary was built from, for its telemetry (`server::set_build`), read from the
 /// environment of its build: Docker passes it as a build argument (`RUSTCRAFT_COMMIT`), GitHub
 /// Actions has `GITHUB_SHA`; else `unknown`. No build script reads git: it would run again at
@@ -326,7 +336,8 @@ fn build_commit() -> &'static str {
 }
 
 fn main() -> ExitCode {
-    server::set_build(build_commit(), option_env!("RUSTCRAFT_DIRTY") == Some("1"));
+    let dirty = option_env!("RUSTCRAFT_DIRTY") == Some("1");
+    server::set_build(build_version(), build_commit(), dirty);
     let args = Args::parse();
     if args.precompile_mods {
         return match precompile_mods(args.assets_folder_path.clone()) {
@@ -363,6 +374,7 @@ fn main() -> ExitCode {
             !(meta.is_span() && meta.target().starts_with("bevy"))
         }))
         .init();
+    info!("Rustcraft server {} ({})", build_version(), build_commit());
     // SIGTERM (`docker stop`) and Ctrl-C save the world and exit; a second signal exits at once
     if let Err(err) = ctrlc::set_handler(|| {
         if server::request_shutdown() {

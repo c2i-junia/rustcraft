@@ -74,7 +74,7 @@ use ui::hud::debug::{debug_overlay_shown, inspector::inspector_ui};
 use ui::menus;
 
 #[derive(Parser, Debug)]
-#[command(version, about, long_about = None)]
+#[command(version = perf_report::info::version(), about, long_about = None)]
 struct Args {
     /// Flag to use custom textures
     #[arg(long, help = "Use custom textures instead of base textures")]

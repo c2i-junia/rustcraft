@@ -232,21 +232,26 @@ fn profile() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-/// The commit the server was built from and whether its tree had changes, told once at the start
-/// by the binary run (`set_build`).
-static BUILD: std::sync::OnceLock<(&str, bool)> = std::sync::OnceLock::new();
+/// The version of the server, the commit it was built from and whether its tree had changes, told
+/// once at the start by the binary run (`set_build`).
+static BUILD: std::sync::OnceLock<(&str, &str, bool)> = std::sync::OnceLock::new();
 
-/// Tells the commit the server was built from (its short hash, `unknown` without git) and whether
-/// its tree had changes: the binaries embed them (`crates/game/build.rs`, `src/main.rs`), not this
-/// library, which a commit would rebuild. Only the first call counts. Without it (the tests), the
-/// build is `dev`.
-pub fn set_build(commit: &'static str, dirty: bool) {
-    let _ = BUILD.set((commit, dirty));
+/// Tells the version the server names itself (`0.26.0`, `0.27.0-nightly.20261210`), the commit it
+/// was built from (its short hash, `unknown` without git) and whether its tree had changes: the
+/// binaries embed them (`crates/game/build.rs`, `src/main.rs`), not this library, which a commit
+/// would rebuild. Only the first call counts. Without it (the tests), the version is the crate's
+/// and the commit `dev`.
+pub fn set_build(version: &'static str, commit: &'static str, dirty: bool) {
+    let _ = BUILD.set((version, commit, dirty));
 }
 
 /// The server's build and machine, for the first batch.
 pub fn header(game: Option<String>) -> ServerHeader {
-    let build = BUILD.get().copied().unwrap_or(("dev", false));
+    let (version, commit, dirty) =
+        BUILD
+            .get()
+            .copied()
+            .unwrap_or((env!("CARGO_PKG_VERSION"), "dev", false));
     use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
     let system = System::new_with_specifics(
         RefreshKind::nothing()
@@ -255,9 +260,9 @@ pub fn header(game: Option<String>) -> ServerHeader {
     );
     ServerHeader {
         build: Build {
-            version: env!("CARGO_PKG_VERSION").into(),
-            commit: build.0.into(),
-            dirty: build.1,
+            version: version.into(),
+            commit: commit.into(),
+            dirty,
             profile: profile(),
         },
         game,

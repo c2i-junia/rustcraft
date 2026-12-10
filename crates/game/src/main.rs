@@ -5,7 +5,7 @@ fn main() {
     // would rebuild them
     let dirty = env!("RUSTCRAFT_DIRTY") == "1";
     client::set_build(env!("RUSTCRAFT_COMMIT"), env!("RUSTCRAFT_BRANCH"), dirty);
-    server::set_build(env!("RUSTCRAFT_COMMIT"), dirty);
+    server::set_build(env!("RUSTCRAFT_VERSION"), env!("RUSTCRAFT_COMMIT"), dirty);
     // the version of its channel and its notes (`build.rs`), for the menus
     client::set_release(
         env!("RUSTCRAFT_VERSION"),
