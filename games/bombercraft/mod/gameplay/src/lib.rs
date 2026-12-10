@@ -312,9 +312,17 @@ impl Bombercraft {
         ctx.host.play_sound_for(player, "player/pickup", 1.0, 1.2);
     }
 
-    /// A right click of `player` with its bombs: one at its feet, if it has one left and none
-    /// lies there yet.
-    fn drop_bomb(&mut self, host: &mut dyn Host, player: PlayerId, now: u64) {
+    /// A right click of `player` with its bombs: one where it aims, as a block would be placed
+    /// (`against`, the cell before the face aimed at), on the floor of that cell; at its feet when
+    /// it aims at nothing within reach. Only on a free cell of the arena with no bomb yet, and
+    /// if it has one left.
+    fn drop_bomb(
+        &mut self,
+        host: &mut dyn Host,
+        player: PlayerId,
+        against: Option<BlockPos>,
+        now: u64,
+    ) {
         let Some(index) = self.index_of(player) else {
             return;
         };
@@ -323,7 +331,15 @@ impl Bombercraft {
             return;
         }
         let range = sapper.kit.range;
-        let Some(cell) = host.position(player).and_then(|at| self.cell_at(at)) else {
+        let cell = match against {
+            Some(at) => self.cell_at(Vec3 {
+                x: at.x as f32 + 0.5,
+                y: at.y as f32,
+                z: at.z as f32 + 0.5,
+            }),
+            None => host.position(player).and_then(|at| self.cell_at(at)),
+        };
+        let Some(cell) = cell else {
             return;
         };
         if self.arena.tile(cell) != Tile::Open || self.bombs.iter().any(|b| b.cell == cell) {
@@ -1106,7 +1122,7 @@ impl Gameplay for Sapeurs {
             let now = state.roster.elapsed;
             self.kit
                 .game_mut()
-                .drop_bomb(&mut ModHost, event.player, now);
+                .drop_bomb(&mut ModHost, event.player, event.against, now);
         }
     }
 

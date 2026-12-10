@@ -1470,23 +1470,25 @@ holds out against waves of mobs for points until the clock runs out (the arcade)
 | `versus_places`, `arcade_places`, `sidebar` | the standings: the last standing first, then the last out (a versus), or by points, won by who is standing at the end of the clock (the arcade); the side panel with the clock, the wave, each sapper and the viewer's kit |
 
 The bombs are TNT in the hotbar, as many as the sapper may still drop: a right click (the gameplay
-wraps the kit's `MiniGame` to hear `use_item`, as Collapse does) lays a TNT at its feet and primes
-it without a blast (`Host::prime_tnt`), so that it blinks and hisses; at its time the gameplay
-lights fire blocks along the arms for `FLAME_TICKS`, with a harmless blast at each bomb for the
-flash and the boom (`Host::explode`). The flames are the game's: every sapper has Fire Resistance,
-and a sapper on a burning cell is killed (`Host::set_health`) and counted to the bomb's owner; it
-watches the rest from the gallery (`Ctx::eliminate`, `Host::respawn`). The rules: no fight, blast
-that breaks, hunger, mobs of the world, drops, fall damage, day cycle or weather, no move that
-leaves the floor of the maze, and no accessory. Its ceremony: the card's goal and three rules
-(`bombercraft.intro.*`), the bar of the clock (red in its last seconds and in the sudden death)
-and each sapper's kills (or points), and in the results the kills (or points). The stats for the
-hub: `kills`, `crates`, `power_ups`, and `waves` in the arcade. Its native tests check the grid,
-the starts and their shelters, the cross, the chains, the power-ups and the kit's caps, the
-sudden death, the waves and the standings; `server/tests/bombercraft_pack.rs` plays a versus of
-three (a cross that kills, a chain, the bombs given back, a sapper on its own bomb, the results),
-an arcade alone (the waves, their kills, a power-up picked up, the clock), a sudden death that
-crushes a sapper, and the game on the bench's server, where a client's right click drops a bomb
-that blows. No bots yet, and no entry of the hub's catalogue yet: the bench opens it.
+wraps the kit's `MiniGame` to hear `use_item`, as Collapse does) lays a TNT where the sapper aims,
+as a block would be placed (`ItemUseEvent::against`), on the floor of that cell if it is free (at
+its feet when it aims at nothing within reach), and primes it without a blast (`Host::prime_tnt`),
+so that it blinks and hisses; at its time the gameplay lights fire blocks along the arms for
+`FLAME_TICKS`, with a harmless blast at each bomb for the flash and the boom (`Host::explode`). The
+flames are the game's: every sapper has Fire Resistance, and a sapper on a burning cell is killed
+(`Host::set_health`) and counted to the bomb's owner; it watches the rest from the gallery
+(`Ctx::eliminate`, `Host::respawn`). The rules: no fight, blast that breaks, hunger, mobs of the
+world, drops, fall damage, day cycle or weather, no move that leaves the floor of the maze, and no
+accessory. Its ceremony: the card's goal and three rules (`bombercraft.intro.*`), the bar of the
+clock (red in its last seconds and in the sudden death) and each sapper's kills (or points), and in
+the results the kills (or points). The stats for the hub: `kills`, `crates`, `power_ups`, and
+`waves` in the arcade. Its native tests check the grid, the starts and their shelters, the cross,
+the chains, the power-ups and the kit's caps, the sudden death, the waves and the standings;
+`server/tests/bombercraft_pack.rs` plays a versus of three (a cross that kills, a chain, the bombs
+given back, a sapper on its own bomb, the results), an arcade alone (the waves, their kills, a
+power-up picked up, the clock), a sudden death that crushes a sapper, a bomb laid where its sapper
+aims, and the game on the bench's server, where a client's right click drops a bomb that blows. No
+bots yet, and no entry of the hub's catalogue yet: the bench opens it.
 
 ## The hub: Le Brasier
 

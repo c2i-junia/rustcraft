@@ -274,6 +274,8 @@ impl Game {
     }
 
     /// `player` right-clicks with its bombs, as its client would have told the server.
+    /// `player` right-clicks with its bombs aiming at nothing within reach, as its client would
+    /// have told the server: the bomb goes at its feet.
     fn drop_bomb(&mut self, player: u64) {
         let used = UsedItem {
             item: self.bomb,
@@ -281,6 +283,27 @@ impl Game {
             against: None,
         };
         self.mods.use_item(player, used, &mut self.world_map);
+    }
+
+    /// `player` right-clicks with its bombs aiming at the top of the block under `against`: a
+    /// block would be placed at `against`.
+    fn aim_bomb(&mut self, player: u64, against: IVec3) {
+        let used = UsedItem {
+            item: self.bomb,
+            target: Some(against - IVec3::Y),
+            against: Some(against),
+        };
+        self.mods.use_item(player, used, &mut self.world_map);
+    }
+
+    /// The columns of the bombs blinking in the world.
+    fn bomb_columns(&self) -> Vec<(i32, i32)> {
+        self.world_map
+            .tnt
+            .primed
+            .values()
+            .map(|primed| (primed.at.x.floor() as i32, primed.at.z.floor() as i32))
+            .collect()
     }
 
     fn dead_or_away(&self, player: u64) -> bool {
@@ -554,6 +577,42 @@ fn next_to_a_crate(game: &Game, crate_block: Option<BlockId>) -> Option<(i32, i3
                     mob.position.x.floor() as i32 != x || mob.position.z.floor() as i32 != z
                 })
         })
+}
+
+/// A bomb goes where its sapper aims, as a block would be placed: on a free cell of the arena,
+/// never on a pillar, a wall or out of the maze.
+#[test]
+fn a_bomb_goes_on_the_free_cell_its_sapper_aims_at() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+    game.ready(&[1, 2]);
+    game.put(1, on((1, 1)));
+    let above = |cell, height| {
+        let (x, z) = column(cell);
+        IVec3::new(x, FLOOR_Y + height, z)
+    };
+
+    // The top of a pillar, the top of the outer wall and the gallery take no bomb
+    game.aim_bomb(1, above((2, 2), 4));
+    game.aim_bomb(1, above((0, 1), 5));
+    game.aim_bomb(1, IVec3::new(0, GALLERY_Y + 1, 0));
+    assert!(game.bomb_columns().is_empty(), "{:?}", game.bomb_columns());
+    assert_eq!(game.bombs(1), 1);
+
+    // The floor two cells along: the bomb is there, not at her feet
+    game.aim_bomb(1, above((3, 1), 1));
+    assert_eq!(game.bomb_columns(), [column((3, 1))]);
+    assert_eq!(game.bombs(1), 0);
+    game.put(1, GALLERY);
+    game.tick(FUSE + 1);
+    assert_eq!(
+        game.on_cell((3, 1)),
+        named("fire"),
+        "it blows where it lies"
+    );
+    assert_eq!(game.bombs(1), 1);
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
 }
 
 /// A duel to the sudden death: the arena warns of its outer ring, then closes it from the

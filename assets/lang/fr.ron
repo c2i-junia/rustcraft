@@ -1297,7 +1297,7 @@
     "bombercraft.chat.versus": "Duel : clic droit pour poser une bombe à vos pieds. Le dernier sapeur debout gagne",
     "bombercraft.hud.arcade": "Faites sauter les monstres et les caisses",
     "bombercraft.hud.versus": "Restez le dernier sapeur debout",
-    "bombercraft.intro.bombs": "Clic droit : une bombe à tes pieds, qui explose en croix",
+    "bombercraft.intro.bombs": "Clic droit : une bombe là où tu vises, qui explose en croix",
     "bombercraft.intro.crates": "Les explosions cassent les caisses, jamais les piliers, et font sauter les autres bombes",
     "bombercraft.intro.goal": "Reste le dernier sapeur debout ; seul, tiens bon face aux vagues de monstres",
     "bombercraft.intro.power_ups": "Les caisses cachent des bonus : bombes, portée, vitesse et bouclier",

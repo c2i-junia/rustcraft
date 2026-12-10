@@ -1297,7 +1297,7 @@
     "bombercraft.chat.versus": "Versus: right click to drop a bomb at your feet. The last sapper standing wins",
     "bombercraft.hud.arcade": "Blow up the mobs and the crates",
     "bombercraft.hud.versus": "Be the last sapper standing",
-    "bombercraft.intro.bombs": "Right click drops a bomb at your feet: it blows up in a cross",
+    "bombercraft.intro.bombs": "Right click places a bomb where you aim: it blows up in a cross",
     "bombercraft.intro.crates": "Blasts break the crates, never the pillars, and set off other bombs",
     "bombercraft.intro.goal": "Be the last sapper standing; alone, hold out against the waves of mobs",
     "bombercraft.intro.power_ups": "Crates hide power-ups: more bombs, more range, speed and a shield",
