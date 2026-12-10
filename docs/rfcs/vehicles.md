@@ -301,8 +301,8 @@ had a vehicle writes nothing. Ids are random and checked against the vehicles al
 ### Commands and blueprints
 
 `/vehicle spawn <blueprint>` (operator) puts a prefab in front of the player, wherever it looks
-(up or down too), and refuses one that would be born in another vehicle (both would be thrown
-apart and torn); `/vehicle save
+(up or down too), and refuses one whose box would come within a block of another vehicle's box
+(born in it, both would be thrown apart and torn); `/vehicle save
 <name>` saves the vehicle aimed at or ridden; `/vehicle remove`; `/vehicle list`. Blueprints are
 RON with a palette of block names (as `SavedMap`), in `assets/vehicles/` (prefabs: raft, motorboat,
 buggy, biplane, airship) and `<game folder>/blueprints/`.

@@ -279,30 +279,20 @@ fn overlaps_terrain(chunks: &ChunkMap, vehicle: &Vehicle) -> bool {
     })
 }
 
-/// Whether a block of the vehicle, at its pose, is in a block of a vehicle of the world: its
-/// centre, or a corner a little inside it.
+/// The room, in blocks, kept between a vehicle launched and the others.
+const SPAWN_ROOM: f32 = 1.0;
+
+/// Whether the box of the vehicle, at its pose, comes within `SPAWN_ROOM` of the box of a
+/// vehicle of the world: launched into the room between its blocks, or against them.
 fn overlaps_vehicles(chunks: &ChunkMap, vehicle: &Vehicle) -> bool {
     let Some((lo, hi)) = vehicle.world_box() else {
         return false;
     };
-    let mut points = vec![Vec3::splat(0.5)];
-    for corner in 0..8 {
-        let side = |bit: i32| if corner & bit == 0 { 0.1 } else { 0.9 };
-        points.push(Vec3::new(side(1), side(2), side(4)));
-    }
+    let (lo, hi) = (lo - SPAWN_ROOM, hi + SPAWN_ROOM);
     chunks.vehicles().iter().any(|(_, other)| {
-        let apart = other.world_box().is_none_or(|(other_lo, other_hi)| {
-            lo.cmpgt(other_hi).any() || hi.cmplt(other_lo).any()
-        });
-        !apart
-            && vehicle.blocks().any(|(cell, _)| {
-                points.iter().any(|point| {
-                    let at = vehicle.pose.to_world(cell.as_vec3() + *point);
-                    other
-                        .block(other.pose.to_local(at).floor().as_ivec3())
-                        .is_some()
-                })
-            })
+        other.world_box().is_some_and(|(other_lo, other_hi)| {
+            lo.cmplt(other_hi).all() && hi.cmpgt(other_lo).all()
+        })
     })
 }
 
@@ -344,6 +334,32 @@ mod tests {
             bevy::prelude::Transform::default().looking_to(Vec3::Z, Vec3::Y);
         let answer = spawn(&mut world_map);
         assert_eq!(world_map.chunks.vehicles().len(), 2, "{answer}");
+    }
+
+    /// The bug caught: a vehicle launched across another, in the room its blocks leave (a frame
+    /// round an empty middle, wheels apart), or against it, the two bodies thrown apart.
+    #[test]
+    fn a_vehicle_launched_across_or_against_another_is_refused_and_one_apart_is_not() {
+        use shared::world::{BlockData, BlockDirection, BlockId};
+        let vehicle_of = |cells: &[IVec3], at: Vec3| {
+            let planks = BlockData::new(BlockId::OakPlanks, BlockDirection::Front);
+            Vehicle::from_blocks(
+                cells.iter().map(|cell| (*cell, planks)),
+                VehiclePose::at(at),
+            )
+        };
+        let frame: Vec<IVec3> = (0..5)
+            .flat_map(|x| (0..5).map(move |z| IVec3::new(x, 0, z)))
+            .filter(|cell| cell.x % 4 == 0 || cell.z % 4 == 0)
+            .collect();
+        let mut chunks = ChunkMap::default();
+        chunks
+            .vehicles_mut()
+            .insert(VehicleId(1), vehicle_of(&frame, Vec3::ZERO));
+        let block = |x: f32| vehicle_of(&[IVec3::ZERO], Vec3::new(x, 0.0, 2.0));
+        assert!(overlaps_vehicles(&chunks, &block(2.0)), "in its middle");
+        assert!(overlaps_vehicles(&chunks, &block(5.5)), "against its side");
+        assert!(!overlaps_vehicles(&chunks, &block(8.0)), "apart");
     }
 
     /// A prefab launches as one vehicle, its parts held by faces (a block touching it by an edge
