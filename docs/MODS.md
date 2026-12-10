@@ -1,5 +1,8 @@
 # Writing a mod
 
+New to mods? [Write your first mod](./tutorials/first-mod.md) makes one step by step; this page
+is the reference.
+
 The properties of the content are data (`docs/reference/content-format.md`). Its behaviour, for new content, is a
 mod: a Rust crate compiled to a WebAssembly component, which the server loads with wasmtime and
 replaces while it runs, keeping its state. The engine stays Rust; a mod adds rules to it without
@@ -98,75 +101,6 @@ serde.workspace = true
 
 `common` is a plain library the two components share (the site of the shaft and its strata). It
 is pure, so `just check` tests it natively.
-
-## A first mod
-
-The SDK is `crates/modapi` (package `rustcraft-modapi`): a mod implements the trait `Gameplay`
-and exports it with `gameplay!`; every hook but `init` does nothing by default. The heart of the
-Abyss's gameplay, from `server/tests/fixtures/packs/shaft/mod/gameplay/src/lib.rs` (cut where `// ...` says):
-
-```rust
-use rustcraft_modapi::prelude::*;
-
-#[derive(Default)]
-pub struct Abyss {
-    /// The keys given to the mouth's seal and to the second one.
-    pub keys: [u32; 2],
-    // ...
-}
-
-impl Gameplay for Abyss {
-    fn init(reg: &mut Registry) -> Self {
-        reg.on_use(block("abyss_seal"));
-        reg.on_random_tick(block("torch"));
-        // ...
-        reg.command("abyss", USAGE);
-        reg.locate_place("abyss");
-        Self::default()
-    }
-
-    fn use_block(&mut self, event: UseEvent) {
-        let site = self.site();
-        seals::use_seal(&mut self.keys, &site, event);
-    }
-    // ...
-}
-
-rustcraft_modapi::gameplay!(Abyss);
-```
-
-`init` registers everything the mod handles; the host checks each registration against the
-content and builds the pack's tables from them. `block`, `item` and `mob` (from
-`content::`) turn a name into the number of this process, and panic with the name when the
-content has none, which fails the load with that name in the message.
-
-What the click does, `server/tests/fixtures/packs/shaft/mod/gameplay/src/seals.rs`:
-
-```rust
-pub fn use_seal(keys: &mut [u32; 2], site: &Site, event: UseEvent) {
-    let seal = which(site, event.pos);
-    let key = item("abyss_key");
-    if event.held == Some(key) && players::take_item(event.player, key, 1) == 1 {
-        keys[seal] += 1;
-    }
-    let wanted = KEYS_NEEDED[seal].saturating_sub(keys[seal]);
-    if wanted > 0 {
-        players::tell(
-            event.player,
-            &format!("The seal wants {wanted} more key(s)"),
-        );
-        return;
-    }
-    world::flood_remove(event.pos, &[event.block], DISC_CELLS);
-    let at = Vec3 {
-        x: event.pos.x as f32 + 0.5,
-        y: event.pos.y as f32 + 0.5,
-        z: event.pos.z as f32 + 0.5,
-    };
-    client::play_sound("abyss/seal_open", at, 1.0);
-    client::show_title(event.player, "The seal gives way", "");
-}
-```
 
 ## Building and the dev loop
 

@@ -1,5 +1,9 @@
 # Writing a mini-game
 
+New to the kit? [Write your first mini-game](./tutorials/first-minigame.md) makes one step by
+step; this page is the reference: the round, the trait, the context, the bots, and the rules of
+each game of the network.
+
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
 `bedwars`, `skyway`, `skyblock`) is a network pack: a
 folder of `games/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
@@ -212,7 +216,7 @@ meanwhile, but it holds a place of `--network-max-running` until then.
 The worked example is Collapse (once Breaking Ground), `games/floor/`: its `common` holds
 the map, the spawns and the rules of play (tested natively), its `worldgen` lays the map in a void
 world, its `gameplay` is the `Game`, and `server/tests/floor_pack.rs` plays whole games of it with
-a hub of the tests. The sketch below is its first core, one round of crumbling floors; the game
+a hub of the tests. Its first core was one round of crumbling floors; the game
 itself (below, "Collapse") plays three rounds, each with a hazard and a modifier.
 
 A game where a death only ends a round is The Cage, `games/arena/`
@@ -222,66 +226,8 @@ the gallery with nothing in hand, to watch the end of the round. The shield's ch
 (`Host::equip`, `players::equip`); a host that cannot respawn or equip (the default methods of
 `Host` return false) leaves the respawn to the click and the chestplate in the inventory.
 
-```rust
-use rustcraft_minigame_kit::{Ctx, Game, MiniGame, Settings, Standing};
-use rustcraft_modapi::prelude::*;
-
-const SPAWN: Vec3 = Vec3 { x: 0.5, y: 65.0, z: 0.5 };
-const FLOOR: Vec3 = Vec3 { x: 0.5, y: 40.0, z: 0.5 };
-
-#[derive(Serialize, Deserialize)]
-struct Floor {
-    shovel: ItemId,
-}
-
-impl Game for Floor {
-    fn setup(reg: &mut Registry) -> Self {
-        rules::set("pvp", false);
-        rules::set("hunger", false);
-        let _ = reg; // reg.on_blocks(), reg.command(...) when the game needs them
-        Floor { shovel: item("iron_shovel") }
-    }
-
-    fn settings(&self) -> Settings {
-        Settings::new("Collapse", 2, 6, SPAWN)
-    }
-
-    fn on_start(&mut self, ctx: &mut Ctx) {
-        for player in ctx.alive() {
-            ctx.host.teleport(player, FLOOR);
-            ctx.host.set_game_mode(player, GameMode::Survival);
-            ctx.host.give_item(player, self.shovel, 1);
-        }
-    }
-
-    fn on_tick(&mut self, ctx: &mut Ctx) {
-        for player in ctx.alive() {
-            if ctx.host.position(player).is_some_and(|at| at.y < 10.0) {
-                ctx.eliminate(player);
-            }
-        }
-    }
-
-    fn is_over(&self, ctx: &Ctx) -> bool {
-        ctx.alive().len() <= 1
-    }
-
-    fn results(&self, ctx: &Ctx) -> Vec<Standing> {
-        ctx.survival_standings()
-    }
-}
-
-rustcraft_modapi::gameplay!(MiniGame<Floor>);
-```
-
-`mod/Cargo.toml` adds the kit beside the SDK:
-
-```toml
-[workspace.dependencies]
-rustcraft-modapi = { path = "../../../../crates/modapi" }
-rustcraft-minigame-kit = { path = "../../../../crates/minigame-kit" }
-serde = { version = "1", features = ["derive"] }
-```
+Its sketch, one round of crumbling floors, is built step by step in
+[Write your first mini-game](./tutorials/first-minigame.md).
 
 `MiniGame<G>` implements `Gameplay`: its `init` registers `on_players`, `on_network`, a tick each
 tick, `/lobby` and `/start`, then calls `Game::setup`, where the game registers what else it needs
