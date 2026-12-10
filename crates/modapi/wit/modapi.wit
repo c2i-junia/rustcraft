@@ -1509,8 +1509,10 @@ world worldgen {
   /// The gravity of a zone: one way all through it, or away from its axis along x or along z,
   /// whichever a body is farther from it along (a body keeps its way past a diagonal while it is
   /// at least 0.6 as far along it as along the other), so that a body in a hole is pulled onto
-  /// the hole's side, never down its middle.
-  variant zone-gravity { pull(way), outward }
+  /// the hole's side, never down its middle; or `weightless`, no weight at all: a player keeps
+  /// the way it had and drifts (its velocity kept, a press of jump against a block pushing it
+  /// off along its look), dropped items float and arrows fly straight, and no mob spawns there.
+  variant zone-gravity { pull(way), outward, weightless }
 
   /// A zone the pack declares, a vertical cylinder of radius `radius` round the column
   /// `(x, z)`, from `bottom` to `top` (heights in blocks, both included): its gravity where no
@@ -1531,6 +1533,7 @@ world worldgen {
   export surface: func(x: s32, z: s32) -> option<s32>;
   /// The veil the pack lays in its well, asked once at load after `surface`; none for none.
   export veil: func() -> option<veil>;
-  /// The zones the pack declares (`zone`), asked once at load after `veil`, in order.
+  /// The zones the pack declares (`zone`), asked once at load after `veil`, in order: those of a
+  /// pack that lowers no column too.
   export zones: func() -> list<zone>;
 }

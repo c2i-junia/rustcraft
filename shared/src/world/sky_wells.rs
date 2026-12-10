@@ -59,6 +59,18 @@ impl SkyWell {
     /// A cell whose surface the pack left to the engine.
     pub const KEEP: i16 = i16::MAX;
 
+    /// The well of a pack that lowered no column but declares `zones`: no cell, no veil, so
+    /// that its zones reach the clients with the wells all the same.
+    pub fn of_zones(zones: Vec<crate::world::Zone>) -> Self {
+        Self {
+            min: IVec2::ZERO,
+            size: IVec2::ZERO,
+            surfaces: Vec::new(),
+            veil: None,
+            zones,
+        }
+    }
+
     /// The surface of the column `(x, z)`: none outside the well, or where it keeps the
     /// engine's.
     pub fn surface(&self, x: i32, z: i32) -> Option<i32> {

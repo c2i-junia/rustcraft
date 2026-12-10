@@ -17,8 +17,8 @@ use shared::{
         Player,
     },
     world::{
-        depths::DepthTier, liquid::eye_in_liquid, world_position_to_chunk_position, BlockId, Chunk,
-        ChunkMap, ChunkReach, ItemId, ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
+        depths::DepthTier, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap, ChunkReach, ItemId,
+        ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
     },
 };
 use std::path::Path;
@@ -180,11 +180,11 @@ pub(super) fn generate_missing_chunks<'a>(
     }
 }
 
-/// The chunks a player's simulation waits for (`movement::is_terrain_loaded_toward`): its own
-/// and the one its gravity pulls it toward.
+/// The chunks a player's simulation waits for (`movement::terrain_held_by`): its own and the
+/// one its gravity pulls it toward, or the one a drifter goes toward, by its weight in its last
+/// input.
 fn held_by(player: &Player) -> [IVec3; 2] {
-    let chunk = world_position_to_chunk_position(player.position);
-    [chunk, chunk + player.gravity.pull()]
+    shared::players::movement::terrain_held_by(player)
 }
 
 /// Loads the chunks next to each of `players` (a radius of 1) that are missing, which a player

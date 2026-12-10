@@ -108,6 +108,29 @@ impl Gravity {
     }
 }
 
+/// What pulls a body where it is: the way (`gravity`), and the weight, the share of the
+/// world's gravity (`players::constants::GRAVITY`) it pulls with: 1 in the world and in a
+/// gravity crystal's field, 0 in a weightless zone (`ZoneGravity::Weightless`). Derived from the
+/// map at each step (`crystals::select_pull`), never saved nor sent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pull {
+    pub gravity: Gravity,
+    pub weight: f32,
+}
+
+impl Pull {
+    /// The world's own: down, whole.
+    pub const WORLD: Self = Self::full(Gravity::Down);
+
+    /// A pull along `gravity` of the world's whole weight.
+    pub const fn full(gravity: Gravity) -> Self {
+        Self {
+            gravity,
+            weight: 1.0,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

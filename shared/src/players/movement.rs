@@ -13,14 +13,15 @@ use crate::{
         constants::{
             BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, CLIMB_REFILL, COYOTE_MS,
             DIVE_BONUS, DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT, DIVE_STEEP,
-            DRAG_SPEED, FALLS_CURRENT, FLAPS, FLAP_FORWARD, FLAP_UP, FLY_SPEED_MULTIPLIER,
-            FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY, GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE,
-            GROUND_STEER, JUMP_BUFFER_MS, JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST,
-            LONG_JUMP_TOP_SPEED, MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE,
-            MANTLE_MS, MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
-            ROLL_IMPACT_SHARE, ROLL_MAX_GAIN, ROLL_MS, ROLL_WINDOW_MS, SLIDE_DOWNHILL,
-            SLIDE_FRICTION, SLIDE_FRICTION_FLOOR, SLIDE_SLOPE_PROBE, SLIDE_START_BOOST,
-            SLIDE_TOP_SPEED, SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED, SPRING_BOUNCE,
+            DRAG_SPEED, DRIFT_TOP_SPEED, FALLS_CURRENT, FLAPS, FLAP_FORWARD, FLAP_UP,
+            FLY_SPEED_MULTIPLIER, FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY, GROUND_BLEED,
+            GROUND_BLEED_FLOOR, GROUND_BRAKE, GROUND_STEER, JUMP_BUFFER_MS, JUMP_VELOCITY,
+            LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST, LONG_JUMP_TOP_SPEED, MANTLE_KEPT_SPEED,
+            MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE, MANTLE_MS, MANTLE_RISE_SHARE,
+            MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, PUSH_SPEED, ROLL_ABSORBED, ROLL_IMPACT_SHARE,
+            ROLL_MAX_GAIN, ROLL_MS, ROLL_WINDOW_MS, SLIDE_DOWNHILL, SLIDE_FRICTION,
+            SLIDE_FRICTION_FLOOR, SLIDE_SLOPE_PROBE, SLIDE_START_BOOST, SLIDE_TOP_SPEED,
+            SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED, SPRING_BOUNCE,
             SPRINT_SPEED_MULTIPLIER, SWIM_DOWN_VELOCITY, SWIM_SPEED, SWIM_UP_VELOCITY,
             TERMINAL_VELOCITY, THERMAL_EASE, THERMAL_LIFT, THERMAL_RECHARGE_MS, THERMAL_RISE,
             WALL_KICKS, WALL_KICK_AWAY, WALL_KICK_MS, WALL_KICK_UP, WALL_REACH, WATER_DRAG,
@@ -59,6 +60,35 @@ pub fn is_terrain_loaded(position: Vec3, world_map: &ChunkMap) -> bool {
 pub fn is_terrain_loaded_toward(position: Vec3, gravity: Gravity, world_map: &ChunkMap) -> bool {
     let chunk = world_position_to_chunk_position(position);
     world_map.is_chunk_loaded(chunk) && world_map.is_chunk_loaded(chunk + gravity.pull())
+}
+
+/// The chunks the simulation of `player` waits for (`is_player_terrain_loaded`): its own, and
+/// the one it falls toward along its gravity; or, for a drifter (`Player::drifts`), which falls
+/// toward nothing, the one along the axis it goes fastest along (its own again while still).
+/// The server makes them at once (`held_by`).
+pub fn terrain_held_by(player: &Player) -> [IVec3; 2] {
+    let chunk = world_position_to_chunk_position(player.position);
+    let toward = if player.drifts() {
+        let speed = player.velocity.abs();
+        let axis = speed.max_position();
+        let mut step = IVec3::ZERO;
+        if speed[axis] > 0.0 {
+            step[axis] = player.velocity[axis].signum() as i32;
+        }
+        step
+    } else {
+        player.gravity.pull()
+    };
+    [chunk, chunk + toward]
+}
+
+/// Whether the terrain the simulation of `player` needs is in `world_map`
+/// (`terrain_held_by`): `is_terrain_loaded_toward` its gravity, or along its velocity for a
+/// drifter. A player is not simulated without it.
+pub fn is_player_terrain_loaded(player: &Player, world_map: &ChunkMap) -> bool {
+    terrain_held_by(player)
+        .iter()
+        .all(|chunk| world_map.is_chunk_loaded(*chunk))
 }
 
 /// How far under the floor of its world (`ChunkMap::floor`) a player has fallen out of it.
@@ -413,10 +443,12 @@ fn move_player(
     // counts it as the server does
     let delta = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
     player.pearl_wait_ms = player.pearl_wait_ms.saturating_sub(delta);
+    // How strongly the gravity pulls it where it is, which tells whether it drifts
+    player.weight = weight_at(player, world_map);
     // Hold the player still until its terrain has arrived
-    if !is_terrain_loaded_toward(player.position, player.gravity, world_map) {
+    if !is_player_terrain_loaded(player, world_map) {
         log::trace!(
-            "The chunk at {} or the one below is not loaded, skipping movement simulation",
+            "The chunk at {} or the one it goes toward is not loaded, skipping movement simulation",
             player.position
         );
         return MovementOutcome::default();
@@ -456,9 +488,10 @@ fn move_player(
         // A dash goes across the frame it started in
         player.footwork.bracer_ms = 0;
     }
-    if regravitated.is_some()
-        && !is_terrain_loaded_toward(player.position, player.gravity, world_map)
-    {
+    if regravitated.is_some() {
+        player.weight = weight_at(player, world_map);
+    }
+    if regravitated.is_some() && !is_player_terrain_loaded(player, world_map) {
         return MovementOutcome {
             regravitated,
             ..default()
@@ -517,6 +550,7 @@ pub(super) fn move_in_frame(
     // go is spent on it
     let let_go = update_grapple(player, world_map, action, use_tapped);
     let roped = player.footwork.rope.is_some();
+    player.weight = weight_at(player, world_map);
 
     let world_map = &Turned::new(world_map, player.gravity);
     world_map.enter(player);
@@ -534,11 +568,14 @@ pub(super) fn move_in_frame(
     let in_liquid = !player.is_flying
         && player.gravity == Gravity::Down
         && world_map.in_liquid(&player.position, player);
-    if in_liquid || player.is_flying {
+    // Weighing next to nothing, the player drifts: no ground, no fall, no walk, no move that
+    // needs a weight (`drift`)
+    let drifting = player.drifts() && !in_liquid;
+    if in_liquid || player.is_flying || drifting {
         player.fall_distance = 0.0;
     }
-    // A slam, a plunge and a dash end in a liquid, in flight and on the chain
-    if in_liquid || player.is_flying || roped {
+    // A slam, a plunge and a dash end in a liquid, in flight, on the chain and adrift
+    if in_liquid || player.is_flying || roped || drifting {
         player.footwork.slamming = false;
         player.fencing.plunging = false;
         player.footwork.bracer_ms = 0;
@@ -567,7 +604,7 @@ pub(super) fn move_in_frame(
         player,
         world_map,
         action,
-        in_liquid || roped,
+        in_liquid || roped || drifting,
         delta_ms as u32,
     );
     if axes == Climb::Climbed {
@@ -583,7 +620,12 @@ pub(super) fn move_in_frame(
     let kick = if axes == Climb::Kicked {
         None
     } else {
-        wall_kick_away(player, world_map, action, in_liquid || roped || jump_taken)
+        wall_kick_away(
+            player,
+            world_map,
+            action,
+            in_liquid || roped || jump_taken || drifting,
+        )
     };
     if let Some(away) = kick {
         wall_kick(player, away);
@@ -598,16 +640,23 @@ pub(super) fn move_in_frame(
     // Then a press in the air jumps again with the Gust Anklet, rather than open the wings
     let air_jumped = kick.is_none()
         && axes != Climb::Kicked
-        && air_jump(player, world_map, action, in_liquid || roped || jump_taken);
+        && air_jump(
+            player,
+            world_map,
+            action,
+            in_liquid || roped || jump_taken || drifting,
+        );
     update_glide(
         player,
         world_map,
         action,
-        in_liquid,
+        in_liquid || drifting,
         kick.is_some() || air_jumped || jump_taken,
     );
     let was_sprinting = player.is_sprinting;
     update_stance(player, action, in_liquid);
+    // Adrift, nothing to run on
+    player.is_sprinting &= !drifting;
     // Sneak held on the ground charges the Spring Soles
     charge_spring(player, delta_ms as u32);
     count_footwork(player, action, slide_pressed, delta_ms as u32);
@@ -615,7 +664,12 @@ pub(super) fn move_in_frame(
         // Splatted against a wall, the player stays down: no jump
         player.footwork.jump_buffer_ms = 0;
     }
-    let mut direction = wished_direction(player, action);
+    let mut direction = if drifting {
+        // Adrift, the walking keys push on nothing
+        Vec3::ZERO
+    } else {
+        wished_direction(player, action)
+    };
     // The way the keys lead bends the throws the player takes (`Player::throw`)
     player.steer = direction.xz().normalize_or_zero();
     // A jump out of a slide is a long jump, its key let go with the press or not
@@ -625,7 +679,7 @@ pub(super) fn move_in_frame(
         was_sprinting,
         slide_pressed,
         slide_key,
-        in_liquid,
+        in_liquid || drifting,
         direction,
     );
     // A press of the key of the accessory blows the Gust Bellows, along the look, or dashes
@@ -638,12 +692,19 @@ pub(super) fn move_in_frame(
         slide_pressed,
         direction,
         look,
-        in_liquid || roped,
+        in_liquid || roped || drifting,
     );
     let gusted = gust(player, look, use_tapped, in_liquid || roped)
         .then(|| action.camera.forward().as_vec3());
     let top = world_map.to_local(action.camera.up().as_vec3());
-    start_dash(player, direction, look, top, use_tapped, in_liquid || roped);
+    start_dash(
+        player,
+        direction,
+        look,
+        top,
+        use_tapped,
+        in_liquid || roped || drifting,
+    );
     if player.footwork.sliding {
         // A slide goes on by its speed, the keys do not walk
         direction *= Vec3::Y;
@@ -698,6 +759,8 @@ pub(super) fn move_in_frame(
             }
             ride_wind(player, world_map.map, kind.glide(), delta);
         }
+    } else if drifting {
+        jumped = drift(player, world_map, look, delta);
     } else if dash(player, delta, delta_ms as u32) {
         // Level and straight: the keys do not walk, nor does the gravity pull
         dashed = true;
@@ -725,14 +788,22 @@ pub(super) fn move_in_frame(
     }
     let pull = reel(player, world_map, action, delta, delta_ms as u32);
     hold_rope(player, delta, pull);
+    if drifting {
+        player.velocity = player.velocity.clamp_length_max(DRIFT_TOP_SPEED);
+    }
     let impact = player.velocity.y;
     let mut landed = move_vertically(player, world_map, delta);
+    if drifting {
+        // What it bumps into along its up stops it there, but holds it up no more than a wall
+        player.on_ground = false;
+        landed = None;
+    }
     player.dragged_ms = player.dragged_ms.saturating_sub(delta_ms as u32);
     if gliding {
         // A glider lands as hard as it goes into the ground, not as high as it came from
         landed = landed.map(|_| impact_height(impact.min(0.0)));
         player.is_gliding = !player.on_ground;
-    } else if !in_liquid && !levitating && !dashed {
+    } else if !in_liquid && !levitating && !dashed && !drifting {
         finish_gravity(player, delta);
     }
     if roped {
@@ -763,7 +834,7 @@ pub(super) fn move_in_frame(
         land_slam(player);
     }
     let walks = !in_liquid && !player.is_flying;
-    player.footwork.coyote_ms = match (walks, player.on_ground) {
+    player.footwork.coyote_ms = match (walks && !drifting, player.on_ground) {
         (true, true) => COYOTE_MS,
         (true, false) => player.footwork.coyote_ms,
         (false, _) => 0,
@@ -879,6 +950,7 @@ pub(super) fn move_in_frame(
         player.footwork.bracer_ms = 0;
     }
     if walks
+        && !drifting
         && turned.is_none()
         && !player.on_ground
         && player.footwork.mantle.is_none()
@@ -897,7 +969,7 @@ pub(super) fn move_in_frame(
         // Climbing onto a ledge, the hand lets the chain go
         player.footwork.rope = None;
     }
-    if player.footwork.rope.is_some() {
+    if player.footwork.rope.is_some() && !drifting {
         // A fall on the chain is the one its speed ends: let go, it goes on from there
         let falling = player.gravity.to_local(player.velocity).y.min(0.0);
         player.fall_distance = impact_height(falling);
@@ -917,6 +989,18 @@ pub(super) fn move_in_frame(
         splatted,
         plunged,
     }
+}
+
+/// The weight of `player` where it is (`Player::weight`): that of `crystals::select_pull` at its
+/// centre under its gravity, and the world's whole in a liquid, whose rules a swimmer keeps (as
+/// `gravity_at`). The client and the server compute it alike, from the map, at each input.
+pub fn weight_at(player: &Player, world_map: &ChunkMap) -> f32 {
+    let weight = crystals::select_pull(world_map, player.position, player.gravity).weight;
+    if weight != 1.0 && world_map.touches_liquid(&Aabb3d::new(player.position, player.half_size()))
+    {
+        return 1.0;
+    }
+    weight
 }
 
 /// The gravity the crystals give `player` centred at `position` under `current`: none in a
@@ -1108,11 +1192,12 @@ fn ember_dive(player: &mut Player, look: Vec3, delta_ms: u32) {
 /// looks. Nothing but arithmetic and square roots: the client and the server must compute the
 /// same value.
 fn glide(player: &mut Player, look: Vec3, glide: &Glide, delta: f32) {
+    let weight = player.weight;
     let velocity = &mut player.velocity;
     let level = look.xz().length();
     let lift = level * level;
     let speed = velocity.xz().length();
-    velocity.y += GRAVITY * (1.0 - glide.lift * lift) * delta;
+    velocity.y += weight * GRAVITY * (1.0 - glide.lift * lift) * delta;
     if level > 1e-4 {
         let heading = look.xz() / level;
         if velocity.y < 0.0 {
@@ -1275,6 +1360,8 @@ pub(super) fn wished_direction(player: &Player, action: &PlayerFrameInput) -> Ve
 ///
 /// The gravity is added half before the move and half after it, so that the move goes at the
 /// mean velocity of the frame: the height of a jump then does not depend on the frame time.
+/// It is the gravity the player feels (`Player::felt_gravity`): a jump leaves at the same
+/// velocity at any weight, and rises the higher as the player weighs less.
 /// Returns whether the player jumped.
 fn apply_vertical_velocity(player: &mut Player, delta: f32, sliding: bool) -> bool {
     if player.is_flying {
@@ -1302,7 +1389,7 @@ fn apply_vertical_velocity(player: &mut Player, delta: f32, sliding: bool) -> bo
             }
         }
     }
-    player.velocity.y += GRAVITY * delta / 2.0;
+    player.velocity.y += player.felt_gravity() * delta / 2.0;
     jumps
 }
 
@@ -1701,7 +1788,7 @@ pub(super) fn start_mantle(
         return;
     }
     let vertical = player.velocity.y.max(0.0);
-    if feet + vertical * vertical / (2.0 * -GRAVITY) >= top + STEP_HEIGHT / 4.0 {
+    if feet + vertical * vertical / (2.0 * -player.felt_gravity()) >= top + STEP_HEIGHT / 4.0 {
         return;
     }
     // On the ledge, the back of the box just over the face of the wall
@@ -1864,11 +1951,50 @@ pub(super) fn on_ladder(player: &Player, world_map: &Turned) -> bool {
     })
 }
 
+/// One input of `delta` seconds of a drifter (`Player::drifts`) looking along `look`, in the
+/// frame of its gravity: what little it weighs pulls it, whole before the move, and a press of
+/// jump (within `JUMP_BUFFER_MS`) while its box touches a block on any side (within
+/// `WALL_REACH`) pushes it off along the look at `PUSH_SPEED`, whatever its velocity was. The
+/// press is spent. Returns whether it pushed off.
+fn drift(player: &mut Player, world_map: &Turned, look: Vec3, delta: f32) -> bool {
+    player.velocity.y += player.felt_gravity() * delta;
+    if player.footwork.jump_buffer_ms == 0 || !touches_a_block(player, world_map) {
+        return false;
+    }
+    let Some(look) = look.try_normalize() else {
+        return false;
+    };
+    player.velocity = look * PUSH_SPEED;
+    let footwork = &mut player.footwork;
+    footwork.jump_buffer_ms = 0;
+    footwork.jump_spent = true;
+    true
+}
+
+/// Whether the box of `player` touches a block on one of its six sides, within `WALL_REACH`, in
+/// the frame of its gravity: the open cells of a portal it would go into do not count.
+fn touches_a_block(player: &Player, world_map: &Turned) -> bool {
+    [
+        Vec3::X,
+        Vec3::NEG_X,
+        Vec3::Y,
+        Vec3::NEG_Y,
+        Vec3::Z,
+        Vec3::NEG_Z,
+    ]
+    .into_iter()
+    .any(|axis| {
+        let probe = player.position + axis * WALL_REACH;
+        world_map.collides(&probe, player) && !goes_into_portal(player, world_map, probe)
+    })
+}
+
 /// The second half of the gravity of the frame, for a player still in the air after its move,
 /// which falls no faster than `TERMINAL_VELOCITY`.
 fn finish_gravity(player: &mut Player, delta: f32) {
     if !player.is_flying && !player.on_ground {
-        player.velocity.y = (player.velocity.y + GRAVITY * delta / 2.0).max(-TERMINAL_VELOCITY);
+        player.velocity.y =
+            (player.velocity.y + player.felt_gravity() * delta / 2.0).max(-TERMINAL_VELOCITY);
     }
 }
 
@@ -1916,13 +2042,17 @@ fn swim(
 
 /// Moves the player by its vertical velocity, and stops it against the block in the way: on
 /// top of it when falling, which lands the player, right under it when rising, from where it
-/// falls back. Returns the blocks fallen when the player lands. It rises no faster than
-/// `MAX_UPWARD_VELOCITY` and falls no faster than `TERMINAL_VELOCITY`.
+/// falls back. Returns the blocks fallen when the player lands, counted by its weight: those a
+/// fall in the world's gravity ending at the same speed would last. It rises no faster than
+/// `MAX_UPWARD_VELOCITY` and falls no faster than `TERMINAL_VELOCITY`, but adrift.
 pub(super) fn move_vertically(player: &mut Player, world_map: &Turned, delta: f32) -> Option<f32> {
-    player.velocity.y = player
-        .velocity
-        .y
-        .clamp(-TERMINAL_VELOCITY, MAX_UPWARD_VELOCITY);
+    // A drifter goes as fast any way, up to `DRIFT_TOP_SPEED` (`move_in_frame`)
+    if !player.drifts() {
+        player.velocity.y = player
+            .velocity
+            .y
+            .clamp(-TERMINAL_VELOCITY, MAX_UPWARD_VELOCITY);
+    }
     let distance = player.velocity.y * delta;
 
     if player.is_flying {
@@ -1942,7 +2072,7 @@ pub(super) fn move_vertically(player: &mut Player, world_map: &Turned, delta: f3
         let into_portal = goes_into_portal(player, world_map, candidate);
         if into_portal || !world_map.collides(&candidate, player) {
             player.position.y = new_y;
-            player.fall_distance += (-step).max(0.0);
+            player.fall_distance += (-step).max(0.0) * player.weight;
             if into_portal {
                 // The rest of the move is made out of the twin, in the next input
                 player.on_ground = false;
@@ -1966,7 +2096,7 @@ pub(super) fn move_vertically(player: &mut Player, world_map: &Turned, delta: f3
         if (low..=high).contains(&contact)
             && !world_map.collides(&player.position.with_y(contact), player)
         {
-            player.fall_distance += (player.position.y - contact).max(0.0);
+            player.fall_distance += (player.position.y - contact).max(0.0) * player.weight;
             player.position.y = contact;
         } else if falling {
             // A block lower than its cell, such as a slab: its top is a whole sixteenth
@@ -1976,9 +2106,13 @@ pub(super) fn move_vertically(player: &mut Player, world_map: &Turned, delta: f3
                 .take_while(|y| *y <= player.position.y)
                 .find(|y| !world_map.collides(&player.position.with_y(*y), player));
             if let Some(top) = top {
-                player.fall_distance += player.position.y - top;
+                player.fall_distance += (player.position.y - top) * player.weight;
                 player.position.y = top;
             }
+        }
+        if player.drifts() {
+            // A drifter comes against what a cell does not fill whole too
+            approach(player, world_map, Vec3::Y * (new_y - player.position.y));
         }
         player.velocity.y = 0.0;
         player.on_ground = falling;
@@ -2141,6 +2275,10 @@ pub(super) fn apply_wished_direction(
                     player.position = up;
                     continue;
                 }
+                if player.drifts() {
+                    // A drifter comes against the wall, so that it touches it and may push off
+                    approach(player, world_map, axis * (along / steps));
+                }
                 player.velocity *= Vec3::ONE - axis;
                 break;
             }
@@ -2154,6 +2292,19 @@ pub(super) fn apply_wished_direction(
 
     if player.is_flying {
         player.position.y += step.y;
+    }
+}
+
+/// Moves `player` as far toward `step` as it goes without colliding, by halves of it: within a
+/// 256th of it.
+fn approach(player: &mut Player, world_map: &Turned, step: Vec3) {
+    let mut part = step;
+    for _ in 0..8 {
+        part /= 2.0;
+        let moved = player.position + part;
+        if !world_map.collides(&moved, player) {
+            player.position = moved;
+        }
     }
 }
 
@@ -7607,6 +7758,270 @@ mod tests {
         assert!(states.iter().any(|state| state.footwork.hovering));
         for handover in [10, 41, 45, 150, 200, 240] {
             assert_eq!(the_species_fly(Some(handover)), states, "{handover}");
+        }
+    }
+
+    // Weight: drifting where nothing weighs, under every gravity
+
+    /// `turned_world` in a weightless zone holding all of it.
+    fn weightless_world(gravity: Gravity, scene: impl Fn(IVec3) -> Option<BlockData>) -> ChunkMap {
+        let mut world = turned_world(gravity, scene);
+        world.set_zones(crate::world::Zones::new(vec![weightless_zone()]));
+        world
+    }
+
+    /// A zone of no weight round the origin, 64 blocks every way.
+    fn weightless_zone() -> crate::world::Zone {
+        crate::world::Zone {
+            centre: bevy::math::IVec2::ZERO,
+            radius: 64,
+            bottom: -64,
+            top: 64,
+            gravity: Some(crate::world::ZoneGravity::Weightless),
+            reach: false,
+            look: None,
+        }
+    }
+
+    /// A player in the air under `gravity`, its centre at `local` in its frame, going at
+    /// `velocity` along the frame.
+    fn drifter(gravity: Gravity, local: Vec3, velocity: Vec3) -> Player {
+        let mut player = turned_player(gravity, local);
+        player.on_ground = false;
+        player.velocity = gravity.to_world(velocity);
+        player
+    }
+
+    /// An input of `actions` whose camera looks along `look`, a direction of the frame of
+    /// `gravity`.
+    fn looking_along(gravity: Gravity, look: Vec3, actions: &[NetworkAction]) -> PlayerFrameInput {
+        let mut input = frame(actions);
+        input.camera = Transform::default().looking_to(gravity.to_world(look), gravity.up());
+        input
+    }
+
+    #[test]
+    fn under_every_gravity_a_weightless_player_keeps_its_velocity_whatever_its_keys() {
+        for gravity in Gravity::ALL {
+            let world = weightless_world(gravity, |cell| (cell.y < -11).then_some(stone()?));
+            let going = Vec3::new(1.0, 2.0, -3.0);
+            let mut player = drifter(gravity, Vec3::new(0.5, 0.0, 0.5), going);
+            let start = player.position;
+            let mut frames = 0;
+            let keys: [&[NetworkAction]; 4] = [
+                &[],
+                &[
+                    NetworkAction::MoveForward,
+                    NetworkAction::MoveLeft,
+                    NetworkAction::Sprint,
+                ],
+                &[NetworkAction::SneakOrFlyDown],
+                // touching nothing, a press of jump pushes off nothing
+                &[NetworkAction::JumpOrFlyUp],
+            ];
+            for keys in keys {
+                for _ in 0..15 {
+                    let outcome = move_in_frame(&mut player, &world, &turned_frame(gravity, keys));
+                    assert_eq!(outcome.fallen, None, "{gravity:?}");
+                    frames += 1;
+                }
+            }
+            assert!(player.drifts(), "{gravity:?}");
+            assert!(!player.on_ground && !player.is_gliding, "{gravity:?}");
+            assert_eq!(player.gravity, gravity);
+            let velocity = gravity.to_local(player.velocity);
+            assert!(
+                (velocity - going).length() < 1e-4,
+                "{gravity:?}: {velocity}"
+            );
+            let moved = gravity.to_local(player.position - start);
+            let expected = going * frames as f32 * 0.016;
+            assert!(
+                (moved - expected).length() < 1e-3,
+                "{gravity:?}: {moved} against {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_weightless_player_meets_the_floor_without_landing_nor_hurt() {
+        for gravity in Gravity::ALL {
+            let world = weightless_world(gravity, |cell| if cell.y < 0 { stone() } else { None });
+            // into the floor as fast as a long fall, and along it
+            let mut player = drifter(
+                gravity,
+                Vec3::new(0.5, 8.0, 0.5),
+                Vec3::new(1.0, -40.0, 0.0),
+            );
+            for _ in 0..60 {
+                let outcome = move_in_frame(&mut player, &world, &turned_frame(gravity, &[]));
+                assert_eq!(outcome.fallen, None, "{gravity:?}");
+                assert!(!player.on_ground, "{gravity:?}");
+                assert_eq!(player.footwork.coyote_ms, 0, "{gravity:?}");
+                assert_eq!(player.fall_distance, 0.0, "{gravity:?}");
+                assert!(player.footwork.landing.is_none(), "{gravity:?}");
+            }
+            // against it, what went into it lost, what went along it kept
+            let at = local(&player);
+            assert!((at.y - ON_THE_FLOOR).abs() < 1e-3, "{gravity:?}: {at}");
+            let velocity = gravity.to_local(player.velocity);
+            assert_eq!(velocity.y, 0.0, "{gravity:?}");
+            assert!((velocity.x - 1.0).abs() < 1e-4, "{gravity:?}: {velocity}");
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_drifter_stops_against_a_wall_and_pushes_off_it_along_its_look() {
+        for gravity in Gravity::ALL {
+            // a wall across local +x, from x = 3
+            let world = weightless_world(gravity, |cell| if cell.x >= 3 { stone() } else { None });
+            let mut player = drifter(gravity, Vec3::new(0.5, 0.0, 0.5), Vec3::new(20.0, 0.0, 0.0));
+            for _ in 0..30 {
+                move_in_frame(&mut player, &world, &turned_frame(gravity, &[]));
+            }
+            assert_eq!(gravity.to_local(player.velocity), Vec3::ZERO, "{gravity:?}");
+            // against the wall, not short of it
+            let side = local(&player).x + PLAYER_WIDTH / 2.0;
+            assert!((3.0 - 0.01..=3.0).contains(&side), "{gravity:?}: {side}");
+            // a press of jump pushes it off along the look, away from the wall and up its frame
+            let look = Vec3::new(-2.0, 1.0, 0.5).normalize();
+            let push = looking_along(gravity, look, &[NetworkAction::JumpOrFlyUp]);
+            move_in_frame(&mut player, &world, &push);
+            let pushed = gravity.to_local(player.velocity);
+            assert!(
+                pushed.normalize().dot(look) > 1.0 - 1e-5,
+                "{gravity:?}: {pushed} along {look}"
+            );
+            assert!((pushed.length() - PUSH_SPEED).abs() < 1e-3, "{gravity:?}");
+            // held, the press is spent: it drifts on so
+            for _ in 0..10 {
+                move_in_frame(&mut player, &world, &push);
+            }
+            let velocity = gravity.to_local(player.velocity);
+            assert!(
+                (velocity - pushed).length() < 1e-4,
+                "{gravity:?}: {velocity}"
+            );
+            assert!(local(&player).x < 3.0 - PLAYER_WIDTH, "{gravity:?}");
+        }
+    }
+
+    #[test]
+    fn under_every_gravity_a_drifter_goes_no_faster_than_its_top_speed_and_as_fast_any_way() {
+        for gravity in Gravity::ALL {
+            let world = weightless_world(gravity, |_| None);
+            let start = Vec3::new(0.5, 0.0, 0.5);
+            let mut fast = drifter(gravity, start, Vec3::new(3.0, 4.0, -2.0) * DRIFT_TOP_SPEED);
+            move_in_frame(&mut fast, &world, &turned_frame(gravity, &[]));
+            let speed = fast.velocity.length();
+            assert!(speed <= DRIFT_TOP_SPEED + 1e-3, "{gravity:?}: {speed}");
+            assert!(speed >= DRIFT_TOP_SPEED - 1e-3, "{gravity:?}: {speed}");
+            // up its frame as fast as across it
+            let speed_along = |way: Vec3| {
+                let mut player = drifter(gravity, start, way * DRIFT_TOP_SPEED);
+                move_in_frame(&mut player, &world, &turned_frame(gravity, &[]));
+                gravity
+                    .to_local(player.position - gravity.to_world(start))
+                    .length()
+            };
+            let (up, across) = (speed_along(Vec3::Y), speed_along(Vec3::X));
+            assert!(
+                (up - across).abs() < 1e-4,
+                "{gravity:?}: {up} against {across}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_drifter_moves_alike_whatever_weight_its_last_input_left() {
+        // the client resumes from the server's state, which has no weight: the weight must come
+        // from the map at each input, not from the one before
+        for gravity in [Gravity::Down, Gravity::East] {
+            let world = weightless_world(gravity, |cell| if cell.y < 0 { stone() } else { None });
+            let mut player = drifter(
+                gravity,
+                Vec3::new(0.5, ON_THE_FLOOR, 0.5),
+                Vec3::new(2.0, 0.0, 1.0),
+            );
+            simulate_player_movement(&mut player, &world, &turned_frame(gravity, &[]));
+            let mut resumed = player.clone();
+            resumed.weight = 1.0;
+            resumed.set_movement_state(player.movement_state());
+            for actions in [&[][..], &[NetworkAction::JumpOrFlyUp], &[]] {
+                let input = looking_along(gravity, Vec3::new(0.0, 1.0, -1.0), actions);
+                simulate_player_movement(&mut player, &world, &input);
+                simulate_player_movement(&mut resumed, &world, &input);
+                assert!(
+                    player.movement_state().approx_eq(&resumed.movement_state()),
+                    "{gravity:?}"
+                );
+            }
+            assert!(player.drifts() && resumed.drifts(), "{gravity:?}");
+        }
+    }
+
+    #[test]
+    fn a_drifter_waits_for_the_chunk_it_goes_toward_not_the_one_under_its_feet() {
+        // one chunk loaded, nothing around it
+        let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+        world.set_zones(crate::world::Zones::new(vec![weightless_zone()]));
+        let mut player = standing_player();
+        player.on_ground = false;
+        player.position = Vec3::splat(8.0);
+        // weighing the world's, it waits for the chunk under it
+        assert!(!is_player_terrain_loaded(&player, &world));
+        player.weight = weight_at(&player, &world);
+        assert!(player.drifts());
+        assert!(is_player_terrain_loaded(&player, &world));
+        // going mostly down, it waits for the chunk below again
+        player.velocity = Vec3::new(0.0, -3.0, 1.0);
+        assert!(!is_player_terrain_loaded(&player, &world));
+        simulate(&mut player, &world, &[], 5);
+        assert_eq!(player.position, Vec3::splat(8.0));
+        // still, it drifts in its chunk alone
+        player.velocity = Vec3::ZERO;
+        simulate(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 5);
+        assert!(player.drifts() && !player.on_ground);
+    }
+
+    #[test]
+    fn a_weightless_player_neither_glides_slams_rockets_air_jumps_nor_dashes() {
+        let world = weightless_world(Gravity::Down, |_| None);
+        let mut player = drifter(Gravity::Down, Vec3::new(0.5, 0.0, 0.5), Vec3::ZERO);
+        let wear = |player: &mut Player, slot: u32, name: &str| {
+            let item = ItemId::from_name(name).expect("the content defines it");
+            let stack = ItemStack {
+                item_id: item,
+                item_type: item.get_default_type(),
+                nb: 1,
+            };
+            player.inventory.inner.insert(slot, stack);
+        };
+        wear(&mut player, BACK_SLOT, "elytra");
+        wear(
+            &mut player,
+            crate::players::accessories::ACTIVE_SLOT,
+            "dash_bracer",
+        );
+        let passive = crate::players::accessories::PASSIVE_SLOT_START;
+        for (slot, name) in (passive..).zip(["rocket_boots", "gust_anklet", "anvil_heels"]) {
+            wear(&mut player, slot, name);
+        }
+        for actions in [
+            &[NetworkAction::Glide, NetworkAction::JumpOrFlyUp][..],
+            &[],
+            &[NetworkAction::JumpOrFlyUp],
+            &[NetworkAction::SneakOrFlyDown],
+            &[NetworkAction::UseAccessory],
+        ] {
+            for _ in 0..5 {
+                move_in_frame(&mut player, &world, &turned_frame(Gravity::Down, actions));
+            }
+            assert!(!player.is_gliding, "{actions:?}");
+            assert!(!player.footwork.slamming && !player.footwork.rocketing);
+            assert_eq!(player.footwork.air_jumped, 0, "{actions:?}");
+            assert_eq!(player.footwork.bracer_ms, 0, "{actions:?}");
+            assert_eq!(player.velocity, Vec3::ZERO, "{actions:?}");
         }
     }
 }

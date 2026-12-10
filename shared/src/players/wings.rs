@@ -193,6 +193,7 @@ pub fn hover(player: &mut Player, held: bool, delta: f32, delta_ms: u32) -> bool
 /// air there. Walkers and fallers feel nothing: only gliders look it up. Returns whether the
 /// glider is in a river.
 pub fn ride_wind(player: &mut Player, world_map: &ChunkMap, glide: &Glide, delta: f32) -> bool {
+    let weight = player.weight;
     let Some(draught) = world_map
         .wind_rivers()
         .and_then(|rivers| rivers.draught_at(player.position))
@@ -206,7 +207,7 @@ pub fn ride_wind(player: &mut Player, world_map: &ChunkMap, glide: &Glide, delta
         let push = ((WIND_SPEED - along) * WIND_GRIP * strength * delta).min(WIND_SPEED - along);
         *velocity += draught.axis * push;
     }
-    velocity.y -= GRAVITY * (1.0 - glide.lift) * strength * delta;
+    velocity.y -= weight * GRAVITY * (1.0 - glide.lift) * strength * delta;
     let off = draught.centre - player.position;
     let across = off - draught.axis * off.dot(draught.axis);
     *velocity += across * (WIND_CENTRING * strength * delta);

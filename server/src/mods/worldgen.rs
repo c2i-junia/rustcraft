@@ -127,8 +127,9 @@ struct WorldgenPack {
     /// The boxes of blocks whose chunks it changes, `min` and `max` included; none is every
     /// chunk.
     regions: Vec<(IVec3, IVec3)>,
-    /// Where it lowered the surface, as its `surface` told at load, with its `veil`; none where
-    /// it lowered none.
+    /// Where it lowered the surface, as its `surface` told at load, with its `veil` and its
+    /// zones; a well of no cell for a pack with zones that lowered none (`with_zones`), none for
+    /// a pack with neither.
     well: Option<SkyWell>,
     /// Set by a trap: it changes no chunk any more.
     disabled: AtomicBool,
@@ -524,14 +525,15 @@ impl WorldgenMods {
                 (a.min(b), a.max(b))
             })
             .collect();
-        pack.well = self.sample_well(&pack, &mut instances)?;
-        if let Some(well) = pack.well.as_mut() {
-            let (store, worldgen) = &mut instances[0];
+        let mut well = self.sample_well(&pack, &mut instances)?;
+        let (store, worldgen) = &mut instances[0];
+        if let Some(well) = well.as_mut() {
             store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
             well.veil = ask_veil(worldgen, store)?;
-            store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
-            well.zones = ask_zones(worldgen, store)?;
         }
+        store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
+        let zones = ask_zones(worldgen, store)?;
+        pack.well = with_zones(well, zones);
         instances.truncate(crate::world::pool::generation_threads());
         pack.spares = Mutex::new(instances);
         let took = start.elapsed();
@@ -700,7 +702,18 @@ fn ask_veil(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Opt
     Ok(veil.map(|veil| normalised(veil.top, veil.bottom, veil.flock)))
 }
 
-/// The zones of a worldgen that has a sky well (`Zone`), in its order, each with its heights in
+/// The sky well of a pack, `well`, with the zones it declares: those of a pack that lowered no
+/// column ride in a well of no cell (`SkyWell::of_zones`), so that they reach the clients all
+/// the same; none without either.
+fn with_zones(well: Option<SkyWell>, zones: Vec<Zone>) -> Option<SkyWell> {
+    match well {
+        Some(well) => Some(SkyWell { zones, ..well }),
+        None if zones.is_empty() => None,
+        None => Some(SkyWell::of_zones(zones)),
+    }
+}
+
+/// The zones of a worldgen (`Zone`), in its order, each with its heights in
 /// order.
 fn ask_zones(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Vec<Zone>, String> {
     let zones = worldgen.call_zones(&mut *store).map_err(|err| {
@@ -735,6 +748,7 @@ fn zone_gravity_of(gravity: WorldgenZoneGravity) -> ZoneGravity {
     match gravity {
         WorldgenZoneGravity::Pull(way) => ZoneGravity::Pull(gravity_of(way)),
         WorldgenZoneGravity::Outward => ZoneGravity::Outward,
+        WorldgenZoneGravity::Weightless => ZoneGravity::Weightless,
     }
 }
 
@@ -943,6 +957,46 @@ mod tests {
         assert_eq!(chunk.get(at(1, 0, 0)), Some(&LAVA.at(4)));
         assert_eq!(chunk.get(at(2, 0, 0)).map(|b| b.level), Some(0));
         assert_eq!(chunk.get(at(3, 0, 0)), None);
+    }
+
+    #[test]
+    fn the_zones_of_a_pack_reach_the_clients_with_a_sky_well_or_without() {
+        use bevy::math::Vec3;
+        use shared::gravity::Pull;
+        use shared::world::sky_wells::{well_surface, zones_of};
+        let zone = Zone {
+            centre: IVec2::new(4, -2),
+            radius: 20,
+            bottom: 0,
+            top: 40,
+            gravity: Some(ZoneGravity::Weightless),
+            reach: false,
+            look: None,
+        };
+        // a pack that lowered no column: its zones ride in a well of no cell
+        let wells: Vec<SkyWell> = with_zones(None, vec![zone]).into_iter().collect();
+        assert_eq!(zones_of(&wells).all(), &[zone]);
+        assert_eq!(well_surface(&wells, 4, -2), None);
+        assert_eq!(
+            zones_of(&wells).pull(Vec3::new(4.5, 10.0, -1.5), Gravity::East),
+            Some(Pull {
+                gravity: Gravity::East,
+                weight: 0.0
+            })
+        );
+        // a pack with neither has no well
+        assert_eq!(with_zones(None, Vec::new()), None);
+        // a well keeps its cells, and takes the zones
+        let well = SkyWell {
+            min: IVec2::ZERO,
+            size: IVec2::ONE,
+            surfaces: vec![-40],
+            veil: None,
+            zones: Vec::new(),
+        };
+        let wells: Vec<SkyWell> = with_zones(Some(well), vec![zone]).into_iter().collect();
+        assert_eq!(well_surface(&wells, 1, 1), Some(-40));
+        assert_eq!(zones_of(&wells).all(), &[zone]);
     }
 
     #[test]

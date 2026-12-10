@@ -134,7 +134,9 @@ pub trait Worldgen: Sized + 'static {
     }
 
     /// The zones the mod declares, in order (see [`Zone`]): the server asks them once at load,
-    /// after `veil`, and sends them to the clients. None, by default.
+    /// after `veil`, and sends them to the clients, whether the mod lowers columns
+    /// (`surface`) or not. A zone of [`ZoneGravity::Weightless`](crate::ZoneGravity) weighs
+    /// nothing: a player drifts in it. None, by default.
     fn zones(&self) -> Vec<Zone> {
         Vec::new()
     }

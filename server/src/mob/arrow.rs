@@ -23,7 +23,7 @@ use shared::{
         shield::Parry,
     },
     world::{
-        alchemy, crystals::body_gravity, hostiles::is_prey, ArrowFlight, BlockHitbox,
+        alchemy, crystals::body_pull, hostiles::is_prey, ArrowFlight, BlockHitbox,
         BlockTransparency, ChunkMap, DroppedItem, ItemId, ItemStack, MobAction, MobKind, ServerMob,
     },
     TICKS_PER_SECOND,
@@ -87,10 +87,12 @@ pub fn arrow(shooter: PlayerId, from: Vec3, direction: Vec3, shot: BowShot) -> S
 }
 
 /// The pull of `strength` (negative, as `ARROW_GRAVITY`) on a small body centred at `centre`
-/// of half size `half`: down, or along the gravity crystal field its centre is in
-/// (`crystals::body_gravity`).
+/// of half size `half`: down, or along the gravity crystal field its centre is in, by its
+/// weight: none in a weightless zone, where it flies straight (`crystals::body_pull`).
 pub(super) fn pull_on(chunks: &ChunkMap, centre: Vec3, half: Vec3, strength: f32) -> Vec3 {
-    match body_gravity(chunks, centre, half) {
+    let pull = body_pull(chunks, centre, half);
+    let strength = strength * pull.weight;
+    match pull.gravity {
         Gravity::Down => Vec3::Y * strength,
         gravity => gravity.up() * strength,
     }

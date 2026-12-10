@@ -10,7 +10,7 @@ use crate::players::{
     constants::{GRAVITY, TERMINAL_VELOCITY},
     movement::is_terrain_loaded,
 };
-use crate::world::{crystals::body_gravity, ChunkMap, ItemId, ItemStack, Passer, PortalRest};
+use crate::world::{crystals::body_pull, ChunkMap, ItemId, ItemStack, Passer, PortalRest};
 
 pub type DroppedItemId = u64;
 
@@ -169,9 +169,10 @@ fn hitbox(position: Vec3) -> Aabb3d {
 /// other, each stopped against the first block met, then the drag. An item whose terrain is
 /// not loaded stays where it is, and one stuck inside a block rises out of it.
 ///
-/// The gravity is that of the crystal field its centre is in (`crystals::body_gravity`):
+/// The gravity is that of the crystal field its centre is in (`crystals::body_pull`):
 /// there it falls, rests and rises out of a block along the field's pull, and moves along that
-/// axis first. Under `Down` all of it is as it always was.
+/// axis first. Under `Down` all of it is as it always was. In a weightless zone it falls not:
+/// the air brakes it where it was thrown, and it floats there.
 ///
 /// Portals let an item through as they let a player (`Portals::passable_cells`, of its half
 /// width): a move into one is made whole and ends the motion of the step, and an item whose
@@ -195,8 +196,10 @@ pub fn step_dropped_item(item: &mut DroppedItem, chunks: &ChunkMap, delta: f32) 
     let collides = |position: Vec3| {
         chunks.check_collision_box_except(&hitbox(position), |cell| passable.contains(&cell))
     };
-    // The axis its gravity pulls along, and the sign of the up on it: y and 1 under `Down`
-    let (pull, up) = pull_axis(body_gravity(chunks, item.position, extents));
+    // The axis its gravity pulls along, and the sign of the up on it: y and 1 under `Down`; and
+    // how strongly, 0 in a weightless zone, where it floats
+    let body = body_pull(chunks, item.position, extents);
+    let (pull, up) = pull_axis(body.gravity);
     if collides(item.position) {
         // A block was placed onto the item: it goes up to the top of the cell its bottom is in
         let bottom = up * item.position[pull] - DROPPED_ITEM_SIZE / 2.0;
@@ -208,7 +211,7 @@ pub fn step_dropped_item(item: &mut DroppedItem, chunks: &ChunkMap, delta: f32) 
     // It falls no faster than a player or a mob, which its drag alone nearly keeps it to
     if !item.on_ground {
         let rise = up * item.velocity[pull];
-        item.velocity[pull] = up * (rise + GRAVITY * delta).max(-TERMINAL_VELOCITY);
+        item.velocity[pull] = up * (rise + body.weight * GRAVITY * delta).max(-TERMINAL_VELOCITY);
     }
     let start = item.position;
     let falling = up * item.velocity[pull] <= 0.0;
@@ -357,6 +360,34 @@ mod tests {
             );
             assert_eq!(item.velocity.y, 0.0);
         }
+    }
+
+    #[test]
+    fn a_dropped_item_floats_where_nothing_weighs_and_the_air_stops_a_thrown_one() {
+        let mut world = floor();
+        world.set_zones(crate::world::Zones::new(vec![crate::world::Zone {
+            centre: bevy::math::IVec2::ZERO,
+            radius: 32,
+            bottom: 32,
+            top: 79,
+            gravity: Some(crate::world::ZoneGravity::Weightless),
+            reach: false,
+            look: None,
+        }]));
+        let start = Vec3::new(0.5, FLOOR_TOP + 3.0, 0.5);
+        let mut still = DroppedItem::new(stack(ItemId::Dirt, 1), start, Vec3::ZERO);
+        run(&mut still, &world, 0.05, 3.0);
+        assert_eq!(still.position, start);
+        assert!(!still.on_ground);
+        let throw = Vec3::new(2.0, 1.0, 0.0);
+        let mut thrown = DroppedItem::new(stack(ItemId::Dirt, 1), start, throw);
+        run(&mut thrown, &world, 0.05, 10.0);
+        assert!(
+            thrown.velocity.length() < throw.length() / 10.0,
+            "{}",
+            thrown.velocity
+        );
+        assert!(thrown.position.x > start.x && thrown.position.y > start.y);
     }
 
     #[test]

@@ -479,10 +479,11 @@ pub(super) fn dash(player: &mut Player, delta: f32, delta_ms: u32) -> bool {
         (speed * left as f32 + exit * (delta_ms - left) as f32) / delta_ms as f32
     };
     let across = footwork.bracer_heading * speed;
+    let gravity = player.felt_gravity();
     let down = if player.on_ground {
-        GRAVITY * delta / 2.0
+        gravity * delta / 2.0
     } else if lunging {
-        player.velocity.y + GRAVITY * delta
+        player.velocity.y + gravity * delta
     } else {
         0.0
     };

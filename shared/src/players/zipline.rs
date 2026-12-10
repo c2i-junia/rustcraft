@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use super::{
     collision::check_box_collision,
     constants::{
-        GRAVITY, ZIP_DRAG, ZIP_GRAB, ZIP_HANDS_ABOVE_HEAD, ZIP_HAND_SPEED, ZIP_NUDGE, ZIP_ROLL,
+        ZIP_DRAG, ZIP_GRAB, ZIP_HANDS_ABOVE_HEAD, ZIP_HAND_SPEED, ZIP_NUDGE, ZIP_ROLL,
         ZIP_TOP_SPEED,
     },
     game_mode::impact_height,
@@ -173,7 +173,7 @@ fn slide(
     let line = zip.line;
     let direction = line.direction();
     let down = -up(player);
-    let mut pull = -GRAVITY * down.dot(direction);
+    let mut pull = -player.felt_gravity() * down.dot(direction);
     // Forward and back pull along the cable the way the look goes along it
     let keys = f32::from(action.is_pressed(NetworkAction::MoveForward))
         - f32::from(action.is_pressed(NetworkAction::MoveBackward));

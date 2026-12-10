@@ -258,7 +258,7 @@ fn release_path(player: &Player, blocks: &ChunkMap) -> Vec<Vec3> {
     let up = -player.gravity.pull().as_vec3();
     let rise = player.velocity.dot(up);
     let mut velocity = player.velocity + up * (rise.max(0.0) + GRAPPLE_HOP - rise);
-    let fall = up * GRAVITY;
+    let fall = up * GRAVITY * player.weight;
     let mut at = player.position - up * (player.height / 2.0);
     let mut points = vec![at];
     for _ in 0..FLIGHT_STEPS {

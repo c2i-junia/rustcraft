@@ -494,7 +494,7 @@ interface `scenery`, `client.set-waiting-room-options` and `set-round-series`,
 `ghosts.play-replay`, then `client.set-shop` and `players.enchant`, then the levels of the
 liquids a worldgen's `generate` gives, then `players.accessories`, `set-accessory`,
 `lock-accessories` and `unlock-accessories`, then `mobs.pin`, then the interface `bots`, then `players.off-hand` and `content.item-light`, then `network.set-phase-max`, then `bots.set-style`, `style-of-skill`,
-the orders `slide`, `use-item`, `use-accessory`, `slot` and `facing`, `bots.say`, `registry.on-chat` with the export `chat`, and `bots.spawn-habitant`, then `players.set-glyphs`, `players.set-ether` and `mobs.touched-by`, then `world.set-chest-team` and `players.clear-ender-chest`, then `players.portals` and `clear-portals`) add to it without
+the orders `slide`, `use-item`, `use-accessory`, `slot` and `facing`, `bots.say`, `registry.on-chat` with the export `chat`, and `bots.spawn-habitant`, then `players.set-glyphs`, `players.set-ether` and `mobs.touched-by`, then `world.set-chest-team` and `players.clear-ender-chest`, then `players.portals` and `clear-portals`, then the worldgen's `zone-gravity.weightless` and its `zones` asked without a well) add to it without
 changing the version, while nothing of
 it is released. An import is a function of an interface (or a new interface, imported by the
 world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` (its trait generated from the WIT in
@@ -608,6 +608,17 @@ The rules:
   that no cloud rises over the `top` asked. The veil holds no block: what the worldgen puts in
   the band is still drawn, inside
   the clouds.
+- **Zones.** `zones()` declares vertical cylinders (`Zone`: a column, a radius, a bottom and a
+  top), each with a gravity where no gravity crystal's field holds a body (`ZoneGravity::Pull`
+  one way, `Outward` away from its axis, or `Weightless`), a `reach` (its chunks seen from
+  inside it, as a well's) and a `look`. The server asks them once at load, after `veil`, from
+  any worldgen, with a sky well or not, and sends them to the clients. In a `Weightless` zone a
+  player weighs nothing and drifts: it keeps its velocity on all three axes (at most 60 blocks a
+  second), never stands, falls nor takes fall damage, its walking keys do nothing, a press of
+  jump while it touches a block pushes it off along its look, and its gravity stays the one it
+  had; dropped items float where they were thrown, arrows fly straight, and no mob spawns there
+  (a mob brought in falls as in the world). A zone's `reach` needs a sky well still: a pack
+  that lowers no column has its zones' gravity and look, not their reach.
 - **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's
   bedrock (the engine's bottom: -64 in a deep world, 0 in a shallow one) when that is lower: a
   player falls out of the world 50 blocks under it, an item 64. The world remembers the lowest

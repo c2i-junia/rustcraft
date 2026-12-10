@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use shared::fixed_step_ms;
 use shared::messages::{NetworkAction, PlayerFrameInput};
 use shared::players::ether::lay_bridge;
-use shared::players::movement::{is_terrain_loaded_toward, simulate_player_movement};
+use shared::players::movement::{is_player_terrain_loaded, simulate_player_movement};
 use shared::players::{MovementState, Player, ViewMode};
 
 use super::interpolation::RemoteClock;
@@ -82,8 +82,7 @@ pub fn local_player_is_simulated(
 ) -> bool {
     frame_inputs.0.delta_ms != 0
         && player.single().is_ok_and(|player| {
-            !player.is_dead()
-                && is_terrain_loaded_toward(player.position, player.gravity, &world_map.blocks)
+            !player.is_dead() && is_player_terrain_loaded(player, &world_map.blocks)
         })
 }
 

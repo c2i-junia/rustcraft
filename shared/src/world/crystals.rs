@@ -11,7 +11,7 @@ use bevy::math::{bounding::Aabb3d, IVec3, Vec3, Vec3Swizzles};
 
 use super::signal::{facing, state, SignalKind};
 use super::{global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap};
-use crate::gravity::Gravity;
+use crate::gravity::{Gravity, Pull};
 
 /// How far a field reaches across the pull, from its crystal's cell: 9×9 cells.
 pub const FIELD_RADIUS: i32 = 4;
@@ -99,19 +99,35 @@ pub fn crystals_near(map: &ChunkMap, point: Vec3) -> impl Iterator<Item = Crysta
         .filter(move |crystal| crystal.cell.cmpge(low).all() && crystal.cell.cmple(high).all())
 }
 
-/// The gravity of a body whose centre is at `point` and whose gravity is `current`: `current`
-/// while a lit crystal pulling that way holds `point` in its field; else that of the nearest lit
-/// crystal whose field holds it, by the distance from `point` to the centre of its cell, the
-/// lowest cell by x, then y, then z, among those as near; else that of the zone it is in
-/// (`Zones::gravity`), else `Down`.
+/// What pulls a body whose centre is at `point` and whose gravity is `current`, by order of
+/// precedence: a lit crystal's field, whole (`crystal_gravity`); [the field of a body, the
+/// rounded cubes of `docs/rfcs/space-floating.md`, comes here]; else the zone it is in
+/// (`Zones::pull`, which may weigh nothing); else the world's (`Pull::WORLD`).
+pub fn select_pull(map: &ChunkMap, point: Vec3, current: Gravity) -> Pull {
+    if let Some(gravity) = crystal_gravity(map, point, current) {
+        return Pull::full(gravity);
+    }
+    map.zones().pull(point, current).unwrap_or(Pull::WORLD)
+}
+
+/// The gravity of `select_pull`: that of the crystals, else of the zones, else `Down`.
 pub fn select_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Gravity {
+    select_pull(map, point, current).gravity
+}
+
+/// The gravity of the crystals for a body whose centre is at `point` and whose gravity is
+/// `current`: `current` while a lit crystal pulling that way holds `point` in its field; else
+/// that of the nearest lit crystal whose field holds it, by the distance from `point` to the
+/// centre of its cell, the lowest cell by x, then y, then z, among those as near; none out of
+/// every lit field.
+fn crystal_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Option<Gravity> {
     let mut nearest: Option<(f32, Crystal)> = None;
     for crystal in crystals_near(map, point) {
         if !crystal.lit || !crystal.holds(point) {
             continue;
         }
         if crystal.pull == current {
-            return current;
+            return Some(current);
         }
         let distance = (point - (crystal.cell.as_vec3() + 0.5)).length_squared();
         let nearer = nearest.is_none_or(|(best, best_crystal)| {
@@ -124,25 +140,28 @@ pub fn select_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Gravity 
             nearest = Some((distance, crystal));
         }
     }
-    nearest.map_or_else(
-        || map.zones().gravity(point, current).unwrap_or(Gravity::Down),
-        |(_, crystal)| crystal.pull,
-    )
+    nearest.map(|(_, crystal)| crystal.pull)
 }
 
-/// The gravity of a small body centred at `centre`, of half size `half_size`, that does not turn
+/// What pulls a small body centred at `centre`, of half size `half_size`, that does not turn
 /// with it: a dropped item, an arrow, a mob. That of the nearest lit field holding its centre,
-/// with no sticky rule; that of its zone outside every field (`Zones::gravity`), else `Down`;
-/// and `Down` in a liquid, which flows to the world's down as for a player.
-pub fn body_gravity(map: &ChunkMap, centre: Vec3, half_size: Vec3) -> Gravity {
+/// with no sticky rule; that of its zone outside every field (`Zones::pull`), else the world's;
+/// and the world's in a liquid, which flows to the world's down as for a player.
+pub fn body_pull(map: &ChunkMap, centre: Vec3, half_size: Vec3) -> Pull {
     if !map.has_crystals() && map.zones().is_empty() {
-        return Gravity::Down;
+        return Pull::WORLD;
     }
-    match select_gravity(map, centre, Gravity::Down) {
-        Gravity::Down => Gravity::Down,
-        _ if map.touches_liquid(&Aabb3d::new(centre, half_size)) => Gravity::Down,
-        pull => pull,
+    let pull = select_pull(map, centre, Gravity::Down);
+    if pull == Pull::WORLD || map.touches_liquid(&Aabb3d::new(centre, half_size)) {
+        Pull::WORLD
+    } else {
+        pull
     }
+}
+
+/// The gravity of `body_pull`.
+pub fn body_gravity(map: &ChunkMap, centre: Vec3, half_size: Vec3) -> Gravity {
+    body_pull(map, centre, half_size).gravity
 }
 
 /// Where the body `width` wide and `height` high, centred at `position`, goes when its gravity
@@ -317,6 +336,38 @@ mod tests {
             .collect();
         near.sort_by_key(|cell| cell.to_array());
         assert_eq!(near, vec![IVec3::new(-2, 5, 5), IVec3::new(2, 5, 5)]);
+    }
+
+    #[test]
+    fn a_lit_field_weighs_whole_in_a_weightless_zone_and_the_zone_nothing_out_of_it() {
+        use crate::world::{Zone, ZoneGravity, Zones};
+        let mut map = empty();
+        put(&mut map, IVec3::new(9, 5, 5), Gravity::East, true);
+        map.set_zones(Zones::new(vec![Zone {
+            centre: bevy::math::IVec2::ZERO,
+            radius: 64,
+            bottom: -16,
+            top: 31,
+            gravity: Some(ZoneGravity::Weightless),
+            reach: false,
+            look: None,
+        }]));
+        let in_field = Vec3::new(8.5, 5.5, 5.5);
+        assert_eq!(
+            select_pull(&map, in_field, Gravity::Down),
+            Pull::full(Gravity::East)
+        );
+        let out = Vec3::new(0.5, 5.5, 5.5);
+        for current in Gravity::ALL {
+            let pull = select_pull(&map, out, current);
+            assert_eq!(pull.gravity, current);
+            assert_eq!(pull.weight, 0.0);
+        }
+        // a small body as a player, but in a liquid, which weighs as in the world
+        let pull = body_pull(&map, out, Vec3::splat(0.1));
+        assert_eq!((pull.gravity, pull.weight), (Gravity::Down, 0.0));
+        map.set_block(out.floor().as_ivec3(), crate::world::liquid::WATER.at(0));
+        assert_eq!(body_pull(&map, out, Vec3::splat(0.1)), Pull::WORLD);
     }
 
     /// A wall at x = 10 and a ceiling at y = 10, a crystal on each: a point at (8.5, 8.5, 5.5) is

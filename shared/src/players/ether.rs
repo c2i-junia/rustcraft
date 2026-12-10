@@ -22,7 +22,7 @@ use super::{
     constants::{
         BLINK_COOLDOWN_MS, BLINK_MIN, BLINK_RANGE, BLINK_SHOW_MS, BLINK_SWEEP_STEP, BRIDGE_CATCH,
         BRIDGE_COOLDOWN_MS, BRIDGE_MS, BRIDGE_SLAB_MS, COLUMN_COOLDOWN_MS, COLUMN_GRIP,
-        COLUMN_HEIGHT, COLUMN_MS, COLUMN_RISE, COLUMN_SINK, GRAVITY,
+        COLUMN_HEIGHT, COLUMN_MS, COLUMN_RISE, COLUMN_SINK,
     },
     movement::MAX_FRAME_DELTA_MS,
     turned::Turned,
@@ -301,7 +301,7 @@ pub fn lay_bridge(
     let delta = action.delta_ms.min(MAX_FRAME_DELTA_MS) as f32 / 1000.0;
     let feet = player.position.y - player.height / 2.0;
     let top = (bridge.level + 1) as f32;
-    let fall = (-player.velocity.y).max(0.0) * delta - GRAVITY * delta * delta;
+    let fall = (-player.velocity.y).max(0.0) * delta - player.felt_gravity() * delta * delta;
     if feet < top - 1e-3 || feet - top > BRIDGE_CATCH + fall {
         return Vec::new();
     }
@@ -342,7 +342,7 @@ pub fn levitate(player: &mut Player, strength: f32, sinks: bool, delta: f32) -> 
     if strength <= 0.0 || player.is_flying {
         return false;
     }
-    player.velocity.y -= GRAVITY * delta / 2.0;
+    player.velocity.y -= player.felt_gravity() * delta / 2.0;
     let target = if sinks {
         -COLUMN_SINK
     } else {

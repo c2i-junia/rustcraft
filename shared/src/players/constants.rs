@@ -10,6 +10,14 @@ pub const MAX_UPWARD_VELOCITY: f32 = 54.0;
 /// its drag (`dropped_items`), near Minecraft's 78. Reached after a fall of 90 blocks, or soon
 /// between a floor and a ceiling portal, which would otherwise speed a fall up for ever.
 pub const TERMINAL_VELOCITY: f32 = 73.5;
+/// Below this weight (`Player::weight`, a share of `GRAVITY`) a player drifts: it keeps its
+/// velocity on all three axes, never stands nor falls, and its walking keys do nothing.
+pub const DRIFT_WEIGHT: f32 = 0.02;
+/// The fastest a drifting player goes, in blocks/s, along any way.
+pub const DRIFT_TOP_SPEED: f32 = 60.0;
+/// The speed a drifting player pushes off a block it touches at, along its look, with a press
+/// of jump, in blocks/s: a walk's.
+pub const PUSH_SPEED: f32 = 5.0;
 pub const FLY_SPEED_MULTIPLIER: f32 = 4.0;
 pub const SPEED: f32 = 5.0;
 /// Height of a player's eyes above the centre of its box, standing: where the client puts its

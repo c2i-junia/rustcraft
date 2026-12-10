@@ -1,17 +1,18 @@
 //! The zones a worldgen mod declares (the mod API's `zone`): vertical cylinders, each with a
-//! gravity of its own where no gravity crystal's field holds a body (one way, or away from its
-//! axis: `ZoneGravity`), a reach that shows the
+//! gravity of its own where no gravity crystal's field holds a body (one way, away from its
+//! axis, or none: `ZoneGravity`), a reach that shows the
 //! chunks in it from inside it as a sky well's, and a look (the light of what nothing lights,
 //! and a backdrop where no chunk is drawn). The server asks them at load and sends them with
-//! the sky wells; the client and the server read them alike. For each of the three, the first
-//! zone of the list holding a point that has one gives it.
+//! the sky wells (a pack with zones and no well sends them in a well of no cell,
+//! `SkyWell::of_zones`); the client and the server read them alike. For each of the three, the
+//! first zone of the list holding a point that has one gives it.
 
 use std::sync::Arc;
 
 use bevy::math::{IVec2, IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::gravity::Gravity;
+use crate::gravity::{Gravity, Pull};
 
 /// A zone: the cells whose centres are within `radius` of the centre of the column `centre`
 /// (`(x - cx)² + (z - cz)² < radius²`), from `bottom` to `top`, both included.
@@ -40,6 +41,11 @@ pub enum ZoneGravity {
     /// a diagonal, and keeps any way across while it is within `OUTWARD_CORE` of the axis
     /// along x and z (a body turned there round its feet comes to the axis's other side).
     Outward,
+    /// No weight (`Pull::weight` 0): a body keeps the way it has, and a player drifts
+    /// (`players::movement`, `docs/rfcs/space-floating.md`). Dropped items, arrows and the other
+    /// projectiles float or fly straight in it; mobs keep the world's weight, and none spawns
+    /// there.
+    Weightless,
 }
 
 /// The share of the larger of its distances from a zone's axis along x and z a body's distance
@@ -99,6 +105,7 @@ impl Zone {
     pub fn gravity_at(&self, point: Vec3, current: Gravity) -> Option<Gravity> {
         match self.gravity? {
             ZoneGravity::Pull(gravity) => Some(gravity),
+            ZoneGravity::Weightless => Some(current),
             ZoneGravity::Outward => {
                 let dx = point.x - (self.centre.x as f32 + 0.5);
                 let dz = point.z - (self.centre.y as f32 + 0.5);
@@ -127,6 +134,17 @@ impl Zone {
                 })
             }
         }
+    }
+
+    /// What pulls a body centred at `point` whose gravity is `current` in it, if it has a gravity:
+    /// `gravity_at`, with no weight where it is weightless and the world's elsewhere.
+    pub fn pull_at(&self, point: Vec3, current: Gravity) -> Option<Pull> {
+        let gravity = self.gravity_at(point, current)?;
+        let weight = match self.gravity? {
+            ZoneGravity::Weightless => 0.0,
+            ZoneGravity::Pull(_) | ZoneGravity::Outward => 1.0,
+        };
+        Some(Pull { gravity, weight })
     }
 
     /// The chunk columns it meets, along x and z, in chunks.
@@ -170,6 +188,12 @@ impl Zones {
     /// `current`: that of the first zone holding it that has one (`Zone::gravity_at`), none out
     /// of them.
     pub fn gravity(&self, point: Vec3, current: Gravity) -> Option<Gravity> {
+        self.pull(point, current).map(|pull| pull.gravity)
+    }
+
+    /// What pulls a body whose centre is at `point` and whose gravity is `current`: that of the
+    /// first zone holding it that has a gravity (`Zone::pull_at`), none out of them.
+    pub fn pull(&self, point: Vec3, current: Gravity) -> Option<Pull> {
         if self.0.is_empty() {
             return None;
         }
@@ -177,7 +201,7 @@ impl Zones {
         self.0
             .iter()
             .find(|zone| zone.gravity.is_some() && zone.holds_cell(cell))
-            .and_then(|zone| zone.gravity_at(point, current))
+            .and_then(|zone| zone.pull_at(point, current))
     }
 
     /// The look of the first zone holding `point` that has one, with how far inside it the
@@ -291,6 +315,31 @@ mod tests {
         assert_eq!(at(1.0, 0.5, Gravity::Down), Some(Gravity::East));
         // out of the zone, none
         assert_eq!(at(40.0, 0.0, Gravity::East), None);
+    }
+
+    #[test]
+    fn a_weightless_zone_keeps_the_gravity_a_body_has_and_weighs_nothing() {
+        let zones = Zones::new(vec![Zone {
+            gravity: Some(ZoneGravity::Weightless),
+            ..zone(None, 30)
+        }]);
+        let inside = Vec3::new(10.5, -400.0, -3.5);
+        for current in Gravity::ALL {
+            let pull = zones.pull(inside, current).expect("in the zone");
+            assert_eq!(pull.gravity, current);
+            assert_eq!(pull.weight, 0.0);
+            assert_eq!(zones.gravity(inside, current), Some(current));
+        }
+        assert_eq!(
+            zones.pull(Vec3::new(60.5, -400.0, -3.5), Gravity::Down),
+            None
+        );
+        // a zone that pulls weighs the world's
+        let pulling = Zones::new(vec![zone(Some(Gravity::Up), 30)]);
+        assert_eq!(
+            pulling.pull(inside, Gravity::Down),
+            Some(Pull::full(Gravity::Up))
+        );
     }
 
     #[test]

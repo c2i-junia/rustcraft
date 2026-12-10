@@ -9,7 +9,7 @@ use bevy_platform::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use super::air::{full_air, MAX_AIR};
-use super::constants::DRAG_MS;
+use super::constants::{DRAG_MS, DRIFT_WEIGHT, GRAVITY};
 use super::effects::StatusEffects;
 use super::experience::Experience;
 use super::game_mode::{
@@ -317,6 +317,13 @@ pub struct Player {
     /// a player saved on a wall stays out of it. Change it with `Player::set_gravity`.
     #[serde(default)]
     pub gravity: Gravity,
+    /// How strongly the gravity pulls the player, as a share of the world's
+    /// (`constants::GRAVITY`): 1 in the world, 0 in a weightless zone, where it drifts
+    /// (`Player::drifts`). The simulation derives it from the map at each input
+    /// (`movement::weight_at`), on the client and the server alike, never from the client: not
+    /// part of the `MovementState`, not saved.
+    #[serde(skip, default = "full_weight")]
+    pub weight: f32,
     #[serde(default)]
     pub game_mode: GameMode,
     /// From 0, dead, to `MAX_HEALTH`. Only the server changes it.
@@ -703,6 +710,11 @@ fn full_health() -> u32 {
     MAX_HEALTH
 }
 
+/// The weight of a player in the world, until its first input weighs it.
+fn full_weight() -> f32 {
+    1.0
+}
+
 /// Size of a player's collision box, in blocks.
 pub const PLAYER_HEIGHT: f32 = 1.8;
 pub const PLAYER_WIDTH: f32 = 0.8;
@@ -785,6 +797,18 @@ impl Player {
     /// Moves the player by a teleport (`MovementState::teleported`).
     pub fn teleport(&mut self, position: Vec3, gravity: Gravity) {
         self.set_movement_state(self.movement_state().teleported(position, gravity));
+    }
+
+    /// Whether the player drifts: it weighs less than `DRIFT_WEIGHT` and does not fly. It keeps
+    /// its velocity, never stands, and pushes off what it touches (`movement`).
+    pub fn drifts(&self) -> bool {
+        !self.is_flying && self.weight < DRIFT_WEIGHT
+    }
+
+    /// The gravity the player feels, in blocks/s² along its gravity's pull (negative, as
+    /// `GRAVITY`): the world's times its weight.
+    pub fn felt_gravity(&self) -> f32 {
+        GRAVITY * self.weight
     }
 
     /// The half size, in the world, of the collision box of the player: `width` across and
@@ -1014,6 +1038,7 @@ impl Player {
             cable_from: None,
             fall_distance: 0.0,
             gravity: Gravity::Down,
+            weight: full_weight(),
             game_mode: GameMode::default(),
             health: MAX_HEALTH,
             armour_carry: 0,

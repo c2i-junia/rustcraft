@@ -316,9 +316,10 @@ fn spawn_at(
     if near_a_player(players, centre) {
         return Vec::new();
     }
-    // where a zone pulls another way than down, a floor under the feet does not hold them
-    let pulled = chunks.zones().gravity(centre + Vec3::Y, Gravity::Down);
-    if pulled.is_some_and(|gravity| gravity != Gravity::Down) {
+    // where a zone pulls another way than down, a floor under the feet does not hold them; and
+    // none is born where nothing weighs
+    let pulled = chunks.zones().pull(centre + Vec3::Y, Gravity::Down);
+    if pulled.is_some_and(|pull| pull.gravity != Gravity::Down || pull.weight < 1.0) {
         return Vec::new();
     }
     let open_sky = sees_sky(chunks, feet);
@@ -416,42 +417,37 @@ mod tests {
     }
 
     #[test]
-    fn no_hostile_appears_where_a_zone_pulls_up() {
+    fn no_hostile_appears_where_a_zone_pulls_up_or_weighs_nothing() {
+        use shared::world::ZoneGravity;
         let mut chunks = flat(BlockId::Stone, true);
         let zone = |gravity| shared::world::Zone {
             centre: bevy::math::IVec2::new(30, 0),
             radius: 8,
             bottom: -16,
             top: 15,
-            gravity: Some(shared::world::ZoneGravity::Pull(gravity)),
+            gravity: Some(gravity),
             reach: false,
             look: None,
         };
         let players = HashMap::from([(1, player_at(1, Vec3::new(0.5, 2.0, 0.5)))]);
         let feet = IVec3::new(30, 1, 0);
-        chunks.set_zones(shared::world::Zones::new(vec![zone(Gravity::Up)]));
-        assert!(spawn_at(
-            &chunks,
-            &players,
-            feet,
-            BlockId::Stone,
-            false,
-            10,
-            &mut rng()
-        )
-        .is_empty());
+        let mut spawns_under = |gravity| {
+            chunks.set_zones(shared::world::Zones::new(vec![zone(gravity)]));
+            !spawn_at(
+                &chunks,
+                &players,
+                feet,
+                BlockId::Stone,
+                false,
+                10,
+                &mut rng(),
+            )
+            .is_empty()
+        };
+        assert!(!spawns_under(ZoneGravity::Pull(Gravity::Up)));
+        assert!(!spawns_under(ZoneGravity::Weightless));
         // a zone pulling down is the world's way
-        chunks.set_zones(shared::world::Zones::new(vec![zone(Gravity::Down)]));
-        assert!(!spawn_at(
-            &chunks,
-            &players,
-            feet,
-            BlockId::Stone,
-            false,
-            10,
-            &mut rng()
-        )
-        .is_empty());
+        assert!(spawns_under(ZoneGravity::Pull(Gravity::Down)));
     }
 
     #[test]
