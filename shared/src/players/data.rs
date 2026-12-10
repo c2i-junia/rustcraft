@@ -26,8 +26,8 @@ use crate::{
     gravity::Gravity,
     messages::PlayerId,
     world::{
-        cartography::Waypoints, depths::DepthTier, CombatStyle, ForbiddenMoves, ItemId, ItemStack,
-        ItemType, MobKind, Passer, PortalRest,
+        cartography::Waypoints, CombatStyle, ForbiddenMoves, ItemId, ItemStack, ItemType, MobKind,
+        Passer, PortalRest,
     },
     HOTBAR_SLOTS, MAX_INVENTORY_SLOTS,
 };
@@ -343,9 +343,6 @@ pub struct Player {
     /// The levels of the player. Only the server changes them. Saves from before them have none.
     #[serde(default)]
     pub experience: Experience,
-    /// The depth tiers the player was in, each announced the first time. The server's only.
-    #[serde(default)]
-    pub depths_reached: Vec<DepthTier>,
     /// What the player achieved. The server's only, which tells the client of it. Saves from
     /// before it have none.
     #[serde(default = "Progress::of_an_old_save")]
@@ -1025,7 +1022,6 @@ impl Player {
             saturation: RESPAWN_SATURATION,
             exhaustion: 0.0,
             experience: Experience::default(),
-            depths_reached: Vec::new(),
             progress: Progress::default(),
             waypoints: Waypoints::default(),
             village: Default::default(),

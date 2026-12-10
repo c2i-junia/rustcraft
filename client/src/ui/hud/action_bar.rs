@@ -194,8 +194,8 @@ mod tests {
         send(&mut app, "");
         assert_eq!(line(&mut app).1, Visibility::Hidden);
 
-        send(&mut app, "hud.depth_reached");
-        assert_eq!(line(&mut app).0, tr("hud.depth_reached"));
+        send(&mut app, "minigame.go");
+        assert_eq!(line(&mut app).0, tr("minigame.go"));
         let mut lines = app.world_mut().query::<&mut ActionBarLine>();
         lines.single_mut(app.world_mut()).unwrap().age = SHOWN_SECONDS;
         app.update();

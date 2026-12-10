@@ -326,7 +326,6 @@ pub fn register_systems(app: &mut App) {
                     )
                         .chain(),
                     pickup_dropped_items_system,
-                    world::depths::announce_depths_system,
                     world::progress::progress_system,
                     (
                         world::home::home_system.in_set(FeatureSet::Home),

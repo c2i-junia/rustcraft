@@ -916,10 +916,10 @@ fn the_texts_sounds_looks_slots_zones_and_cooldowns_of_a_mod_reach_its_player() 
         (title.key.as_str(), &title.args[..]),
         ("minigame.wins", &["Ann".to_string()][..])
     );
-    assert_eq!(client.ask("/probe actionbar-lang hud.depth_reached"), "ok");
+    assert_eq!(client.ask("/probe actionbar-lang minigame.go"), "ok");
     client.wait_for("the action bar", |m| match m {
         ServerToClientMessage::ModLangActionBar(text) => {
-            (text.key == "hud.depth_reached" && text.args.is_empty()).then_some(())
+            (text.key == "minigame.go" && text.args.is_empty()).then_some(())
         }
         _ => None,
     });

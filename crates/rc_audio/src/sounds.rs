@@ -488,8 +488,6 @@ pub enum Sound {
     Tamed,
     /// A mob falls into water.
     MobSplash,
-    /// The local player reaches a deeper tier: a low sting.
-    DepthReached,
     /// An achievement is earned.
     Achievement,
     /// The bar of a boss appears.
@@ -645,7 +643,7 @@ impl Sound {
 
     /// The sounds of the later features (`tools/assetgen/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 66] = [
+    pub const FEATURES: [Sound; 65] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -667,7 +665,6 @@ impl Sound {
         Sound::Birth,
         Sound::Tamed,
         Sound::MobSplash,
-        Sound::DepthReached,
         Sound::Achievement,
         Sound::BossBar,
         Sound::Victory,
@@ -741,9 +738,7 @@ impl Sound {
             | Sound::Achievement
             | Sound::SkinImported => Channel::Interface,
             // The stings of the progress, short pieces of music
-            Sound::DepthReached | Sound::BossBar | Sound::Victory | Sound::Credits => {
-                Channel::Music
-            }
+            Sound::BossBar | Sound::Victory | Sound::Credits => Channel::Music,
             Sound::Thunder
             | Sound::DistantThunder
             | Sound::Rain
@@ -849,7 +844,6 @@ impl Sound {
             Sound::Birth => one("mob/birth"),
             Sound::Tamed => one("mob/tamed"),
             Sound::MobSplash => one("liquid/mob_splash"),
-            Sound::DepthReached => one("ui/depth"),
             Sound::Achievement => one("ui/achievement"),
             Sound::BossBar => one("ui/boss_bar"),
             Sound::Victory => one("ui/victory"),

@@ -147,9 +147,9 @@ mod tests {
     #[test]
     fn a_title_that_is_a_language_key_is_translated_and_another_is_shown_as_is() {
         let mut app = title_app();
-        send(&mut app, "hud.depth_reached", "The seal opens");
-        assert_eq!(shown(&mut app), [tr("hud.depth_reached"), "The seal opens"]);
-        assert_ne!(tr("hud.depth_reached"), "hud.depth_reached");
+        send(&mut app, "minigame.go", "The seal opens");
+        assert_eq!(shown(&mut app), [tr("minigame.go"), "The seal opens"]);
+        assert_ne!(tr("minigame.go"), "minigame.go");
     }
 
     #[test]

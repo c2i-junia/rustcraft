@@ -35,7 +35,6 @@ pub mod chat_completion;
 pub mod codex;
 pub mod corner;
 pub mod debug;
-pub mod depths;
 pub mod duel_bars;
 pub mod effects;
 pub mod experience;
@@ -380,12 +379,6 @@ pub fn hud_plugin(app: &mut App) {
             .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .run_if(in_state(GameState::Game)),
     );
-    app.init_resource::<depths::DepthReached>().add_systems(
-        Update,
-        (depths::announce_depth, depths::fade_depth_banner)
-            .chain()
-            .run_if(in_state(GameState::Game)),
-    );
     app.init_resource::<title::ModTitle>().add_systems(
         Update,
         (title::show_title, title::fade_title)
@@ -493,7 +486,6 @@ pub fn hud_plugin(app: &mut App) {
         OnEnter(GameState::PreGameLoading),
         (
             boss::forget_boss,
-            depths::forget_depth,
             title::forget_title,
             sidebar::forget_sidebar,
             waiting_room::forget_waiting_room,

@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 use shared::players::{armour::ArmourPiece, game_mode::DeathCause, progress::Achievement};
-use shared::world::{depths::DepthTier, Enchantment, ItemCategory, ItemId, ItemTag, MobKind};
+use shared::world::{Enchantment, ItemCategory, ItemId, ItemTag, MobKind};
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
@@ -503,11 +503,6 @@ pub fn achievement_title(achievement: Achievement) -> &'static str {
 
 pub fn achievement_goal(achievement: Achievement) -> &'static str {
     tr_built(format!("achievement.{achievement:?}.goal"))
-}
-
-/// The title shown on reaching a depth tier: "The Caves".
-pub fn depth_title(tier: DepthTier) -> &'static str {
-    tr_built(format!("depth.{tier:?}"))
 }
 
 pub fn enchantment_name(enchantment: Enchantment) -> &'static str {

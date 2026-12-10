@@ -9,7 +9,7 @@ use crate::mob::MobHurt;
 use crate::player::LocalPlayerHurt;
 use crate::portal::PortalOpened;
 use crate::state::{GameSet, GameState};
-use crate::ui::hud::{depths, progress};
+use crate::ui::hud::progress;
 use shared::players::melee::Strike;
 
 pub mod ambience;
@@ -74,7 +74,6 @@ pub fn audio_plugin(app: &mut App) {
                         cues::mob_cues,
                         cues::level_cues,
                         cues::trade_cues,
-                        cues::depth_cue.before(depths::announce_depth),
                         cues::achievement_cue.before(progress::show_earned),
                         cues::boss_cue,
                         cues::furniture_cues,

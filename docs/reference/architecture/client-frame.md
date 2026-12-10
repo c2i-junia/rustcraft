@@ -381,7 +381,7 @@ gone in a hurt: broken), the arrows that vanish (in flight near a player or a cr
 stuck near a player: picked up), `ItemPickedUp::orb`, the level, `TradeUpdated` (an offer left
 that goes down was taken), a click on a disabled offer or enchantment (refused), `Mob::in_love`,
 `Mob::tamed`, `Mob::born` (first seen in its first two seconds), a mob's feet going into water
-after a second out of it, and the resources of the HUD (`DepthReached`, `JustEarned`, `NearBoss`,
+after a second out of it, and the resources of the HUD (`JustEarned`, `NearBoss`,
 a `Credits` spawned: the victory in a game). Each is rate-limited; the stings play on the Music
 volume, the screens' on the Interface one, the first-step hints none. The music (`audio/music.rs`) is made by
 `tools/assetgen/generate_music.py` into `assets/music/`: a `MusicScheduler` plays one piece at a time,

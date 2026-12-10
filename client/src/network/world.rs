@@ -25,7 +25,6 @@ use crate::ui::credits::CreditsDue;
 use crate::ui::hud::action_bar::ModActionBar;
 use crate::ui::hud::boss::{ModBossBar, NearBoss};
 use crate::ui::hud::chat_completion::ModCommands;
-use crate::ui::hud::depths::DepthReached;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::minimap::cartography::Cartography;
 use crate::ui::hud::progress::Earn;
@@ -479,12 +478,10 @@ pub fn update_world_from_network(
             | ServerToClientMessage::ChunksUnchanged(_)
             // no server of this protocol sends it
             | ServerToClientMessage::RetiredPlayerUpdate
+            | ServerToClientMessage::RetiredDepthReached
             | ServerToClientMessage::Dismissed(_)
             | ServerToClientMessage::Transfer { .. }
             | ServerToClientMessage::AuthChallenge { .. } => {}
-            ServerToClientMessage::DepthReached(tier) => {
-                commands.insert_resource(DepthReached(Some(tier)));
-            }
             ServerToClientMessage::BossBar(bar) => commands.insert_resource(NearBoss(bar)),
             ServerToClientMessage::ModBossBar(bar) => commands.insert_resource(ModBossBar(bar)),
             ServerToClientMessage::Spectating(players) => {

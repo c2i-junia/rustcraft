@@ -8,9 +8,7 @@ mod world;
 use crate::content::Content;
 use crate::players::progress::{Achievement, FirstStep, Progress};
 use crate::world::cartography::{MapId, PaperMap, WaypointsView};
-use crate::world::{
-    depths::DepthTier, ItemId, MobId, MobKind, Portal, PortalColor, TradeView, WeatherKind,
-};
+use crate::world::{ItemId, MobId, MobKind, Portal, PortalColor, TradeView, WeatherKind};
 pub use auth::*;
 use bevy::math::{IVec3, Vec3};
 pub use chat::*;
@@ -137,8 +135,9 @@ pub enum ServerToClientMessage {
     /// by an operator, or refused when it asked to join (banned, not on the whitelist). The
     /// server disconnects it a moment later.
     Dismissed(String),
-    /// The player of this client reached this depth tier for the first time.
-    DepthReached(DepthTier),
+    /// Retired: the depth tier a player reached for the first time, whose name the client showed.
+    /// Kept for the indices of the variants after it.
+    RetiredDepthReached,
     /// The trade of the player: what its villager has left, or none once it ended.
     TradeUpdate(Option<TradeView>),
     /// The health of the boss awake near the player of this client, none once there is none.
@@ -1232,7 +1231,7 @@ mod tests {
                 14,
             ),
             (ServerToClientMessage::Dismissed(String::new()), 15),
-            (ServerToClientMessage::DepthReached(DepthTier::Caves), 16),
+            (ServerToClientMessage::RetiredDepthReached, 16),
             (ServerToClientMessage::TradeUpdate(None), 17),
             (ServerToClientMessage::BossBar(None), 18),
             (ServerToClientMessage::Victory, 19),

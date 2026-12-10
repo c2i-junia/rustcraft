@@ -129,9 +129,8 @@ and 200 %. A hostile takes the tier of where it appears (`ServerMob::tier`, save
 eggs too), which multiplies its health (`max_health`), its damage before the difficulty, its
 experience and the rolls of its loot, a treasure added in the two lower tiers (`combat::loot`). The
 tier of a player multiplies its spawn attempts and its cap (`player_cap`), that of a guard's place
-the odds and the number of the guards; the world's cap stays at 40. `announce_depths_system` tells
-a player (`DepthReached`) the first time it is in each tier, kept in `Player::depths_reached` in
-its save; the client shows `ui/hud/depths.rs`.
+the odds and the number of the guards; the world's cap stays at 40. Nothing on the screen names a
+tier as a player enters it; the Codex does.
 
 ## The lair and the Ember Mother
 

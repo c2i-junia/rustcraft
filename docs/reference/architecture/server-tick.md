@@ -301,7 +301,7 @@ breed, the hostiles hunt and strike, the mobs of the packs do what their mod tol
 invulnerability and the memory of the last mob hit count down), `handle_player_inputs_system`
 (movement, blocks, blows, eating; a fall hurts here), `boss_system`, `breathe_system`, `burn_system` (lava
 first, then fire), `tick_furnaces_system` (the alembics too), `metabolism_system` (every 80 ticks: regeneration or
-starvation), `trade_system`, `drop_on_death_system`, `pickup_dropped_items_system`, `announce_depths_system`, `home_system` (bedrolls and
+starvation), `trade_system`, `drop_on_death_system`, `pickup_dropped_items_system`, `home_system` (bedrolls and
 signs), `block_ticks_system` (the one random tick, above), `liquid_flow_system`, `signal_system` (the
 [signal](gameplay-world.md#the-signal)), `weather_system`, `remove_unfit_portals_system`. Every source of damage of a tick, the mobs'
 included, comes before `drop_on_death_system`, and the pickups after it.

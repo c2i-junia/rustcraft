@@ -419,7 +419,6 @@ pub fn load_player_data(
             player.saturation = saved.saturation;
             player.exhaustion = saved.exhaustion;
             player.experience = saved.experience;
-            player.depths_reached = saved.depths_reached;
             player.progress = saved.progress;
             player.effects = saved.effects;
             player.spellbook = saved.spellbook;
@@ -550,6 +549,25 @@ mod tests {
     }
 
     #[test]
+    fn a_player_saved_with_the_depths_it_was_told_of_still_loads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths(&tmp);
+        let mut saved = Player::new(7, "miner".into(), Vec3::ZERO, Transform::default());
+        saved.food = 3;
+        let file = player_file(&tmp, 7);
+        save_player_data(&saved, &file).unwrap();
+        // the field of the saves from before the titles of the depths went
+        let contents = fs::read_to_string(&file).unwrap();
+        let old = contents.replacen('(', "(depths_reached:[Caves,Furnace],", 1);
+        assert_ne!(old, contents);
+        fs::write(&file, old).unwrap();
+
+        let loaded =
+            load_player_data(WORLD, &7, "miner", None, SPAWN, GameMode::Survival, &paths).unwrap();
+        assert_eq!(loaded.food, 3);
+    }
+
+    #[test]
     fn a_saved_player_keeps_its_game_mode_health_and_hunger_even_dead() {
         use shared::players::game_mode::{DeathCause, GameMode, MAX_HEALTH};
         use shared::players::progress::FirstStep;
@@ -564,7 +582,6 @@ mod tests {
         saved.saturation = 1.5;
         saved.exhaustion = 2.25;
         saved.experience.gain(30);
-        saved.depths_reached = vec![shared::world::depths::DepthTier::Depths];
         saved.progress.achievements = vec![shared::players::progress::Achievement::Iron];
         saved
             .effects
@@ -589,7 +606,6 @@ mod tests {
             (3, 1.5, 2.25)
         );
         assert_eq!(loaded.experience, saved.experience);
-        assert_eq!(loaded.depths_reached, saved.depths_reached);
         assert_eq!(loaded.progress, saved.progress);
         assert_eq!(loaded.effects, saved.effects);
 

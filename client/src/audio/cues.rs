@@ -27,7 +27,6 @@ use crate::portal::PortalCamera;
 use crate::state::GameState;
 use crate::ui::credits::Credits;
 use crate::ui::hud::boss::NearBoss;
-use crate::ui::hud::depths::DepthReached;
 use crate::ui::hud::inventory::{EnchantChoice, ForgeButton, TradeOffer, TradeUpdated};
 use crate::ui::hud::progress::JustEarned;
 use crate::world::ClientWorldMap;
@@ -516,14 +515,6 @@ pub fn refused_click(
         _ => return,
     };
     sounds.write(PlaySound::here(sound));
-}
-
-/// A low sting as the banner of a depth reached shows: before `depths::announce_depth`, which
-/// takes the tier.
-pub fn depth_cue(reached: Res<DepthReached>, mut sounds: MessageWriter<PlaySound>) {
-    if reached.is_changed() && reached.0.is_some() {
-        sounds.write(PlaySound::here(Sound::DepthReached));
-    }
 }
 
 /// A chime with the toasts of achievements earned: before `progress::show_earned`, which shows

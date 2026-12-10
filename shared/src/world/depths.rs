@@ -132,15 +132,6 @@ impl DepthTier {
             DepthTier::Furnace => 200,
         }
     }
-
-    /// What the player reads when it first reaches this tier.
-    pub fn title(self) -> &'static str {
-        match self {
-            DepthTier::Caves => "The Caves",
-            DepthTier::Depths => "The Depths",
-            DepthTier::Furnace => "The Furnace",
-        }
-    }
 }
 
 /// The strength of `tier` (`DepthTier::strength`), 100 % out of the tiers.
