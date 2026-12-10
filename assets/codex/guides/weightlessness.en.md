@@ -14,7 +14,7 @@ Where you weigh almost nothing, you drift. The HUD tells you, at the top left, u
 
 ## The jetpack
 
-The [[Jetpack|jetpack]] goes on the back, in place of wings. It pushes only where you weigh less than half the world's weight: in a weightless room, and in the fading pull around a sky islet, never on its faces nor on the ground of the world.
+The [[Jetpack|jetpack]] goes on the back, in place of wings. It pushes only where you weigh little, half the world's weight or less: in a weightless room, on the faces of a sky islet and in the fading pull around it, never on the ground of the world.
 
 | Key | Push |
 |---|---|
@@ -24,17 +24,17 @@ The [[Jetpack|jetpack]] goes on the back, in place of wings. It pushes only wher
 | No key | The dampeners brake you to a standstill |
 
 - The dampeners are on at the start. Press their key (*Jetpack dampeners* in the controls) to turn them off and coast; the HUD shows them beside the gauge.
-- Thirty seconds of fuel, spent pushing and braking. The gauge over the right of the hotbar shows what is left; it fills again in five seconds standing where the world weighs.
+- Thirty seconds of fuel, spent pushing and braking. The gauge over the right of the hotbar shows what is left; it fills again in five seconds standing where the world weighs, or held by the magnetic boots.
 - Others see its flames and hear it hiss.
 
 {{recipe Jetpack}}
 
 ## The magnetic boots
 
-The [[MagneticBoots|magnetic boots]] go in a passive slot. Where you drift, or weigh less than half the world's weight, touch a block with any side of you and they clank onto it: that face becomes your ground, and you walk on it at your full weight, the view turning with you.
+The [[MagneticBoots|magnetic boots]] go in a passive slot. Where you drift, or weigh half the world's weight or less, as on a sky islet, touch a block with any side of you and they clank onto it: that face becomes your ground, and you walk on it at your full weight, the view turning with you.
 
 - They hold while the block under your feet stays: walk off its edge and they let go, and you drift on at the pace you walked.
-- Jump lets go too: a jump off the face, then you drift.
+- A press of Jump lets go too: a jump off the face, then you drift. Jump held as they catch you, for the jetpack's up, does not: press it again.
 - Back in the world's weight, they let go.
 
 {{recipe MagneticBoots}}

@@ -404,7 +404,12 @@ the share of full thrust, for the flames and the hiss), `dampeners_off`, `dampen
   more, or when the rule forbids it; `magnetise` lets go when the body is off the ground and the
   box shifted `MAGNET_GRIP` down collides with nothing (an edge walked off), setting the velocity
   to the walk (`pace`) so that the body drifts on at the pace it walked rather than hovering at
-  the edge; a jump (`apply_vertical_velocity` → `jump_off`) lets go with the jump's velocity.
+  the edge; a jump (`apply_vertical_velocity` → `jump_off`) lets go with the jump's velocity. A catch
+  with the jump key held spends that press (`jump_spent`, the buffer emptied): the boots let go
+  only on a new press. Without it, Space held with the jetpack on an islet threw the body to and
+  fro between the face and the leaves over it: the boots caught one, the held key jumped off at
+  once, the jetpack's up only cancelled the islet's pull (15 blocks/s² against 0.5 × 30), and the
+  boots caught the other.
 
 **Prediction.** Everything is in the `MovementState` and derived from the map, the inputs and
 the state, the same on both sides; `jet_thrust` is compared within `STATE_EPSILON` with the

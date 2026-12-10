@@ -14,7 +14,7 @@ Là où tu ne pèses presque rien, tu dérives. Le HUD te le dit, en haut à gau
 
 ## Le jetpack
 
-Le [[Jetpack|jetpack]] se porte dans le dos, à la place des ailes. Il ne pousse que là où tu pèses moins de la moitié du poids du monde : dans une salle en apesanteur, et dans l’attraction qui faiblit autour d’un îlot céleste, jamais sur ses faces ni sur le sol du monde.
+Le [[Jetpack|jetpack]] se porte dans le dos, à la place des ailes. Il ne pousse que là où tu pèses peu, la moitié du poids du monde ou moins : dans une salle en apesanteur, sur les faces d’un îlot céleste et dans l’attraction qui faiblit autour, jamais sur le sol du monde.
 
 | Touche | Poussée |
 |---|---|
@@ -24,17 +24,17 @@ Le [[Jetpack|jetpack]] se porte dans le dos, à la place des ailes. Il ne pousse
 | Aucune touche | Les amortisseurs te freinent jusqu’à l’arrêt |
 
 - Les amortisseurs sont actifs au départ. Appuie sur leur touche (*Amortisseurs du jetpack* dans les commandes) pour les couper et dériver ; le HUD les montre à côté de la jauge.
-- Trente secondes de carburant, dépensé à pousser et à freiner. La jauge au-dessus de la droite de la barre d’objets montre ce qui reste ; il se remplit en cinq secondes debout là où le monde pèse.
+- Trente secondes de carburant, dépensé à pousser et à freiner. La jauge au-dessus de la droite de la barre d’objets montre ce qui reste ; il se remplit en cinq secondes debout là où le monde pèse, ou tenu par les bottes magnétiques.
 - Les autres voient ses flammes et l’entendent siffler.
 
 {{recipe Jetpack}}
 
 ## Les bottes magnétiques
 
-Les [[MagneticBoots|bottes magnétiques]] se portent dans un emplacement passif. Là où tu dérives, ou pèses moins de la moitié du poids du monde, touche un bloc de n’importe quel côté et elles s’y collent dans un claquement : cette face devient ton sol, et tu y marches de tout ton poids, la vue tournant avec toi.
+Les [[MagneticBoots|bottes magnétiques]] se portent dans un emplacement passif. Là où tu dérives, ou pèses la moitié du poids du monde ou moins, comme sur un îlot céleste, touche un bloc de n’importe quel côté et elles s’y collent dans un claquement : cette face devient ton sol, et tu y marches de tout ton poids, la vue tournant avec toi.
 
 - Elles tiennent tant que le bloc sous tes pieds reste : sors de son bord et elles lâchent, et tu dérives à l’allure où tu marchais.
-- Sauter les fait lâcher aussi : un saut hors de la face, puis tu dérives.
+- Appuyer sur Sauter les fait lâcher aussi : un saut hors de la face, puis tu dérives. Sauter tenu quand elles te prennent, pour monter au jetpack, ne les fait pas lâcher : appuie de nouveau.
 - De retour dans le poids du monde, elles lâchent.
 
 {{recipe MagneticBoots}}
