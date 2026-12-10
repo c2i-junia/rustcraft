@@ -232,7 +232,7 @@ rustcraft.dev {
 		}
 	}
 	handle {
-		root * /srv/rustcraft/website/build
+		root * /srv/rustcraft/web/site/build
 		encode zstd gzip
 		@immutable path /_app/immutable/*
 		header @immutable Cache-Control "public, max-age=31536000, immutable"
