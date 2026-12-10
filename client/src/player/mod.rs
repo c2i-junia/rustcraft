@@ -294,6 +294,7 @@ pub fn player_plugin(app: &mut App) {
                 hand::spawn_view_model,
                 hand::move_the_hand,
                 eating::bring_the_food_to_the_mouth,
+                killcam::hold_the_killers_weapon.after(off_hand::move_the_off_hand),
                 hand::stretch_the_view_model,
                 hand::draw_held_items,
                 hand::light_the_view_model,

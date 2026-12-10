@@ -473,7 +473,7 @@ pub fn mirrored_angles(angles: Vec3) -> Vec3 {
 fn strike(t: f32, pitch: f32) -> (Vec3, f32) {
     let arc = (t * PI).sin();
     let arm = Vec3::new(
-        -STRIKE_RAISE * arc - 0.3 * pitch.min(0.0),
+        STRIKE_RAISE * arc - 0.3 * pitch.min(0.0),
         STRIKE_ACROSS * arc,
         0.0,
     );
@@ -621,7 +621,7 @@ impl PlayerAnimation {
         let [right, left] = motion.holds;
         for (arm, holds) in [(&mut pose.right_arm, right), (&mut pose.left_arm, left)] {
             if holds {
-                arm.x = arm.x * HOLD_SWAY - HOLD_RAISE;
+                arm.x = arm.x * HOLD_SWAY + HOLD_RAISE;
             }
         }
 
@@ -1397,6 +1397,12 @@ mod tests {
         assert!(pose.head.y.abs() < 0.01, "{pose:?}");
     }
 
+    /// How far ahead of its shoulder the hand of an arm at `angles` is, in arms.
+    fn ahead(angles: Vec3) -> f32 {
+        let arm = Quat::from_euler(EulerRot::YXZ, angles.y, angles.x, angles.z);
+        (arm * Vec3::NEG_Y).dot(Vec3::NEG_Z)
+    }
+
     #[test]
     fn a_swinging_player_strikes_with_its_right_arm_until_the_strike_ends() {
         let mut animation = PlayerAnimation::default();
@@ -1405,7 +1411,7 @@ mod tests {
             ..default()
         };
         let pose = walk(&mut animation, swinging, SWING_SECONDS / 2.0);
-        assert!(pose.right_arm.x < -1.0, "{pose:?}");
+        assert!(ahead(pose.right_arm) > 0.8, "{pose:?}");
         let pose = walk(&mut animation, Motion::default(), SWING_SECONDS);
         assert!(animation.swing.is_none());
         assert!(pose.right_arm.x.abs() < 0.1, "{pose:?}");
@@ -1435,8 +1441,8 @@ mod tests {
         };
         let right = pose_after_a_use_of(Hand::Main);
         let left = pose_after_a_use_of(Hand::Off);
-        assert!(right.right_arm.x < -1.0, "{right:?}");
-        assert!(left.left_arm.x < -1.0, "{left:?}");
+        assert!(ahead(right.right_arm) > 0.8, "{right:?}");
+        assert!(ahead(left.left_arm) > 0.8, "{left:?}");
         assert_eq!(left.left_arm, mirrored_angles(right.right_arm));
         assert_eq!(left.right_arm, mirrored_angles(right.left_arm));
         assert_eq!(left.torso.y, -right.torso.y);
@@ -1457,7 +1463,7 @@ mod tests {
             1.0 / 60.0,
             0.0,
         );
-        assert!((pose.left_arm.x + HOLD_RAISE).abs() < 1e-6, "{pose:?}");
+        assert!(ahead(pose.left_arm) > 0.2, "{pose:?}");
         assert_eq!(pose.right_arm.x, 0.0);
     }
 

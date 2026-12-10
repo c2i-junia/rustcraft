@@ -20,7 +20,7 @@ use shared::messages::{GhostFrame, GhostGear, GhostStyle, GhostView};
 use shared::players::PLAYER_HEIGHT;
 
 use super::armour::Worn;
-use super::hand::ItemHolder;
+use super::hand::{ItemHolder, SkinMaterial};
 use super::model::{
     apply_pose, skin_material, spawn_player_model, BodyPart, Look, Motion, PlayerAnimation,
     PlayerModelRoot,
@@ -174,6 +174,7 @@ pub fn apply_ghost_updates(
                 } else {
                     ghost_material(texture, view.color)
                 });
+                let skin = SkinMaterial(material.clone());
                 let kind = if replay { "Replay" } else { "Ghost" };
                 let mut ghost = commands.spawn((
                     DespawnOnExit(GameState::Game),
@@ -184,7 +185,7 @@ pub fn apply_ghost_updates(
                     Name::new(format!("{kind} {}", view.name)),
                 ));
                 if replay {
-                    ghost.insert((Worn::default(), ReplayFlash::default()));
+                    ghost.insert((Worn::default(), ReplayFlash::default(), skin));
                 }
                 let ghost = ghost
                     .with_children(|parent| {

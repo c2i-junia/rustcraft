@@ -265,7 +265,7 @@ mod tests {
         for frame in 0..9 {
             pose = animation.advance(motion, 1.0 / 60.0, frame as f32 / 60.0);
         }
-        assert!(pose.left_arm.x < -1.0, "{pose:?}");
+        assert!(pose.left_arm.x > 1.0, "{pose:?}");
         assert!(pose.right_arm.x.abs() < 0.2, "{pose:?}");
     }
 

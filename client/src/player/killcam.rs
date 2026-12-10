@@ -5,24 +5,31 @@
 //! killer and the victim come back as replays of themselves (`ghost`, `GhostStyle::Replay`) fed
 //! with those samples, the camera at the killer's eyes, its body hidden, as a shot of the camera
 //! (`camera::shot`): in bands, its line naming the killer, the bodies of the players hidden, the
-//! jump key or a click skipping it. The server is told nothing and sends nothing more.
+//! jump key or a click skipping it. The view model is the killer's meanwhile: its arms, what it
+//! held, its blows and its guard (`hold_the_killers_weapon`). The server is told nothing and sends nothing more.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
 use shared::messages::{
     CameraShotView, CameraSubjectView, GhostFrame, GhostGear, GhostStyle, GhostView, LangText,
     PlayerId,
 };
+use shared::players::bow::{draw_stage_of, full_draw_ms, power_of};
 use shared::players::constants::EYE_HEIGHT;
 use shared::players::game_mode::DeathCause;
+use shared::players::hands::Hand;
 use shared::players::Player;
 use shared::world::CombatStyle;
 
 use super::armour::Worn;
 use super::ghost::{Ghost, GhostUpdate};
-use super::hand::HeldItem;
-use super::off_hand::OffHandItem;
+use super::hand::{
+    draw_bow, guard_melee, hand_offset, view_model_transform, HandMotion, HeldItem, ItemHolder,
+    SkinMaterial, ViewModel, ViewModelArm, ViewModelMaterials,
+};
+use super::model::PlayerAnimation;
+use super::off_hand::{off_hand_transform, OffHandArm, OffHandItem, OffHandViewModel};
 use super::CurrentPlayerMarker;
 use super::PlayerLabel;
 use crate::camera::shot::Shot;
@@ -47,17 +54,27 @@ pub const GHOST_IDS: u64 = 1 << 62;
 type Sample = Vec<(PlayerId, GhostFrame)>;
 
 /// The last `TAPE_SECONDS` of the players this client sees: their samples, the oldest first,
-/// the time since the last one, and the acts of the blows seen since it.
+/// the time since the last one, the acts of the blows seen since it, and the blows each player
+/// had struck at it (`Fencing::blows`), those that hit nothing included.
 #[derive(Resource, Debug, Default)]
 pub struct Tape {
     pub samples: VecDeque<Sample>,
     since: f32,
     acts: Vec<(PlayerId, u8)>,
+    blows: HashMap<PlayerId, u8>,
 }
 
 impl Tape {
     /// The samples it keeps at most.
     pub const LENGTH: usize = (TAPE_SECONDS / SAMPLE_SECONDS) as usize;
+
+    /// Whether `player` struck a blow since the last sample.
+    fn struck(&mut self, player: &Player) -> bool {
+        let blows = player.fencing.blows;
+        self.blows
+            .insert(player.id, blows)
+            .is_some_and(|before| before != blows)
+    }
 
     /// Adds a sample; past `LENGTH`, the oldest goes. The acts of the blows seen since the last
     /// one go into it.
@@ -154,17 +171,21 @@ fn frame_of(player: &Player, at: Vec3, gear: GhostGear) -> GhostFrame {
             pose |= bit;
         }
     }
+    let mut acts = 0;
+    // A held blow charging is no swing of the arm (`fencing`)
+    if player.is_swinging && !player.fencing.charging() {
+        acts |= GhostFrame::SWINGING;
+    }
+    if player.bow_draw_ms > 0 {
+        acts |= GhostFrame::DRAWING;
+    }
     GhostFrame {
         id: player.id,
         position: at,
         yaw: f32::atan2(-forward.x, -forward.z),
         pitch: -forward.y.clamp(-1.0, 1.0).asin(),
         pose,
-        acts: if player.is_swinging {
-            GhostFrame::SWINGING
-        } else {
-            0
-        },
+        acts,
         gear: Some(gear),
     }
 }
@@ -319,7 +340,11 @@ pub fn roll_the_killcam(
                 worn: worn.map(|worn| worn.armour).unwrap_or_default(),
                 wings: worn.and_then(|worn| worn.wings),
             };
-            (player.id, frame_of(player, at.translation, gear))
+            let mut frame = frame_of(player, at.translation, gear);
+            if tape.struck(player) {
+                frame.acts |= GhostFrame::SWINGING;
+            }
+            (player.id, frame)
         })
         .collect();
     tape.push(sample);
@@ -362,6 +387,117 @@ pub fn aim_the_killcam(
         return;
     };
     view.subject = held_at(&eyes);
+}
+
+/// Whose skin the arms of the view model wear while a killcam plays, and for how long the killer
+/// has been drawing its bow in it, in seconds.
+#[derive(Default)]
+pub struct KillersArms {
+    skin: Option<Handle<StandardMaterial>>,
+    drawing: f32,
+}
+
+type ViewModelRoot<'a> = (
+    &'a mut HandMotion,
+    &'a mut Transform,
+    &'a mut Visibility,
+    &'a Children,
+    Has<OffHandViewModel>,
+);
+
+/// While a killcam plays, the view model is the killer's, as its ghost is shown: its arms, what
+/// it holds in each hand, its blows, its uses, its guard and its bow drawn. After the systems
+/// that move the local player's own hands, which take them back once it ended.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn hold_the_killers_weapon(
+    time: Res<Time>,
+    killcam: Res<Killcam>,
+    mut arms: Local<KillersArms>,
+    ghosts: Query<(&Ghost, &PlayerAnimation, &SkinMaterial)>,
+    me: Query<&SkinMaterial, With<CurrentPlayerMarker>>,
+    mut roots: Query<ViewModelRoot, Or<(With<ViewModel>, With<OffHandViewModel>)>>,
+    mut holders: Query<&mut ItemHolder>,
+    arm_parts: Query<&Children, Or<(With<ViewModelArm>, With<OffHandArm>)>>,
+    mut skins: Query<&mut MeshMaterial3d<StandardMaterial>>,
+    mut unlit: ResMut<ViewModelMaterials>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let killer = killcam.playing.as_ref().and_then(|playing| {
+        let id = ghost_id(playing.killer);
+        ghosts
+            .iter()
+            .find(|(ghost, ..)| ghost.id == id && ghost.seen())
+    });
+    let skin = killer.map(|(_, _, skin)| skin.0.clone());
+    if skin != arms.skin {
+        if let Some(worn) = skin.as_ref().or(me.single().ok().map(|skin| &skin.0)) {
+            let worn = unlit.unlit(worn, &mut materials);
+            for part in arm_parts.iter().flatten() {
+                if let Ok(mut material) = skins.get_mut(*part) {
+                    material.0 = worn.clone();
+                }
+            }
+        }
+        if let Some(before) = arms.skin.take() {
+            unlit.forget(&before);
+        }
+        *arms = KillersArms { skin, drawing: 0.0 };
+    }
+    let Some((ghost, animation, _)) = killer else {
+        return;
+    };
+    let shown = ghost.shown();
+    arms.drawing = if shown.does(GhostFrame::DRAWING) {
+        arms.drawing + time.delta_secs()
+    } else {
+        0.0
+    };
+    let draw_ms = (arms.drawing * 1000.0) as u32;
+    for (mut motion, mut transform, mut visibility, children, off) in &mut roots {
+        let held = if off {
+            ghost.gear.off_hand
+        } else {
+            ghost.gear.held
+        };
+        let item = held.map(|held| held.item);
+        // In its hand from the first picture on
+        motion.shown = item;
+        motion.enchanted = held.is_some_and(|held| held.enchanted);
+        motion.lowered = 0.0;
+        let hand = if off { Hand::Off } else { Hand::Main };
+        if animation.used(hand) {
+            motion.using = Some(0.0);
+        }
+        // An empty left hand stays out of sight, as the player's own
+        visibility.set_if_neq(if off && item.is_none() {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+        let swing = animation.swing.filter(|_| !off);
+        let mut offset = hand_offset(&motion, swing, animation.walk_phase, animation.walk_amount);
+        let mut draw = None;
+        if !off {
+            draw = item.and_then(|item| draw_stage_of(item, draw_ms));
+            if let Some(full) = item.and_then(full_draw_ms).filter(|_| draw.is_some()) {
+                offset = offset.then(draw_bow(power_of(draw_ms, full), time.elapsed_secs()));
+            } else if shown.has(GhostFrame::GUARDING) {
+                offset = offset.then(guard_melee());
+            }
+        }
+        *transform = if off {
+            off_hand_transform(offset)
+        } else {
+            view_model_transform(offset)
+        };
+        let mut holders = holders.iter_many_mut(children);
+        while let Some(mut holder) = holders.fetch_next() {
+            let wanted = (item, draw, motion.enchanted);
+            if (holder.wanted, holder.draw, holder.enchanted) != wanted {
+                (holder.wanted, holder.draw, holder.enchanted) = wanted;
+            }
+        }
+    }
 }
 
 /// A shot held at `eyes`, looking where they look.
@@ -410,6 +546,23 @@ mod tests {
         assert_eq!(last[1].1.acts, GhostFrame::HURT);
         assert_eq!(last[2].1.acts, 0);
         assert!(tape.acts.is_empty());
+    }
+
+    #[test]
+    fn a_sample_tells_the_guard_the_bow_and_each_blow_struck_even_in_the_air() {
+        let mut player = Player { id: 4, ..default() };
+        let frame = |player: &Player| frame_of(player, Vec3::ZERO, GhostGear::default());
+        assert!(!frame(&player).has(GhostFrame::GUARDING));
+        player.fencing.guard_ms = 1;
+        player.bow_draw_ms = 1;
+        assert!(frame(&player).has(GhostFrame::GUARDING));
+        assert!(frame(&player).does(GhostFrame::DRAWING));
+
+        let mut tape = Tape::default();
+        assert!(!tape.struck(&player), "the first time it is seen");
+        player.fencing.blows = player.fencing.blows.wrapping_add(1);
+        assert!(tape.struck(&player));
+        assert!(!tape.struck(&player), "a blow is told once");
     }
 
     #[test]

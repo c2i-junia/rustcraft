@@ -22,7 +22,9 @@ use shared::players::bow::FULL_DRAW_MS;
 use shared::players::game_mode::GameMode;
 use shared::players::melee::StruckKind;
 use shared::players::{Inventory, Player};
-use shared::world::{BlockId, ItemId, MobAction, MobKind, WorldGenSettings, WorldPreset};
+use shared::world::{
+    BlockId, CombatStyle, ItemId, MobAction, MobKind, WorldGenSettings, WorldPreset,
+};
 use shared::{GameFolderPaths, GameServerConfig, NewWorldSettings, REALTIME_TICKS_PER_SECOND};
 
 use super::game::{aimed_cells, is_block};
@@ -33,7 +35,11 @@ use super::seed::GameFolder;
 use crate::camera::CameraController;
 use crate::mob::strikes::PlayerStruckSeen;
 use crate::mob::Mob;
+use crate::player::ghost::Ghost;
+use crate::player::hand::{HandMotion, HeldItem, ViewModel};
 use crate::player::interpolation::{RemoteClock, RemoteMotion};
+use crate::player::killcam::{ghost_id, Killcam};
+use crate::player::model::PlayerAnimation;
 use crate::player::sim_clock::SimClock;
 use crate::player::smoothing::VisualErrorOffset;
 use crate::player::CurrentPlayerMarker;
@@ -945,4 +951,99 @@ fn the_friend_is_drawn_smoothly_crouching_swinging_and_striking_and_an_arrow_fli
         "a jump of {longest} on a path of {total} over {} frames: {steps:?}",
         steps.len()
     );
+}
+
+/// Under crossing blades, the friend guards with its sword: its body shows it, the blade across
+/// it, and lowers it again. It then slays the player, whose killcam shows the sword in the hands
+/// of the friend, whose eyes it looks out of, and gives the player its own hands back.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_guard_of_the_friend_is_seen_and_the_killcam_holds_its_sword() {
+    let mut s = Session::start(true);
+    s.h.command("/gamerule combat crossed");
+    let start = me(s.h.world()).unwrap().position;
+    s.friend().run_command(&tp(start + Vec3::X * 2.5), SERVER);
+    s.friend().run_command("/give diamond_sword 1", SERVER);
+    s.lockstep();
+    let (h, friend) = (&mut s.h, s.friend.as_ref().unwrap());
+    h.wait_until("the friend beside the player, armed", SERVER, |w| {
+        let mut held = w
+            .try_query_filtered::<&HeldItem, Without<CurrentPlayerMarker>>()
+            .unwrap();
+        let armed = held
+            .iter(w)
+            .any(|held| held.item() == Some(ItemId::DiamondSword));
+        armed
+            && me(w).is_some_and(|me| me.combat == CombatStyle::Crossed)
+            && other(w).is_some_and(|(friend, at)| {
+                friend.on_ground
+                    && at.is_some_and(|at| at.xz().distance(friend.position.xz()) < 0.01)
+            })
+    });
+    let mine = me(h.world()).unwrap();
+    let (there, _) = other(h.world()).unwrap();
+    look_along(h, there.position - mine.position);
+    let acts = |keys: Vec<NetworkAction>| Acts {
+        keys,
+        camera: Transform::from_translation(there.eye_position())
+            .looking_at(mine.eye_position(), Vec3::Y),
+        hotbar_slot: 0,
+    };
+    let guard = |w: &World| {
+        let mut bodies = w
+            .try_query_filtered::<&PlayerAnimation, (With<Player>, Without<CurrentPlayerMarker>)>()
+            .unwrap();
+        bodies.single(w).unwrap().guard
+    };
+    friend.act(acts(Vec::new()));
+    h.frames(30);
+    assert_eq!(guard(h.world()), 0.0);
+    h.snapshot("guard_lowered");
+    friend.act(acts(vec![NetworkAction::RightClick]));
+    h.wait_until("the guard of the friend seen", SERVER, |w| guard(w) > 0.95);
+    h.snapshot("guard_raised");
+    friend.act(acts(Vec::new()));
+    h.wait_until("the guard lowered", SERVER, |w| guard(w) == 0.0);
+
+    // Struck until it falls
+    for _ in 0..40 {
+        if me(h.world()).unwrap().is_dead() {
+            break;
+        }
+        friend.click();
+        h.frames(50);
+        // thrown back by the blow: brought back in reach
+        if !me(h.world()).unwrap().is_dead() {
+            h.command(&tp(mine.position));
+            h.frames(10);
+        }
+    }
+    let hand = |w: &World| {
+        let mut hands = w
+            .try_query_filtered::<(&HandMotion, &InheritedVisibility), With<ViewModel>>()
+            .unwrap();
+        let (motion, seen) = hands.single(w).unwrap();
+        motion.shown.filter(|_| seen.get())
+    };
+    h.wait_until("the sword of the killer in the killcam", SERVER, |w| {
+        w.resource::<Killcam>().plays() && hand(w) == Some(ItemId::DiamondSword)
+    });
+    h.snapshot("killcam_sword");
+    let mut swung = false;
+    while h.world().resource::<Killcam>().plays() {
+        let w = h.world();
+        let mut ghosts = w.try_query::<(&Ghost, &PlayerAnimation)>().unwrap();
+        let swings = ghosts
+            .iter(w)
+            .any(|(ghost, body)| ghost.id == ghost_id(there.id) && body.swing.is_some());
+        if swings && !swung {
+            swung = true;
+            h.frames(5);
+            h.snapshot("killcam_blow");
+        }
+        h.frames(1);
+    }
+    assert!(swung, "the killcam never showed a blow of the killer");
+    h.frames(2);
+    assert_eq!(hand(h.world()), None, "the dead player has no hand");
 }

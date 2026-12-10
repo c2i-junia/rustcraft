@@ -15,7 +15,7 @@
 //! than any wall can be to a player's eye (half of `PLAYER_WIDTH`), so it never sinks into one.
 
 use std::collections::HashMap;
-use std::f32::consts::{FRAC_PI_4, PI, TAU};
+use std::f32::consts::{FRAC_PI_4, FRAC_PI_6, PI, TAU};
 
 use super::compass::{CompassNeedle, HomeNeedle};
 use bevy::{
@@ -37,7 +37,7 @@ use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::UIMode;
 use crate::world::MaterialResource;
 
-use super::model::{box_mesh, BodyPart, PlayerAnimation, LAYER_INFLATE, MODEL_PIXELS};
+use super::model::{box_mesh, BodyPart, PlayerAnimation, HOLD_RAISE, LAYER_INFLATE, MODEL_PIXELS};
 use super::CurrentPlayerMarker;
 
 /// The materials the arm and the pictures of the view model are drawn with: a copy of each,
@@ -65,6 +65,11 @@ impl ViewModelMaterials {
         });
         self.0.insert(material.id(), copy.clone());
         copy
+    }
+
+    /// Lets go of the copy of `material`, which nothing is drawn with any more.
+    pub(super) fn forget(&mut self, material: &Handle<StandardMaterial>) {
+        self.0.remove(&material.id());
     }
 }
 
@@ -415,7 +420,7 @@ const HANDLE: Vec3 = Vec3::new(-0.3, -0.3, 0.0);
 const THIRD_PERSON_SIZE: f32 = 0.8;
 /// How far above the forward direction of the hand of a model its tool points, in radians: with
 /// the arm raised to hold it (`model::HOLD_RAISE`), about 30° above the level, as Minecraft's.
-const THIRD_PERSON_TILT: f32 = 0.85;
+const THIRD_PERSON_TILT: f32 = FRAC_PI_6 - HOLD_RAISE;
 /// How wide a block held in the hand of a model is, in blocks.
 const THIRD_PERSON_BLOCK_SIZE: f32 = 0.3;
 /// Where the middle of a block held in the hand of a model is, from the hand: in the fist,
