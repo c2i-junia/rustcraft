@@ -146,12 +146,19 @@
     window.rustcraftFatal = showFatal;
     // winit leaves the start of the module with an exception it uses as control flow
     const isControlFlow = (err) => String(err?.message ?? err).includes("Using exceptions for control flow");
-    window.addEventListener("error", (event) => {
-      if (!isControlFlow(event.error ?? event.message)) showFatal(event.error?.stack ?? event.message);
-    });
-    window.addEventListener("unhandledrejection", (event) => {
-      if (!isControlFlow(event.reason)) showFatal(event.reason?.stack ?? event.reason);
-    });
+    // a pointer lock the browser refuses (the page not focused, no click yet) leaves the cursor
+    // free: the game goes on
+    const isPointerLock = (err) => /pointer lock/i.test(String(err?.message ?? err));
+    const onError = (err, event) => {
+      if (isPointerLock(err)) {
+        console.warn("The browser refused the pointer lock:", String(err?.message ?? err));
+        event.preventDefault();
+      } else if (!isControlFlow(err)) {
+        showFatal(err?.stack ?? err);
+      }
+    };
+    window.addEventListener("error", (event) => onError(event.error ?? event.message, event));
+    window.addEventListener("unhandledrejection", (event) => onError(event.reason, event));
 
     // --- The canvas: keys and clicks go to the game, not to the browser's menus --------------
     canvas.addEventListener("contextmenu", (event) => event.preventDefault());
