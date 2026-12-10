@@ -591,7 +591,11 @@ pub fn spawn_video_tab(
         ChildOf(graphics_column),
     ));
 
-    // What the game sends of its performance to the hub, and the way to erase it there
+    // What the game sends of its performance to the hub, and the way to erase it there: from
+    // a thread, with files waiting their turn, which a page has none of
+    if IS_WEB {
+        return;
+    }
     spawn_choice(
         commands,
         (graphics_column, &font),

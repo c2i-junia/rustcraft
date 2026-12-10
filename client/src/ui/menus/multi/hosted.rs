@@ -3,14 +3,15 @@
 //! Join, Members, Stop and Delete as the player's role allows. Logged out, the tab offers the
 //! Account dialog instead.
 //!
-//! Every call to the hub runs on a thread (`HubCalls`, on the screen's root): the screen stays
-//! usable, and shows the answers as they come. The cards are built again from each answer of
-//! `GET /v1/realms`.
+//! Every call to the hub runs in the background (`HubCalls`, on the screen's root): the screen
+//! stays usable, and shows the answers as they come. The cards are built again from each answer
+//! of `GET /v1/realms`.
 
 use crate::i18n::tr;
 use web_time::{Duration, Instant};
 
 use accesskit::Role;
+use bevy::tasks::ConditionalSend;
 use bevy::{
     a11y::AccessibilityNode,
     input::{keyboard::KeyboardInput, ButtonState},
@@ -155,12 +156,12 @@ impl Answer {
 }
 
 impl HubCalls {
-    /// Runs `call` on a thread, which the Members dialog `dialog` waits for; its answer is
-    /// taken by `take_answers`.
+    /// Runs `call` in the background, which the Members dialog `dialog` waits for; its answer
+    /// is taken by `take_answers`.
     pub fn spawn(
         &mut self,
         dialog: Option<Entity>,
-        call: impl FnOnce() -> Answer + Send + 'static,
+        call: impl std::future::Future<Output = Answer> + ConditionalSend + 'static,
     ) {
         self.push(false, dialog, call);
     }
@@ -169,13 +170,13 @@ impl HubCalls {
         &mut self,
         listing: bool,
         dialog: Option<Entity>,
-        call: impl FnOnce() -> Answer + Send + 'static,
+        call: impl std::future::Future<Output = Answer> + ConditionalSend + 'static,
     ) {
         self.0.push(Call {
             sent: Instant::now(),
             listing,
             dialog,
-            answer: InFlight::spawn(Answer::Lost, call),
+            answer: InFlight::spawn_async(Answer::Lost, call),
         });
     }
 
@@ -477,11 +478,12 @@ fn account_id(account: &Account) -> Option<Uuid> {
 pub fn list_worlds(calls: &mut HubCalls, file: &AccountFile, focus: Option<Uuid>) {
     let (client, session) = (HubClient::new(&file.hub), file.session.clone());
     calls.0.retain(|call| !call.listing);
-    calls.push(true, None, move || Answer::Listed {
-        result: client
-            .me(&session)
-            .and_then(|me| Ok((me, client.realms(&session)?))),
-        focus,
+    calls.push(true, None, async move {
+        let result = match client.me(&session).await {
+            Ok(me) => client.realms(&session).await.map(|realms| (me, realms)),
+            Err(error) => Err(error),
+        };
+        Answer::Listed { result, focus }
     });
 }
 

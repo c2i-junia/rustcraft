@@ -171,6 +171,28 @@ impl<T: Send + 'static> InFlight<T> {
         Self(slot)
     }
 
+    /// Runs the future `fut` to its end: on a thread on the desktop, with `block_on`, as `spawn`
+    /// runs a closure; in a page, which has no threads, on its event loop. If the thread cannot
+    /// be started, `fallback` is the result at once.
+    pub fn spawn_async(
+        fallback: T,
+        fut: impl std::future::Future<Output = T> + bevy::tasks::ConditionalSend + 'static,
+    ) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        return Self::spawn(fallback, move || bevy::tasks::block_on(fut));
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = fallback;
+            let slot = Arc::new(Mutex::new(None));
+            let result = Arc::clone(&slot);
+            wasm_bindgen_futures::spawn_local(async move {
+                let value = fut.await;
+                *result.lock().unwrap() = Some(value);
+            });
+            Self(slot)
+        }
+    }
+
     /// An `InFlight` whose result is already there, for tests.
     #[cfg(test)]
     pub fn ready(value: T) -> Self {

@@ -88,7 +88,7 @@ pub fn find_lobby(
             ));
         }
         let asked = Instant::now();
-        let answer = client.network(session);
+        let answer = client.network(session).wait();
         let last = Instant::now() + poll >= deadline;
         match answer {
             Ok(status) => match status.lobby {

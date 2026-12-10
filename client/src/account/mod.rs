@@ -145,18 +145,14 @@ fn warm_hub_connection(account: Res<Account>, graphics: Option<Res<GraphicsSetti
         return;
     }
     let client = HubClient::new(&file.hub);
-    let spawned = std::thread::Builder::new()
-        .name("hub warm-up".into())
-        .spawn(move || {
-            let began = Instant::now();
-            match client.healthz() {
-                Ok(()) => info!("The hub answered in {:?}", began.elapsed()),
-                Err(e) => info!("The hub did not answer the warm-up: {e}"),
-            }
-        });
-    if let Err(e) = spawned {
-        warn!("Cannot start a thread to warm the connection to the hub: {e}");
-    }
+    // nothing waits for the answer: it is only logged
+    drop(InFlight::spawn_async((), async move {
+        let began = Instant::now();
+        match client.healthz().await {
+            Ok(()) => info!("The hub answered in {:?}", began.elapsed()),
+            Err(e) => info!("The hub did not answer the warm-up: {e}"),
+        }
+    }));
 }
 
 type RenewalAnswer = (Uuid, Result<CertificateResponse, HubError>);
@@ -225,9 +221,9 @@ fn renew_certificate(
     let public_key = key.verifying_key().to_bytes();
     renewal.in_flight = Some((
         Instant::now(),
-        InFlight::spawn(
+        InFlight::spawn_async(
             (id, Err(HubError::Unreachable("no thread to ask on".into()))),
-            move || (id, client.certificate(&session, &public_key)),
+            async move { (id, client.certificate(&session, &public_key).await) },
         ),
     ));
 }

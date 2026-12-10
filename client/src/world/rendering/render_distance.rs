@@ -137,9 +137,9 @@ pub fn load_video_settings(
         effects: saved.effects,
         shaders: saved.shaders,
         vsync: saved.vsync,
-        // a page writes no report: its setting is not offered there
+        // a page writes no report and sends no telemetry: their settings are not offered there
         perf_report: saved.perf_report && !crate::web::IS_WEB,
-        telemetry: saved.telemetry,
+        telemetry: saved.telemetry && !crate::web::IS_WEB,
         preload: saved.preload,
         msaa: saved.msaa,
         target_fps: saved.target_fps,

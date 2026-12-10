@@ -256,18 +256,8 @@ fn open_next_dialog(
                     file.session.clone(),
                     file.account,
                 );
-                let (profile_client, profile_session) = (client.clone(), session.clone());
-                session_check.0 = Some((
-                    id,
-                    InFlight::spawn(
-                        Err(HubError::Unreachable("no thread to ask on".into())),
-                        move || client.me(&session),
-                    ),
-                ));
-                profile_request.0 = Some(InFlight::spawn(
-                    Err(HubError::Unreachable("no thread to ask on".into())),
-                    move || profile_client.network_profile(&profile_session),
-                ));
+                session_check.0 = Some((id, client.me(&session).spawn()));
+                profile_request.0 = Some(client.network_profile(&session).spawn());
                 open_signed_in(&mut commands, file, font, &focus);
             }
         },
@@ -610,28 +600,31 @@ fn submit_form(
     let client = HubClient::new(&hub.0);
     let kind = form.kind;
     let [username, second, third] = [0, 1, 2].map(|i| values[i].clone());
-    let request = InFlight::spawn(
+    let request = InFlight::spawn_async(
         Err(HubError::Unreachable("no thread to ask on".into())),
-        move || {
+        async move {
             let username = username.trim();
             match kind {
-                FormKind::LogIn => client.log_in(username, &second, None).map(|r| Answer {
-                    account: r.account,
-                    session: r.session,
-                    recovery_code: None,
-                }),
-                FormKind::Create => {
-                    client
-                        .create_account(username, &second, None)
-                        .map(|r| Answer {
-                            account: r.account,
-                            session: r.session,
-                            recovery_code: Some(r.recovery_code),
-                        })
-                }
+                FormKind::LogIn => client
+                    .log_in(username, &second, None)
+                    .await
+                    .map(|r| Answer {
+                        account: r.account,
+                        session: r.session,
+                        recovery_code: None,
+                    }),
+                FormKind::Create => client
+                    .create_account(username, &second, None)
+                    .await
+                    .map(|r| Answer {
+                        account: r.account,
+                        session: r.session,
+                        recovery_code: Some(r.recovery_code),
+                    }),
                 FormKind::Recover => {
                     client
                         .recover(username, second.trim(), &third)
+                        .await
                         .map(|r| Answer {
                             account: r.account,
                             session: r.session,
@@ -1008,9 +1001,9 @@ fn log_out_on_close(
         return;
     };
     let (client, session) = (HubClient::new(&file.hub), file.session.clone());
-    // nothing waits for the answer: the thread ends with the call
-    drop(InFlight::spawn((), move || {
-        if let Err(e) = client.log_out(&session) {
+    // nothing waits for the answer: the call ends on its own
+    drop(InFlight::spawn_async((), async move {
+        if let Err(e) = client.log_out(&session).await {
             warn!("The hub was not told of the log-out: {e}");
         }
     }));

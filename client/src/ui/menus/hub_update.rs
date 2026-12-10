@@ -94,17 +94,18 @@ pub fn update_offer(
 }
 
 /// Asks the hub whether to offer its update: who the player is, the protocol of its build, and
-/// whether it can update itself at all (a hub without an updater has no status). Blocks: call
-/// it from a thread.
-pub fn check_update_offer(client: &HubClient, session: &str) -> Option<UpdateOffer> {
-    let me = client.me(session).ok()?;
+/// whether it can update itself at all (a hub without an updater has no status, and a page
+/// cannot read the status when the hub's proxy does not let it).
+pub async fn check_update_offer(client: &HubClient, session: &str) -> Option<UpdateOffer> {
+    let me = client.me(session).await.ok()?;
     // most players are no admin: the hub is asked nothing more
     if !me.roles.contains(&Role::Admin) {
         return None;
     }
-    let well_known = client.well_known().ok()?;
+    let well_known = client.well_known().await.ok()?;
     let status = client
         .update_status()
+        .await
         .inspect_err(|error| debug!("The hub cannot update itself: {error}"))
         .ok()?;
     update_offer(&me, &well_known, &status, PROTOCOL_ID)
@@ -379,8 +380,8 @@ fn check_for_an_offer(
         return;
     };
     let (client, session) = (HubClient::new(&file.hub), file.session.clone());
-    commands.insert_resource(UpdateCheck(InFlight::spawn(None, move || {
-        check_update_offer(&client, &session)
+    commands.insert_resource(UpdateCheck(InFlight::spawn_async(None, async move {
+        check_update_offer(&client, &session).await
     })));
 }
 
@@ -703,10 +704,7 @@ fn act_on_confirm(
     let (client, session) = (HubClient::new(&file.hub), file.session.clone());
     commands.insert_resource(StartCall {
         hub: file.hub.clone(),
-        answer: InFlight::spawn(
-            Err(HubError::Unreachable("no thread to ask on".into())),
-            move || client.start_update(&session),
-        ),
+        answer: client.start_update(&session).spawn(),
     });
     next.0 = Some(NextErrorCard::Confirm {
         sending: true,
@@ -776,15 +774,9 @@ fn poll_update(mut run: ResMut<UpdateRun>) {
     run.next_ask = Instant::now() + POLL_EVERY;
     let client = run.client.clone();
     if run.view == UpdateView::Done(None) {
-        run.well_known = Some(InFlight::spawn(
-            Err(HubError::Unreachable("no thread to ask on".into())),
-            move || client.well_known(),
-        ));
+        run.well_known = Some(client.well_known().spawn());
     } else {
-        run.status = Some(InFlight::spawn(
-            Err(HubError::Unreachable("no thread to ask on".into())),
-            move || client.update_status(),
-        ));
+        run.status = Some(client.update_status().spawn());
     }
 }
 
@@ -1107,7 +1099,10 @@ mod tests {
         use crate::account::test_hub::{Canned, TestHub};
         const HOST: &str = r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Steve","roles":["host"],"realm_quota":1,"created_at":1}"#;
         let hub = TestHub::start(vec![Canned::ok(HOST)]);
-        assert_eq!(check_update_offer(&HubClient::new(&hub.url), "tok"), None);
+        assert_eq!(
+            bevy::tasks::block_on(check_update_offer(&HubClient::new(&hub.url), "tok")),
+            None
+        );
         assert_eq!(hub.requests().len(), 1);
 
         const ADMIN: &str = r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Steve","roles":["admin"],"realm_quota":1,"created_at":1}"#;
@@ -1121,14 +1116,18 @@ mod tests {
             Canned::ok(&behind),
             Canned::error(404, "not_found", "No such route."),
         ]);
-        assert_eq!(check_update_offer(&HubClient::new(&hub.url), "tok"), None);
+        assert_eq!(
+            bevy::tasks::block_on(check_update_offer(&HubClient::new(&hub.url), "tok")),
+            None
+        );
 
         let hub = TestHub::start(vec![
             Canned::ok(ADMIN),
             Canned::ok(&behind),
             Canned::ok(r#"{"state":"idle"}"#),
         ]);
-        let offer = check_update_offer(&HubClient::new(&hub.url), "tok").unwrap();
+        let offer =
+            bevy::tasks::block_on(check_update_offer(&HubClient::new(&hub.url), "tok")).unwrap();
         assert_eq!(offer.hub_protocol, PROTOCOL_ID - 1);
         assert!(!offer.running);
     }

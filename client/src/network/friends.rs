@@ -135,12 +135,13 @@ pub fn open_to_friends(friends: &mut FriendsHosting, file: &AccountFile, server:
                 relay,
             } = client
                 .open_hosting(&session)
+                .wait()
                 .map_err(|e| friends_message(&e, &hub))?;
             match HostBridge::start(&relay, host_token, server) {
                 Ok(bridge) => Ok((format_code(&code), bridge)),
                 Err(e) => {
                     warn!("Cannot reach the relay at {relay}: {e}");
-                    let _ = client.close_hosting(&session);
+                    let _ = client.close_hosting(&session).wait();
                     Err(trf("friends.no_relay", &[("relay", &relay)]))
                 }
             }
@@ -169,7 +170,7 @@ pub fn close_to_friends(
         let _ = std::thread::Builder::new()
             .name("close hosting".into())
             .spawn(move || {
-                if let Err(e) = HubClient::new(&hub).close_hosting(&session) {
+                if let Err(e) = HubClient::new(&hub).close_hosting(&session).wait() {
                     debug!("The hub did not close the hosting session: {e}");
                 }
             });

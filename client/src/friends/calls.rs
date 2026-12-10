@@ -1,11 +1,12 @@
 //! The calls that change the friends (a request, an answer, a block, the settings, an invite),
-//! each on a thread: their answers come back in `take_friend_calls`, which says what was done in
-//! a toast, or why not under the field it came from or in a toast, and asks the hub for the
-//! friends again.
+//! each in the background: their answers come back in `take_friend_calls`, which says what was
+//! done in a toast, or why not under the field it came from or in a toast, and asks the hub for
+//! the friends again.
 
 use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
+use bevy::tasks::ConditionalSend;
 use bevy::text::EditableText;
 use rustcraft_protocol::api::ErrorCode;
 use uuid::Uuid;
@@ -40,22 +41,26 @@ struct Call {
 }
 
 impl FriendCalls {
-    /// Runs `work` with the hub of `file` and its session on a thread. `field` is the text field
-    /// the call came from.
-    pub fn spawn(
+    /// Runs the call `work` makes with the hub of `file` and its session, in the background.
+    /// `field` is the text field the call came from.
+    pub fn spawn<F>(
         &mut self,
         file: &AccountFile,
         field: Option<Entity>,
-        work: impl FnOnce(&HubClient, &str) -> Result<Option<String>, HubError> + Send + 'static,
-    ) {
+        work: impl FnOnce(HubClient, String) -> F,
+    ) where
+        F: std::future::Future<Output = Result<Option<String>, HubError>>
+            + ConditionalSend
+            + 'static,
+    {
         let (client, session) = (HubClient::new(&file.hub), file.session.clone());
         self.0.push(Call {
             sent: Instant::now(),
             account: file.account,
             field,
-            answer: InFlight::spawn(
+            answer: InFlight::spawn_async(
                 Err(HubError::Unreachable("no thread to ask on".into())),
-                move || work(&client, &session),
+                work(client, session),
             ),
         });
     }

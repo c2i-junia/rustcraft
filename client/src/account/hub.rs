@@ -1,10 +1,15 @@
-//! The calls to the hub. Blocking and free of Bevy: the game runs them on a thread (`InFlight`),
-//! and a server may reuse them.
+//! The calls to the hub, free of Bevy. Each method of [`HubClient`] describes a call
+//! ([`HubCall`]: its method, path, session and body), which goes once it is awaited or waited
+//! for. On the desktop it goes through ureq, blocking, on a thread of the game (`InFlight`); in a
+//! browser page, which has neither threads nor sockets, through the page's `fetch`. Either way its
+//! answer is read the same, into the same [`HubError`]s.
 
 use std::fmt;
+use std::future::IntoFuture;
 use std::sync::Mutex;
 use web_time::Duration;
 
+use bevy::tasks::BoxedFuture;
 use rustcraft_protocol::api::{
     CertificateRequest, CertificateResponse, CreateRealmRequest, ErrorBody, ErrorCode,
     HostingGuest, HostingSession, JoinHostingRequest, LoginRequest, Me, MemberRole, NetworkProfile,
@@ -17,7 +22,10 @@ use rustcraft_protocol::friends::{
 };
 use rustcraft_protocol::identity::key_to_hex;
 use serde::de::DeserializeOwned;
+use serde::Serialize;
 use uuid::Uuid;
+
+use crate::network::status::InFlight;
 
 /// How long a call to the hub may take in all.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -81,16 +89,19 @@ pub fn hub_message(error: &HubError, hub: &str) -> String {
 /// How long a connection to a hub stays open, unused, for the next call: Caddy, in front of the
 /// hub, keeps one for 5 minutes. ureq's default, 15 s, would lose the connection warmed at
 /// launch (`warm_hub_connection`) before the player clicks anything.
+#[cfg(not(target_arch = "wasm32"))]
 const KEEP_ALIVE: Duration = Duration::from_secs(120);
 
 /// The clients made so far, by base URL: one per hub for the whole process, whose connections
 /// every call reuses.
 static CLIENTS: Mutex<Vec<HubClient>> = Mutex::new(Vec::new());
 
-/// A hub, by its base URL. Its clones share their connections (keep-alive).
+/// A hub, by its base URL. Its clones share their connections (keep-alive); in a page, the
+/// browser keeps them.
 #[derive(Clone)]
 pub struct HubClient {
     base: String,
+    #[cfg(not(target_arch = "wasm32"))]
     agent: ureq::Agent,
 }
 
@@ -101,6 +112,137 @@ pub fn game_version() -> String {
     match option_env!("RUSTCRAFT_GAME_COMMIT") {
         Some(commit) if !commit.is_empty() => format!("{protocol}/{commit}"),
         _ => protocol.to_string(),
+    }
+}
+
+/// The method of a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Method {
+    Get,
+    Post,
+    Put,
+    Delete,
+}
+
+impl Method {
+    #[cfg(target_arch = "wasm32")]
+    fn as_str(self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Delete => "DELETE",
+        }
+    }
+}
+
+/// A call to the hub as it goes, whatever sends it. No `Debug`: it holds the session.
+struct HubRequest {
+    method: Method,
+    /// After the hub's base URL: `/v1/me`.
+    path: String,
+    /// The bearer token of the session, for the calls of an account.
+    session: Option<String>,
+    /// A JSON body.
+    body: Option<Vec<u8>>,
+    /// How long the call may take in all.
+    timeout: Duration,
+}
+
+/// The hub's answer, read whole.
+struct HubResponse {
+    status: u16,
+    body: Vec<u8>,
+    /// Its `Retry-After` header.
+    retry_after: Option<String>,
+}
+
+/// A call to the hub, described: it goes once it is awaited (`.await`, on the desktop and in a
+/// page), waited for (`wait`, blocking, on a thread of the desktop), or spawned (`spawn`). Its
+/// answer is read into `R`, a `Result` of what the hub sent and why it failed.
+#[must_use = "a call to the hub goes once it is awaited, waited for or spawned"]
+pub struct HubCall<R> {
+    client: HubClient,
+    request: HubRequest,
+    read: fn(Result<HubResponse, HubError>) -> R,
+}
+
+impl<R> HubCall<R> {
+    fn new(
+        client: &HubClient,
+        method: Method,
+        path: impl Into<String>,
+        read: fn(Result<HubResponse, HubError>) -> R,
+    ) -> Self {
+        Self {
+            client: client.clone(),
+            request: HubRequest {
+                method,
+                path: path.into(),
+                session: None,
+                body: None,
+                timeout: TIMEOUT,
+            },
+            read,
+        }
+    }
+
+    /// The call made as the account of `session`.
+    fn session(mut self, session: &str) -> Self {
+        self.request.session = Some(session.to_string());
+        self
+    }
+
+    /// The call with `body` as JSON.
+    fn json(mut self, body: &impl Serialize) -> Self {
+        self.request.body =
+            Some(serde_json::to_vec(body).expect("the requests of the hub's API are JSON"));
+        self
+    }
+
+    fn timeout(mut self, timeout: Duration) -> Self {
+        self.request.timeout = timeout;
+        self
+    }
+
+    /// Sends the call and waits for its answer, blocking: on a thread of the desktop. A page
+    /// cannot block: there the call is `Unreachable` at once, it is to be awaited.
+    pub fn wait(self) -> R {
+        #[cfg(not(target_arch = "wasm32"))]
+        let response = self.client.send(&self.request);
+        #[cfg(target_arch = "wasm32")]
+        let response = Err(HubError::Unreachable(
+            "a page cannot wait for the hub: the call is to be awaited".into(),
+        ));
+        (self.read)(response)
+    }
+
+    /// Sends the call in the background (`InFlight::spawn_async`): its answer is taken once
+    /// there.
+    pub fn spawn(self) -> InFlight<R>
+    where
+        R: Send + 'static,
+    {
+        let lost = (self.read)(Err(HubError::Unreachable("no thread to ask on".into())));
+        InFlight::spawn_async(lost, self.into_future())
+    }
+}
+
+impl<R: Send + 'static> IntoFuture for HubCall<R> {
+    type Output = R;
+    type IntoFuture = BoxedFuture<'static, R>;
+
+    /// On the desktop, the future blocks its thread for the call (ureq); in a page, it is a
+    /// `fetch`.
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            #[cfg(not(target_arch = "wasm32"))]
+            return self.wait();
+            #[cfg(target_arch = "wasm32")]
+            return (self.read)(
+                fetch::send(&self.client.url(&self.request.path), &self.request).await,
+            );
+        })
     }
 }
 
@@ -119,6 +261,7 @@ impl HubClient {
     }
 
     /// A client of its own, with connections of its own.
+    #[cfg(not(target_arch = "wasm32"))]
     fn fresh(base: &str) -> Self {
         let version = ureq::http::HeaderValue::from_str(&game_version())
             .expect("a protocol and a commit make a header value");
@@ -143,13 +286,55 @@ impl HubClient {
         }
     }
 
+    /// A client of its own: in a page, the browser keeps the connections.
+    #[cfg(target_arch = "wasm32")]
+    fn fresh(base: &str) -> Self {
+        Self {
+            base: base.to_string(),
+        }
+    }
+
+    /// Sends `request` with ureq and reads its answer whole, the connection going back to the
+    /// pool.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn send(&self, request: &HubRequest) -> Result<HubResponse, HubError> {
+        fn with_body(
+            builder: ureq::RequestBuilder<ureq::typestate::WithBody>,
+            body: Option<&Vec<u8>>,
+        ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+            match body {
+                Some(body) => builder
+                    .content_type("application/json; charset=utf-8")
+                    .send(&body[..]),
+                None => builder.send_empty(),
+            }
+        }
+        let url = self.url(&request.path);
+        let body = request.body.as_ref();
+        let response = match request.method {
+            Method::Get => prepare(self.agent.get(&url), request).call(),
+            Method::Delete => prepare(self.agent.delete(&url), request).call(),
+            Method::Post => with_body(prepare(self.agent.post(&url), request), body),
+            Method::Put => with_body(prepare(self.agent.put(&url), request), body),
+        };
+        let mut response = response.map_err(|e| HubError::Unreachable(e.to_string()))?;
+        let retry_after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        Ok(HubResponse {
+            status: response.status().as_u16(),
+            // a body cut short reads as an answer that makes no sense
+            body: response.body_mut().read_to_vec().unwrap_or_default(),
+            retry_after,
+        })
+    }
+
     /// `GET /healthz`: asks nothing of an account and changes nothing; called to open the
     /// connection to the hub before it is needed.
-    pub fn healthz(&self) -> Result<(), HubError> {
-        let mut response = self.check(self.agent.get(self.url("/healthz")).call())?;
-        // read to its end, the connection goes back to the pool
-        let _ = response.body_mut().read_to_vec();
-        Ok(())
+    pub fn healthz(&self) -> HubCall<Result<(), HubError>> {
+        HubCall::new(self, Method::Get, "/healthz", done)
     }
 
     /// `POST /v1/accounts`
@@ -158,13 +343,12 @@ impl HubClient {
         username: &str,
         password: &str,
         device_name: Option<&str>,
-    ) -> Result<SessionWithRecovery, HubError> {
-        let body = SignUpRequest {
+    ) -> HubCall<Result<SessionWithRecovery, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/accounts", json).json(&SignUpRequest {
             username: username.to_string(),
             password: password.to_string(),
             device_name: device_name.map(str::to_string),
-        };
-        self.read(self.agent.post(self.url("/v1/accounts")).send_json(&body))
+        })
     }
 
     /// `POST /v1/sessions`
@@ -173,13 +357,12 @@ impl HubClient {
         username: &str,
         password: &str,
         device_name: Option<&str>,
-    ) -> Result<SessionResponse, HubError> {
-        let body = LoginRequest {
+    ) -> HubCall<Result<SessionResponse, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/sessions", json).json(&LoginRequest {
             username: username.to_string(),
             password: password.to_string(),
             device_name: device_name.map(str::to_string),
-        };
-        self.read(self.agent.post(self.url("/v1/sessions")).send_json(&body))
+        })
     }
 
     /// `POST /v1/recovery`: sets a new password and gives a new recovery code.
@@ -188,33 +371,22 @@ impl HubClient {
         username: &str,
         recovery_code: &str,
         new_password: &str,
-    ) -> Result<SessionWithRecovery, HubError> {
-        let body = RecoveryRequest {
+    ) -> HubCall<Result<SessionWithRecovery, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/recovery", json).json(&RecoveryRequest {
             username: username.to_string(),
             recovery_code: recovery_code.to_string(),
             new_password: new_password.to_string(),
-        };
-        self.read(self.agent.post(self.url("/v1/recovery")).send_json(&body))
+        })
     }
 
     /// `DELETE /v1/sessions/current`
-    pub fn log_out(&self, session: &str) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .delete(self.url("/v1/sessions/current"))
-            .header("Authorization", bearer(session))
-            .call();
-        self.check(response).map(|_| ())
+    pub fn log_out(&self, session: &str) -> HubCall<Result<(), HubError>> {
+        HubCall::new(self, Method::Delete, "/v1/sessions/current", done).session(session)
     }
 
     /// `GET /v1/me`
-    pub fn me(&self, session: &str) -> Result<Me, HubError> {
-        self.read(
-            self.agent
-                .get(self.url("/v1/me"))
-                .header("Authorization", bearer(session))
-                .call(),
-        )
+    pub fn me(&self, session: &str) -> HubCall<Result<Me, HubError>> {
+        HubCall::new(self, Method::Get, "/v1/me", json).session(session)
     }
 
     /// `POST /v1/certificates`: a certificate of 7 days for the public `device_key`.
@@ -222,26 +394,17 @@ impl HubClient {
         &self,
         session: &str,
         device_key: &[u8; 32],
-    ) -> Result<CertificateResponse, HubError> {
-        let body = CertificateRequest {
-            device_key: key_to_hex(device_key),
-        };
-        self.read(
-            self.agent
-                .post(self.url("/v1/certificates"))
-                .header("Authorization", bearer(session))
-                .send_json(&body),
-        )
+    ) -> HubCall<Result<CertificateResponse, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/certificates", json)
+            .session(session)
+            .json(&CertificateRequest {
+                device_key: key_to_hex(device_key),
+            })
     }
 
     /// `GET /v1/realms`: the hosted worlds the account owns or is a member of.
-    pub fn realms(&self, session: &str) -> Result<RealmList, HubError> {
-        self.read(
-            self.agent
-                .get(self.url("/v1/realms"))
-                .header("Authorization", bearer(session))
-                .call(),
-        )
+    pub fn realms(&self, session: &str) -> HubCall<Result<RealmList, HubError>> {
+        HubCall::new(self, Method::Get, "/v1/realms", json).session(session)
     }
 
     /// `POST /v1/realms`: a new hosted world, stopped.
@@ -249,47 +412,32 @@ impl HubClient {
         &self,
         session: &str,
         request: &CreateRealmRequest,
-    ) -> Result<Realm, HubError> {
-        self.read(
-            self.agent
-                .post(self.url("/v1/realms"))
-                .header("Authorization", bearer(session))
-                .send_json(request),
-        )
+    ) -> HubCall<Result<Realm, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/realms", json)
+            .session(session)
+            .json(request)
     }
 
     /// `POST /v1/realms/{id}/start`: starts the world if it is stopped, and says where it runs.
     /// Waits for the hub up to `START_CALL_TIMEOUT`.
-    pub fn start_realm(&self, session: &str, id: Uuid) -> Result<StartRealmResponse, HubError> {
-        self.read(
-            self.agent
-                .post(self.url(&format!("/v1/realms/{id}/start")))
-                .config()
-                .timeout_global(Some(START_CALL_TIMEOUT))
-                .build()
-                .header("Authorization", bearer(session))
-                .send_empty(),
-        )
+    pub fn start_realm(
+        &self,
+        session: &str,
+        id: Uuid,
+    ) -> HubCall<Result<StartRealmResponse, HubError>> {
+        HubCall::new(self, Method::Post, format!("/v1/realms/{id}/start"), json)
+            .session(session)
+            .timeout(START_CALL_TIMEOUT)
     }
 
     /// `POST /v1/realms/{id}/stop`: the hub stops the world in the background.
-    pub fn stop_realm(&self, session: &str, id: Uuid) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .post(self.url(&format!("/v1/realms/{id}/stop")))
-            .header("Authorization", bearer(session))
-            .send_empty();
-        self.check(response).map(|_| ())
+    pub fn stop_realm(&self, session: &str, id: Uuid) -> HubCall<Result<(), HubError>> {
+        HubCall::new(self, Method::Post, format!("/v1/realms/{id}/stop"), done).session(session)
     }
 
     /// `DELETE /v1/realms/{id}`: archives the world.
-    pub fn delete_realm(&self, session: &str, id: Uuid) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .delete(self.url(&format!("/v1/realms/{id}")))
-            .header("Authorization", bearer(session))
-            .call();
-        self.check(response).map(|_| ())
+    pub fn delete_realm(&self, session: &str, id: Uuid) -> HubCall<Result<(), HubError>> {
+        HubCall::new(self, Method::Delete, format!("/v1/realms/{id}"), done).session(session)
     }
 
     /// `PUT /v1/realms/{id}/members/{username}`: adds a member, or changes their role.
@@ -299,103 +447,72 @@ impl HubClient {
         id: Uuid,
         username: &str,
         role: MemberRole,
-    ) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .put(self.url(&member_path(id, username)))
-            .header("Authorization", bearer(session))
-            .send_json(SetMemberRequest { role });
-        self.check(response).map(|_| ())
+    ) -> HubCall<Result<(), HubError>> {
+        HubCall::new(self, Method::Put, member_path(id, username), done)
+            .session(session)
+            .json(&SetMemberRequest { role })
     }
 
     /// `DELETE /v1/realms/{id}/members/{username}`
-    pub fn remove_member(&self, session: &str, id: Uuid, username: &str) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .delete(self.url(&member_path(id, username)))
-            .header("Authorization", bearer(session))
-            .call();
-        self.check(response).map(|_| ())
+    pub fn remove_member(
+        &self,
+        session: &str,
+        id: Uuid,
+        username: &str,
+    ) -> HubCall<Result<(), HubError>> {
+        HubCall::new(self, Method::Delete, member_path(id, username), done).session(session)
     }
 
     /// `POST /v1/hosting`: opens the player's solo world to friends through the relay, ending
     /// the session it had.
-    pub fn open_hosting(&self, session: &str) -> Result<HostingSession, HubError> {
-        self.read(
-            self.agent
-                .post(self.url("/v1/hosting"))
-                .header("Authorization", bearer(session))
-                .send_empty(),
-        )
+    pub fn open_hosting(&self, session: &str) -> HubCall<Result<HostingSession, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/hosting", json).session(session)
     }
 
     /// `POST /v1/hosting/join`: a guest token for the world of a friend's code.
-    pub fn join_hosting(&self, session: &str, code: &str) -> Result<HostingGuest, HubError> {
-        self.read(
-            self.agent
-                .post(self.url("/v1/hosting/join"))
-                .header("Authorization", bearer(session))
-                .send_json(JoinHostingRequest {
-                    code: code.to_owned(),
-                }),
-        )
+    pub fn join_hosting(
+        &self,
+        session: &str,
+        code: &str,
+    ) -> HubCall<Result<HostingGuest, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/hosting/join", json)
+            .session(session)
+            .json(&JoinHostingRequest {
+                code: code.to_owned(),
+            })
     }
 
     /// `DELETE /v1/hosting`: closes the player's world to friends.
-    pub fn close_hosting(&self, session: &str) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .delete(self.url("/v1/hosting"))
-            .header("Authorization", bearer(session))
-            .call();
-        self.check(response).map(|_| ())
+    pub fn close_hosting(&self, session: &str) -> HubCall<Result<(), HubError>> {
+        HubCall::new(self, Method::Delete, "/v1/hosting", done).session(session)
     }
 
     /// `GET /v1/network`: where the lobby of the official network is, or that it starts (ask
     /// again in a moment); the hub starts one when none runs.
-    pub fn network(&self, session: &str) -> Result<NetworkStatus, HubError> {
-        self.read(
-            self.agent
-                .get(self.url("/v1/network"))
-                .header("Authorization", bearer(session))
-                .call(),
-        )
+    pub fn network(&self, session: &str) -> HubCall<Result<NetworkStatus, HubError>> {
+        HubCall::new(self, Method::Get, "/v1/network", json).session(session)
     }
 
     /// `GET /v1/network/profile`: the coins and wins of the session's account on the official
     /// network.
-    pub fn network_profile(&self, session: &str) -> Result<NetworkProfile, HubError> {
-        self.read(
-            self.agent
-                .get(self.url("/v1/network/profile"))
-                .header("Authorization", bearer(session))
-                .call(),
-        )
+    pub fn network_profile(&self, session: &str) -> HubCall<Result<NetworkProfile, HubError>> {
+        HubCall::new(self, Method::Get, "/v1/network/profile", json).session(session)
     }
 
     /// `GET /.well-known/rustcraft-hub`: the hub's name, keys, and the protocol of its build.
-    pub fn well_known(&self) -> Result<WellKnown, HubError> {
-        self.read(
-            self.agent
-                .get(self.url("/.well-known/rustcraft-hub"))
-                .call(),
-        )
+    pub fn well_known(&self) -> HubCall<Result<WellKnown, HubError>> {
+        HubCall::new(self, Method::Get, "/.well-known/rustcraft-hub", json)
     }
 
     /// `GET /v1/update`: where the last update of the hub stands. A hub that cannot update
     /// itself answers 404.
-    pub fn update_status(&self) -> Result<UpdateStatus, HubError> {
-        self.read(self.agent.get(self.url("/v1/update")).call())
+    pub fn update_status(&self) -> HubCall<Result<UpdateStatus, HubError>> {
+        HubCall::new(self, Method::Get, "/v1/update", json)
     }
 
     /// `POST /v1/update`: asks the hub to update itself, which only an admin may.
-    pub fn start_update(&self, session: &str) -> Result<StartUpdateResponse, HubError> {
-        self.read(
-            self.agent
-                .post(self.url("/v1/update"))
-                .header("Authorization", bearer(session))
-                .send_empty(),
-        )
+    pub fn start_update(&self, session: &str) -> HubCall<Result<StartUpdateResponse, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/update", json).session(session)
     }
 
     /// `POST /v1/friends/sync`: tells the hub where the player is, as far as the game knows, and
@@ -405,19 +522,20 @@ impl HubClient {
         &self,
         session: &str,
         sync: &FriendsSync,
-    ) -> (Result<FriendsView, HubError>, Option<Duration>) {
-        let response = self
-            .agent
-            .post(self.url("/v1/friends/sync"))
-            .header("Authorization", bearer(session))
-            .send_json(sync);
-        let wait = response
-            .as_ref()
-            .ok()
-            .and_then(|response| response.headers().get("retry-after"))
-            .and_then(|value| value.to_str().ok())
-            .and_then(retry_after);
-        (self.read(response), wait)
+    ) -> HubCall<(Result<FriendsView, HubError>, Option<Duration>)> {
+        fn read(
+            response: Result<HubResponse, HubError>,
+        ) -> (Result<FriendsView, HubError>, Option<Duration>) {
+            let wait = response
+                .as_ref()
+                .ok()
+                .and_then(|response| response.retry_after.as_deref())
+                .and_then(retry_after);
+            (json(response), wait)
+        }
+        HubCall::new(self, Method::Post, "/v1/friends/sync", read)
+            .session(session)
+            .json(sync)
     }
 
     /// `POST /v1/friends/requests`: asks the player of this name to be friends.
@@ -425,51 +543,51 @@ impl HubClient {
         &self,
         session: &str,
         name: &str,
-    ) -> Result<FriendRequestOutcome, HubError> {
-        self.read(
-            self.agent
-                .post(self.url("/v1/friends/requests"))
-                .header("Authorization", bearer(session))
-                .send_json(SendFriendRequest {
-                    name: name.to_string(),
-                }),
-        )
+    ) -> HubCall<Result<FriendRequestOutcome, HubError>> {
+        HubCall::new(self, Method::Post, "/v1/friends/requests", json)
+            .session(session)
+            .json(&SendFriendRequest {
+                name: name.to_string(),
+            })
     }
 
     /// `POST /v1/friends/requests/{account}/accept`: accepts the request of `account`.
-    pub fn accept_friend_request(&self, session: &str, account: Uuid) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .post(self.url(&format!("/v1/friends/requests/{account}/accept")))
-            .header("Authorization", bearer(session))
-            .send_empty();
-        self.done(response)
+    pub fn accept_friend_request(
+        &self,
+        session: &str,
+        account: Uuid,
+    ) -> HubCall<Result<(), HubError>> {
+        let path = format!("/v1/friends/requests/{account}/accept");
+        HubCall::new(self, Method::Post, path, done).session(session)
     }
 
     /// `DELETE /v1/friends/requests/{account}`: declines the request of `account`, or cancels
     /// the one sent to it.
-    pub fn delete_friend_request(&self, session: &str, account: Uuid) -> Result<(), HubError> {
-        self.delete_path(session, &format!("/v1/friends/requests/{account}"))
+    pub fn delete_friend_request(
+        &self,
+        session: &str,
+        account: Uuid,
+    ) -> HubCall<Result<(), HubError>> {
+        let path = format!("/v1/friends/requests/{account}");
+        HubCall::new(self, Method::Delete, path, done).session(session)
     }
 
     /// `DELETE /v1/friends/{account}`: they are no longer friends.
-    pub fn remove_friend(&self, session: &str, account: Uuid) -> Result<(), HubError> {
-        self.delete_path(session, &format!("/v1/friends/{account}"))
+    pub fn remove_friend(&self, session: &str, account: Uuid) -> HubCall<Result<(), HubError>> {
+        let path = format!("/v1/friends/{account}");
+        HubCall::new(self, Method::Delete, path, done).session(session)
     }
 
     /// `PUT /v1/friends/blocks/{account}`: blocks `account`, which ends what they had.
-    pub fn block_player(&self, session: &str, account: Uuid) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .put(self.url(&format!("/v1/friends/blocks/{account}")))
-            .header("Authorization", bearer(session))
-            .send_empty();
-        self.done(response)
+    pub fn block_player(&self, session: &str, account: Uuid) -> HubCall<Result<(), HubError>> {
+        let path = format!("/v1/friends/blocks/{account}");
+        HubCall::new(self, Method::Put, path, done).session(session)
     }
 
     /// `DELETE /v1/friends/blocks/{account}`
-    pub fn unblock_player(&self, session: &str, account: Uuid) -> Result<(), HubError> {
-        self.delete_path(session, &format!("/v1/friends/blocks/{account}"))
+    pub fn unblock_player(&self, session: &str, account: Uuid) -> HubCall<Result<(), HubError>> {
+        let path = format!("/v1/friends/blocks/{account}");
+        HubCall::new(self, Method::Delete, path, done).session(session)
     }
 
     /// `PUT /v1/friends/settings`
@@ -477,100 +595,163 @@ impl HubClient {
         &self,
         session: &str,
         settings: &FriendSettings,
-    ) -> Result<FriendSettings, HubError> {
-        self.read(
-            self.agent
-                .put(self.url("/v1/friends/settings"))
-                .header("Authorization", bearer(session))
-                .send_json(settings),
-        )
+    ) -> HubCall<Result<FriendSettings, HubError>> {
+        HubCall::new(self, Method::Put, "/v1/friends/settings", json)
+            .session(session)
+            .json(settings)
     }
 
     /// `POST /v1/friends/{account}/invite`: asks the friend `account` to join the player where
     /// it is.
-    pub fn invite_friend(&self, session: &str, account: Uuid) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .post(self.url(&format!("/v1/friends/{account}/invite")))
-            .header("Authorization", bearer(session))
-            .send_empty();
-        self.done(response)
+    pub fn invite_friend(&self, session: &str, account: Uuid) -> HubCall<Result<(), HubError>> {
+        let path = format!("/v1/friends/{account}/invite");
+        HubCall::new(self, Method::Post, path, done).session(session)
     }
 
     /// `DELETE /v1/friends/invites/{account}`: declines the invite of the friend `account`.
-    pub fn decline_invite(&self, session: &str, account: Uuid) -> Result<(), HubError> {
-        self.delete_path(session, &format!("/v1/friends/invites/{account}"))
+    pub fn decline_invite(&self, session: &str, account: Uuid) -> HubCall<Result<(), HubError>> {
+        let path = format!("/v1/friends/invites/{account}");
+        HubCall::new(self, Method::Delete, path, done).session(session)
     }
 
     /// `POST /v1/friends/{account}/join`: how to join the friend `account` where it is, which
     /// also accepts its invite.
-    pub fn join_friend(&self, session: &str, account: Uuid) -> Result<JoinTicket, HubError> {
-        self.read(
-            self.agent
-                .post(self.url(&format!("/v1/friends/{account}/join")))
-                .header("Authorization", bearer(session))
-                .send_empty(),
-        )
-    }
-
-    /// A `DELETE` of `path` with the session, whose answer has no body that matters.
-    fn delete_path(&self, session: &str, path: &str) -> Result<(), HubError> {
-        let response = self
-            .agent
-            .delete(self.url(path))
-            .header("Authorization", bearer(session))
-            .call();
-        self.done(response)
-    }
-
-    /// Success or the hub's error, the body of a success read to its end (the connection goes
-    /// back to the pool) and dropped.
-    fn done(
+    pub fn join_friend(
         &self,
-        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<(), HubError> {
-        let mut response = self.check(response)?;
-        let _ = response.body_mut().read_to_vec();
-        Ok(())
+        session: &str,
+        account: Uuid,
+    ) -> HubCall<Result<JoinTicket, HubError>> {
+        let path = format!("/v1/friends/{account}/join");
+        HubCall::new(self, Method::Post, path, json).session(session)
     }
 
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base)
     }
+}
 
-    /// The response when its status is a success, the hub's error otherwise.
-    fn check(
-        &self,
-        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<ureq::http::Response<ureq::Body>, HubError> {
-        let mut response = response.map_err(|e| HubError::Unreachable(e.to_string()))?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(response);
+/// `builder` with what `request` adds to every call: its session, and its time when it is not
+/// the client's.
+#[cfg(not(target_arch = "wasm32"))]
+fn prepare<B>(
+    mut builder: ureq::RequestBuilder<B>,
+    request: &HubRequest,
+) -> ureq::RequestBuilder<B> {
+    if request.timeout != TIMEOUT {
+        builder = builder
+            .config()
+            .timeout_global(Some(request.timeout))
+            .build();
+    }
+    match &request.session {
+        Some(session) => builder.header("Authorization", bearer(session)),
+        None => builder,
+    }
+}
+
+/// The calls to the hub in a page: `fetch`, from the page's origin, which the hub lets call its
+/// game's routes (CORS, `hub/README.md`, "The browser game"). No cookie goes: the session is the
+/// `Authorization` header.
+#[cfg(target_arch = "wasm32")]
+mod fetch {
+    use super::*;
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+
+    /// Sends `request` to `url`, the hub's base URL and the request's path, and reads its answer
+    /// whole. A failure of the network, a refusal of CORS and a timeout are `Unreachable`, as on
+    /// the desktop.
+    pub(super) async fn send(url: &str, request: &HubRequest) -> Result<HubResponse, HubError> {
+        let unreachable = |error: JsValue| HubError::Unreachable(describe(&error));
+        let window = web_sys::window().ok_or_else(|| HubError::Unreachable("no window".into()))?;
+        let headers = web_sys::Headers::new().map_err(unreachable)?;
+        headers
+            .set(GAME_HEADER, &game_version())
+            .map_err(unreachable)?;
+        if let Some(session) = &request.session {
+            headers
+                .set("Authorization", &bearer(session))
+                .map_err(unreachable)?;
         }
-        let text = response.body_mut().read_to_string().unwrap_or_default();
-        Err(match serde_json::from_str::<ErrorBody>(&text) {
-            Ok(body) => HubError::Api {
-                code: body.error,
-                message: body.message,
-            },
-            // A proxy in front of the hub, for one
-            Err(_) => HubError::Api {
-                code: ErrorCode::Unknown,
-                message: format!("The hub answered with the status {status}."),
-            },
+        let init = web_sys::RequestInit::new();
+        init.set_method(request.method.as_str());
+        if let Some(body) = &request.body {
+            headers
+                .set("Content-Type", "application/json; charset=utf-8")
+                .map_err(unreachable)?;
+            init.set_body(&JsValue::from_str(&String::from_utf8_lossy(body)));
+        }
+        init.set_headers(&headers);
+        let millis = u32::try_from(request.timeout.as_millis()).unwrap_or(u32::MAX);
+        init.set_signal(Some(&web_sys::AbortSignal::timeout_with_u32(millis)));
+        let response = JsFuture::from(window.fetch_with_str_and_init(url, &init))
+            .await
+            .map_err(unreachable)?;
+        let response: web_sys::Response = response.dyn_into().map_err(unreachable)?;
+        let retry_after = response.headers().get("retry-after").ok().flatten();
+        let body = match response.text() {
+            // a body cut short reads as an answer that makes no sense
+            Ok(text) => JsFuture::from(text)
+                .await
+                .ok()
+                .and_then(|text| text.as_string())
+                .unwrap_or_default(),
+            Err(_) => String::new(),
+        };
+        Ok(HubResponse {
+            status: response.status(),
+            body: body.into_bytes(),
+            retry_after,
         })
     }
 
-    fn read<T: DeserializeOwned>(
-        &self,
-        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<T, HubError> {
-        self.check(response)?
-            .body_mut()
-            .read_json()
-            .map_err(|e| HubError::Malformed(e.to_string()))
+    /// The message of what `fetch` threw: "Failed to fetch", "signal timed out".
+    fn describe(error: &JsValue) -> String {
+        match error.dyn_ref::<js_sys::Error>() {
+            Some(error) => String::from(error.message()),
+            None => format!("{error:?}"),
+        }
     }
+}
+
+/// The answer when its status is a success, the hub's error otherwise.
+fn checked(response: Result<HubResponse, HubError>) -> Result<HubResponse, HubError> {
+    let response = response?;
+    if (200..300).contains(&response.status) {
+        return Ok(response);
+    }
+    Err(match serde_json::from_slice::<ErrorBody>(&response.body) {
+        Ok(body) => HubError::Api {
+            code: body.error,
+            message: body.message,
+        },
+        // A proxy in front of the hub, for one
+        Err(_) => HubError::Api {
+            code: ErrorCode::Unknown,
+            message: format!(
+                "The hub answered with the status {}.",
+                status_line(response.status)
+            ),
+        },
+    })
+}
+
+/// A status as HTTP names it: `502 Bad Gateway`.
+fn status_line(status: u16) -> String {
+    match ureq::http::StatusCode::from_u16(status) {
+        Ok(code) => code.to_string(),
+        Err(_) => status.to_string(),
+    }
+}
+
+/// The JSON of a success.
+fn json<T: DeserializeOwned>(response: Result<HubResponse, HubError>) -> Result<T, HubError> {
+    serde_json::from_slice(&checked(response)?.body).map_err(|e| HubError::Malformed(e.to_string()))
+}
+
+/// Success or the hub's error, the body of a success dropped.
+fn done(response: Result<HubResponse, HubError>) -> Result<(), HubError> {
+    checked(response).map(drop)
 }
 
 /// The wait a `Retry-After` header asks for, in seconds (the hub never sends a date).
@@ -612,6 +793,7 @@ mod tests {
 
         let session = HubClient::new(&hub.url)
             .log_in("Alex", "correct horse", Some("PC"))
+            .wait()
             .unwrap();
 
         assert_eq!(session.session, "tok");
@@ -636,6 +818,7 @@ mod tests {
 
         let created = HubClient::new(&format!("{}/", hub.url))
             .create_account("Alex", "pw", None)
+            .wait()
             .unwrap();
 
         assert_eq!(created.recovery_code, "RCV-1");
@@ -652,6 +835,7 @@ mod tests {
 
         let error = HubClient::new(&hub.url)
             .create_account("Alex", "pw", None)
+            .wait()
             .unwrap_err();
 
         assert_eq!(
@@ -677,13 +861,13 @@ mod tests {
         let client = HubClient::new(&hub.url);
 
         assert_eq!(
-            client.me("t").unwrap_err(),
+            client.me("t").wait().unwrap_err(),
             HubError::Api {
                 code: ErrorCode::Unknown,
                 message: "Hi.".into()
             }
         );
-        let HubError::Api { code, message } = client.me("t").unwrap_err() else {
+        let HubError::Api { code, message } = client.me("t").wait().unwrap_err() else {
             panic!("not an API error");
         };
         assert_eq!(code, ErrorCode::Unknown);
@@ -691,9 +875,43 @@ mod tests {
     }
 
     #[test]
+    fn a_call_awaited_or_spawned_reads_its_answer_as_one_waited_for() {
+        let hub = TestHub::start(vec![
+            Canned::ok(
+                r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Alex","roles":[],"realm_quota":0,"created_at":7}"#,
+            ),
+            Canned::error(401, "unauthorized", "Log in again."),
+        ]);
+        let client = HubClient::new(&hub.url);
+
+        let me = bevy::tasks::block_on(async { client.me("tok").await }).unwrap();
+        let spawned = client.me("tok").spawn();
+        let started = web_time::Instant::now();
+        let error = loop {
+            if let Some(answer) = spawned.take() {
+                break answer.unwrap_err();
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "never answered"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        };
+
+        assert_eq!(me.username, "Alex");
+        assert!(error.is_unauthorized(), "{error:?}");
+        let requests = hub.requests();
+        assert_eq!(requests.len(), 2);
+        for request in &requests {
+            assert_eq!(request.path, "/v1/me");
+            assert_eq!(request.header("authorization"), Some("Bearer tok"));
+        }
+    }
+
+    #[test]
     fn a_session_that_is_no_longer_valid_is_unauthorized() {
         let hub = TestHub::start(vec![Canned::error(401, "unauthorized", "Log in again.")]);
-        let error = HubClient::new(&hub.url).me("old").unwrap_err();
+        let error = HubClient::new(&hub.url).me("old").wait().unwrap_err();
         assert!(error.is_unauthorized());
     }
 
@@ -706,8 +924,8 @@ mod tests {
             Canned::ok(r#"{"state":"idle","log":[]}"#),
         ]);
         let client = HubClient::new(&hub.url);
-        client.me("tok").unwrap();
-        client.update_status().unwrap();
+        client.me("tok").wait().unwrap();
+        client.update_status().wait().unwrap();
         let requests = hub.requests();
         assert_eq!(requests.len(), 2);
         let version = rustcraft_protocol::PROTOCOL_ID.to_string();
@@ -731,9 +949,9 @@ mod tests {
         ]);
         let client = HubClient::new(&hub.url);
 
-        let me = client.me("tok").unwrap();
-        client.log_out("tok").unwrap();
-        let certificate = client.certificate("tok", &[0xab; 32]).unwrap();
+        let me = client.me("tok").wait().unwrap();
+        client.log_out("tok").wait().unwrap();
+        let certificate = client.certificate("tok", &[0xab; 32]).wait().unwrap();
 
         assert_eq!(me.username, "Alex");
         assert_eq!(certificate.expires_at, 9);
@@ -758,6 +976,7 @@ mod tests {
 
         HubClient::new(&hub.url)
             .recover("Alex", "RCV-1", "new password")
+            .wait()
             .unwrap();
 
         let body: Value = serde_json::from_str(&hub.requests()[0].body).unwrap();
@@ -780,7 +999,7 @@ mod tests {
         ]);
         let client = HubClient::new(&hub.url);
 
-        let realms = client.realms("tok").unwrap();
+        let realms = client.realms("tok").wait().unwrap();
         let request = CreateRealmRequest {
             name: "Home".into(),
             settings: rustcraft_protocol::api::RealmSettings {
@@ -789,7 +1008,7 @@ mod tests {
                 ..Default::default()
             },
         };
-        let created = client.create_realm("tok", &request).unwrap();
+        let created = client.create_realm("tok", &request).wait().unwrap();
 
         assert_eq!(realms.len(), 1);
         assert_eq!(realms[0].members[0].role, MemberRole::Operator);
@@ -830,9 +1049,9 @@ mod tests {
         ]);
         let client = HubClient::new(&hub.url);
 
-        let started = client.start_realm("tok", id).unwrap();
-        client.stop_realm("tok", id).unwrap();
-        client.delete_realm("tok", id).unwrap();
+        let started = client.start_realm("tok", id).wait().unwrap();
+        client.stop_realm("tok", id).wait().unwrap();
+        client.delete_realm("tok", id).wait().unwrap();
 
         assert_eq!(
             (started.host.as_str(), started.port),
@@ -863,6 +1082,7 @@ mod tests {
         )]);
         let error = HubClient::new(&hub.url)
             .start_realm("tok", Uuid::from_u128(10))
+            .wait()
             .unwrap_err();
         assert_eq!(
             error,
@@ -885,8 +1105,9 @@ mod tests {
 
         client
             .set_member("tok", id, "Steve", MemberRole::Operator)
+            .wait()
             .unwrap();
-        client.remove_member("tok", id, "a b/c").unwrap();
+        client.remove_member("tok", id, "a b/c").wait().unwrap();
 
         let requests = hub.requests();
         assert_eq!(requests[0].method, "PUT");
@@ -910,8 +1131,8 @@ mod tests {
         ]);
         let client = HubClient::new(&hub.url);
 
-        let well_known = client.well_known().unwrap();
-        let status = client.update_status().unwrap();
+        let well_known = client.well_known().wait().unwrap();
+        let status = client.update_status().wait().unwrap();
 
         assert_eq!(well_known.protocol_id, 44);
         assert_eq!(status.state, rustcraft_protocol::api::UpdateState::Running);
@@ -951,9 +1172,9 @@ mod tests {
         ]);
         let client = HubClient::new(&hub.url);
 
-        let started = client.start_update("tok").unwrap();
-        let running = client.start_update("tok").unwrap_err();
-        let missing = client.update_status().unwrap_err();
+        let started = client.start_update("tok").wait().unwrap();
+        let running = client.start_update("tok").wait().unwrap_err();
+        let missing = client.update_status().wait().unwrap_err();
 
         assert_eq!(started.id, "u2");
         assert_eq!(
@@ -995,9 +1216,9 @@ mod tests {
         ]);
         let client = HubClient::new(&hub.url);
 
-        let starting = client.network("tok").unwrap();
-        let ready = client.network("tok").unwrap();
-        let profile = client.network_profile("tok").unwrap();
+        let starting = client.network("tok").wait().unwrap();
+        let ready = client.network("tok").wait().unwrap();
+        let profile = client.network_profile("tok").wait().unwrap();
 
         use rustcraft_protocol::api::{LobbyPending, NetworkLobby, RealmAddress};
         assert_eq!(
@@ -1052,18 +1273,20 @@ mod tests {
         ]);
         let client = HubClient::new(&hub.url);
 
-        let (got, wait) = client.sync_friends(
-            "tok",
-            &FriendsSync {
-                activity: rustcraft_protocol::friends::Activity::Solo,
-            },
-        );
+        let (got, wait) = client
+            .sync_friends(
+                "tok",
+                &FriendsSync {
+                    activity: rustcraft_protocol::friends::Activity::Solo,
+                },
+            )
+            .wait();
         let got = got.unwrap();
         assert_eq!(wait, None);
         assert_eq!(got.friends[0].name, "Casey");
         assert!(got.friends[0].joinable);
         assert_eq!(
-            client.send_friend_request("tok", "casey").unwrap(),
+            client.send_friend_request("tok", "casey").wait().unwrap(),
             FriendRequestOutcome::Sent {
                 player: rustcraft_protocol::friends::Player {
                     account: friend,
@@ -1071,23 +1294,23 @@ mod tests {
                 }
             }
         );
-        client.accept_friend_request("tok", friend).unwrap();
-        client.delete_friend_request("tok", friend).unwrap();
-        client.remove_friend("tok", friend).unwrap();
-        client.block_player("tok", friend).unwrap();
-        client.unblock_player("tok", friend).unwrap();
+        client.accept_friend_request("tok", friend).wait().unwrap();
+        client.delete_friend_request("tok", friend).wait().unwrap();
+        client.remove_friend("tok", friend).wait().unwrap();
+        client.block_player("tok", friend).wait().unwrap();
+        client.unblock_player("tok", friend).wait().unwrap();
         let settings = FriendSettings {
             accept_requests: false,
             appear_offline: true,
         };
         assert_eq!(
-            client.set_friend_settings("tok", &settings).unwrap(),
+            client.set_friend_settings("tok", &settings).wait().unwrap(),
             settings
         );
-        client.invite_friend("tok", friend).unwrap();
-        client.decline_invite("tok", friend).unwrap();
+        client.invite_friend("tok", friend).wait().unwrap();
+        client.decline_invite("tok", friend).wait().unwrap();
         assert_eq!(
-            client.join_friend("tok", friend).unwrap(),
+            client.join_friend("tok", friend).wait().unwrap(),
             JoinTicket::Moving
         );
 
@@ -1137,6 +1360,7 @@ mod tests {
         };
         let error = HubClient::new(&format!("http://127.0.0.1:{port}"))
             .me("t")
+            .wait()
             .unwrap_err();
         assert!(matches!(error, HubError::Unreachable(_)), "{error:?}");
     }
@@ -1144,7 +1368,7 @@ mod tests {
     #[test]
     fn an_answer_that_is_not_json_is_malformed() {
         let hub = TestHub::start(vec![Canned::ok("not json")]);
-        let error = HubClient::new(&hub.url).me("t").unwrap_err();
+        let error = HubClient::new(&hub.url).me("t").wait().unwrap_err();
         assert!(matches!(error, HubError::Malformed(_)), "{error:?}");
     }
 }

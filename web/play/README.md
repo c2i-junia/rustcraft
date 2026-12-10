@@ -46,6 +46,15 @@ logs in with a hub account. No solo world: a page cannot run the server.
   give the defaults, as a missing or broken file does. The game asks once to keep the storage
   for good (`navigator.storage.persist()`). Nothing else is kept: no worlds, no chunk cache, no
   performance report, no telemetry, no imported skin.
+- **The hub's calls** (`client/src/account/hub.rs`): each method of `HubClient` describes its
+  call (`HubCall`: method, path, session, JSON body, timeout), which goes once awaited. On the
+  desktop it goes through ureq on a thread (`InFlight::spawn_async` runs the future with
+  `block_on`; `wait` blocks); in a page through `fetch` (`wasm-bindgen-futures`), on the page's
+  event loop, from its origin, which the hub lets call the game's routes (`hub/README.md`, "The
+  browser game"). The answers become the same `HubError`s: a failed or refused request, or one
+  past its time (`AbortSignal.timeout`), is `Unreachable`. The hub is `--hub`, by default
+  `https://hub.rustcraft.dev`, as on the desktop: `#--hub http://127.0.0.1:8080` for a local
+  one.
 - **Shaders.** WebGPU (Tint in Chrome) refuses derivatives (`fwidth`, `dpdx`, `dpdy`) and
   implicit-derivative sampling (`textureSample`, `textureSampleBias`) in non-uniform control
   flow, which naga lets pass on the desktop: take them at the top of the fragment shader, before
@@ -90,9 +99,11 @@ WebGPU. `tools/dev/web-chrome.py --help` lists its clicks, keys and evaluations.
 
 - Solo worlds, the bench, and anything that runs a server on this computer: the menus leave
   them out (`IS_WEB`), with Quit (a page cannot quit) and the settings a page cannot honour
-  (vertical sync, the performance report, which writes a file). The skins screen does not say
-  to drop a PNG on the window: a file dropped on a page has no path.
+  (vertical sync, the performance report, which writes a file, and telemetry, which sends
+  files from a thread). Opening a world to friends needs a solo world. The skins screen does
+  not say to drop a PNG on the window: a file dropped on a page has no path.
 - WebGL2: WebGPU only (the chunks read storage buffers in their vertex shader).
-- Not yet, left to the next lots: the network (a page has no UDP: a WebSocket transport), the
-  hub's calls (ureq has no socket in a page, and threads do not exist there), audio quirks,
-  `wasm-opt` and compression, and the deploy to rustcraft.dev/play.
+- Not yet, left to the next lots: the network (a page has no UDP: a WebSocket transport), and
+  with it the hub's calls of the joins (`network/hosted.rs`, `network/official.rs`, which still
+  `wait` on a thread), audio quirks, `wasm-opt` and compression, and the deploy to
+  rustcraft.dev/play.

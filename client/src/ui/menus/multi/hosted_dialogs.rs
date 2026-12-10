@@ -3,6 +3,7 @@
 //! they ask of the hub runs on a thread (`HubCalls`), and the tab shows the answer.
 
 use crate::i18n::tr;
+use bevy::tasks::ConditionalSend;
 use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
@@ -159,19 +160,22 @@ pub(super) fn plugin(app: &mut App) {
     app.add_observer(change_member);
 }
 
-/// Spawns a call to the hub with the account's client and session, on the tab's calls, which
-/// the Members dialog `dialog` waits for. Whether it was spawned.
-fn call_hub(
+/// Spawns the call `call` makes to the hub with the account's client and session, on the tab's
+/// calls, which the Members dialog `dialog` waits for. Whether it was spawned.
+fn call_hub<F>(
     account: &Account,
     calls: &mut Query<&mut HubCalls>,
     dialog: Option<Entity>,
-    call: impl FnOnce(&HubClient, &str) -> Answer + Send + 'static,
-) -> bool {
+    call: impl FnOnce(HubClient, String) -> F,
+) -> bool
+where
+    F: std::future::Future<Output = Answer> + ConditionalSend + 'static,
+{
     let (Account::LoggedIn(file), Ok(mut calls)) = (account, calls.single_mut()) else {
         return false;
     };
     let (client, session) = (HubClient::new(&file.hub), file.session.clone());
-    calls.spawn(dialog, move || call(&client, &session));
+    calls.spawn(dialog, call(client, session));
     true
 }
 
@@ -328,12 +332,17 @@ fn create_on_submit(
     };
     form.busy = true;
     apply_form_check(&mut commands, form_root, vec![None, None], false);
-    call_hub(&account, &mut calls, None, move |client, session| {
-        Answer::Created {
-            result: client.create_realm(session, &request),
-            form: form_root,
-        }
-    });
+    call_hub(
+        &account,
+        &mut calls,
+        None,
+        move |client, session| async move {
+            Answer::Created {
+                result: client.create_realm(&session, &request).await,
+                form: form_root,
+            }
+        },
+    );
 }
 
 /// Closes the form `form` of a world the hub created, or makes it usable again and says under
@@ -762,14 +771,21 @@ fn add_member_on_submit(
         return;
     }
     let realm = dialog.realm;
-    let spawned = call_hub(&account, &mut calls, Some(root), move |client, session| {
-        Answer::Changed {
-            result: client.set_member(session, realm, &username, MemberRole::Member),
-            done: format!("Added {username}."),
-            focus: Some(realm),
-            field: Some(input),
-        }
-    });
+    let spawned = call_hub(
+        &account,
+        &mut calls,
+        Some(root),
+        move |client, session| async move {
+            Answer::Changed {
+                result: client
+                    .set_member(&session, realm, &username, MemberRole::Member)
+                    .await,
+                done: format!("Added {username}."),
+                focus: Some(realm),
+                field: Some(input),
+            }
+        },
+    );
     if spawned {
         commands.queue(move |world: &mut World| set_members_busy(world, root, true));
     }
@@ -798,31 +814,38 @@ fn change_member(
     else {
         return;
     };
-    let spawned = call_hub(&account, &mut calls, Some(root), move |client, session| {
-        let (result, done) = match change {
-            MemberChange::Role(role) => (
-                client.set_member(session, realm, &username, role),
-                match role {
-                    MemberRole::Operator => format!("{username} is now an operator."),
-                    MemberRole::Member => format!("{username} is now a member."),
-                },
-            ),
-            MemberChange::Remove => (
-                client.remove_member(session, realm, &username),
-                format!("Removed {username}."),
-            ),
-            MemberChange::Add => (
-                client.set_member(session, realm, &username, MemberRole::Member),
-                format!("Added {username}."),
-            ),
-        };
-        Answer::Changed {
-            result,
-            done,
-            focus: Some(realm),
-            field: None,
-        }
-    });
+    let spawned = call_hub(
+        &account,
+        &mut calls,
+        Some(root),
+        move |client, session| async move {
+            let (result, done) = match change {
+                MemberChange::Role(role) => (
+                    client.set_member(&session, realm, &username, role).await,
+                    match role {
+                        MemberRole::Operator => format!("{username} is now an operator."),
+                        MemberRole::Member => format!("{username} is now a member."),
+                    },
+                ),
+                MemberChange::Remove => (
+                    client.remove_member(&session, realm, &username).await,
+                    format!("Removed {username}."),
+                ),
+                MemberChange::Add => (
+                    client
+                        .set_member(&session, realm, &username, MemberRole::Member)
+                        .await,
+                    format!("Added {username}."),
+                ),
+            };
+            Answer::Changed {
+                result,
+                done,
+                focus: Some(realm),
+                field: None,
+            }
+        },
+    );
     if spawned {
         commands.queue(move |world: &mut World| set_members_busy(world, root, true));
     }
@@ -877,14 +900,19 @@ pub fn open_stop_dialog(
             if closed.action != Some(1) {
                 return;
             }
-            call_hub(&account, &mut calls, None, move |client, session| {
-                Answer::Changed {
-                    result: client.stop_realm(session, id),
-                    done: String::new(),
-                    focus: Some(id),
-                    field: None,
-                }
-            });
+            call_hub(
+                &account,
+                &mut calls,
+                None,
+                move |client, session| async move {
+                    Answer::Changed {
+                        result: client.stop_realm(&session, id).await,
+                        done: String::new(),
+                        focus: Some(id),
+                        field: None,
+                    }
+                },
+            );
         },
     );
 }
@@ -919,14 +947,19 @@ pub fn open_delete_dialog(
                 return;
             }
             let name = name.clone();
-            call_hub(&account, &mut calls, None, move |client, session| {
-                Answer::Changed {
-                    result: client.delete_realm(session, id),
-                    done: format!("Deleted \"{name}\"."),
-                    focus: next,
-                    field: None,
-                }
-            });
+            call_hub(
+                &account,
+                &mut calls,
+                None,
+                move |client, session| async move {
+                    Answer::Changed {
+                        result: client.delete_realm(&session, id).await,
+                        done: format!("Deleted \"{name}\"."),
+                        focus: next,
+                        field: None,
+                    }
+                },
+            );
         },
     );
 }

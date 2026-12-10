@@ -152,9 +152,10 @@ fn join_code_on_submit(
         .insert(FieldError(Some(tr("friends.joining").to_string())));
     commands.entity(root).insert(PendingCode {
         code,
-        bridge: InFlight::spawn(Err(tr("friends.failed").to_string()), move || {
+        bridge: InFlight::spawn_async(Err(tr("friends.failed").to_string()), async move {
             let guest = HubClient::new(&hub)
                 .join_hosting(&session, &typed)
+                .await
                 .map_err(|e| friends_message(&e, &hub))?;
             start_guest_bridge(&guest)
         }),

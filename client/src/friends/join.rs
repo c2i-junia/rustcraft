@@ -185,9 +185,10 @@ fn start_join(
         friend,
         name: join.name.clone(),
         since: Instant::now(),
-        answer: InFlight::spawn(Err(lost()), move || {
+        answer: InFlight::spawn_async(Err(lost()), async move {
             let ticket = client
                 .join_friend(&session, friend)
+                .await
                 .map_err(|error| Refusal {
                     message: friends_error(&error, &hub),
                     unauthorized: error.is_unauthorized(),
@@ -441,9 +442,10 @@ fn send_invite(
     account: Uuid,
     name: String,
 ) {
-    calls.spawn(file, None, move |client, session| {
+    calls.spawn(file, None, move |client, session| async move {
         client
-            .invite_friend(session, account)
+            .invite_friend(&session, account)
+            .await
             .map(|()| Some(trf("friends.invite.sent", &[("name", &name)])))
     });
 }
@@ -476,9 +478,10 @@ fn decline(decline: On<DeclineInvite>, account: Res<Account>, mut calls: ResMut<
         return;
     };
     let (friend, name) = (decline.account, decline.name.clone());
-    calls.spawn(file, None, move |client, session| {
+    calls.spawn(file, None, move |client, session| async move {
         client
-            .decline_invite(session, friend)
+            .decline_invite(&session, friend)
+            .await
             .map(|()| Some(trf("friends.invite.declined", &[("name", &name)])))
     });
 }

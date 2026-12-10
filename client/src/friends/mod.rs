@@ -378,14 +378,14 @@ fn sync_friends(
     let sync = FriendsSync { activity };
     friends.sync = Some((
         now,
-        InFlight::spawn(
+        InFlight::spawn_async(
             (
                 asked,
                 Err(HubError::Unreachable("no thread to ask on".into())),
                 None,
             ),
-            move || {
-                let (result, retry_after) = client.sync_friends(&session, &sync);
+            async move {
+                let (result, retry_after) = client.sync_friends(&session, &sync).await;
                 (asked, result, retry_after)
             },
         ),

@@ -2398,26 +2398,27 @@ impl Adding<'_, '_> {
         self.commands
             .entity(input)
             .insert(FieldError(Some(tr("friends.list.sending").to_string())));
-        self.calls.spawn(file, Some(input), move |client, session| {
-            match client.send_friend_request(session, &name) {
-                Ok(FriendRequestOutcome::Sent { player }) => Ok(Some(trf(
-                    "friends.list.request_sent",
-                    &[("name", &player.name)],
-                ))),
-                Ok(FriendRequestOutcome::Friends { player }) => Ok(Some(trf(
-                    "friends.list.now_friends",
-                    &[("name", &player.name)],
-                ))),
-                Err(HubError::Api {
-                    code: ErrorCode::NotFound,
-                    ..
-                }) => Err(HubError::Api {
-                    code: ErrorCode::NotFound,
-                    message: trf("friends.list.no_such_player", &[("name", &name)]),
-                }),
-                Err(error) => Err(error),
-            }
-        });
+        self.calls
+            .spawn(file, Some(input), move |client, session| async move {
+                match client.send_friend_request(&session, &name).await {
+                    Ok(FriendRequestOutcome::Sent { player }) => Ok(Some(trf(
+                        "friends.list.request_sent",
+                        &[("name", &player.name)],
+                    ))),
+                    Ok(FriendRequestOutcome::Friends { player }) => Ok(Some(trf(
+                        "friends.list.now_friends",
+                        &[("name", &player.name)],
+                    ))),
+                    Err(HubError::Api {
+                        code: ErrorCode::NotFound,
+                        ..
+                    }) => Err(HubError::Api {
+                        code: ErrorCode::NotFound,
+                        message: trf("friends.list.no_such_player", &[("name", &name)]),
+                    }),
+                    Err(error) => Err(error),
+                }
+            });
     }
 }
 
@@ -2441,8 +2442,10 @@ fn act_on_button(
     };
     let call = |calls: &mut FriendCalls, done: &'static str, work: Work| {
         let name = name.clone();
-        calls.spawn(file, None, move |client, session| {
-            work(client, session, account_id).map(|()| Some(trf(done, &[("name", &name)])))
+        calls.spawn(file, None, move |client, session| async move {
+            work(&client, &session, account_id)
+                .await
+                .map(|()| Some(trf(done, &[("name", &name)])))
         });
     };
     match act {
@@ -2477,8 +2480,11 @@ fn act_on_button(
 }
 
 /// A call to the hub about the player `.2`.
-type Work =
-    fn(&crate::account::hub::HubClient, &str, Uuid) -> Result<(), crate::account::hub::HubError>;
+type Work = fn(
+    &crate::account::hub::HubClient,
+    &str,
+    Uuid,
+) -> crate::account::hub::HubCall<Result<(), HubError>>;
 
 /// Asks before removing a friend or blocking a player, then asks the hub.
 fn confirm(
@@ -2522,13 +2528,17 @@ fn confirm(
                 return;
             };
             let name = name.clone();
-            calls.spawn(file, None, move |client, session| match act {
-                Act::Remove => client
-                    .remove_friend(session, account)
-                    .map(|()| Some(trf("friends.list.removed", &[("name", &name)]))),
-                _ => client
-                    .block_player(session, account)
-                    .map(|()| Some(trf("friends.list.blocked", &[("name", &name)]))),
+            calls.spawn(file, None, move |client, session| async move {
+                match act {
+                    Act::Remove => client
+                        .remove_friend(&session, account)
+                        .await
+                        .map(|()| Some(trf("friends.list.removed", &[("name", &name)]))),
+                    _ => client
+                        .block_player(&session, account)
+                        .await
+                        .map(|()| Some(trf("friends.list.blocked", &[("name", &name)]))),
+                }
             });
         },
     );
@@ -2707,8 +2717,11 @@ fn change_setting(
         Setting::AcceptRequests => wanted.accept_requests = on,
         _ => wanted.appear_offline = on,
     }
-    calls.spawn(file, None, move |client, session| {
-        client.set_friend_settings(session, &wanted).map(|_| None)
+    calls.spawn(file, None, move |client, session| async move {
+        client
+            .set_friend_settings(&session, &wanted)
+            .await
+            .map(|_| None)
     });
 }
 

@@ -83,7 +83,7 @@ pub fn start_and_wait(
     let restarts_until = Instant::now() + timeout;
     let started = loop {
         let asked = Instant::now();
-        match client.start_realm(session, join.realm) {
+        match client.start_realm(session, join.realm).wait() {
             Ok(started) => break started,
             Err(HubError::Api {
                 code: ErrorCode::Updating,
