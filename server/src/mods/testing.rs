@@ -33,14 +33,18 @@ pub fn assert_built(dir: impl AsRef<Path>) -> PathBuf {
     dir.to_path_buf()
 }
 
-/// Copies the test pack `pack` into `content`, a folder of packs: its content files and its
-/// `gameplay.wasm`.
+/// Copies the test pack `pack` into `content`, a folder of packs: its content files, its
+/// manifest and its `gameplay.wasm`.
 pub fn copy_pack(pack: &str, content: &Path) {
     copy_mod(pack, content);
     let to = content.join(pack);
     for entry in std::fs::read_dir(packs().join(pack)).expect("the test pack") {
         let path = entry.expect("a file of the test pack").path();
-        if path.extension().is_some_and(|ext| ext == "ron") {
+        if path.extension().is_some_and(|ext| ext == "ron")
+            || path
+                .file_name()
+                .is_some_and(shared::content::manifest::is_manifest_file)
+        {
             std::fs::copy(&path, to.join(path.file_name().unwrap())).expect("a copied file");
         }
     }

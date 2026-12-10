@@ -74,7 +74,12 @@ pub fn game_folder(source: &Path, pack: &str) -> (tempfile::TempDir, GameFolderP
         std::fs::create_dir_all(&to).unwrap();
         for entry in std::fs::read_dir(from).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_some_and(|ext| ext == "ron") {
+            // its content files and its manifest
+            if path.extension().is_some_and(|ext| ext == "ron")
+                || path
+                    .file_name()
+                    .is_some_and(shared::content::manifest::is_manifest_file)
+            {
                 std::fs::copy(&path, to.join(path.file_name().unwrap())).unwrap();
             }
         }

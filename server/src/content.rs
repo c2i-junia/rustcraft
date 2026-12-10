@@ -147,7 +147,14 @@ impl ContentFiles {
                     .as_deref()
                     .is_some_and(|network| path.starts_with(network))
             };
-            if (event.paths.iter()).any(|path| content(path) && has_extension(path, "ron")) {
+            // a content file, or a manifest (which module owns which file)
+            let read = |path: &Path| {
+                has_extension(path, "ron")
+                    || path
+                        .file_name()
+                        .is_some_and(shared::content::manifest::is_manifest_file)
+            };
+            if (event.paths.iter()).any(|path| content(path) && read(path)) {
                 let _ = files.send(());
             }
             // not `gameplay.wasm.tmp`, written aside before it is renamed

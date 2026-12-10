@@ -1042,7 +1042,7 @@ impl HostState {
         if self.denied.insert(capability) {
             warn!(
                 "[{}] the pack's manifest does not grant \"{capability}\": its calls to \
-                 `{capability}` are refused (add it to `capabilities` in its pack.ron)",
+                 `{capability}` are refused (add it to `capabilities` in its pack.toml)",
                 self.pack
             );
         }

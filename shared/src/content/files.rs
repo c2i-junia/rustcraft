@@ -33,7 +33,7 @@ use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
 use super::families::{FamilyDef, Replaced, Texts};
-use super::manifest::{PackManifest, PACK_FILE};
+use super::manifest::{is_manifest_file, manifest_path, PackManifest};
 use super::mobs::MobDef;
 use super::recipes::{CraftingDefs, FuelDef, RecipeDef, TagDef};
 use super::{
@@ -464,8 +464,8 @@ impl Content {
     }
 }
 
-/// The content files of `folder`: its `*.ron` but its manifest (`PACK_FILE`), in the order of
-/// their names.
+/// The content files of `folder`: its `*.ron` but a manifest of before (`pack.ron`), in the
+/// order of their names.
 fn ron_files(folder: &Path) -> Result<Vec<PathBuf>, ContentError> {
     let mut paths = std::fs::read_dir(folder)
         .map_err(|err| ContentError {
@@ -474,7 +474,7 @@ fn ron_files(folder: &Path) -> Result<Vec<PathBuf>, ContentError> {
         })?
         .filter_map(|entry| Some(entry.ok()?.path()))
         .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
-        .filter(|path| path.file_name().is_none_or(|name| name != PACK_FILE))
+        .filter(|path| path.file_name().is_none_or(|name| !is_manifest_file(name)))
         .collect::<Vec<_>>();
     paths.sort();
     Ok(paths)
@@ -484,7 +484,7 @@ fn ron_files(folder: &Path) -> Result<Vec<PathBuf>, ContentError> {
 /// has none: a folder of content files without one, as the tests make, is the base game's.
 fn folder_manifest(folder: &Path) -> Result<PackManifest, ContentError> {
     let loaded = PackManifest::load(folder).map_err(|reason| ContentError {
-        file: folder.join(PACK_FILE),
+        file: manifest_path(folder),
         reason,
     })?;
     Ok(loaded.unwrap_or_else(|| {
@@ -1709,10 +1709,14 @@ pub(super) mod tests {
     /// `edits` is replaced: the first entry of that name, a block's before an item's.
     pub fn edited_game_folder(edits: &[(&str, &str)]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
+        // its content files and its manifest, which says which module owns each file
         let mut texts: Vec<(PathBuf, String)> = std::fs::read_dir(game_folder())
             .unwrap()
             .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
+            .filter(|path| {
+                path.extension().is_some_and(|ext| ext == "ron")
+                    || path.file_name().is_some_and(is_manifest_file)
+            })
             .map(|path| {
                 let text = std::fs::read_to_string(&path).unwrap();
                 (dir.path().join(path.file_name().unwrap()), text)

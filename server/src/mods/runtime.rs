@@ -413,7 +413,7 @@ pub(crate) struct HostState {
     pub(super) dir: Option<PathBuf>,
     /// The saved maps the mod read, by name, read again by the next instance.
     pub(super) maps: HashMap<String, Arc<SavedMap>>,
-    /// What its `pack.ron` lets the mod ask of the server (`capabilities`): every capability
+    /// What its `pack.toml` lets the mod ask of the server (`capabilities`): every capability
     /// unless the manifest restricts it.
     pub(super) capabilities: PackCapabilities,
     /// The capabilities the mod was refused, each warned of once (`HostState::granted`).

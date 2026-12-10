@@ -1,0 +1,404 @@
+# The manifest of the base game (`PackManifest`, `shared/src/content/manifest.rs`). It splits the
+# game into its official modules: each owns the content files it lists (a file no module lists
+# is the core's) and the world rules of its settings (`WorldRules`, by their `/gamerule` names).
+# A field left out takes its default: a setting without `rule` sets no world rule.
+schema = 1
+id = "rustcraft"
+version = "1.0.0"
+name = { en = "Rustcraft", fr = "Rustcraft" }
+summary = { en = "The base game.", fr = "Le jeu de base." }
+category = "Core"
+modapi = ">=0.3"
+default_enabled = true
+requires = []
+optional = []
+conflicts = []
+capabilities = []
+features = []
+settings = []
+
+[assets]
+textures = "../../graphics"
+sounds = "../../sounds"
+models = "../../models"
+lang = "../../lang"
+codex = "../../codex"
+
+[[modules]]
+id = "rustcraft:core"
+name = { en = "Core", fr = "Base" }
+summary = { en = "The blocks, items, mobs and recipes of the base game.", fr = "Les blocs, objets, créatures et recettes du jeu de base." }
+files = ["blocks.ron", "crafting.ron", "materials.ron", "mobs.ron", "nature.ron", "ores.ron", "palette.ron", "palette_dyes.ron", "recipes.ron", "stations.ron", "structures.ron", "tools.ron"]
+features = ["terrain", "crafting", "mobs", "structures"]
+requires = []
+default_enabled = true
+locked = true
+extra_keybinds = 0
+extra_hud_gauges = 0
+
+[[modules.settings]]
+key = "pvp"
+kind = { Bool = true }
+rule = "pvp"
+label = { en = "Player versus player", fr = "Joueur contre joueur" }
+help = { en = "Players may hurt each other.", fr = "Les joueurs peuvent se blesser entre eux." }
+
+[[modules.settings]]
+key = "mob_spawning"
+kind = { Bool = true }
+rule = "mob_spawning"
+label = { en = "Mob spawning", fr = "Apparition des créatures" }
+help = { en = "Mobs come by themselves.", fr = "Les créatures apparaissent d'elles-mêmes." }
+
+[[modules.settings]]
+key = "daylight_cycle"
+kind = { Bool = true }
+rule = "daylight_cycle"
+label = { en = "Day and night", fr = "Jour et nuit" }
+help = { en = "The day goes by.", fr = "Le jour passe." }
+
+[[modules.settings]]
+key = "weather"
+kind = { Bool = true }
+rule = "weather"
+label = { en = "Weather", fr = "Météo" }
+help = { en = "The weather changes by itself.", fr = "La météo change d'elle-même." }
+
+[[modules.settings]]
+key = "sliding"
+kind = { Bool = true }
+rule = "sliding"
+label = { en = "Sliding", fr = "Glissade" }
+help = { en = "Slide, long jump and roll.", fr = "Glisser, sauter loin et rouler." }
+
+[[modules.settings]]
+key = "mantling"
+kind = { Bool = true }
+rule = "mantling"
+label = { en = "Mantling", fr = "Escalade de rebords" }
+help = { en = "Climb onto the ledges you run into.", fr = "Se hisser sur les rebords." }
+
+[[modules.settings]]
+key = "wall_kicking"
+kind = { Bool = true }
+rule = "wall_kicking"
+label = { en = "Wall kicks", fr = "Rebonds muraux" }
+help = { en = "Kick off a wall with a jump in the air.", fr = "Rebondir sur un mur en sautant." }
+
+[[modules]]
+id = "rustcraft:survival"
+name = { en = "Survival", fr = "Survie" }
+summary = { en = "Hunger, health that comes back with food, falls that hurt.", fr = "La faim, la santé qui revient en mangeant, les chutes qui blessent." }
+files = []
+features = ["hunger", "regeneration"]
+requires = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 1
+
+[[modules.settings]]
+key = "hunger"
+kind = { Bool = true }
+rule = "hunger"
+label = { en = "Hunger", fr = "Faim" }
+help = { en = "Players get hungry.", fr = "Les joueurs ont faim." }
+
+[[modules.settings]]
+key = "natural_regen"
+kind = { Bool = true }
+rule = "natural_regen"
+label = { en = "Natural regeneration", fr = "Régénération naturelle" }
+help = { en = "Health comes back with food.", fr = "La santé revient avec la nourriture." }
+
+[[modules.settings]]
+key = "fall_damage"
+kind = { Bool = true }
+rule = "fall_damage"
+label = { en = "Fall damage", fr = "Dégâts de chute" }
+help = { en = "A fall hurts.", fr = "Une chute blesse." }
+
+[[modules.settings]]
+key = "item_drops"
+kind = { Bool = true }
+rule = "item_drops"
+label = { en = "Item drops", fr = "Objets lâchés" }
+help = { en = "What is broken or killed drops its items.", fr = "Ce qui est cassé ou tué lâche ses objets." }
+
+[[modules.settings]]
+key = "keep_inventory"
+kind = { Bool = false }
+rule = "keep_inventory"
+label = { en = "Keep inventory", fr = "Garder l'inventaire" }
+help = { en = "The dead keep their inventory and experience.", fr = "Les morts gardent leur inventaire et leur expérience." }
+
+[[modules]]
+id = "rustcraft:magic"
+name = { en = "Magic", fr = "Magie" }
+summary = { en = "The wizards' staffs, glyphs and spells, and the ether runes.", fr = "Les bâtons, glyphes et sorts des sorciers, et les runes d'éther." }
+files = ["spells.ron", "runes.ron"]
+features = ["spells", "ether_runes"]
+requires = []
+default_enabled = true
+locked = false
+extra_keybinds = 2
+extra_hud_gauges = 1
+
+[[modules.settings]]
+key = "blinking"
+kind = { Bool = true }
+rule = "blinking"
+label = { en = "Ether runes", fr = "Runes d'éther" }
+help = { en = "Cast the passage spells of the ether runes.", fr = "Lancer les sorts de passage des runes d'éther." }
+
+[[modules]]
+id = "rustcraft:air_mobility"
+name = { en = "Air Mobility", fr = "Mobilité aérienne" }
+summary = { en = "Wings and the air accessories: air jumps, rockets, slow falls, slams, gusts and dashes.", fr = "Les ailes et les accessoires aériens : sauts en l'air, fusées, chutes lentes, écrasements, bourrasques et élans." }
+files = []
+features = ["wings", "air_accessories"]
+requires = []
+default_enabled = true
+locked = false
+extra_keybinds = 1
+extra_hud_gauges = 1
+
+[[modules.settings]]
+key = "gliding"
+kind = { Bool = true }
+rule = "gliding"
+label = { en = "Gliding", fr = "Vol plané" }
+help = { en = "Wings glide.", fr = "Les ailes planent." }
+
+[[modules.settings]]
+key = "flapping"
+kind = { Bool = true }
+rule = "flapping"
+label = { en = "Wing powers", fr = "Pouvoirs des ailes" }
+help = { en = "Flaps, dashes and hovers of the wings.", fr = "Battements, élans et vol stationnaire des ailes." }
+
+[[modules.settings]]
+key = "air_jumping"
+kind = { Bool = true }
+rule = "air_jumping"
+label = { en = "Air jumps", fr = "Sauts en l'air" }
+help = { en = "The Gust Anklet's extra jump.", fr = "Le saut en plus de la Chevillière des rafales." }
+
+[[modules.settings]]
+key = "rocketing"
+kind = { Bool = true }
+rule = "rocketing"
+label = { en = "Rocket Boots", fr = "Bottes-fusées" }
+help = { en = "The Rocket Boots' thrust.", fr = "La poussée des Bottes-fusées." }
+
+[[modules.settings]]
+key = "slow_falling"
+kind = { Bool = true }
+rule = "slow_falling"
+label = { en = "Slow fall", fr = "Chute lente" }
+help = { en = "The Down Cape's slow fall.", fr = "La chute lente de la Cape de duvet." }
+
+[[modules.settings]]
+key = "charged_jumping"
+kind = { Bool = true }
+rule = "charged_jumping"
+label = { en = "Charged jumps", fr = "Sauts chargés" }
+help = { en = "The Spring Soles' charged jump.", fr = "Le saut chargé des Semelles à ressort." }
+
+[[modules.settings]]
+key = "slamming"
+kind = { Bool = true }
+rule = "slamming"
+label = { en = "Slams", fr = "Écrasements" }
+help = { en = "The Anvil Heels' slam.", fr = "L'écrasement des Talons d'enclume." }
+
+[[modules.settings]]
+key = "gusting"
+kind = { Bool = true }
+rule = "gusting"
+label = { en = "Gusts", fr = "Bourrasques" }
+help = { en = "The Gust Bellows' blow.", fr = "Le souffle du Soufflet des rafales." }
+
+[[modules.settings]]
+key = "dashing"
+kind = { Bool = true }
+rule = "dashing"
+label = { en = "Dashes", fr = "Élans" }
+help = { en = "The Dash Bracer's dash.", fr = "L'élan du Brassard d'élan." }
+
+[[modules]]
+id = "rustcraft:traversal"
+name = { en = "Traversal", fr = "Déplacements" }
+summary = { en = "Grapples, ziplines, bounce mushrooms, ice axes and rift pearls.", fr = "Grappins, tyroliennes, champignons rebondissants, piolets et perles de faille." }
+files = ["ziplines.ron"]
+features = ["grapple", "ziplines", "ice_axes", "rift_pearls"]
+requires = []
+default_enabled = true
+locked = false
+extra_keybinds = 1
+extra_hud_gauges = 0
+
+[[modules.settings]]
+key = "grappling"
+kind = { Bool = true }
+rule = "grappling"
+label = { en = "Grappling", fr = "Grappin" }
+help = { en = "Throw grapples and tethers.", fr = "Lancer grappins et attaches." }
+
+[[modules.settings]]
+key = "ziplining"
+kind = { Bool = true }
+rule = "ziplining"
+label = { en = "Ziplines", fr = "Tyroliennes" }
+help = { en = "Hang from the ziplines.", fr = "Se suspendre aux tyroliennes." }
+
+[[modules.settings]]
+key = "climbing"
+kind = { Bool = true }
+rule = "climbing"
+label = { en = "Ice axes", fr = "Piolets" }
+help = { en = "Climb any wall with the ice axes.", fr = "Grimper aux murs avec les piolets." }
+
+[[modules.settings]]
+key = "bouncing"
+kind = { Bool = true }
+rule = "bouncing"
+label = { en = "Bounce mushrooms", fr = "Champignons rebondissants" }
+help = { en = "Bounce mushrooms throw players up.", fr = "Les champignons rebondissants projettent les joueurs." }
+
+[[modules.settings]]
+key = "rift_pearls"
+kind = { Bool = true }
+rule = "rift_pearls"
+label = { en = "Rift pearls", fr = "Perles de faille" }
+help = { en = "Throw the rift pearls.", fr = "Lancer les perles de faille." }
+
+[[modules.settings]]
+key = "rift_pearl_damage"
+kind = { Range = { min = 0, max = 20, step = 1, default = 5 } }
+rule = "rift_pearl_damage"
+label = { en = "Rift pearl damage", fr = "Dégâts des perles de faille" }
+help = { en = "Health a pearl takes from its thrower.", fr = "Santé qu'une perle retire à son lanceur." }
+
+[[modules.settings]]
+key = "rift_pearl_cooldown"
+kind = { Range = { min = 0, max = 200, step = 5, default = 20 } }
+rule = "rift_pearl_cooldown"
+label = { en = "Rift pearl cooldown", fr = "Délai des perles de faille" }
+help = { en = "Ticks between two pearls.", fr = "Ticks entre deux perles." }
+
+[[modules]]
+id = "rustcraft:combat"
+name = { en = "Crossing Blades", fr = "Croiser le fer" }
+summary = { en = "The fencing combat: held blows, guard, posture and lunges.", fr = "Le combat d'escrime : coups tenus, garde, posture et fentes." }
+files = []
+features = ["fencing"]
+requires = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 1
+
+[[modules.settings]]
+key = "combat"
+kind = { Enum = { options = ["classic", "crossed"], default = "crossed" } }
+rule = "combat"
+label = { en = "Combat style", fr = "Style de combat" }
+help = { en = "Crossing blades, or the classic blows.", fr = "Croiser le fer, ou les coups classiques." }
+
+[[modules]]
+id = "rustcraft:engineering"
+name = { en = "Engineering", fr = "Ingénierie" }
+summary = { en = "The signal, logistics, rails, minecarts and TNT.", fr = "Le signal, la logistique, les rails, les wagonnets et la TNT." }
+files = ["signal.ron", "logistics.ron", "rails.ron", "tnt.ron"]
+features = ["signal", "logistics", "rails", "explosives"]
+requires = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0
+
+[[modules.settings]]
+key = "blast_breaking"
+kind = { Bool = true }
+rule = "blast_breaking"
+label = { en = "Blasts break blocks", fr = "Les explosions cassent" }
+help = { en = "A blast breaks the blocks around it.", fr = "Une explosion casse les blocs autour." }
+
+[[modules]]
+id = "rustcraft:enchanting"
+name = { en = "Enchanting", fr = "Enchantement" }
+summary = { en = "The engraving table and the scrolls of the rare enchantments.", fr = "La table de gravure et les parchemins des enchantements rares." }
+files = ["enchanting.ron"]
+features = ["enchanting"]
+requires = []
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0
+
+[[modules]]
+id = "rustcraft:villages"
+name = { en = "Villages", fr = "Villages" }
+summary = { en = "Living villages: professions, trades and order boards.", fr = "Des villages vivants : métiers, échanges et tableaux de commandes." }
+files = ["villages.ron"]
+features = ["villages", "trades"]
+requires = []
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0
+
+[[modules]]
+id = "rustcraft:bosses"
+name = { en = "Bosses", fr = "Boss" }
+summary = { en = "The guardians, the Ember Mother and the emberforged gear.", fr = "Les gardiens, la Mère des braises et l'équipement forgé-braise." }
+files = ["guardians.ron", "emberforged.ron"]
+features = ["guardians", "ember_mother"]
+requires = []
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 1
+
+[[modules]]
+id = "rustcraft:portals"
+name = { en = "Portals", fr = "Portails" }
+summary = { en = "The portal gun and its portals.", fr = "Le pistolet à portails et ses portails." }
+files = []
+features = ["portals"]
+requires = []
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0
+
+[[modules]]
+id = "rustcraft:gravity"
+name = { en = "Gravity", fr = "Gravité" }
+summary = { en = "Gravity crystals and walking on walls.", fr = "Les cristaux de gravité et la marche sur les murs." }
+files = []
+features = ["gravity_crystals", "gravity_zones"]
+requires = []
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0
+
+[[modules]]
+id = "rustcraft:minigames"
+name = { en = "Mini-games", fr = "Mini-jeux" }
+summary = { en = "The wares of the mini-games of the network.", fr = "Les marchandises des mini-jeux du réseau." }
+files = ["minigames.ron"]
+features = ["minigame_items"]
+requires = []
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0

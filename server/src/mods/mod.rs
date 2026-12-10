@@ -1899,8 +1899,12 @@ mod tests {
         std::fs::create_dir_all(content.join("rustcraft")).unwrap();
         // a pack whose folder is not its id is named by its id
         std::fs::write(
-            content.join("extra").join("pack.ron"),
-            r#"(id: "extra_pack", version: "1.0.0", name: (en: "Extra"))"#,
+            content
+                .join("extra")
+                .join(shared::content::manifest::PACK_FILE),
+            r#"id = "extra_pack"
+version = "1.0.0"
+name = { en = "Extra" }"#,
         )
         .unwrap();
         let network = unbuilt_packs(&tmp.path().join("network"), &["lobby"]);

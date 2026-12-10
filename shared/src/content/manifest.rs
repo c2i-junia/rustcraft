@@ -1,23 +1,21 @@
-//! The manifests of the packs: the `pack.ron` at the root of a pack's folder, which names the
+//! The manifests of the packs: the `pack.toml` at the root of a pack's folder, which names the
 //! pack, its version, what it needs and what it brings. The base game's own pack
-//! (`assets/content/rustcraft/pack.ron`) also splits the game into its official modules
+//! (`assets/content/rustcraft/pack.toml`) also splits the game into its official modules
 //! (`ModuleDef`): which content files each owns, and which world rules (`WorldRules`) it holds.
+//! TOML, so that any tool (the hub, the wiki, a script) reads a pack without our code.
 //!
-//! A folder without `pack.ron` is still a pack: a third-party pack made before the manifests
+//! A folder without a manifest is still a pack: a third-party pack made before the manifests
 //! reads as one whose manifest is made up from its folder's name (`PackManifest::synthesized`).
+//! A pack made before `pack.toml` has a `pack.ron` (`LEGACY_PACK_FILE`), read when there is no
+//! `pack.toml`, with a warning.
 //!
-//! The files are read with RON's `implicit_some`, so an optional field is written plainly:
-//! `icon: "icon.png"`, not `icon: Some("icon.png")`.
-//!
-//! ```ron
-//! (
-//!     schema: 1,
-//!     id: "abyss",
-//!     version: "1.0.0",
-//!     name: (en: "The Abyss", fr: "L'Abysse"),
-//!     category: ContentPack,
-//!     requires: [(id: "rustcraft", version: ">=1.0")],
-//! )
+//! ```toml
+//! schema = 1
+//! id = "abyss"
+//! version = "1.0.0"
+//! name = { en = "The Abyss", fr = "L'Abysse" }
+//! category = "ContentPack"
+//! requires = [{ id = "rustcraft", version = ">=1.0" }]
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,7 +26,28 @@ use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
 /// The name of a pack's manifest, at the root of its folder.
-pub const PACK_FILE: &str = "pack.ron";
+pub const PACK_FILE: &str = "pack.toml";
+
+/// The name of the manifest of a pack made before `pack.toml`, in RON: read when the folder has
+/// no `PACK_FILE`.
+pub const LEGACY_PACK_FILE: &str = "pack.ron";
+
+/// Whether the file named `name` is a pack's manifest, of today or of before (never content).
+pub fn is_manifest_file(name: &std::ffi::OsStr) -> bool {
+    name == PACK_FILE || name == LEGACY_PACK_FILE
+}
+
+/// The manifest of the pack in `pack_dir`: its `pack.toml`, else its `pack.ron` when it has one,
+/// else where its `pack.toml` would be.
+pub fn manifest_path(pack_dir: &Path) -> PathBuf {
+    let path = pack_dir.join(PACK_FILE);
+    let legacy = pack_dir.join(LEGACY_PACK_FILE);
+    if !path.exists() && legacy.exists() {
+        legacy
+    } else {
+        path
+    }
+}
 
 /// The newest version of the manifest's layout this game reads.
 pub const MANIFEST_SCHEMA: u32 = 1;
@@ -84,8 +103,9 @@ impl LocalizedText {
 }
 
 /// A pack another one needs, or may use: its id and the versions that do
-/// (`version_matches`). A file writes it `(id: "rustcraft", version: ">=1.0")`,
-/// `("rustcraft", ">=1.0")`, or `"rustcraft"` for any version.
+/// (`version_matches`). A `pack.toml` writes it `{ id = "rustcraft", version = ">=1.0" }`,
+/// `["rustcraft", ">=1.0"]`, or `"rustcraft"` for any version (a `pack.ron` of before:
+/// `(id: "rustcraft", version: ">=1.0")`, `("rustcraft", ">=1.0")` or `"rustcraft"`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PackDep {
     pub id: String,
@@ -238,7 +258,7 @@ pub struct SettingDef {
     pub help: Option<LocalizedText>,
 }
 
-/// An official module of the base game, as `rustcraft/pack.ron` declares it: a part of the game
+/// An official module of the base game, as `rustcraft/pack.toml` declares it: a part of the game
 /// that a world may go without.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -298,7 +318,7 @@ fn schema_one() -> u32 {
     1
 }
 
-/// The manifest of a pack, its `pack.ron`.
+/// The manifest of a pack, its `pack.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
@@ -346,7 +366,7 @@ pub struct PackManifest {
 }
 
 impl PackManifest {
-    /// The manifest of a pack without `pack.ron`, named after its folder `folder_name`.
+    /// The manifest of a pack without a manifest, named after its folder `folder_name`.
     pub fn synthesized(folder_name: &str) -> Self {
         Self {
             schema: MANIFEST_SCHEMA,
@@ -373,17 +393,32 @@ impl PackManifest {
         }
     }
 
-    /// The manifest `pack.ron` of the pack in `pack_dir`: `None` when the folder has none. Fails
-    /// with the file's path and the reason when it cannot be read or is not valid (`flaw`).
+    /// The manifest of the pack in `pack_dir` (`manifest_path`): its `pack.toml`, else its
+    /// `pack.ron` of before, with a warning; `None` when the folder has neither. Fails with the
+    /// file's path and the reason when it cannot be read or is not valid (`flaw`).
     pub fn load(pack_dir: &Path) -> Result<Option<PackManifest>, String> {
-        let path = pack_dir.join(PACK_FILE);
+        let path = manifest_path(pack_dir);
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(format!("{}: {err}", path.display())),
         };
-        let manifest = Self::parse(&text).map_err(|err| format!("{}: {err}", path.display()))?;
-        Ok(Some(manifest))
+        let legacy = path
+            .file_name()
+            .is_some_and(|name| name == LEGACY_PACK_FILE);
+        let manifest = if legacy {
+            bevy_log::warn!(
+                "{}: a pack.ron is still read, but pack.toml replaces it: write the pack's \
+                 manifest in TOML (docs/reference/content-format.md)",
+                path.display()
+            );
+            Self::parse_ron(&text)
+        } else {
+            Self::parse(&text)
+        };
+        Ok(Some(
+            manifest.map_err(|err| format!("{}: {err}", path.display()))?,
+        ))
     }
 
     /// The manifest of the pack in `pack_dir`, made up from its folder's name when it has none.
@@ -394,13 +429,24 @@ impl PackManifest {
         }
     }
 
-    /// The manifest `text` holds, checked (`flaw`).
+    /// The manifest the TOML `text` holds (a `pack.toml`), checked (`flaw`).
     pub fn parse(text: &str) -> Result<PackManifest, String> {
+        let manifest: PackManifest = toml::from_str(text).map_err(|err| err.to_string())?;
+        manifest.checked()
+    }
+
+    /// The manifest the RON `text` holds (a `pack.ron` of before `pack.toml`, read with
+    /// `implicit_some`: `icon: "icon.png"`), checked (`flaw`).
+    pub fn parse_ron(text: &str) -> Result<PackManifest, String> {
         let manifest: PackManifest =
             ron::de::from_str(&implicit_some(text)).map_err(|err| err.to_string())?;
-        match manifest.flaw() {
+        manifest.checked()
+    }
+
+    fn checked(self) -> Result<PackManifest, String> {
+        match self.flaw() {
             Some(flaw) => Err(flaw),
-            None => Ok(manifest),
+            None => Ok(self),
         }
     }
 
@@ -532,7 +578,7 @@ pub struct DiscoveredPack {
     pub path: PathBuf,
     /// Whether its folder holds a built mod (`*.wasm`).
     pub has_wasm: bool,
-    /// Whether its manifest was made up, the folder having no `pack.ron`.
+    /// Whether its manifest was made up, the folder having no manifest.
     pub synthesized: bool,
 }
 
@@ -789,7 +835,12 @@ mod tests {
         assert!(content.len() >= 2, "rustcraft and abyss");
         assert!(network.len() >= 10, "the games of the network");
         for pack in content.iter().chain(&network) {
-            assert!(!pack.synthesized, "{} has no pack.ron", pack.path.display());
+            assert!(!pack.synthesized, "{} has no manifest", pack.path.display());
+            assert!(
+                pack.path.join(PACK_FILE).is_file(),
+                "{} has no {PACK_FILE}",
+                pack.path.display()
+            );
             assert_eq!(
                 pack.manifest.id,
                 folder_name(&pack.path),
@@ -870,6 +921,16 @@ mod tests {
                 PackDep::new("x", "*"),
             ]
         );
+        // the same in a pack.toml
+        #[derive(Deserialize)]
+        struct Deps {
+            deps: Vec<PackDep>,
+        }
+        let toml: Deps = toml::from_str(
+            r#"deps = [{ id = "rustcraft", version = ">=1.0" }, ["abyss", "^1.2"], "lobby", { id = "x" }]"#,
+        )
+        .unwrap();
+        assert_eq!(toml.deps, deps);
         // and over the wire, as a struct
         let bytes = bincode::serialize(&deps).unwrap();
         assert_eq!(bincode::deserialize::<Vec<PackDep>>(&bytes).unwrap(), deps);
@@ -878,12 +939,18 @@ mod tests {
     #[test]
     fn a_manifest_reads_its_optional_fields_plainly_and_goes_over_the_wire() {
         let manifest = PackManifest::parse(
-            r#"(
-                id: "amber", version: "1.2.0", name: (en: "Amber", fr: "Ambre"),
-                icon: "icon.png",
-                settings: [(key: "glow", kind: Range(min: 0, max: 15, step: 1, default: 9),
-                            label: (en: "Glow"), help: (en: "How bright"))],
-            )"#,
+            r#"
+                id = "amber"
+                version = "1.2.0"
+                name = { en = "Amber", fr = "Ambre" }
+                icon = "icon.png"
+
+                [[settings]]
+                key = "glow"
+                kind = { Range = { min = 0, max = 15, step = 1, default = 9 } }
+                label = { en = "Glow" }
+                help = { en = "How bright" }
+            "#,
         )
         .unwrap();
         assert_eq!(manifest.icon.as_deref(), Some("icon.png"));
@@ -896,30 +963,36 @@ mod tests {
             manifest
         );
         // what is not sound is refused
+        const NAMED: &str = r#"name = { en = "x" }"#;
         for (flawed, reason) in [
-            (r#"(id: "", version: "1.0", name: (en: "x"))"#, "an id"),
-            (r#"(id: "x", version: "one", name: (en: "x"))"#, "numbers"),
+            (format!("id = \"\"\nversion = \"1.0\"\n{NAMED}"), "an id"),
+            (format!("id = \"x\"\nversion = \"one\"\n{NAMED}"), "numbers"),
             (
-                r#"(schema: 9, id: "x", version: "1", name: (en: "x"))"#,
+                format!("schema = 9\nid = \"x\"\nversion = \"1\"\n{NAMED}"),
                 "newer",
             ),
             (
-                r#"(id: "x", version: "1", name: (en: "x"), settings: [(key: "k",
-                    kind: Enum(options: ["a"], default: "b"), label: (en: "k"))])"#,
+                format!(
+                    "id = \"x\"\nversion = \"1\"\n{NAMED}\n[[settings]]\nkey = \"k\"\n\
+                     kind = {{ Enum = {{ options = [\"a\"], default = \"b\" }} }}\n\
+                     label = {{ en = \"k\" }}"
+                ),
                 "not one of its options",
             ),
             (
-                r#"(id: "x", version: "1", name: (en: "x"), modules: [
-                    (id: "x:a", name: (en: "a"), files: ["f.ron"]),
-                    (id: "x:b", name: (en: "b"), files: ["f.ron"])])"#,
+                format!(
+                    "id = \"x\"\nversion = \"1\"\n{NAMED}\n\
+                     [[modules]]\nid = \"x:a\"\nname = {{ en = \"a\" }}\nfiles = [\"f.ron\"]\n\
+                     [[modules]]\nid = \"x:b\"\nname = {{ en = \"b\" }}\nfiles = [\"f.ron\"]"
+                ),
                 "owned by both",
             ),
             (
-                r#"(id: "x", version: "1", name: (en: "x"), colour: 3)"#,
+                format!("id = \"x\"\nversion = \"1\"\n{NAMED}\ncolour = 3"),
                 "colour",
             ),
         ] {
-            let err = PackManifest::parse(flawed).unwrap_err();
+            let err = PackManifest::parse(&flawed).unwrap_err();
             assert!(err.contains(reason), "{err}");
         }
     }
@@ -936,6 +1009,72 @@ mod tests {
         assert_eq!(pack.manifest.id, "legacy");
         assert_eq!(pack.manifest.category, PackCategory::ContentPack);
         assert_eq!(pack.manifest.origin_of_file("any.ron"), "legacy");
+    }
+
+    /// A folder named `id` in a temporary folder, with these files.
+    fn pack_folder(id: &str, files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(id);
+        std::fs::create_dir(&folder).unwrap();
+        for (name, text) in files {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+        (dir, folder)
+    }
+
+    const AMBER_TOML: &str = r#"
+        id = "amber"
+        version = "2.0.0"
+        name = { en = "Amber" }
+        requires = [{ id = "rustcraft", version = ">=1.0" }]
+    "#;
+    const AMBER_RON: &str = r#"(
+        id: "amber", version: "1.0.0", name: (en: "Amber"), icon: "icon.png",
+        requires: [(id: "rustcraft", version: ">=1.0")],
+    )"#;
+
+    #[test]
+    fn a_pack_toml_is_read() {
+        let (_dir, folder) = pack_folder("amber", &[(PACK_FILE, AMBER_TOML)]);
+        let pack = DiscoveredPack::read(&folder).unwrap();
+        assert!(!pack.synthesized);
+        assert_eq!(pack.manifest.id, "amber");
+        assert_eq!(
+            pack.manifest.requires,
+            vec![PackDep::new("rustcraft", ">=1.0")]
+        );
+    }
+
+    #[test]
+    fn a_pack_made_before_pack_toml_is_still_read_from_its_pack_ron() {
+        let (_dir, folder) = pack_folder("amber", &[(LEGACY_PACK_FILE, AMBER_RON)]);
+        assert_eq!(manifest_path(&folder), folder.join(LEGACY_PACK_FILE));
+        let pack = DiscoveredPack::read(&folder).unwrap();
+        assert!(!pack.synthesized);
+        assert_eq!(pack.manifest.icon.as_deref(), Some("icon.png"));
+        assert_eq!(
+            pack.manifest.requires,
+            vec![PackDep::new("rustcraft", ">=1.0")]
+        );
+        // and its pack.ron is no content file
+        assert!(is_manifest_file(std::ffi::OsStr::new(LEGACY_PACK_FILE)));
+    }
+
+    #[test]
+    fn a_pack_toml_wins_over_a_pack_ron_beside_it() {
+        let (_dir, folder) = pack_folder(
+            "amber",
+            &[(PACK_FILE, AMBER_TOML), (LEGACY_PACK_FILE, AMBER_RON)],
+        );
+        let from_toml = PackManifest::parse(AMBER_TOML).unwrap();
+        assert_eq!(PackManifest::load(&folder), Ok(Some(from_toml)));
+    }
+
+    #[test]
+    fn a_broken_pack_toml_names_its_file() {
+        let (_dir, folder) = pack_folder("amber", &[(PACK_FILE, "id = ")]);
+        let err = PackManifest::load(&folder).unwrap_err();
+        assert!(err.contains(PACK_FILE), "{err}");
     }
 
     #[test]

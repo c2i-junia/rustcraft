@@ -683,7 +683,7 @@ mod tests {
         let mut open: Option<(String, String)> = None;
         for line in text.lines() {
             match (&mut open, line.strip_prefix("```")) {
-                (None, Some(info)) if info.starts_with("ron") => {
+                (None, Some(info)) if info.starts_with("ron") || info == "toml pack" => {
                     open = Some((info.to_string(), String::new()))
                 }
                 (Some(_), Some("")) => examples.extend(open.take()),
@@ -696,7 +696,9 @@ mod tests {
         }
         assert!(examples.len() >= 8, "found {} examples", examples.len());
         for (info, body) in examples {
-            if info == "ron schema-only" {
+            if info == "toml pack" {
+                manifest::PackManifest::parse(&body).unwrap_or_else(|err| panic!("{err}\n{body}"));
+            } else if info == "ron schema-only" {
                 ron::de::from_str::<files::ContentFile>(&body)
                     .unwrap_or_else(|err| panic!("{err}\n{body}"));
             } else {

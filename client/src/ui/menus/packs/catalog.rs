@@ -69,7 +69,7 @@ pub enum Issue {
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     /// The core module first, then the other official modules in the order of
-    /// `rustcraft/pack.ron`, then the packs in the order of their folders.
+    /// `rustcraft/pack.toml`, then the packs in the order of their folders.
     pub entries: Vec<Entry>,
     /// The packs found on disk, the base game's first, for `ActiveFeatures::from_experience`.
     pub discovered: Vec<DiscoveredPack>,

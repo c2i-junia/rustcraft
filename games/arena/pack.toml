@@ -1,0 +1,15 @@
+# The manifest of a game of the official network (`PackManifest`,
+# `shared/src/content/manifest.rs`): its mods are in `mod/`, built to `*.wasm`.
+schema = 1
+id = "arena"
+version = "1.0.0"
+name = { en = "The Cage", fr = "La Cage" }
+summary = { en = "Capture the centre of the cage, kit against kit.", fr = "Capturez le centre de la cage, kit contre kit." }
+category = "Minigame"
+modapi = ">=0.3"
+default_enabled = false
+requires = [{ id = "rustcraft", version = ">=1.0" }]
+optional = []
+conflicts = []
+capabilities = ["worldgen", "gameplay"]
+features = ["minigame"]

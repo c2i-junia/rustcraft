@@ -19,7 +19,7 @@ use crate::content::ExperiencePreset;
 use crate::messages::FeatureMessage;
 use crate::world::{CombatStyle, WorldRules};
 
-/// The ids of the official modules of the base game, as `assets/content/rustcraft/pack.ron`
+/// The ids of the official modules of the base game, as `assets/content/rustcraft/pack.toml`
 /// declares them, and of the official packs.
 pub mod ids {
     pub const CORE: &str = "rustcraft:core";
@@ -39,7 +39,7 @@ pub mod ids {
     pub const ABYSS: &str = "abyss";
 }
 
-/// Every official module, in the order of `rustcraft/pack.ron`.
+/// Every official module, in the order of `rustcraft/pack.toml`.
 pub const OFFICIAL_MODULES: [&str; 13] = [
     ids::CORE,
     ids::SURVIVAL,

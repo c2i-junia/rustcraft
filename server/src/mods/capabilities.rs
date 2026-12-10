@@ -1,4 +1,4 @@
-//! What the mods of a pack may ask of the server, from the `capabilities` of its `pack.ron`
+//! What the mods of a pack may ask of the server, from the `capabilities` of its `pack.toml`
 //! (`PackManifest::capabilities`).
 //!
 //! A manifest with no capabilities, or one that lists the umbrella `gameplay` (every pack of
@@ -50,7 +50,7 @@ impl PackCapabilities {
         Self::from_list(&manifest.capabilities)
     }
 
-    /// The capabilities of the pack in `dir`, from its `pack.ron`: every one when it has none.
+    /// The capabilities of the pack in `dir`, from its manifest: every one when it has none.
     /// A manifest that cannot be read is warned of and grants every one, as the pack loaded
     /// before capabilities did (the packs' screen and the content tell of the broken file).
     pub fn of_pack_dir(pack: &str, dir: &Path) -> Self {
@@ -129,7 +129,7 @@ mod tests {
             };
             for folder in folders.flatten() {
                 let dir = folder.path();
-                if !dir.join("pack.ron").exists() {
+                if !dir.join(shared::content::manifest::PACK_FILE).exists() {
                     continue;
                 }
                 let manifest = PackManifest::load_or_synthesize(&dir).unwrap();
@@ -140,6 +140,6 @@ mod tests {
                 seen += 1;
             }
         }
-        assert!(seen > 0, "no pack.ron under {}", root.display());
+        assert!(seen > 0, "no pack.toml under {}", root.display());
     }
 }

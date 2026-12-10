@@ -252,8 +252,10 @@ mod tests {
         std::fs::create_dir_all(&base).unwrap();
         std::fs::create_dir_all(pack.join("codex")).unwrap();
         std::fs::write(
-            pack.join("pack.ron"),
-            r#"(id: "glow", version: "1.0.0", name: (en: "Glow", fr: "Lueur"))"#,
+            pack.join(shared::content::manifest::PACK_FILE),
+            r#"id = "glow"
+version = "1.0.0"
+name = { en = "Glow", fr = "Lueur" }"#,
         )
         .unwrap();
         let write = |name: &str, text: &str| std::fs::write(pack.join("codex").join(name), text);

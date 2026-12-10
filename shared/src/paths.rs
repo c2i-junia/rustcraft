@@ -38,7 +38,7 @@ pub fn source_assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets")
 }
 
-/// The packs of the network in the source tree, one folder each (`<pack>/pack.ron`, `mod/`):
+/// The packs of the network in the source tree, one folder each (`<pack>/pack.toml`, `mod/`):
 /// an installed game has them in `network/` of its assets folder.
 pub fn source_games() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../games")
@@ -200,7 +200,7 @@ mod tests {
     fn the_source_tree_holds_the_base_pack_and_the_network_packs() {
         assert!(source_assets().join("content/rustcraft").is_dir());
         assert!(network_folder(&source_assets())
-            .join("lobby/pack.ron")
+            .join("lobby/pack.toml")
             .is_file());
         assert_eq!(
             source_games().canonicalize().unwrap(),
