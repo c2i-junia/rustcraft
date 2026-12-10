@@ -118,6 +118,7 @@ impl Sample {
                 player.riding.is_some() || player.sitting.is_some(),
                 GhostFrame::RIDING,
             ),
+            (player.fencing.guard_ms > 0, GhostFrame::GUARDING),
         ] {
             if on {
                 pose |= bit;

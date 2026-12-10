@@ -148,6 +148,7 @@ fn frame_of(player: &Player, at: Vec3, gear: GhostGear) -> GhostFrame {
         (player.is_sneaking, GhostFrame::SNEAKING),
         (player.is_flying, GhostFrame::FLYING),
         (player.is_swimming, GhostFrame::SWIMMING),
+        (player.fencing.guard_ms > 0, GhostFrame::GUARDING),
     ] {
         if on {
             pose |= bit;

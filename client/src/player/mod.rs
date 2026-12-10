@@ -290,6 +290,7 @@ pub fn player_plugin(app: &mut App) {
                 compass::turn_the_needle,
                 hand::track_the_local_held_item,
                 hand::hold_items_in_hands,
+                model::turn_the_guarding_wrists.after(ghost::move_ghosts),
                 hand::spawn_view_model,
                 hand::move_the_hand,
                 eating::bring_the_food_to_the_mouth,

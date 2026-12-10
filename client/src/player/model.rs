@@ -7,7 +7,8 @@
 //! The animation is computed, not played from clips: the legs and arms swing with the speed on
 //! the ground, the head follows the look of the player and the body follows the head, an arm
 //! that holds an item is raised a little to hold it out, the right arm strikes while the player
-//! swings, the arm of the hand used by a right click strikes once (`hands::HandUses`), the torso
+//! swings, the arm of the hand used by a right click strikes once (`hands::HandUses`), both arms
+//! come up with the weapon across the body while it guards (`Fencing::guard_ms`), the torso
 //! leans while it sneaks, a swimmer lies flat, a player rolling out of a hard landing tucks and
 //! turns once over forward, a slider leans back with a leg ahead, a player mantling a ledge
 //! reaches over it with a knee up, one kicking off a wall spreads out, a climber faces its wall
@@ -20,6 +21,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::RenderLayers,
+    ecs::entity::EntityHashSet,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
@@ -34,7 +36,7 @@ use shared::world::decor::BED_HEIGHT;
 use crate::camera::{view_rotation, CameraController, EyeThroughPortal};
 use crate::ui::hud::UIMode;
 
-use super::hand::{mirrored, Grip, HeldItem, ItemHolder};
+use super::hand::{mirrored, third_person_blade, Grip, HeldItem, ItemHolder};
 use super::interpolation::RemoteMotion;
 use super::off_hand::{OffHandHolder, OffHandItem};
 use super::CurrentPlayerMarker;
@@ -285,6 +287,8 @@ pub struct PlayerAnimation {
     pub kick: f32,
     /// From 0, standing, to 1, facing a wall with the arms up, to climb it with ice axes.
     pub climb: f32,
+    /// From 0, the arms down, to 1, the weapon held across the body to guard.
+    pub guard: f32,
     /// Where the body is in its roll, from 0 to 1, while it rolls.
     pub roll: Option<f32>,
     /// Whether the player was seen rolling the frame before: a roll starts once.
@@ -354,6 +358,8 @@ pub struct Motion {
     pub is_swinging: bool,
     /// Whether the player draws a bow.
     pub is_drawing: bool,
+    /// Whether the player guards with its weapon (`Fencing::guard_ms`).
+    pub is_guarding: bool,
     /// Where the hook of the player's grapple holds, seen from its right shoulder, if it does
     /// (`Footwork::rope`): the right arm reaches up the chain.
     pub reach: Option<Vec3>,
@@ -427,6 +433,13 @@ const QUICK_POSE_EASING: f32 = 25.0;
 /// higher, over the head, the other at the height of the head.
 const CLIMB_HIGH_ARM: f32 = -2.9;
 const CLIMB_LOW_ARM: f32 = -2.2;
+/// The arms of a guard, as in `Pose`, from where the head looks: the right one out ahead of the
+/// chest, the left one below the blade, which it must not hide.
+const GUARD_RIGHT_ARM: Vec3 = Vec3::new(1.2, 0.0, 0.0);
+const GUARD_LEFT_ARM: Vec3 = Vec3::new(0.5, -0.6, 0.0);
+/// The way the blade points in a guard, from the hand, in the frame of the look: across the
+/// chest to the left shoulder and up, square to who faces the player.
+const GUARD_BLADE: Vec3 = Vec3::new(-0.88, 0.47, 0.0);
 /// How far back a sliding body leans, in radians.
 const SLIDE_LEAN: f32 = 0.9;
 /// Seconds of a roll out of a hard landing.
@@ -539,6 +552,10 @@ impl PlayerAnimation {
         self.mantle += (f32::from(motion.is_mantling) - self.mantle) * quick;
         self.kick += (f32::from(motion.is_kicking) - self.kick) * quick;
         self.climb += (f32::from(motion.climbing.is_some()) - self.climb) * quick;
+        self.guard += (f32::from(motion.is_guarding) - self.guard) * quick;
+        if !motion.is_guarding && self.guard < 1e-3 {
+            self.guard = 0.0;
+        }
         // A roll runs its course at the frame rate, whatever the updates of the server
         if motion.is_rolling && !self.rolling_seen {
             self.roll = Some(0.0);
@@ -559,6 +576,8 @@ impl PlayerAnimation {
             let follow = 1.0 - (-delta * BODY_FOLLOW).exp();
             self.body_yaw += angle_between(self.body_yaw, motion.look.yaw) * follow;
         }
+        // A guard is square to who the player looks at: no shoulder hides the blade
+        self.body_yaw += angle_between(self.body_yaw, motion.look.yaw) * self.guard;
         // A climber faces its wall
         if let Some((wall, _)) = motion.climbing {
             self.body_yaw = f32::atan2(-wall.x, -wall.z);
@@ -721,6 +740,17 @@ impl PlayerAnimation {
             };
         }
 
+        if self.guard > 0.0 {
+            // Both hands up before the chest; the wrist turns the blade across it
+            // (`turn_the_guarding_wrists`)
+            let turn = Vec3::Y * pose.head.y;
+            let lean = Vec3::X * pose.torso.x;
+            pose.right_arm = pose
+                .right_arm
+                .lerp(GUARD_RIGHT_ARM + turn - lean, self.guard);
+            pose.left_arm = pose.left_arm.lerp(GUARD_LEFT_ARM + turn - lean, self.guard);
+        }
+
         if motion.is_drawing {
             // The right arm holds the bow out where the player looks, the left one the string
             let aim = FRAC_PI_2 - motion.look.pitch - pose.torso.x;
@@ -757,6 +787,47 @@ impl PlayerAnimation {
             pose.torso.y -= turn;
         }
         pose
+    }
+}
+
+/// The turn of the right hand of a model that guards, from its arm: what it holds goes from
+/// pointing ahead to lying across the body, its flat side to who faces the player.
+pub fn guarding_wrist(guard: f32) -> Quat {
+    let arm = GUARD_RIGHT_ARM;
+    let arm = Quat::from_euler(EulerRot::YXZ, arm.y, arm.x, arm.z);
+    let frame = |side: Vec3, blade: Vec3| Mat3::from_cols(side, blade, side.cross(blade));
+    let held = frame(Vec3::X, third_person_blade());
+    let across = frame(Vec3::Z, GUARD_BLADE.normalize());
+    let turned = Quat::from_mat3(&(across * held.transpose()));
+    Quat::IDENTITY.slerp(arm.inverse() * turned, guard)
+}
+
+/// Turns what the models of the players and of the replays hold across their bodies as they
+/// guard, and back.
+pub fn turn_the_guarding_wrists(
+    bodies: Query<(Entity, &PlayerAnimation)>,
+    children: Query<&Children>,
+    mut hands: Query<(&ItemHolder, &mut Transform), Without<OffHandHolder>>,
+    mut turned: Local<EntityHashSet>,
+) {
+    turned.retain(|body| bodies.contains(*body));
+    for (body, animation) in &bodies {
+        let guards = animation.guard > 0.0;
+        if !guards && !turned.contains(&body) {
+            continue;
+        }
+        for descendant in children.iter_descendants(body) {
+            if let Ok((holder, mut hand)) = hands.get_mut(descendant) {
+                if holder.grip == Grip::ThirdPerson {
+                    hand.rotation = guarding_wrist(animation.guard);
+                }
+            }
+        }
+        if guards {
+            turned.insert(body);
+        } else {
+            turned.remove(&body);
+        }
     }
 }
 
@@ -951,6 +1022,7 @@ pub fn animate_players_system(
             is_flying: player.is_flying,
             is_swinging,
             is_drawing: player.bow_draw_ms > 0 && !player.is_dead(),
+            is_guarding: player.fencing.guard_ms > 0 && !player.is_dead(),
             reach: player
                 .footwork
                 .rope
@@ -1526,6 +1598,42 @@ mod tests {
         );
         let pose = walk(&mut animation, Motion::default(), 0.3);
         assert!(pose.right_arm.x > -0.5, "{pose:?}");
+    }
+
+    #[test]
+    fn a_guard_holds_the_blade_up_across_the_body_and_lowers_it_again() {
+        // The way the blade points, and where the hand is from the joint of the arm
+        let held = |animation: &PlayerAnimation, pose: &Pose| {
+            let arm = pose.right_arm;
+            let arm = Quat::from_euler(EulerRot::YXZ, arm.y, arm.x, arm.z);
+            let blade = arm * guarding_wrist(animation.guard) * third_person_blade();
+            (blade, arm * Vec3::NEG_Y)
+        };
+        let mut animation = PlayerAnimation::default();
+        let holds = [true, false];
+        let standing = Motion {
+            holds,
+            on_ground: true,
+            ..default()
+        };
+        let pose = walk(&mut animation, standing, 0.5);
+        let (carried, _) = held(&animation, &pose);
+        assert!(carried.x.abs() < 0.1, "carried ahead: {carried}");
+        let guarding = Motion {
+            is_guarding: true,
+            ..standing
+        };
+        // Up within the time of a perfect parry
+        let pose = walk(&mut animation, guarding, 0.15);
+        let (blade, hand) = held(&animation, &pose);
+        assert!(
+            blade.x < -0.6 && blade.y > 0.3 && blade.z.abs() < 0.3,
+            "{blade}"
+        );
+        assert!(hand.z < -0.6, "the hand out ahead of the body: {hand}");
+        let pose = walk(&mut animation, standing, 0.5);
+        assert!(held(&animation, &pose).0.distance(carried) < 0.1);
+        assert_eq!(animation.guard, 0.0);
     }
 
     #[test]

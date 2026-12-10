@@ -457,6 +457,11 @@ fn on_its_side(tilt: f32, yaw: f32) -> Quat {
     Quat::from_rotation_y(yaw) * Quat::from_mat3(&Mat3::from_cols(x, y, Vec3::X))
 }
 
+/// The way the blade of a tool points in the right hand of a model, from its hand.
+pub fn third_person_blade() -> Vec3 {
+    Vec3::new(0.0, THIRD_PERSON_TILT.sin(), -THIRD_PERSON_TILT.cos())
+}
+
 /// A picture `size` wide turned by `rotation`, its handle (`HANDLE`) at `hand`.
 fn held_by_the_handle(rotation: Quat, size: f32, hand: Vec3) -> Transform {
     Transform::from_translation(hand - rotation * (HANDLE * size))

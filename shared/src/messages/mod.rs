@@ -802,6 +802,8 @@ impl GhostFrame {
     pub const SWIMMING: u8 = 1 << 3;
     /// Seated on a mount, a minecart or a chair.
     pub const RIDING: u8 = 1 << 4;
+    /// Guarding with its weapon under crossing blades (`Fencing::guard_ms`).
+    pub const GUARDING: u8 = 1 << 5;
 
     /// The bits of `acts`: the left button down, as `Player::is_swinging`.
     pub const SWINGING: u8 = 1;

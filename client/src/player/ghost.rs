@@ -295,6 +295,7 @@ pub fn move_ghosts(
             mount_heading: shown.has(GhostFrame::RIDING).then_some(shown.yaw - PI),
             is_swinging: shown.does(GhostFrame::SWINGING),
             is_drawing: shown.does(GhostFrame::DRAWING),
+            is_guarding: shown.has(GhostFrame::GUARDING),
             used: [
                 acts & GhostFrame::USED_MAIN != 0,
                 acts & GhostFrame::USED_OFF != 0,
