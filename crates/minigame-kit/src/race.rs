@@ -360,6 +360,21 @@ pub trait Track {
         let _ = runners;
         true
     }
+    /// The checkpoint whose zone the feet `at` of `player` are in, if any: by default
+    /// [`Track::checkpoint_at`], the same for every runner. A track whose checkpoints open to a
+    /// runner only once it did what their section asks (La Ligne Rouge: each of its targets
+    /// struck down) says none until then.
+    fn checkpoint_of(&self, player: PlayerId, at: [f32; 3]) -> Option<usize> {
+        let _ = player;
+        self.checkpoint_at(at)
+    }
+    /// The text over the hotbar of `player`, `elapsed_ms` since the start, which has gone as far
+    /// as `run`: by default its time and its checkpoint, or its final time and its medal
+    /// ([`action_bar_of`]).
+    fn action_bar_for(&self, player: PlayerId, elapsed_ms: u64, run: &Run) -> LangText {
+        let _ = player;
+        action_bar_of(elapsed_ms, run, &self.medals(), self.finish())
+    }
 }
 
 /// What happened to a runner in a tick of [`Race::tick`], for the game to add its own.
@@ -723,7 +738,7 @@ impl Race {
                 continue;
             };
             let feet = [centre.x, centre.y - PLAYER_HEIGHT / 2.0, centre.z];
-            let reached = track.checkpoint_at(feet);
+            let reached = track.checkpoint_of(player, feet);
             let progress = *self.get_mut(player);
             let mut changed = false;
             if progress.finished_ms.is_none() {
@@ -795,7 +810,7 @@ impl Race {
                 });
             }
             if show || changed {
-                let text = action_bar_of(now, &self.run(player), &medals, finish);
+                let text = track.action_bar_for(player, now, &self.run(player));
                 ctx.host.action_bar_lang(player, &text);
             }
         }
