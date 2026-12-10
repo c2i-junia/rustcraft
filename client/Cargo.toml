@@ -116,6 +116,12 @@ web-sys = { workspace = true, features = [
     "MessageEvent",
     "CloseEvent",
     "Event",
+    # what the page does for the game (`web::page`): the pointer lock, the focus, the
+    # fullscreen and leaving
+    "Document",
+    "Element",
+    "HtmlElement",
+    "EventTarget",
 ] }
 js-sys.workspace = true
 wasm-bindgen.workspace = true

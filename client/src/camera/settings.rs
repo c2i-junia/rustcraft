@@ -116,6 +116,8 @@ pub fn load_view_settings(paths: &GameFolderPaths) -> ViewSettings {
     settings.set_mouse_sensitivity(settings.mouse_sensitivity);
     settings.set_fov(settings.fov);
     settings.set_gravity_turn_ms(settings.gravity_turn_ms);
+    // a page starts out of fullscreen: the browser grants it after a key or a click only
+    settings.fullscreen &= !crate::web::IS_WEB;
     settings
 }
 
@@ -149,7 +151,11 @@ pub(super) fn apply_fullscreen_system(
         *applied = Some(false);
         return;
     }
-    if let Ok(mut window) = windows.single_mut() {
+    if crate::web::IS_WEB {
+        // the whole page, with its cards, through the browser
+        crate::web::set_fullscreen(settings.fullscreen);
+        *applied = Some(settings.fullscreen);
+    } else if let Ok(mut window) = windows.single_mut() {
         window.mode = settings.window_mode();
         *applied = Some(settings.fullscreen);
     }

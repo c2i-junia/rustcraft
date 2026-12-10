@@ -9,6 +9,10 @@
 //!   `localStorage` (`storage`).
 //! - The arguments of the game, which a page has no command line for: after the `#` of its
 //!   address (`play/#--hub http://localhost:8080`), a help for development.
+//! - The page around the game (`page`): the pointer lock, the focus, the fullscreen, leaving.
+
+#[cfg(target_arch = "wasm32")]
+mod page;
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +23,15 @@ use shared::web_files::AssetPack;
 /// Whether the game runs in a browser page, built for `wasm32`. A page has no files of its own,
 /// no server of its own and cannot quit: the menus leave such buttons out.
 pub const IS_WEB: bool = cfg!(target_arch = "wasm32");
+
+/// Makes the page fill the screen, or not, through the browser (`page`): the desktop sets the
+/// mode of its window instead.
+pub fn set_fullscreen(on: bool) {
+    #[cfg(target_arch = "wasm32")]
+    page::set_fullscreen(on);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = on;
+}
 
 /// The assets folder in a browser: the root of the asset pack.
 pub fn assets_folder() -> PathBuf {
@@ -101,6 +114,7 @@ pub fn plugin(app: &mut bevy::app::App) {
         }
     }
     app.add_systems(Last, (tell_the_page, crate::frame_work::run_slice_system));
+    page::plugin(app);
     crate::storage::ask_to_persist();
 }
 

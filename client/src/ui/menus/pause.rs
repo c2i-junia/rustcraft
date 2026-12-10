@@ -381,6 +381,7 @@ impl PauseContext<'_, '_> {
 }
 
 pub fn pause_plugin(app: &mut App) {
+    app.add_message::<PauseAsked>();
     app.add_systems(
         Update,
         toggle_pause_menu
@@ -491,12 +492,20 @@ type OverPause<'w, 's> = Query<
     )>,
 >;
 
+/// Asks for the pause menu during gameplay, as Escape does, but never closes it: in a page, the
+/// browser takes Escape for itself to release the pointer lock, and only says the lock was lost
+/// (`web::page`).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct PauseAsked;
+
 /// Escape opens the pause menu during gameplay, closes the inventory, or asks the pause menu to
 /// close. The settings and the Journal, over the pause menu or over the game, and a key slot
-/// waiting for a key, take Escape for themselves.
+/// waiting for a key, take Escape for themselves. A pause asked (`PauseAsked`) opens it the same
+/// way, and leaves it open.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn toggle_pause_menu(
     keys: Res<ButtonInput<KeyCode>>,
+    mut asked: MessageReader<PauseAsked>,
     key_map: Res<KeyMap>,
     ui_mode: Res<UIMode>,
     capture: Res<KeyCapture>,
@@ -507,18 +516,24 @@ pub(crate) fn toggle_pause_menu(
     mut focus_visible: ResMut<InputFocusVisible>,
     mut commands: Commands,
 ) {
-    if !is_action_just_pressed(GameAction::Escape, &keys, &key_map) {
+    let escape = is_action_just_pressed(GameAction::Escape, &keys, &key_map);
+    let asked = asked.read().count() > 0;
+    if !escape && !asked {
         return;
     }
     if !over.is_empty() || capture.is_active() {
         return;
     }
     if let Ok(menu) = menus.single() {
-        commands.entity(menu).insert(ClosePause);
+        if escape {
+            commands.entity(menu).insert(ClosePause);
+        }
     } else if *ui_mode == UIMode::Closed {
         spawn_pause_menu(&mut commands, &context);
         // opened from the keyboard: the ring shows where Enter goes
         focus_visible.0 = true;
+    } else if !escape {
+        // a dialog is open: the game is not played
     } else if let Ok(mut inventory) = inventory.single_mut() {
         // the chat closes itself
         *inventory = Visibility::Hidden;
@@ -1189,6 +1204,7 @@ mod tests {
                 map: BTreeMap::from([(GameAction::Escape, vec![KeyCode::Escape])]),
             })
             .insert_resource(ui_mode)
+            .add_message::<PauseAsked>()
             .add_systems(Update, toggle_pause_menu)
             .add_systems(PostUpdate, close_pause_menu);
         app.world_mut().spawn((InventoryRoot, Visibility::Visible));
@@ -1838,6 +1854,30 @@ mod tests {
         press_escape(&mut app);
         app.update();
         assert_eq!(menus(&mut app), 1);
+    }
+
+    /// In a page, the browser takes Escape to release the pointer lock and says the lock is lost:
+    /// the game pauses as it would on Escape, and a lock lost again does not close the menu.
+    #[test]
+    fn a_pause_asked_opens_the_pause_menu_and_never_closes_it() {
+        let mut app = app(UIMode::Closed);
+        app.world_mut().write_message(PauseAsked);
+        app.update();
+        assert_eq!(menus(&mut app), 1);
+
+        *app.world_mut().resource_mut::<UIMode>() = UIMode::Opened;
+        app.world_mut().write_message(PauseAsked);
+        app.update();
+        assert_eq!(menus(&mut app), 1);
+    }
+
+    #[test]
+    fn a_pause_asked_leaves_the_inventory_open() {
+        let mut app = app(UIMode::Opened);
+        app.world_mut().write_message(PauseAsked);
+        app.update();
+        assert_eq!(menus(&mut app), 0);
+        assert_eq!(inventory(&mut app), Visibility::Visible);
     }
 
     #[test]
