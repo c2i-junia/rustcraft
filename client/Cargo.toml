@@ -98,8 +98,9 @@ bevy = { workspace = true, features = ["webgpu"] }
 getrandom_02 = { workspace = true, features = ["js"] }
 getrandom_04 = { workspace = true, features = ["wasm_js"] }
 # The address of the page, which carries the arguments of the game; its `localStorage`, which
-# holds the settings, the account and the servers (`storage.rs`); and `fetch`, which calls the hub
-# (`account/hub.rs`)
+# holds the settings, the account and the servers (`storage.rs`); `fetch`, which calls the hub
+# (`account/hub.rs`); and the WebSocket to the hub's gateway, which carries the datagrams of the
+# connection (`network::web`), and its timers
 web-sys = { workspace = true, features = [
     "Window",
     "Location",
@@ -110,11 +111,20 @@ web-sys = { workspace = true, features = [
     "Response",
     "Headers",
     "AbortSignal",
+    "WebSocket",
+    "BinaryType",
+    "MessageEvent",
+    "CloseEvent",
+    "Event",
 ] }
 js-sys.workspace = true
 wasm-bindgen.workspace = true
-# The page's promises (`fetch`, `navigator.storage.persist()`), awaited on its event loop
+# The page's promises (`fetch`, `navigator.storage.persist()`) and what waits on the network
+# (`InFlight::spawn_async`), run on its event loop
 wasm-bindgen-futures.workspace = true
+# The netcode of bevy_renet's transport, driven over the gateway (`network::web::transport`): the
+# version renet_netcode brings
+renetcode.workspace = true
 # ureq's TLS compiles for the browser (its calls fail there: a page has no TCP socket)
 ring = { workspace = true, features = ["wasm32_unknown_unknown_js"] }
 rustls-pki-types = { workspace = true, features = ["web"] }

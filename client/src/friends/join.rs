@@ -15,7 +15,6 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use rustcraft_protocol::api::RealmAddress;
 use rustcraft_protocol::friends::JoinTicket;
-use rustcraft_protocol::relay::bridge::GuestBridge;
 use uuid::Uuid;
 
 use super::calls::{friends_error, FriendCalls};
@@ -25,7 +24,7 @@ use crate::account::Account;
 use crate::i18n::{tr, trf};
 use crate::network::address::AddressResolver;
 use crate::network::friends::{
-    join_through_relay, open_to_friends, start_guest_bridge, FriendsHosting,
+    join_through_relay, open_to_friends, start_guest_bridge, FriendsHosting, GuestLink, RelayJoin,
 };
 use crate::network::hosted::{join_hosted_world, HostedJoin};
 use crate::network::leave::LeaveGame;
@@ -79,7 +78,7 @@ enum Ready {
     Network(RealmAddress),
     Moving,
     Realm { realm: Uuid, name: String },
-    Hosting { host: String, bridge: GuestBridge },
+    Hosting { host: String, bridge: GuestLink },
 }
 
 /// Why a join cannot be made.
@@ -221,8 +220,8 @@ struct Entering<'w> {
 }
 
 impl Entering<'_> {
-    /// Joins the friend `name` at `ready`, from the menus.
-    fn enter(&mut self, name: &str, ready: Ready, commands: &mut Commands) {
+    /// Joins the friend `account` (`name`) at `ready`, from the menus.
+    fn enter(&mut self, account: Uuid, name: &str, ready: Ready, commands: &mut Commands) {
         let seams = (*self.probe, *self.resolver);
         match ready {
             Ready::Network(address) => join_network_at(
@@ -252,6 +251,10 @@ impl Entering<'_> {
                 join_through_relay(
                     bridge,
                     world,
+                    RelayJoin::Friend {
+                        account,
+                        name: name.to_owned(),
+                    },
                     &mut self.target,
                     commands,
                     (&mut self.game, &mut self.menu),
@@ -323,7 +326,7 @@ fn finish_join(
         return;
     }
     match state.get() {
-        GameState::Menu => entering.enter(&name, ready, &mut commands),
+        GameState::Menu => entering.enter(join.friend, &name, ready, &mut commands),
         GameState::Game => {
             info!("Leaving the game to join the friend {name}");
             commands.insert_resource(JoinAfterLeaving {
@@ -383,7 +386,7 @@ fn join_after_leaving(
         });
         return;
     }
-    entering.enter(&name, ready, &mut commands);
+    entering.enter(after.account, &name, ready, &mut commands);
 }
 
 /// Whether `ready`, asked `age` ago, can no longer be used: a server of the official network

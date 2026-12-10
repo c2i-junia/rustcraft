@@ -4,7 +4,7 @@
 //! `servers.ron`.
 
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText};
-use rustcraft_protocol::relay::{bridge::GuestBridge, format_code, parse_code};
+use rustcraft_protocol::relay::{format_code, parse_code};
 
 use super::super::account::{NextDialog, Screen};
 use super::super::MenuState;
@@ -12,7 +12,9 @@ use super::cancel_join;
 use crate::account::hub::HubClient;
 use crate::account::Account;
 use crate::i18n::{tr, trf};
-use crate::network::friends::{friends_message, join_through_relay, start_guest_bridge};
+use crate::network::friends::{
+    friends_message, join_through_relay, start_guest_bridge, GuestLink, RelayJoin,
+};
 use crate::network::status::InFlight;
 use crate::network::TargetServer;
 use crate::state::GameState;
@@ -56,7 +58,7 @@ struct CodeForm {
 struct PendingCode {
     /// As `relay::parse_code` gives it.
     code: String,
-    bridge: InFlight<Result<GuestBridge, String>>,
+    bridge: InFlight<Result<GuestLink, String>>,
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -183,6 +185,7 @@ fn finish_code_join(
                 join_through_relay(
                     bridge,
                     name,
+                    RelayJoin::Code(join.code.clone()),
                     &mut target,
                     &mut commands,
                     (&mut game, &mut menu),

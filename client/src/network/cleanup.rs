@@ -4,11 +4,11 @@ use crate::network::{
     LocalServerHandle, SendGameMessageExtension, TargetServer, TargetServerState,
 };
 use bevy::prelude::*;
-use bevy_renet::netcode::NetcodeClientTransport;
 use bevy_renet::RenetClient;
 use shared::messages::ClientToServerMessage;
 use web_time::{Duration, Instant};
 
+use super::transport::ClientTransport;
 use super::{buffered_client::PlayerTickInputsBuffer, UnacknowledgedInputs};
 
 /// Exit reached the local server of an ended session: its thread is waited for, never connected
@@ -26,7 +26,7 @@ pub fn terminate_server_connection(
     mut unacknowledged_inputs: ResMut<UnacknowledgedInputs>,
     mut current_frame: ResMut<PlayerTickInputsBuffer>,
     client: Option<ResMut<RenetClient>>,
-    transport: Option<ResMut<NetcodeClientTransport>>,
+    transport: Option<ResMut<ClientTransport>>,
     local_server: Option<ResMut<LocalServerHandle>>,
     address: Option<Res<LocalServerAddress>>,
     exit_sent: Option<Res<ExitSent>>,
@@ -63,7 +63,7 @@ pub fn terminate_server_connection(
 /// Removes the connection of an ended session, so that it is not updated any more.
 fn drop_connection(commands: &mut Commands) {
     commands.remove_resource::<RenetClient>();
-    commands.remove_resource::<NetcodeClientTransport>();
+    commands.remove_resource::<ClientTransport>();
 }
 
 /// Closes the session when the app exits, which never goes through `OnExit(GameState::Game)`.
@@ -74,7 +74,7 @@ fn drop_connection(commands: &mut Commands) {
 /// terminal) waits here, up to `STOP_TIMEOUT`, for the embedded server it told to stop.
 pub fn close_session_on_app_exit(
     client: Option<ResMut<RenetClient>>,
-    transport: Option<ResMut<NetcodeClientTransport>>,
+    transport: Option<ResMut<ClientTransport>>,
     local_server: Option<ResMut<LocalServerHandle>>,
     target: Res<TargetServer>,
     address: Option<Res<LocalServerAddress>>,
@@ -134,7 +134,7 @@ enum LocalServerLeft {
 /// one joined another server, and that of a server still saving.
 fn stop_session(
     client: Option<&mut RenetClient>,
-    transport: Option<&mut NetcodeClientTransport>,
+    transport: Option<&mut ClientTransport>,
     local_server: Option<&mut LocalServerHandle>,
     to_local_server: bool,
     told: bool,
@@ -174,7 +174,7 @@ fn stop_session(
 /// Tells the server that the player leaves, sending the message right away since the regular
 /// send system may not run again. Returns whether it was sent: never before the connection is
 /// established.
-pub(crate) fn send_exit(client: &mut RenetClient, transport: &mut NetcodeClientTransport) -> bool {
+pub(crate) fn send_exit(client: &mut RenetClient, transport: &mut ClientTransport) -> bool {
     if !client.is_connected() {
         return false;
     }
@@ -196,7 +196,7 @@ pub(crate) fn send_exit(client: &mut RenetClient, transport: &mut NetcodeClientT
 pub fn finish_stopping_local_server(
     mut commands: Commands,
     client: Option<ResMut<RenetClient>>,
-    transport: Option<ResMut<NetcodeClientTransport>>,
+    transport: Option<ResMut<ClientTransport>>,
     local_server: Option<ResMut<LocalServerHandle>>,
     address: Option<Res<LocalServerAddress>>,
     profile: Option<Res<CurrentPlayerProfile>>,
@@ -298,6 +298,7 @@ mod tests {
     use crate::world::ClientWorldMap;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::state::app::StatesPlugin;
+    use bevy_renet::netcode::NetcodeClientTransport;
     use bevy_renet::netcode::{
         ClientAuthentication, NetcodeServerTransport, ServerAuthentication, ServerConfig,
     };

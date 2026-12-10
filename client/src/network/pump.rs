@@ -7,7 +7,7 @@
 //! of netcode: after its 15 s without a packet, the server dropped the player, and the client
 //! dropped the server as soon as its next frame counted the time gone by.
 //!
-//! So the connection (`RenetClient` and `NetcodeClientTransport`) is serviced here instead of
+//! So the connection (`RenetClient` and `ClientTransport`) is serviced here instead of
 //! by the plugins of bevy_renet: while the window has not the focus, each frame takes it out of
 //! the world once over (`LendSchedule`, after `Last`) and puts it back first thing
 //! (`TakeBackSchedule`, before `First`), and in between a thread services it whenever no frame
@@ -16,6 +16,10 @@
 //! service, whoever made it, so that none of it is counted twice. A frame without a connection
 //! forgets the last service: the next connection counts its time from its own first frame, not
 //! from the last service of the one before.
+//!
+//! A page has no thread, and gets no frames while its tab is hidden: there a timer of the page
+//! services the connection lent, and so does each datagram that comes (`network::web`); the
+//! connection is lent after each frame, since the tab may be hidden before the next one.
 
 use std::sync::{Arc, Mutex, Weak};
 use web_time::{Duration, Instant};
@@ -24,8 +28,10 @@ use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_renet::netcode::{NetcodeClientTransport, NetcodeErrorEvent};
+use bevy_renet::netcode::NetcodeErrorEvent;
 use bevy_renet::{RenetClient, RenetReceive, RenetSend};
+
+use super::transport::ClientTransport;
 
 /// How long the app may go without a frame before the thread services the connection: well
 /// above the time of a slow frame, well below the timeouts of netcode and of the resends.
@@ -37,7 +43,7 @@ const PUMP_INTERVAL: Duration = Duration::from_millis(20);
 /// The connection between two frames, and when it was last serviced.
 #[derive(Default)]
 struct Pumped {
-    link: Option<(RenetClient, NetcodeClientTransport)>,
+    link: Option<(RenetClient, ClientTransport)>,
     serviced: Option<Instant>,
 }
 
@@ -77,7 +83,10 @@ pub struct TakeBackSchedule;
 /// lends the connection to the thread between frames.
 pub fn pump_plugin(app: &mut App) {
     let pump = NetworkPump::default();
+    #[cfg(not(target_arch = "wasm32"))]
     spawn_pump_thread(Arc::downgrade(&pump.0));
+    #[cfg(target_arch = "wasm32")]
+    start_page_pump(Arc::downgrade(&pump.0));
     app.insert_resource(pump)
         .init_schedule(LendSchedule)
         .init_schedule(TakeBackSchedule)
@@ -96,13 +105,13 @@ pub fn pump_plugin(app: &mut App) {
             PostUpdate,
             send_system
                 .in_set(RenetSend)
-                .run_if(resource_exists::<NetcodeClientTransport>)
+                .run_if(resource_exists::<ClientTransport>)
                 .run_if(resource_exists::<RenetClient>),
         )
         .add_systems(
             Last,
             disconnect_on_exit
-                .run_if(resource_exists::<NetcodeClientTransport>)
+                .run_if(resource_exists::<ClientTransport>)
                 .run_if(on_message::<AppExit>),
         );
     let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
@@ -115,7 +124,7 @@ pub fn pump_plugin(app: &mut App) {
 fn receive_system(
     mut commands: Commands,
     mut client: ResMut<RenetClient>,
-    transport: Option<ResMut<NetcodeClientTransport>>,
+    transport: Option<ResMut<ClientTransport>>,
     pump: Res<NetworkPump>,
     time: Res<Time<Real>>,
 ) {
@@ -143,7 +152,7 @@ fn forget_the_last_service(pump: Res<NetworkPump>) {
 fn send_system(
     mut commands: Commands,
     mut client: ResMut<RenetClient>,
-    mut transport: ResMut<NetcodeClientTransport>,
+    mut transport: ResMut<ClientTransport>,
 ) {
     if let Err(err) = transport.send_packets(&mut client) {
         commands.trigger(NetcodeErrorEvent(err));
@@ -151,28 +160,30 @@ fn send_system(
 }
 
 /// Tells the server the client leaves, as the app exits: `NetcodeClientPlugin::disconnect_on_exit`.
-pub fn disconnect_on_exit(mut transport: ResMut<NetcodeClientTransport>) {
+pub fn disconnect_on_exit(mut transport: ResMut<ClientTransport>) {
     transport.disconnect();
 }
 
 /// Lends the connection to the thread until the next frame, when there is one and the window
 /// lost the focus: a window may go without frames only once it is minimized, hidden or behind
 /// others, which takes the focus from it. While the window has it, and in an app without one,
-/// the connection stays in the world between frames, for whoever looks at it there.
+/// the connection stays in the world between frames, for whoever looks at it there. A page lends
+/// it after every frame: its tab may be hidden before the next one, focused or not, and then no
+/// frame comes to lend it.
 fn lend_connection(world: &mut World) {
     let unfocused = world
         .query_filtered::<&Window, With<PrimaryWindow>>()
         .iter(world)
         .any(|window| !window.focused);
-    if !unfocused
+    if !(unfocused || cfg!(target_arch = "wasm32"))
         || !world.contains_resource::<RenetClient>()
-        || !world.contains_resource::<NetcodeClientTransport>()
+        || !world.contains_resource::<ClientTransport>()
     {
         return;
     }
     let pump = world.resource::<NetworkPump>().clone();
     let client = world.remove_resource::<RenetClient>();
-    let transport = world.remove_resource::<NetcodeClientTransport>();
+    let transport = world.remove_resource::<ClientTransport>();
     pump.lock().link = client.zip(transport);
 }
 
@@ -190,6 +201,7 @@ fn take_back_connection(world: &mut World) {
 
 /// Services the connection lent by the last frame when no frame did for `PUMP_AFTER`: reads the
 /// socket, acknowledges, resends and keeps the session alive. Ends with the app.
+#[cfg(not(target_arch = "wasm32"))]
 fn spawn_pump_thread(pump: Weak<Mutex<Pumped>>) {
     let spawned = std::thread::Builder::new()
         .name("network pump".to_string())
@@ -203,6 +215,20 @@ fn spawn_pump_thread(pump: Weak<Mutex<Pumped>>) {
     if let Err(err) = spawned {
         warn!("The connection will not be kept alive while the window gets no frames: {err}");
     }
+}
+
+/// Services the connection lent by the last frame when no frame did for `PUMP_AFTER`, in a page:
+/// every `PUMP_INTERVAL` on a timer, which a hidden tab still runs about once a second, and as
+/// each datagram comes.
+#[cfg(target_arch = "wasm32")]
+fn start_page_pump(pump: Weak<Mutex<Pumped>>) {
+    let service = move || {
+        if let Some(pump) = pump.upgrade() {
+            NetworkPump(pump).service();
+        }
+    };
+    super::web::on_datagram(service.clone());
+    super::web::every(PUMP_INTERVAL, service);
 }
 
 impl NetworkPump {
@@ -229,8 +255,8 @@ impl NetworkPump {
 mod tests {
     use super::*;
     use bevy_renet::netcode::{
-        ClientAuthentication, ConnectToken, NetcodeServerTransport, ServerAuthentication,
-        ServerConfig, NETCODE_KEY_BYTES,
+        ClientAuthentication, ConnectToken, NetcodeClientTransport, NetcodeServerTransport,
+        ServerAuthentication, ServerConfig, NETCODE_KEY_BYTES,
     };
     use bevy_renet::RenetServer;
     use shared::{get_shared_renet_config, PROTOCOL_HASH};

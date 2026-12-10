@@ -1,6 +1,6 @@
-//! The status of the listed servers: asked on threads when the screen opens, after an Add or an
-//! Edit of the address and on Refresh (F5), and shown on their cards and in the detail pane as the
-//! answers come.
+//! The status of the listed servers: asked on threads (through the hub's gateway in a page) when
+//! the screen opens, after an Add or an Edit of the address and on Refresh (F5), and shown on
+//! their cards and in the detail pane as the answers come.
 
 use crate::i18n::{tr, trf};
 use std::collections::HashMap;
@@ -58,8 +58,7 @@ impl StatusBoard {
             self.0.insert(ip.to_string(), official);
             return;
         }
-        let typed = ip.to_string();
-        let in_flight = InFlight::spawn(ServerStatus::Offline, move || (probe.0)(&typed));
+        let in_flight = probe.ask(ip.to_string());
         self.0.insert(
             status_key(ip),
             Probe {
@@ -141,6 +140,7 @@ pub fn card_status(status: &ServerStatus) -> (String, Color) {
             theme::danger(),
         ),
         ServerStatus::Official => (tr("servers.status.official").to_string(), theme::text()),
+        ServerStatus::Unavailable => (tr("servers.status.unavailable").to_string(), theme::muted()),
     }
 }
 
@@ -185,6 +185,11 @@ pub fn pane_status(status: &ServerStatus) -> (String, Color, String) {
             theme::ok(),
             tr("servers.status.official.note"),
         ),
+        ServerStatus::Unavailable => (
+            tr("servers.status.unavailable"),
+            theme::muted(),
+            tr("servers.status.unavailable.note"),
+        ),
     };
     (headline.to_string(), color, line.to_string())
 }
@@ -194,7 +199,7 @@ pub fn pane_status(status: &ServerStatus) -> (String, Color, String) {
 fn dot_color(status: &ServerStatus) -> Color {
     match status {
         ServerStatus::Online { .. } | ServerStatus::Official => theme::ok(),
-        ServerStatus::Pinging | ServerStatus::Offline => theme::muted(),
+        ServerStatus::Pinging | ServerStatus::Offline | ServerStatus::Unavailable => theme::muted(),
         ServerStatus::Incompatible | ServerStatus::UnknownHost | ServerStatus::BadAddress => {
             theme::danger()
         }

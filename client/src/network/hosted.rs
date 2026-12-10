@@ -1,12 +1,11 @@
 //! Joining a hosted world: the hub is asked to start it (a world that runs already only says
 //! where), then its status port is asked every `POLL_EVERY` until it answers, for
-//! `START_TIMEOUT` at most, all on a thread while the connecting card shows "Starting the
-//! world...". The session then connects as to any server.
+//! `START_TIMEOUT` at most, all on a thread (a task of the event loop in a page) while the
+//! connecting card shows "Starting the world...". The session then connects as to any server.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
@@ -16,7 +15,7 @@ use uuid::Uuid;
 
 use super::address::{parse_server_address, AddressResolver};
 use super::session::{end_session, ConnectError, SessionOrigin};
-use super::status::{InFlight, ServerStatus, StatusProbe};
+use super::status::{pause, InFlight, ServerStatus, StatusAsker, StatusProbe};
 use super::transfer::host_of;
 use super::{TargetServer, TargetServerState};
 use crate::account::file::AccountFile;
@@ -70,8 +69,9 @@ pub fn typed_address(address: &RealmAddress) -> String {
 /// Asks the hub to start the world, again every `POLL_EVERY` while the hub restarts on a new
 /// version (`updating`, for seconds), then asks the world's status port every `POLL_EVERY`
 /// until it answers, for `timeout` at most from the hub's answer (and from the first ask while
-/// the hub restarts). Gives up once `cancel` is set. Blocks: call it from a thread.
-pub fn start_and_wait(
+/// the hub restarts). Gives up once `cancel` is set. Blocks its thread on the desktop: run it
+/// with `InFlight::spawn_async`.
+pub async fn start_and_wait(
     client: &HubClient,
     hub: &str,
     session: &str,
@@ -83,7 +83,7 @@ pub fn start_and_wait(
     let restarts_until = Instant::now() + timeout;
     let started = loop {
         let asked = Instant::now();
-        match client.start_realm(session, join.realm).wait() {
+        match client.start_realm(session, join.realm).await {
             Ok(started) => break started,
             Err(HubError::Api {
                 code: ErrorCode::Updating,
@@ -92,7 +92,7 @@ pub fn start_and_wait(
                 && !cancel.load(Ordering::SeqCst) =>
             {
                 info!("The hub restarts on a new version: asking again");
-                thread::sleep(POLL_EVERY.saturating_sub(asked.elapsed()));
+                pause(POLL_EVERY.saturating_sub(asked.elapsed())).await;
             }
             Err(error) if error.is_unauthorized() => return Err(ConnectError::HubSessionEnded),
             Err(error) => return Err(ConnectError::HostedWorldFailed(hub_message(&error, hub))),
@@ -103,12 +103,14 @@ pub fn start_and_wait(
         port: started.port,
         connect_token: None,
     };
-    wait_until_online(&typed_address(&address), (probe, resolver), timeout, cancel)
+    wait_until_online(&typed_address(&address), (probe, resolver), timeout, cancel).await
 }
 
 /// Resolves `typed` (`host:port`), then asks its status port every `POLL_EVERY` until it
-/// answers, for `timeout` at most. Gives up once `cancel` is set. Blocks: call it from a thread.
-pub fn wait_until_online(
+/// answers, for `timeout` at most. Gives up once `cancel` is set. Blocks its thread on the
+/// desktop: run it with `InFlight::spawn_async`. In a page, a server whose status the gateway
+/// does not carry is joined at once: the connection tells why it cannot be, if it cannot.
+pub async fn wait_until_online(
     typed: &str,
     (probe, resolver): (StatusProbe, AddressResolver),
     timeout: Duration,
@@ -123,13 +125,16 @@ pub fn wait_until_online(
     let resolved = (resolver.0)(&parsed).map_err(|_| not_found())?;
     let deadline = Instant::now() + timeout;
     let cancelled = || ConnectError::NoConnection("the session was cancelled".into());
+    let mut asker = StatusAsker::new(probe, &typed);
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(cancelled());
         }
         let asked = Instant::now();
-        match (probe.0)(&typed) {
-            ServerStatus::Online { .. } => return Ok((typed, resolved)),
+        match asker.ask().await {
+            ServerStatus::Online { .. } | ServerStatus::Unavailable => {
+                return Ok((typed, resolved))
+            }
             ServerStatus::Incompatible => return Err(ConnectError::Incompatible),
             _ => {}
         }
@@ -141,7 +146,7 @@ pub fn wait_until_online(
         if cancel.load(Ordering::SeqCst) {
             return Err(cancelled());
         }
-        thread::sleep(POLL_EVERY.saturating_sub(asked.elapsed()));
+        pause(POLL_EVERY.saturating_sub(asked.elapsed())).await;
     }
 }
 
@@ -169,11 +174,11 @@ pub fn join_hosted_world(
         Arc::clone(&cancel),
     );
     commands.insert_resource(HostedStart {
-        result: InFlight::spawn(
+        result: InFlight::spawn_async(
             Err(ConnectError::NoConnection(
                 "no thread to start the world on".into(),
             )),
-            move || {
+            async move {
                 start_and_wait(
                     &client,
                     &hub,
@@ -183,6 +188,7 @@ pub fn join_hosted_world(
                     START_TIMEOUT,
                     &stop,
                 )
+                .await
             },
         ),
         account: Some(file.account),
@@ -283,20 +289,22 @@ impl HostedStart {
             .and_then(|mut token| token.take())
     }
 
-    /// The start of a server found by `work` on a thread, which is told by its flag to give up
-    /// once the session is cancelled. `account` is logged out if the hub refuses its session.
-    pub(crate) fn on_thread(
-        account: Option<Uuid>,
-        work: impl FnOnce(&AtomicBool) -> Result<(String, SocketAddr), ConnectError> + Send + 'static,
-    ) -> Self {
+    /// The start of a server found by the task `work` (`InFlight::spawn_async`), which is
+    /// told by its flag to give up once the session is cancelled. `account` is logged out if
+    /// the hub refuses its session.
+    pub(crate) fn on_task<F>(account: Option<Uuid>, work: impl FnOnce(Arc<AtomicBool>) -> F) -> Self
+    where
+        F: std::future::Future<Output = Result<(String, SocketAddr), ConnectError>>
+            + bevy::tasks::ConditionalSend
+            + 'static,
+    {
         let cancel = Arc::new(AtomicBool::new(false));
-        let stop = Arc::clone(&cancel);
         Self {
-            result: InFlight::spawn(
+            result: InFlight::spawn_async(
                 Err(ConnectError::NoConnection(
                     "no thread to wait for the server on".into(),
                 )),
-                move || work(&stop),
+                work(Arc::clone(&cancel)),
             ),
             account,
             cancel,
@@ -322,11 +330,11 @@ impl HostedStart {
         let cancel = Arc::new(AtomicBool::new(false));
         let (typed, stop) = (typed.to_string(), Arc::clone(&cancel));
         Self {
-            result: InFlight::spawn(
+            result: InFlight::spawn_async(
                 Err(ConnectError::NoConnection(
                     "no thread to wait for the server on".into(),
                 )),
-                move || wait_until_online(&typed, seams, timeout, &stop),
+                async move { wait_until_online(&typed, seams, timeout, &stop).await },
             ),
             account: None,
             cancel,
@@ -351,6 +359,8 @@ impl HostedStart {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use bevy::tasks::block_on;
 
     use super::*;
     use crate::account::test_hub::{Canned, TestHub};
@@ -399,7 +409,7 @@ mod tests {
         let client = HubClient::new(&hub.url);
         let started = Instant::now();
 
-        let result = start_and_wait(
+        let result = block_on(start_and_wait(
             &client,
             &hub.url,
             "tok",
@@ -407,7 +417,7 @@ mod tests {
             (StatusProbe(online_third), AddressResolver(local)),
             Duration::from_secs(10),
             &AtomicBool::new(false),
-        );
+        ));
 
         assert_eq!(
             result,
@@ -444,7 +454,7 @@ mod tests {
         ]);
         let seams = (StatusProbe(offline), AddressResolver(local));
         let ask = |timeout| {
-            start_and_wait(
+            block_on(start_and_wait(
                 &HubClient::new(&hub.url),
                 &hub.url,
                 "tok",
@@ -452,7 +462,7 @@ mod tests {
                 seams,
                 timeout,
                 &AtomicBool::new(false),
-            )
+            ))
         };
         assert_eq!(
             ask(Duration::from_secs(10)),
@@ -488,7 +498,7 @@ mod tests {
             }
         }
         let ask = |timeout| {
-            start_and_wait(
+            block_on(start_and_wait(
                 &HubClient::new(&hub.url),
                 &hub.url,
                 "tok",
@@ -496,7 +506,7 @@ mod tests {
                 (StatusProbe(online), AddressResolver(local)),
                 timeout,
                 &AtomicBool::new(false),
-            )
+            ))
         };
         assert_eq!(
             ask(Duration::from_secs(10)),
@@ -531,7 +541,7 @@ mod tests {
         // the session is cancelled: the start is dropped with it
         drop(start);
         let began = Instant::now();
-        let result = start_and_wait(
+        let result = block_on(start_and_wait(
             &HubClient::new(&hub.url),
             &hub.url,
             "tok",
@@ -539,7 +549,7 @@ mod tests {
             (StatusProbe(counted), AddressResolver(local)),
             Duration::from_secs(10),
             &cancel,
-        );
+        ));
         assert!(matches!(result, Err(ConnectError::NoConnection(_))));
         assert_eq!(COUNTED.load(Ordering::SeqCst), 0);
         assert!(began.elapsed() < POLL_EVERY, "{:?}", began.elapsed());
@@ -552,7 +562,7 @@ mod tests {
             listener.local_addr().unwrap().port()
         };
         let hub = format!("http://127.0.0.1:{port}");
-        let result = start_and_wait(
+        let result = block_on(start_and_wait(
             &HubClient::new(&hub),
             &hub,
             "tok",
@@ -560,7 +570,7 @@ mod tests {
             (StatusProbe(offline), AddressResolver(local)),
             Duration::from_secs(1),
             &AtomicBool::new(false),
-        );
+        ));
         assert_eq!(
             result,
             Err(ConnectError::HostedWorldFailed(format!(

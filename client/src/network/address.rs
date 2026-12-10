@@ -3,7 +3,9 @@
 
 use std::fmt::{self, Display};
 use std::io;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+#[cfg(not(target_arch = "wasm32"))]
+use std::net::ToSocketAddrs;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use bevy::prelude::Resource;
 use shared::DEFAULT_PORT;
@@ -112,6 +114,7 @@ impl Default for AddressResolver {
 }
 
 /// The first IPv4 address of `address`. Blocks on DNS: call it from a thread.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn resolve(address: &ServerAddress) -> io::Result<SocketAddr> {
     (address.host.as_str(), address.port)
         .to_socket_addrs()?
@@ -122,6 +125,15 @@ pub fn resolve(address: &ServerAddress) -> io::Result<SocketAddr> {
                 format!("no IPv4 address for {}", address.host),
             )
         })
+}
+
+/// The address of `address` in a browser page, which has no DNS: an IPv4 address as it is,
+/// a host name as the unspecified address with its port. The gateway of the hub resolves the
+/// host as typed (`network::gateway::Route`), and netcode is never sent to this address.
+#[cfg(target_arch = "wasm32")]
+pub fn resolve(address: &ServerAddress) -> io::Result<SocketAddr> {
+    let ip = address.host.parse().unwrap_or(Ipv4Addr::UNSPECIFIED);
+    Ok(SocketAddr::from((ip, address.port)))
 }
 
 #[cfg(test)]

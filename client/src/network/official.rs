@@ -1,15 +1,14 @@
 //! Joining the official network from the main menu: the hub is asked where its lobby is
 //! (`GET /v1/network`), again every `LOBBY_POLL` while it answers that the lobby starts or that
-//! it restarts on a new version, then the
-//! status port of the lobby is waited for as for a hosted world, all on a thread while the
-//! connecting card shows "Joining the official server...". The session is one of the official
-//! network (`NetworkSession`): it learns its lobby, and the host its transfers may go to, from
-//! the hub's answer (Decision 3).
+//! it restarts on a new version, then the status port of the lobby is waited for as for a hosted
+//! world, all on a thread (a task of the event loop in a page) while the connecting card shows
+//! "Joining the official server...". The session is one of the official network
+//! (`NetworkSession`): it learns its lobby, and the host its transfers may go to, from the hub's
+//! answer (Decision 3).
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
@@ -21,7 +20,7 @@ use super::hosted::{
 };
 use super::prefetch::{OfficialPrefetch, Prepared};
 use super::session::{ConnectError, Hop, NetworkFailure, NetworkSession, SessionOrigin};
-use super::status::StatusProbe;
+use super::status::{pause, StatusProbe};
 use super::{TargetServer, TargetServerState};
 use crate::account::file::AccountFile;
 use crate::account::hub::{HubClient, HubError};
@@ -71,9 +70,9 @@ pub(crate) fn token_of(address: &RealmAddress) -> Result<Option<Vec<u8>>, Connec
 
 /// Asks the hub where the lobby is, every `poll` while it starts, or while the hub restarts on a
 /// new version (`updating`, for seconds), for `timeout` at most: the lobby as `host:port`, and
-/// the connect token of the hub to join it, if any. Gives up once `cancel` is set. Blocks: call
-/// it from a thread.
-pub fn find_lobby(
+/// the connect token of the hub to join it, if any. Gives up once `cancel` is set. Blocks its
+/// thread on the desktop: run it with `InFlight::spawn_async`.
+pub async fn find_lobby(
     client: &HubClient,
     hub: &str,
     session: &str,
@@ -88,7 +87,7 @@ pub fn find_lobby(
             ));
         }
         let asked = Instant::now();
-        let answer = client.network(session).wait();
+        let answer = client.network(session).await;
         let last = Instant::now() + poll >= deadline;
         match answer {
             Ok(status) => match status.lobby {
@@ -106,7 +105,7 @@ pub fn find_lobby(
             }) if !last => info!("The hub restarts on a new version: asking again"),
             Err(error) => return Err(failure_of(error, hub)),
         }
-        thread::sleep(poll.saturating_sub(asked.elapsed()));
+        pause(poll.saturating_sub(asked.elapsed())).await;
     }
 }
 
@@ -116,7 +115,7 @@ pub(crate) type FetchedAt = Arc<Mutex<Option<Instant>>>;
 
 /// Finds the lobby (`find_lobby`), then waits for its status port, for `timeout` in all. The
 /// connect token of the hub is put in `token`, and the time it came in `fetched`.
-fn find_and_wait(
+async fn find_and_wait(
     client: &HubClient,
     hub: &str,
     session: &str,
@@ -125,7 +124,8 @@ fn find_and_wait(
     (cancel, token, fetched): (&AtomicBool, &TokenSlot, &FetchedAt),
 ) -> Result<(String, SocketAddr), ConnectError> {
     let started = Instant::now();
-    let (lobby, connect_token) = find_lobby(client, hub, session, (LOBBY_POLL, timeout), cancel)?;
+    let (lobby, connect_token) =
+        find_lobby(client, hub, session, (LOBBY_POLL, timeout), cancel).await?;
     info!(
         "The hub sends the player to the lobby {lobby} after {:?}",
         started.elapsed()
@@ -137,12 +137,14 @@ fn find_and_wait(
         *at = Some(Instant::now());
     }
     let left = timeout.saturating_sub(started.elapsed());
-    let answered = wait_until_online(&lobby, seams, left, cancel).map_err(|error| match error {
-        ConnectError::HostedWorldFailed(_) => {
-            ConnectError::NetworkFailed(NetworkFailure::NotStarted)
-        }
-        error => error,
-    });
+    let answered = wait_until_online(&lobby, seams, left, cancel)
+        .await
+        .map_err(|error| match error {
+            ConnectError::HostedWorldFailed(_) => {
+                ConnectError::NetworkFailed(NetworkFailure::NotStarted)
+            }
+            error => error,
+        });
     info!(
         "The lobby {lobby} answered ({}) {:?} after the hub was asked",
         if answered.is_ok() { "online" } else { "failed" },
@@ -175,15 +177,16 @@ pub(crate) fn lobby_start_timed(
     );
     let (token, fetched) = (TokenSlot::default(), FetchedAt::default());
     let (slot, at) = (token.clone(), fetched.clone());
-    let start = HostedStart::on_thread(Some(file.account), move |cancel| {
+    let start = HostedStart::on_task(Some(file.account), move |cancel| async move {
         find_and_wait(
             &client,
             &hub,
             &session,
             seams,
             timeout,
-            (cancel, &slot, &at),
+            (&cancel, &slot, &at),
         )
+        .await
     })
     .with_token(token);
     (start, fetched)
@@ -309,13 +312,13 @@ mod tests {
         hub: &str,
         timeout: Duration,
     ) -> Result<(String, Option<Vec<u8>>), ConnectError> {
-        find_lobby(
+        bevy::tasks::block_on(find_lobby(
             &HubClient::new(hub),
             hub,
             "tok",
             (Duration::from_millis(50), timeout),
             &AtomicBool::new(false),
-        )
+        ))
     }
 
     mod prepared {

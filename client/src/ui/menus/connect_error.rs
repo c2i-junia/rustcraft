@@ -22,7 +22,10 @@ use super::solo::SelectedWorld;
 use super::worlds::start_world;
 use super::{list_of, MenuState};
 use crate::account::Account;
+use crate::friends::join::JoinFriend;
 use crate::network::address::AddressResolver;
+use crate::network::friends::{join_code_again, RelayJoin, RelayRejoin};
+use crate::network::gateway::GatewayRefusal;
 use crate::network::hosted::{join_hosted_world, HostedJoin};
 use crate::network::official::join_official_network;
 use crate::network::session::{ConnectError, NetworkFailure, SessionEnd, SessionOrigin};
@@ -70,6 +73,7 @@ pub fn can_try_again(error: &ConnectError) -> bool {
             | ConnectError::Unreadable
             | ConnectError::WorldFailed(_)
             | ConnectError::HubSessionEnded
+            | ConnectError::Gateway(GatewayRefusal::NotAllowed)
     )
 }
 
@@ -218,6 +222,17 @@ pub fn error_text(error: &ConnectError, origin: &SessionOrigin) -> (String, Stri
             }
             .to_string(),
         ),
+        ConnectError::Gateway(refusal) => (
+            trf("connect.cannot_reach", &[("name", &name)]),
+            match refusal {
+                GatewayRefusal::NotAllowed => tr("connect.gateway.not_allowed").to_string(),
+                GatewayRefusal::Session => tr("connect.gateway.session").to_string(),
+                GatewayRefusal::Busy => tr("connect.gateway.busy").to_string(),
+                GatewayRefusal::Unreachable(host) => {
+                    trf("connect.gateway.unreachable", &[("host", host)])
+                }
+            },
+        ),
     };
     (title, body)
 }
@@ -317,6 +332,7 @@ fn act_on_error_card(
     mut target: ResMut<TargetServer>,
     account: Option<Res<Account>>,
     seams: (Res<StatusProbe>, Res<AddressResolver>),
+    relay: Option<Res<RelayRejoin>>,
     mut game: ResMut<NextState<GameState>>,
     mut menu: ResMut<NextState<MenuState>>,
     mut commands: Commands,
@@ -325,13 +341,15 @@ fn act_on_error_card(
         return;
     };
     let hosted = end.origin.realm();
+    // a friend's world is joined again through the hub: its guest token is spent
+    let relay = relay.filter(|relay| relay.is_of(&end.origin));
     // a hosted world, or the official network, is joined with the account, which may have
     // logged out since
     let account = account.as_deref().and_then(|account| match account {
         Account::LoggedIn(file) => Some(file),
         Account::LoggedOut => None,
     });
-    let needs_account = hosted.is_some() || end.origin.network().is_some();
+    let needs_account = hosted.is_some() || end.origin.network().is_some() || relay.is_some();
     if closed.action != Some(TRY_AGAIN_ACTION) || (needs_account && account.is_none()) {
         menu.set(list_of(&end.origin));
         return;
@@ -378,6 +396,20 @@ fn act_on_error_card(
                 &mut commands,
                 (&mut game, &mut menu),
             );
+        }
+        SessionOrigin::Server { .. } if relay.is_some() => {
+            let (Some(relay), Some(file)) = (relay, account) else {
+                return;
+            };
+            // the list, while the hub is asked
+            menu.set(list_of(&end.origin));
+            match &relay.how {
+                RelayJoin::Code(code) => join_code_again(&relay, code, file, &mut commands),
+                RelayJoin::Friend { account, name } => commands.trigger(JoinFriend {
+                    account: *account,
+                    name: name.clone(),
+                }),
+            }
         }
         SessionOrigin::Server {
             name, ip, address, ..

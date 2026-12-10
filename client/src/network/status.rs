@@ -1,10 +1,12 @@
 //! The status of a server on the list: asked on its status port (see `shared::status`) from a
 //! thread of its own, because resolving a host name and waiting for a reply block. The screen
-//! only takes the result once it is there: the frame never waits on the network.
+//! only takes the result once it is there: the frame never waits on the network. A page asks
+//! through the hub's gateway instead (`network::web::status`), on its event loop.
 
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread;
 use web_time::{Duration, Instant};
 
@@ -36,6 +38,13 @@ pub enum ServerStatus {
     BadAddress,
     /// The official server: never asked, since the hub starts its lobby when a player joins.
     Official,
+    /// In a browser page, the gateway of the hub does not carry its status (a server outside
+    /// the hub's network, or a page the hub does not let in): it may still be joined.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(dead_code, reason = "asked through the gateway of a page only")
+    )]
+    Unavailable,
 }
 
 /// How long a server has to answer before it is said offline.
@@ -138,14 +147,93 @@ pub fn latency_bars(latency: Duration) -> u8 {
     }
 }
 
-/// How the screen asks: `query_status`, replaced by tests with fixed answers.
+/// How the screen asks: `query_status`, replaced by tests with fixed answers. A page asks
+/// through the gateway whatever it holds: the tests never run in one.
 #[derive(Resource, Clone, Copy)]
-pub struct StatusProbe(pub fn(&str) -> ServerStatus);
+pub struct StatusProbe(
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(dead_code, reason = "a page asks through the gateway")
+    )]
+    pub fn(&str) -> ServerStatus,
+);
 
 impl Default for StatusProbe {
     fn default() -> Self {
         StatusProbe(query_status)
     }
+}
+
+impl StatusProbe {
+    /// Asks the status of the server at `typed` in the background: with this probe on a thread,
+    /// or through the gateway in a page.
+    pub fn ask(self, typed: String) -> InFlight<ServerStatus> {
+        #[cfg(target_arch = "wasm32")]
+        return InFlight::spawn_async(
+            ServerStatus::Offline,
+            super::web::status::query_status(typed),
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        InFlight::spawn(ServerStatus::Offline, move || (self.0)(&typed))
+    }
+}
+
+/// Asks the status of one server again and again, from a task (`InFlight::spawn_async`): a
+/// world that starts. In a page, through one connection of the gateway for all its questions.
+pub struct StatusAsker {
+    #[cfg(not(target_arch = "wasm32"))]
+    probe: StatusProbe,
+    typed: String,
+    #[cfg(target_arch = "wasm32")]
+    line: Option<super::web::status::StatusLine>,
+}
+
+impl StatusAsker {
+    pub fn new(probe: StatusProbe, typed: &str) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let _ = probe;
+        Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            probe,
+            typed: typed.to_string(),
+            #[cfg(target_arch = "wasm32")]
+            line: None,
+        }
+    }
+
+    /// The status of the server now. Blocks its thread on the desktop.
+    pub async fn ask(&mut self) -> ServerStatus {
+        #[cfg(target_arch = "wasm32")]
+        return self.ask_the_gateway().await;
+        #[cfg(not(target_arch = "wasm32"))]
+        (self.probe.0)(&self.typed)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    async fn ask_the_gateway(&mut self) -> ServerStatus {
+        let line = match self.line.as_mut() {
+            Some(line) => line,
+            None => match super::web::status::StatusLine::open(&self.typed) {
+                Ok(line) => self.line.insert(line),
+                Err(status) => return status,
+            },
+        };
+        let status = line.ask(STATUS_TIMEOUT).await;
+        // a connection the gateway closed is opened again for the next question
+        if status == ServerStatus::Offline {
+            self.line = None;
+        }
+        status
+    }
+}
+
+/// Waits `duration`, in a task (`InFlight::spawn_async`): blocks its thread on the desktop,
+/// waits on the event loop in a page.
+pub async fn pause(duration: Duration) {
+    #[cfg(not(target_arch = "wasm32"))]
+    thread::sleep(duration);
+    #[cfg(target_arch = "wasm32")]
+    super::web::sleep(duration).await;
 }
 
 /// The result of `f` run on its own thread, taken once. Dropping it abandons the result: a
@@ -154,8 +242,42 @@ pub struct InFlight<T>(Arc<Mutex<Option<T>>>);
 
 impl<T: Send + 'static> InFlight<T> {
     /// Runs `f` on a thread named "status probe". If the thread cannot be started, `fallback`
-    /// is the result at once.
+    /// is the result at once. A page has no thread: `f` runs at once, there, and must not block
+    /// (what waits on the network is a future: `spawn_async`).
     pub fn spawn(fallback: T, f: impl FnOnce() -> T + Send + 'static) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        return {
+            drop(fallback);
+            Self(Arc::new(Mutex::new(Some(f()))))
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        Self::on_thread(fallback, f)
+    }
+
+    /// The result of the future `f`, run to its end: with `block_on` on a thread of its own on
+    /// the desktop, as `spawn`; on the event loop of the page in a browser, where it needs not
+    /// be `Send`. Dropping the `InFlight` abandons the result, not the future.
+    pub fn spawn_async<F>(fallback: T, f: F) -> Self
+    where
+        F: std::future::Future<Output = T> + bevy::tasks::ConditionalSend + 'static,
+    {
+        #[cfg(target_arch = "wasm32")]
+        return {
+            drop(fallback);
+            let slot = Arc::new(Mutex::new(None));
+            let result = Arc::clone(&slot);
+            wasm_bindgen_futures::spawn_local(async move {
+                let value = f.await;
+                *result.lock().unwrap() = Some(value);
+            });
+            Self(slot)
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        Self::spawn(fallback, move || bevy::tasks::block_on(f))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_thread(fallback: T, f: impl FnOnce() -> T + Send + 'static) -> Self {
         let slot = Arc::new(Mutex::new(None));
         let result = Arc::clone(&slot);
         let spawned = thread::Builder::new()
@@ -169,28 +291,6 @@ impl<T: Send + 'static> InFlight<T> {
             *slot.lock().unwrap() = Some(fallback);
         }
         Self(slot)
-    }
-
-    /// Runs the future `fut` to its end: on a thread on the desktop, with `block_on`, as `spawn`
-    /// runs a closure; in a page, which has no threads, on its event loop. If the thread cannot
-    /// be started, `fallback` is the result at once.
-    pub fn spawn_async(
-        fallback: T,
-        fut: impl std::future::Future<Output = T> + bevy::tasks::ConditionalSend + 'static,
-    ) -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        return Self::spawn(fallback, move || bevy::tasks::block_on(fut));
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = fallback;
-            let slot = Arc::new(Mutex::new(None));
-            let result = Arc::clone(&slot);
-            wasm_bindgen_futures::spawn_local(async move {
-                let value = fut.await;
-                *result.lock().unwrap() = Some(value);
-            });
-            Self(slot)
-        }
     }
 
     /// An `InFlight` whose result is already there, for tests.

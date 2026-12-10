@@ -11,6 +11,7 @@ pub mod chunk_cache;
 mod cleanup;
 pub mod extensions;
 pub mod friends;
+pub mod gateway;
 pub mod hosted;
 mod inputs;
 pub mod leave;
@@ -23,6 +24,9 @@ pub mod session;
 mod setup;
 pub mod status;
 pub mod transfer;
+pub mod transport;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 mod world;
 
 pub use chat::*;
@@ -49,6 +53,8 @@ pub fn network_plugin(app: &mut App) {
     transfer::transfer_plugin(app);
     friends::friends_plugin(app);
     prepare::prepare_plugin(app);
+    #[cfg(target_arch = "wasm32")]
+    web::plugin(app);
     app.init_resource::<CurrentPlayerProfile>()
         .init_resource::<DecodingChunkMessages>()
         .init_resource::<PlayerTickInputsBuffer>()

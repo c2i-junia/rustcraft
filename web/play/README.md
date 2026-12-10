@@ -61,6 +61,20 @@ logs in with a hub account. No solo world: a page cannot run the server.
   any branch or early return that depends on a varying, a storage buffer or a texture. In a
   page, a pipeline the browser refuses is logged and left out (`RenderErrorPolicy::Ignore`),
   not the end of the game.
+- **The network.** A page has no UDP, no DNS and no threads. It speaks the same netcode to the
+  same servers through the hub's WebSocket gateway (`hub/README.md`, "The browser game"):
+  `client/src/network/web/` opens `ws(s)://<hub>/v1/gateway?to=<host:port>`, sends the
+  account's session first, then one binary message per datagram, and runs renetcode's
+  `NetcodeClient` over it (`WebClientTransport`, the resource the desktop's
+  `NetcodeClientTransport` is; `network::transport` picks one). `to` is the server as it was
+  typed or as the hub gave it, never resolved. The gateway's refusals end the session with their
+  own card (`GatewayRefusal`: not allowed from a browser, session expired, too busy). A friend's
+  world goes to the relay through the gateway, each packet framed with the guest token
+  (`network::gateway`); a token is good for one connection, so Try again asks the hub for
+  another. The status of a server (players, ping) is asked on its status port through the
+  gateway too, or shown as "No status" when the gateway does not carry it. What ran on threads
+  runs on the page's event loop (`InFlight::spawn_async`, `wasm_bindgen_futures`), and the
+  connection is pumped by a timer while the tab is hidden, where frames stop.
 - The build: `CARGO_RESOLVER_FEATURE_UNIFICATION=selected` (the server's features do not build
   for a browser), `--cfg getrandom_backend="wasm_js"`, the `webgpu` feature of Bevy, and the
   wasm-bindgen CLI of the version of the `wasm-bindgen` crate in `Cargo.lock`
@@ -103,7 +117,5 @@ WebGPU. `tools/dev/web-chrome.py --help` lists its clicks, keys and evaluations.
   files from a thread). Opening a world to friends needs a solo world. The skins screen does
   not say to drop a PNG on the window: a file dropped on a page has no path.
 - WebGL2: WebGPU only (the chunks read storage buffers in their vertex shader).
-- Not yet, left to the next lots: the network (a page has no UDP: a WebSocket transport), and
-  with it the hub's calls of the joins (`network/hosted.rs`, `network/official.rs`, which still
-  `wait` on a thread), audio quirks, `wasm-opt` and compression, and the deploy to
+- Not yet, left to the next lots: audio quirks, `wasm-opt` and compression, and the deploy to
   rustcraft.dev/play.

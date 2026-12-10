@@ -2453,6 +2453,7 @@ dependencies = [
  "opener",
  "profiling",
  "rand 0.8.6",
+ "renetcode",
  "ring",
  "ron 0.6.6",
  "rustcraft-protocol",

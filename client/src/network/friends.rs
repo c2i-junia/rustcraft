@@ -4,15 +4,20 @@
 //! (`shared::SoloHost`); a friend's game turns the code into a guest token and runs a
 //! [`GuestBridge`], whose address on 127.0.0.1 its session connects to as to any server. The
 //! calls to the hub and the start of the bridges, which resolves the relay's host, run on
-//! threads.
+//! threads. A page, which has neither socket nor thread for a bridge, reaches the relay through
+//! the hub's gateway and frames its packets for it itself ([`GuestLink`], `network::gateway`).
 
 use std::net::SocketAddr;
 
 use bevy::prelude::*;
 use rustcraft_protocol::api::{ErrorCode, HostingGuest, HostingSession};
-use rustcraft_protocol::relay::bridge::{GuestBridge, HostBridge};
-use rustcraft_protocol::relay::format_code;
+#[cfg(not(target_arch = "wasm32"))]
+use rustcraft_protocol::relay::bridge::GuestBridge;
+use rustcraft_protocol::relay::bridge::HostBridge;
+use rustcraft_protocol::relay::{format_code, RelayToken};
+use uuid::Uuid;
 
+use super::session::SessionOrigin;
 use super::status::InFlight;
 use super::LocalSoloHost;
 use super::TargetServer;
@@ -51,12 +56,43 @@ impl FriendsHosting {
     }
 }
 
+/// How a guest reaches a friend's world: the bridge on 127.0.0.1 its connection goes to.
+#[cfg(not(target_arch = "wasm32"))]
+pub type GuestLink = GuestBridge;
+
+/// How a guest reaches a friend's world in a page: the relay itself, through the gateway, with
+/// the guest token its packets are framed with. The token works for the first connection only:
+/// the relay locks a guest to the address of its first packet, and each connection of the
+/// gateway has an address of its own.
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug)]
+pub struct GuestLink {
+    /// The relay, `host:port`, as the hub gave it.
+    pub relay: String,
+    pub token: RelayToken,
+}
+
 /// The bridge of a session joined with a friend's code, while the session lasts. It is only
 /// held: removed with the session, it drops, which stops it.
 #[derive(Resource)]
 pub struct FriendBridge(
-    #[expect(dead_code, reason = "held for its Drop, which stops the bridge")] pub GuestBridge,
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        expect(dead_code, reason = "held for its Drop, which stops the bridge")
+    )]
+    pub GuestLink,
 );
+
+impl FriendBridge {
+    /// The token the connection frames its packets for the relay with, in a page; the
+    /// desktop's bridge frames them.
+    pub fn relay_token(&self) -> Option<RelayToken> {
+        #[cfg(target_arch = "wasm32")]
+        return Some(self.0.token);
+        #[cfg(not(target_arch = "wasm32"))]
+        None
+    }
+}
 
 /// What the player is told of a refusal of the hub about friends' worlds.
 pub fn friends_message(error: &HubError, hub: &str) -> String {
@@ -76,19 +112,131 @@ pub fn friends_message(error: &HubError, hub: &str) -> String {
 /// Starts the bridge of a guest to the world of a friend through the relay, with the guest token
 /// the hub gave: by a code (`ui/menus/multi/friends.rs`) or by joining the friend
 /// (`crate::friends::join`). Blocks while the relay's host is resolved: call it from a thread.
-pub fn start_guest_bridge(guest: &HostingGuest) -> Result<GuestBridge, String> {
+#[cfg(not(target_arch = "wasm32"))]
+pub fn start_guest_bridge(guest: &HostingGuest) -> Result<GuestLink, String> {
     GuestBridge::start(&guest.relay, guest.guest_token).map_err(|e| {
         warn!("Cannot reach the relay at {}: {e}", guest.relay);
         trf("friends.no_relay", &[("relay", &guest.relay)])
     })
 }
 
-/// Joins the friend's world behind `bridge`, as a server at the bridge's local address, named
-/// `name` on the connecting card; the session holds the bridge (`FriendBridge`), which stops
-/// with it. Stands down when the game already leaves the menus this frame.
-pub fn join_through_relay(
-    bridge: GuestBridge,
+/// The link of a guest to the world of a friend through the relay, in a page: the relay and the
+/// guest token the hub gave, which the connection uses (`network::gateway`).
+#[cfg(target_arch = "wasm32")]
+pub fn start_guest_bridge(guest: &HostingGuest) -> Result<GuestLink, String> {
+    Ok(GuestLink {
+        relay: guest.relay.clone(),
+        token: guest.guest_token,
+    })
+}
+
+/// How a friend's world was joined through the relay.
+#[derive(Clone, Debug)]
+pub enum RelayJoin {
+    /// With its code, as `relay::parse_code` gives it.
+    Code(String),
+    /// By joining the friend `account`, named `name` (`crate::friends::join`).
+    Friend { account: Uuid, name: String },
+}
+
+/// How the last friend's world joined through the relay was joined, kept after its session for
+/// Try again (`ui::menus::connect_error`): the desktop's bridge stops with the session, and the
+/// guest token of a page is good for one connection only, so trying again asks the hub again.
+#[derive(Resource, Clone, Debug)]
+pub struct RelayRejoin {
+    /// The session's name and address, as its `SessionOrigin` holds them.
     name: String,
+    ip: String,
+    pub how: RelayJoin,
+}
+
+impl RelayRejoin {
+    /// Whether `origin` is the session it was kept for.
+    pub fn is_of(&self, origin: &SessionOrigin) -> bool {
+        matches!(
+            origin,
+            SessionOrigin::Server { name, ip, realm: None, network: None, .. }
+                if *name == self.name && *ip == self.ip
+        )
+    }
+}
+
+/// A friend's world joined again with its code, while the hub is asked for another guest token.
+#[derive(Resource)]
+struct Rejoining {
+    name: String,
+    code: String,
+    link: InFlight<Result<GuestLink, String>>,
+}
+
+/// Joins again, with its code, the friend's world of a session that ended: the hub gives
+/// another guest token, on a thread, and the world is joined once it did.
+pub fn join_code_again(
+    rejoin: &RelayRejoin,
+    code: &str,
+    file: &AccountFile,
+    commands: &mut Commands,
+) {
+    let (hub, session, typed) = (file.hub.clone(), file.session.clone(), code.to_owned());
+    info!("Asking the hub again for the friend's world of {code}");
+    commands.insert_resource(Rejoining {
+        name: rejoin.name.clone(),
+        code: code.to_owned(),
+        link: InFlight::spawn_async(Err(tr("friends.failed").to_string()), async move {
+            let guest = HubClient::new(&hub)
+                .join_hosting(&session, &typed)
+                .await
+                .map_err(|e| friends_message(&e, &hub))?;
+            start_guest_bridge(&guest)
+        }),
+    });
+}
+
+/// Joins the world [`join_code_again`] asked for once the hub answered, or says why not.
+fn finish_rejoining(
+    rejoining: Res<Rejoining>,
+    mut target: ResMut<TargetServer>,
+    mut game: ResMut<NextState<GameState>>,
+    mut menu: ResMut<NextState<MenuState>>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    let Some(link) = rejoining.link.take() else {
+        return;
+    };
+    commands.remove_resource::<Rejoining>();
+    match link {
+        Ok(link) => join_through_relay(
+            link,
+            rejoining.name.clone(),
+            RelayJoin::Code(rejoining.code.clone()),
+            &mut target,
+            &mut commands,
+            (&mut game, &mut menu),
+        ),
+        Err(message) => {
+            warn!(
+                "Cannot join the friend's world of {} again: {message}",
+                rejoining.code
+            );
+            show_toast(
+                &mut commands,
+                &message,
+                ToastKind::Error,
+                load_font(&assets),
+            );
+        }
+    }
+}
+
+/// Joins the friend's world behind `bridge`, as a server at the bridge's local address (the
+/// relay's in a page), named `name` on the connecting card; the session holds the bridge
+/// (`FriendBridge`), which stops with it, and how it was joined (`how`) is kept for Try again.
+/// Stands down when the game already leaves the menus this frame.
+pub fn join_through_relay(
+    bridge: GuestLink,
+    name: String,
+    how: RelayJoin,
     target: &mut TargetServer,
     commands: &mut Commands,
     (game, menu): (&mut NextState<GameState>, &mut NextState<MenuState>),
@@ -96,22 +244,45 @@ pub fn join_through_relay(
     if !matches!(game, NextState::Unchanged) {
         return;
     }
-    let address = bridge.local_addr();
-    info!("Joining a friend's world through the relay, at {address}");
+    let (address, ip) = link_address(&bridge);
+    info!("Joining a friend's world through the relay, at {ip}");
     commands.insert_resource(FriendBridge(bridge));
+    commands.insert_resource(RelayRejoin {
+        name: name.clone(),
+        ip: ip.clone(),
+        how,
+    });
     // the bridge's address: never in servers.ron
-    let server = ServerItem {
-        name,
-        ip: address.to_string(),
-    };
+    let server = ServerItem { name, ip };
     join_server(&server, address, target, commands, game, menu);
+}
+
+/// Where the connection of a guest goes, and the address it is said to be at.
+#[cfg(not(target_arch = "wasm32"))]
+fn link_address(bridge: &GuestLink) -> (SocketAddr, String) {
+    let address = bridge.local_addr();
+    (address, address.to_string())
+}
+
+/// Where the connection of a guest goes, and the address it is said to be at: the relay, which
+/// the gateway resolves.
+#[cfg(target_arch = "wasm32")]
+fn link_address(bridge: &GuestLink) -> (SocketAddr, String) {
+    let address = super::address::parse_server_address(&bridge.relay)
+        .ok()
+        .and_then(|relay| super::address::resolve(&relay).ok())
+        .unwrap_or(SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, 0)));
+    (address, bridge.relay.clone())
 }
 
 pub fn friends_plugin(app: &mut App) {
     app.init_resource::<FriendsHosting>()
         .add_systems(
             Update,
-            watch_friends_hosting.run_if(in_state(GameState::Game)),
+            (
+                watch_friends_hosting.run_if(in_state(GameState::Game)),
+                finish_rejoining.run_if(resource_exists::<Rejoining>),
+            ),
         )
         .add_systems(OnExit(GameState::Game), close_on_leaving)
         .add_systems(OnEnter(GameState::Menu), drop_friend_bridge);
@@ -125,9 +296,9 @@ pub fn open_to_friends(friends: &mut FriendsHosting, file: &AccountFile, server:
     }
     let hub = file.hub.clone();
     let session = file.session.clone();
-    *friends = FriendsHosting::Opening(InFlight::spawn(
+    *friends = FriendsHosting::Opening(InFlight::spawn_async(
         Err(tr("friends.failed").to_string()),
-        move || {
+        async move {
             let client = HubClient::new(&hub);
             let HostingSession {
                 code,
@@ -135,13 +306,13 @@ pub fn open_to_friends(friends: &mut FriendsHosting, file: &AccountFile, server:
                 relay,
             } = client
                 .open_hosting(&session)
-                .wait()
+                .await
                 .map_err(|e| friends_message(&e, &hub))?;
             match HostBridge::start(&relay, host_token, server) {
                 Ok(bridge) => Ok((format_code(&code), bridge)),
                 Err(e) => {
                     warn!("Cannot reach the relay at {relay}: {e}");
-                    let _ = client.close_hosting(&session).wait();
+                    let _ = client.close_hosting(&session).await;
                     Err(trf("friends.no_relay", &[("relay", &relay)]))
                 }
             }
@@ -150,7 +321,7 @@ pub fn open_to_friends(friends: &mut FriendsHosting, file: &AccountFile, server:
 }
 
 /// Closes the world to friends: the bridge says so to the relay, the server takes no new friend,
-/// and the hub ends the session, on a thread.
+/// and the hub ends the session, in the background.
 pub fn close_to_friends(
     friends: &mut FriendsHosting,
     solo: Option<&LocalSoloHost>,
@@ -167,13 +338,12 @@ pub fn close_to_friends(
     bridge.stop();
     if let Some(Account::LoggedIn(file)) = account {
         let (hub, session) = (file.hub.clone(), file.session.clone());
-        let _ = std::thread::Builder::new()
-            .name("close hosting".into())
-            .spawn(move || {
-                if let Err(e) = HubClient::new(&hub).close_hosting(&session).wait() {
-                    debug!("The hub did not close the hosting session: {e}");
-                }
-            });
+        // nobody waits for the answer: the call goes on once its `InFlight` is dropped
+        drop(InFlight::spawn_async((), async move {
+            if let Err(e) = HubClient::new(&hub).close_hosting(&session).await {
+                debug!("The hub did not close the hosting session: {e}");
+            }
+        }));
     }
 }
 

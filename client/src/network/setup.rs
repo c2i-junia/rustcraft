@@ -4,9 +4,7 @@ use bevy::window::ExitSystems;
 use bevy_renet::netcode::ConnectToken;
 #[cfg(test)]
 use bevy_renet::netcode::NETCODE_KEY_BYTES;
-use bevy_renet::netcode::{
-    ClientAuthentication, NetcodeClientTransport, NetcodeDisconnectReason, NetcodeErrorEvent,
-};
+use bevy_renet::netcode::{ClientAuthentication, NetcodeDisconnectReason, NetcodeErrorEvent};
 use bevy_renet::RenetClient;
 use rand::Rng;
 use shared::world::lair;
@@ -43,8 +41,8 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::thread;
 use std::thread::JoinHandle;
-use std::{net::UdpSocket, thread};
 use web_time::SystemTime;
 use web_time::{Duration, Instant};
 
@@ -52,7 +50,9 @@ use crate::world::ClientWorldMap;
 use shared::GameFolderPaths;
 
 use super::cleanup::{close_session_on_app_exit, join_local_server, ExitSent};
+use super::gateway::Route;
 use super::leave::STOP_TIMEOUT;
+use super::transport::{open_transport, ClientTransport};
 use super::SendGameMessageExtension;
 
 /// The folder of a test's game folder whose packs its solo server runs the mods of; the game
@@ -578,18 +578,20 @@ fn authentication(
 pub fn open_connection(
     addr: SocketAddr,
     client_id: u64,
-) -> Result<(RenetClient, NetcodeClientTransport), String> {
-    open_connection_with(addr, client_id, None)
+) -> Result<(RenetClient, ClientTransport), String> {
+    open_connection_with(addr, &Route::direct(addr), client_id, None)
 }
 
-/// Same, with the connect token of the hub `connect_token` (in bytes) when the server is one of
-/// the official network: the token names the server and the client's id, which the server then
-/// takes instead of the client's word.
+/// Same, through `route` in a browser page (`network::gateway`), with the connect token of the
+/// hub `connect_token` (in bytes) when the server is one of the official network: the token
+/// names the server and the client's id, which the server then takes instead of the client's
+/// word.
 pub fn open_connection_with(
     addr: SocketAddr,
+    route: &Route,
     client_id: u64,
     connect_token: Option<&[u8]>,
-) -> Result<(RenetClient, NetcodeClientTransport), String> {
+) -> Result<(RenetClient, ClientTransport), String> {
     let current_time = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
@@ -612,10 +614,7 @@ pub fn open_connection_with(
         addr, authentication
     );
 
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|err| err.to_string())?;
-    shared::enlarge_socket_buffers(&socket);
-    let transport = NetcodeClientTransport::new(current_time, authentication, socket)
-        .map_err(|err| err.to_string())?;
+    let transport = open_transport(current_time, authentication, route)?;
     Ok((RenetClient::new(get_shared_renet_config()), transport))
 }
 
@@ -628,7 +627,11 @@ pub fn init_server_connection(
     mut target: ResMut<TargetServer>,
     current_player_id: Res<CurrentPlayerProfile>,
     origin: Option<Res<SessionOrigin>>,
-    (closing, hosted): (Option<Res<LastWorldClosing>>, Option<Res<HostedStart>>),
+    (closing, hosted, bridge): (
+        Option<Res<LastWorldClosing>>,
+        Option<Res<HostedStart>>,
+        Option<Res<super::friends::FriendBridge>>,
+    ),
     mut game_state: ResMut<NextState<GameState>>,
 ) {
     if !matches!(*game_state, NextState::Unchanged) || closing.is_some() || hosted.is_some() {
@@ -639,6 +642,10 @@ pub fn init_server_connection(
     let connection = match target.address {
         Some(addr) => open_connection_with(
             addr,
+            &Route {
+                relay: bridge.and_then(|bridge| bridge.relay_token()),
+                ..Route::of(origin.as_deref(), addr)
+            },
             current_player_id.id_in(origin.as_deref()),
             connect_token.as_deref(),
         ),
@@ -680,7 +687,7 @@ pub fn network_failure_handler(
 
 pub fn establish_authenticated_connection_to_server(
     mut client: ResMut<RenetClient>,
-    transport: Option<Res<NetcodeClientTransport>>,
+    transport: Option<Res<ClientTransport>>,
     mut target: ResMut<TargetServer>,
     current_profile: Res<CurrentPlayerProfile>,
     render_distance: Res<RenderDistance>,

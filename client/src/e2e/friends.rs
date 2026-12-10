@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::account::logged_in_folder;
 use super::game::enter_world_with;
-use super::harness::{Harness, Options, SCREEN, STARTUP};
+use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
 use super::locator::Locator as L;
 use crate::account::test_hub::{Canned, Recorded, Route, TestHub};
 use crate::friends::presence::left;
@@ -23,6 +23,7 @@ use crate::network::friends::{FriendBridge, FriendsHosting};
 use crate::network::session::SessionOrigin;
 use crate::state::GameState;
 use crate::ui::golden::scaled;
+use crate::ui::menus::connect_error::TRY_AGAIN;
 use crate::ui::menus::friends::{
     CopyCodeButton, FriendSettingsButton, FriendsDrawer, FriendsRoot, HostFoot, HostSwitch,
 };
@@ -414,6 +415,36 @@ fn joining_a_friend_that_hosts_its_world_goes_through_the_relay() {
     assert!(h.world().contains_resource::<FriendBridge>());
     // the drawer goes with the menus
     wait_for_no_drawer(&mut h);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn trying_a_friend_s_world_again_asks_the_hub_for_another_guest_token() {
+    let join = format!("/v1/friends/{}/join", id(CASEY));
+    let ticket = json!({
+        "kind": "hosting",
+        "host": "Casey",
+        // nothing listens there: the session finds no answer
+        "guest": {"guest_token": "01".repeat(16), "relay": "127.0.0.1:9"},
+    });
+    let hub = hub_with(
+        view(),
+        vec![("POST", join.clone(), vec![Canned::ok(&ticket.to_string())])],
+    );
+    let mut h = friends_drawer(&hub);
+    h.click(&row_button("Casey", "friends.list.join"));
+    wait_for_request(&mut h, &hub, "POST", &join);
+    // the bridge stopped with the session, and a page's token was spent on its connection
+    let world = trf("friends.join.world_of", &[("name", &"Casey")]);
+    let unreachable = trf("connect.cannot_reach", &[("name", &world)]);
+    h.wait_for(&L::role(Role::Dialog, &unreachable), SERVER);
+    h.click(&L::role_lang(Role::Button, TRY_AGAIN));
+    h.wait_until("another guest token", SCREEN, |_| {
+        requests_to(&hub, "POST", &join).len() == 2
+    });
+    h.wait_until("the session of the friend's world again", SCREEN, |world| {
+        *world.resource::<State<GameState>>().get() == GameState::PreGameLoading
+    });
 }
 
 #[test]

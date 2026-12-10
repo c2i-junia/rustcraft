@@ -206,15 +206,10 @@ impl<R> HubCall<R> {
     }
 
     /// Sends the call and waits for its answer, blocking: on a thread of the desktop. A page
-    /// cannot block: there the call is `Unreachable` at once, it is to be awaited.
+    /// cannot block: there the call is awaited.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(self) -> R {
-        #[cfg(not(target_arch = "wasm32"))]
-        let response = self.client.send(&self.request);
-        #[cfg(target_arch = "wasm32")]
-        let response = Err(HubError::Unreachable(
-            "a page cannot wait for the hub: the call is to be awaited".into(),
-        ));
-        (self.read)(response)
+        (self.read)(self.client.send(&self.request))
     }
 
     /// Sends the call in the background (`InFlight::spawn_async`): its answer is taken once

@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_renet::netcode::{NetcodeClientTransport, NetcodeDisconnectReason};
+use bevy_renet::netcode::NetcodeDisconnectReason;
 use bevy_renet::RenetClient;
 use shared::messages::{sanitize_username, ServerToClientMessage};
 use shared::world::{world_position_to_chunk_position, ChunkMap};
@@ -13,9 +13,11 @@ use shared::SPAWN_CHUNK_RADIUS;
 use shared::STC_AUTH_CHANNEL;
 
 use super::extensions::SendGameMessageExtension;
+use super::gateway::GatewayRefusal;
 use super::hosted::HostedStart;
 use super::leave::Leaving;
 use super::status::{InFlight, ServerStatus, StatusProbe};
+use super::transport::{ClientTransport, TransportEnd};
 use super::{
     authenticated, establish_authenticated_connection_to_server, open_connection,
     CurrentPlayerProfile, LastWorldClosing, LocalServerHandle, TargetServer, TargetServerState,
@@ -168,6 +170,8 @@ pub enum ConnectError {
     /// The hub did not say where the lobby of the official network is, or the lobby did not
     /// answer in time.
     NetworkFailed(NetworkFailure),
+    /// In a browser page, the hub's gateway would not carry the connection.
+    Gateway(GatewayRefusal),
 }
 
 /// Why the official network could not be joined.
@@ -372,7 +376,7 @@ fn watch_connection(
     watch: Option<ResMut<ConnectWatch>>,
     origin: Option<Res<SessionOrigin>>,
     client: Option<Res<RenetClient>>,
-    transport: Option<Res<NetcodeClientTransport>>,
+    transport: Option<Res<ClientTransport>>,
     local_server: Option<ResMut<LocalServerHandle>>,
     mut target: ResMut<TargetServer>,
     profile: Res<CurrentPlayerProfile>,
@@ -457,16 +461,15 @@ fn watch_connection(
     } else {
         Reached::Connecting
     };
-    let reason = transport
-        .filter(|_| dropped)
-        .and_then(|transport| transport.disconnect_reason());
-    let error = failure_of(reached, reason, &profile.name);
+    let error = transport_failure(
+        reached,
+        transport.filter(|_| dropped).as_deref(),
+        &profile.name,
+    );
     if let (ConnectError::NoAnswer, SessionOrigin::Server { ip, .. }) = (&error, &*origin) {
         info!("No answer from {ip}, asking its status");
-        let (ip, probe) = (ip.clone(), probe.0);
         // not a new step: the card has nothing to redraw
-        watch.bypass_change_detection().verdict =
-            Some(InFlight::spawn(ServerStatus::Offline, move || probe(&ip)));
+        watch.bypass_change_detection().verdict = Some(probe.ask(ip.clone()));
         return;
     }
     end_session(&mut commands, &mut game, &origin, Some(error));
@@ -544,7 +547,7 @@ fn end_dismissed_session(
 /// menu, is never an error, and the local server stopping then is what it waits for.
 fn watch_session(
     client: Option<Res<RenetClient>>,
-    transport: Option<Res<NetcodeClientTransport>>,
+    transport: Option<Res<ClientTransport>>,
     local_server: Option<ResMut<LocalServerHandle>>,
     origin: Option<Res<SessionOrigin>>,
     profile: Res<CurrentPlayerProfile>,
@@ -572,11 +575,28 @@ fn watch_session(
     if !client.is_some_and(|client| client.is_disconnected()) {
         return;
     }
-    let reason = transport.and_then(|transport| transport.disconnect_reason());
-    let error = failure_of(Reached::InGame, reason, &profile.name);
+    let reason = transport
+        .as_deref()
+        .and_then(|transport| transport.disconnect_reason());
+    let error = transport_failure(Reached::InGame, transport.as_deref(), &profile.name);
     if end_session(&mut commands, &mut game, &origin, Some(error.clone())) {
         warn!("The connection dropped in the game ({reason:?}): {error:?}");
     }
+}
+
+/// What the dropped connection of `transport` means: the refusal of the hub's gateway in a
+/// page, else netcode's reason (`failure_of`).
+fn transport_failure(
+    reached: Reached,
+    transport: Option<&ClientTransport>,
+    name: &str,
+) -> ConnectError {
+    if let Some(refusal) = transport.and_then(TransportEnd::gateway_refusal) {
+        warn!("The gateway of the hub refused the connection: {refusal:?}");
+        return ConnectError::Gateway(refusal);
+    }
+    let reason = transport.and_then(|transport| transport.disconnect_reason());
+    failure_of(reached, reason, name)
 }
 
 /// How the thread of the local server of a world finished, which it joins: `Err` with the
@@ -748,7 +768,9 @@ mod tests {
 
     use crate::network::status::ServerStatus;
     use crate::ui::menus::connect_error::back_label;
-    use bevy_renet::netcode::{NetcodeServerTransport, ServerAuthentication, ServerConfig};
+    use bevy_renet::netcode::{
+        NetcodeClientTransport, NetcodeServerTransport, ServerAuthentication, ServerConfig,
+    };
     use bevy_renet::RenetServer;
     use shared::PROTOCOL_HASH;
     use std::net::UdpSocket;

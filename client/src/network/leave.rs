@@ -5,10 +5,10 @@
 use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_renet::netcode::NetcodeClientTransport;
 use bevy_renet::RenetClient;
 
 use super::cleanup::{send_exit, ExitSent};
+use super::transport::ClientTransport;
 use super::LocalServerHandle;
 use crate::state::GameState;
 
@@ -87,7 +87,7 @@ fn start_leaving(
     _: On<LeaveGame>,
     leaving: Option<Res<Leaving>>,
     client: Option<ResMut<RenetClient>>,
-    transport: Option<ResMut<NetcodeClientTransport>>,
+    transport: Option<ResMut<ClientTransport>>,
     local_server: Option<Res<LocalServerHandle>>,
     mut game: ResMut<NextState<GameState>>,
     mut commands: Commands,
