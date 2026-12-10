@@ -4,6 +4,8 @@
 mod cli;
 mod docs;
 mod fragments;
+mod json;
+mod layers;
 mod notes;
 mod protocol;
 mod release;
@@ -69,6 +71,10 @@ Tasks:
       commands.md (through a test of the server, which builds the server's tests). --check
       fails when cli.md or modapi.md differs from the code, and writes nothing; commands.md
       is checked by that test of the server.
+
+  layers
+      Checks with `cargo metadata` that each crate of the workspace depends only on crates of
+      the layers under its own (tools/xtask/src/layers.rs), and prints the layers.
 
   size
       Lists the source files over 1500 lines, the longest first. Blocks nothing.
@@ -156,6 +162,12 @@ fn run(root: &Path, args: &[String]) -> Result<(), String> {
         "docs" => {
             let check = only_flag(rest, "--check")?;
             docs::run(root, check).map(|message| println!("{message}"))
+        }
+        "layers" => {
+            if !rest.is_empty() {
+                return Err(format!("expected nothing, got: {}", rest.join(" ")));
+            }
+            layers::check(root).map(|report| print!("{report}"))
         }
         "size" => {
             if !rest.is_empty() {

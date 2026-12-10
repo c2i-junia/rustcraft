@@ -124,6 +124,7 @@ generate-release-folder-server: build-mods
 #   just xtask protocol [--check] regenerates docs/reference/protocol.md from crates/protocol/changes/
 #                                 (a release does it too)
 #   just xtask docs [--check]     writes the generated pages of docs/reference/ (also `just docs`)
+#   just xtask layers             checks that each crate depends only on lower layers
 #   just xtask size               lists the source files over 1500 lines
 xtask *args:
     cargo run --quiet --package xtask -- {{args}}
