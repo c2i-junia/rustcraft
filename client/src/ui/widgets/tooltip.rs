@@ -22,6 +22,8 @@ const TOOLTIP_OFFSET: f32 = 12.0;
 #[require(Hovered)]
 pub struct Tooltip {
     pub title: String,
+    /// What the thing is for, in a sentence, under the title.
+    pub about: String,
     pub detail: String,
     /// A good news, in green: in the item browser, that the player can craft the item.
     pub note: String,
@@ -43,7 +45,8 @@ pub struct TooltipRoot;
 #[derive(Component)]
 struct TooltipImage;
 
-/// A line of the tooltip: 0 is the title, 1 the detail, 2 the note and 3 the hint.
+/// A line of the tooltip: 0 is the title, 1 the detail, 2 the note, 3 the hint and 4 what it is
+/// for.
 #[derive(Component)]
 struct TooltipLine(usize);
 
@@ -106,6 +109,7 @@ fn spawn_tooltip(mut commands: Commands, asset_server: Res<AssetServer>) {
                 Pickable::IGNORE,
             ),
             line(0, theme::text()),
+            line(4, theme::accent()),
             line(1, theme::muted()),
             line(2, theme::ok()),
             line(3, theme::muted())
@@ -202,6 +206,7 @@ fn show_tooltip(
             0 => &tooltip.title,
             1 => &tooltip.detail,
             2 => &tooltip.note,
+            4 => &tooltip.about,
             _ => &tooltip.hint,
         };
         if text.0 != *content {
@@ -402,6 +407,7 @@ mod tests {
             detail: "Wood".into(),
             note: "You have the ingredients".into(),
             hint: "R Recipes".into(),
+            ..default()
         });
         world.resource_mut::<InputFocusVisible>().0 = true;
         shown_tooltip(&mut world);

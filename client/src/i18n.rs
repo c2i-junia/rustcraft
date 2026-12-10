@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 use shared::players::{armour::ArmourPiece, game_mode::DeathCause, progress::Achievement};
-use shared::world::{Enchantment, ItemCategory, ItemId, ItemTag, MobKind};
+use shared::world::{Enchantment, ItemCategory, ItemId, ItemTag, ItemType, MobKind};
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
@@ -459,6 +459,46 @@ pub fn item_name(item: ItemId) -> &'static str {
     }
 }
 
+/// What `item` is for, in one plain sentence, for its tooltip in the inventory, the item browser
+/// and the trades: its own (`summary.Elytra`), else that of its family. None for an ordinary
+/// block or material.
+pub fn item_summary(item: ItemId) -> Option<&'static str> {
+    let of = |key: &str| lookup(language(), key);
+    if let Some(own) = of(&format!("summary.{item:?}")) {
+        return Some(own);
+    }
+    match item {
+        ItemId::Shield => return of("inventory.shield"),
+        ItemId::Crossbow => return of("inventory.crossbow"),
+        ItemId::Bolt => return of("inventory.bolt"),
+        _ => {}
+    }
+    if let Some(piece) = item.worn_piece() {
+        return of(&format!("summary.armour.{piece:?}"));
+    }
+    if let Some(tool) = item.tool() {
+        return of(&format!("summary.tool.{:?}", tool.kind));
+    }
+    if let Some(potion) = item.potion() {
+        return of(if potion.splash {
+            "inventory.potion.splash"
+        } else {
+            "summary.potion"
+        });
+    }
+    let bedroll = matches!(item.get_default_type(), ItemType::Block(block) if block.is_bedroll());
+    let family = [
+        (item.accessory().is_some(), "summary.accessory"),
+        (item.is_buckle(), "inventory.buckle"),
+        (item.horse_armour().is_some(), "summary.horse_armour"),
+        (item.food_value().is_some(), "summary.food"),
+        (item.spawned_mob().is_some(), "summary.spawn_egg"),
+        (bedroll, "summary.bedroll"),
+    ];
+    let (_, key) = family.into_iter().find(|(is, _)| *is)?;
+    of(key)
+}
+
 /// The text of a key built at run time, such as `mob.Fox`: "?" when no language has it.
 fn tr_built(key: String) -> &'static str {
     lookup(language(), &key).unwrap_or("?")
@@ -777,6 +817,38 @@ mod tests {
                 .filter(|key| !seen.insert(*key))
                 .collect();
             assert!(twice.is_empty(), "{language:?} writes twice {twice:?}");
+        }
+    }
+
+    #[test]
+    fn all_that_is_worn_wielded_or_used_says_what_it_is_for_in_every_language() {
+        for language in Language::ALL {
+            in_language(language, || {
+                for item in ItemId::all().filter(|item| !item.is_placeholder()) {
+                    let worn = item.worn_piece().is_some() || item.horse_armour().is_some();
+                    let wielded = item.tool().is_some() || item.durability().is_some();
+                    let used = item.food_value().is_some() || item.potion().is_some();
+                    if worn || wielded || used || item.accessory().is_some() || item.is_buckle() {
+                        let summary = item_summary(item).unwrap_or_default();
+                        assert!(!summary.is_empty(), "{language:?}: {item:?}");
+                    }
+                    // a move alone does not tell one accessory of the game from another
+                    if item.accessory().is_some() {
+                        assert_ne!(item_summary(item), lookup(language, "summary.accessory"));
+                    }
+                }
+                assert_eq!(item_summary(ItemId::Dirt), None);
+            });
+        }
+    }
+
+    #[test]
+    fn every_summary_is_of_an_item_or_of_a_family() {
+        let items: BTreeSet<String> = ItemId::all().map(|item| format!("{item:?}")).collect();
+        for key in keys_with_prefix("summary.") {
+            let of = &key["summary.".len()..];
+            let family = of.starts_with(char::is_lowercase);
+            assert!(family || items.contains(of), "{key} is of no item");
         }
     }
 

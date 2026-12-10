@@ -5,7 +5,7 @@ use super::{
     FURNACE_TITLE, INVENTORY_TITLE, LARGE_CHEST_TITLE, PACK_TITLE,
 };
 use crate::constants::MAX_HOTBAR_SLOTS;
-use crate::i18n::{tr, trf};
+use crate::i18n::{item_summary, tr, trf};
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::network::buffered_client::CurrentFrameInputs;
@@ -911,6 +911,7 @@ fn tooltip_of(
     match stack {
         Some(stack) if is_open && inventory.floating.is_none() => Tooltip {
             title: super::stack_name(&stack),
+            about: item_summary(stack.item_id).unwrap_or_default().to_string(),
             detail: match tool_wear(&stack) {
                 Some((wear, durability)) => durability_detail(wear, durability),
                 None => count_detail(stack.nb),
@@ -986,24 +987,15 @@ fn accessory_note(item: shared::world::ItemId, keys: &super::MoveKeys) -> Option
     Some(lines.join("\n"))
 }
 
-/// What a harness buckle does, or that the player used one of its kind already.
+/// That the player used a harness buckle of the kind of `item` already.
 fn buckle_note(item: shared::world::ItemId, inventory: &Inventory) -> Option<String> {
-    if !item.is_buckle() {
-        return None;
-    }
-    let key = if inventory.buckles.contains(&item) {
-        "inventory.buckle.used"
-    } else {
-        "inventory.buckle"
-    };
-    Some(tr(key).to_string())
+    let used = item.is_buckle() && inventory.buckles.contains(&item);
+    used.then(|| tr("inventory.buckle.used").to_string())
 }
 
-/// What a potion gives: its effect, its level and its time, thrown or drunk, and its
-/// modifiers (`shared::world::alchemy`).
+/// What a potion gives: its effect, its level and its time, and its modifiers (`shared::world::alchemy`).
 fn potion_note(stack: &ItemStack) -> Option<String> {
     use shared::world::alchemy::{potion_effect, Brew};
-    let potion = stack.item_id.potion()?;
     let (kind, level, ticks) = potion_effect(stack)?;
     let name = crate::ui::hud::effects::effect_name(kind, level);
     let effect = if kind.is_instant() {
@@ -1013,9 +1005,6 @@ fn potion_note(stack: &ItemStack) -> Option<String> {
         format!("{name} ({})", crate::ui::hud::effects::time_left(seconds))
     };
     let mut lines = vec![trf("inventory.potion", &[("effect", &effect)])];
-    if potion.splash {
-        lines.push(tr("inventory.potion.splash").to_string());
-    }
     let brew = Brew::of(stack.item_type);
     if brew.longer {
         lines.push(tr("inventory.potion.longer").to_string());
@@ -1032,16 +1021,9 @@ fn weapon_notes(item: shared::world::ItemId) -> Vec<String> {
     use shared::players::melee::{Pace, WeaponClass};
     use shared::world::ItemId;
     let class = WeaponClass::of(Some(item));
-    let ranged = match item {
-        ItemId::Shield => Some("inventory.shield"),
-        ItemId::Crossbow => Some("inventory.crossbow"),
-        ItemId::Bolt => Some("inventory.bolt"),
-        _ => None,
-    };
-    if let Some(key) = ranged {
-        return vec![tr(key).to_string()];
-    }
-    if !class.melee() {
+    // what these do is their summary (`item_summary`)
+    let ranged = matches!(item, ItemId::Shield | ItemId::Crossbow | ItemId::Bolt);
+    if ranged || !class.melee() {
         return Vec::new();
     }
     let pace = tr(match class.pace() {

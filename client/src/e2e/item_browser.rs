@@ -22,7 +22,7 @@ use super::helpers::{ctrl, is_in};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::constants::ITEM_BROWSER_PATH;
-use crate::i18n::{category_name, item_name};
+use crate::i18n::{category_name, item_name, item_summary};
 use crate::state::GameState;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::item_browser::bookmarks::{bookmark_message, ItemBrowserFile};
@@ -1037,6 +1037,43 @@ fn fill_grid_mixes_the_species_of_planks_at_a_table() {
                 .chain(&spruce)
                 .all(|&(row, col)| slot(w, grid_slot(row, col)).is_none())
     });
+}
+
+/// The tooltip of an item says what it is for, the same in the inventory and in the browser, and
+/// that of an ordinary block says nothing of the kind.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn hovering_an_item_says_what_it_is_for_in_the_inventory_and_the_browser() {
+    let worn = [ItemId::ChainGrapple, ItemId::IronChestplate, ItemId::Shield];
+    let held: Vec<(u32, ItemId, u32)> = (12..).zip(worn).map(|(at, item)| (at, item, 1)).collect();
+    let folder = GameFolder::new()
+        .with_world("Summaries")
+        .with_items("Summaries", "Tester", &held);
+    let mut h = enter_world(folder, "Summaries");
+    h.wait_until("the saved inventory", SERVER, |w| {
+        slot(w, 12) == Some((worn[0], 1))
+    });
+    h.press(KeyCode::KeyE);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
+    h.wait_for_catalog();
+    h.frames(2);
+    for (cell, item, _) in held {
+        let summary = item_summary(item).expect("a summary");
+        let shown = L::text(summary).within(L::marker::<TooltipRoot>());
+        h.hover(&L::cell(cell));
+        h.wait_for(&shown, SCREEN);
+        h.snapshot(&format!("summary_inventory_{item:?}"));
+        // an ordinary block only has its name and its category
+        h.reveal(&catalog_grid_slot(ItemId::OakLog));
+        h.hover(&catalog_grid_slot(ItemId::OakLog));
+        let name = L::text(item_name(ItemId::OakLog)).within(L::marker::<TooltipRoot>());
+        h.wait_for(&name, SCREEN);
+        assert!(!h.is_visible(&shown));
+        h.reveal(&catalog_grid_slot(item));
+        h.hover(&catalog_grid_slot(item));
+        h.wait_for(&shown, SCREEN);
+        h.snapshot(&format!("summary_browser_{item:?}"));
+    }
 }
 
 #[test]

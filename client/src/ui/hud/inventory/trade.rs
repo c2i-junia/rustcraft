@@ -308,8 +308,13 @@ pub fn display_trade(
         if label.0 != text {
             commands.entity(entity).insert(AccessibleLabel::new(text));
         }
+        let about = match offer.goods {
+            Goods::Items(item, _) => crate::i18n::item_summary(item).unwrap_or_default(),
+            Goods::Directions => "",
+        };
         tooltip.set_if_neq(Tooltip {
             title,
+            about: about.to_string(),
             detail: trf("trade.for", &[("cost", &counted(offer.cost))]),
             note: String::new(),
             hint: match refusal {

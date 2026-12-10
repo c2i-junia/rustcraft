@@ -508,6 +508,9 @@ pub(super) fn spawn_catalog_slot(
             CatalogSlot(item),
             Tooltip {
                 title: name.clone(),
+                about: crate::i18n::item_summary(item)
+                    .unwrap_or_default()
+                    .to_string(),
                 detail: category_detail(item),
                 note: String::new(),
                 hint: item_keys_hint(false),
