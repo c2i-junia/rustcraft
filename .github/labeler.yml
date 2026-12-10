@@ -62,6 +62,7 @@
           - assets/sounds/**
           - assets/music/**
           - client/src/audio/**
+          - crates/rc_audio/**
           - tools/assetgen/audio_lint.py
           - tools/assetgen/sound_master.py
 

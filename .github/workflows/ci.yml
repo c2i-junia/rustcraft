@@ -140,7 +140,7 @@ jobs:
     # it): without mold or the mods, every suite fails and buries the one cause.
     - name: Run the tests of shared and the Codex
       if: ${{ !cancelled() && steps.mods.outcome == 'success' }}
-      run: cargo test -p shared -p codex --no-fail-fast
+      run: cargo test -p shared -p codex -p rc_core -p rc_perf -p rc_audio -p xtask --no-fail-fast
       env:
         RUST_BACKTRACE: 1
 
