@@ -5,7 +5,7 @@ step; this page is the reference: the round, the trait, the context, the bots, a
 each game of the network.
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
-`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`) is a network pack: a
+`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`, `weightless`) is a network pack: a
 folder of `games/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -1604,6 +1604,42 @@ levels, the beeps, the points and the chain, the standings and the medals;
 a crystal that gives its time and the moves of the air back, the overload that blows, the
 results, Play again) and a round of three (the gear chosen, a fall, the last one in the air
 wins).
+
+## The Room Without Up
+
+The Room Without Up (`games/weightless/`, La Salle sans haut in French, 2 to 8 players) is the
+zero-g arena of the space wave (`docs/rfcs/space-floating.md`, lot 4): Braise (west wall) and
+Givre (east wall) shoot each other with bows in a hollow cube where nothing weighs, each player
+with a jetpack and magnetic boots.
+
+| Item of `common` | What it is |
+|---|---|
+| `cell`, `inside`, `region()`, `surface` | the room: a hollow cube of 40 inner cells (`HALF` 20, from `BOTTOM_Y` 80 to `TOP_Y` 121) in a void world, its walls panels of `light_gray_concrete` cut by `gray_concrete` seams, the west wall `orange_concrete` and the east one `light_blue_concrete`, a `polished_basalt` frame along the edges, `glowcrystal` lamps at the crossings of the seams, a `glass` window in the bottom wall; floating cover mirrored across `x = -0.5` (`fold`): basalt plates, copper crates, two bars and a glowcrystal core at the centre; under the room, the glass gallery (`GALLERY_Y` 64) where the players wait and the spectators watch |
+| `zone_holds`, `ZONE_*`, `LOOK_*` | the one `Weightless` zone of the worldgen (`zones()`): a cylinder round the room's axis, `ZONE_MARGIN` (8) past each wall, edge and corner, leaving the gallery out, with a cool light and a dark haze |
+| `spawn`, `wall_face`, `SPOTS` | where a side starts: up to eight places on its wall, the feet `WALL_GAP` off it (inside the boots' reach), facing the other wall |
+| `decided`, `left_ticks`, `placements`, `won`, `scoring_side`, `push`, `sidebar` | the first side to `HITS_TO_WIN` (10) wins, or the side ahead after `TIME_SECS` (5 minutes), a tie a draw; a hit scores for the other side; the throw of a hit, away from the striker; the side panel with each player's hits and times frozen |
+
+The match lends the `LOADOUT` (`jetpack`, `magnetic_boots`, locked) and gives `ITEMS` (bow,
+dagger, arrows; arrows given again under `ARROWS_LOW`) at the start, places each side on its wall
+(`Host::teleport_facing`; its spawn set by `Host::set_spawn`) and lets the boots catch it. The
+engine has no hit event: as in The Cage, the match reads each fighter's health every tick, and a
+loss of 1 or more is a hit. The hit freezes the player for `FREEZE_SECS` (3 s): the accessories
+are locked empty (`Host::lock_accessories(player, &[])`: no thrust, the boots let go), the
+inventory is cleared (no shooting), blows are refused (`Host::set_damage_immune`), the health is
+held whole (arrows ignore immunity), and the player is launched away from the striker
+(`push`, `Host::launch`). Then all is given back where it floats. The striker counted is the
+nearest foe not frozen (the health tells no killer); a death (a blow through, if one ever does)
+freezes too and respawns on the wall. The rules: the fight, the jetpack and the boots; no hunger,
+mobs, drops, fall damage, day cycle or weather, and none of the other moves. Bots (`has_bots`)
+are turrets: they keep their wall, draw at the nearest foe and stab one within reach.
+Its ceremony: the card's goal and three rules (`weightless.intro.*`), the bar of the time and the
+hits of each side, and in the results the hits of the player's side. The stats for the hub:
+`hits`, `frozen`. Its native tests check that the room is closed, its walls whole and lit, its
+symmetry, the cover clear of the walls, the zone over the room and not the gallery, the spawns
+on opposite walls within the boots' reach, the score and the throw; `server/tests/weightless_pack.rs`
+checks that a joined player is weightless on its wall with the kit, that the boots hold and a
+jump lets go, that a hit freezes and thaws, and plays a match to its results. No islet in the
+lobby yet: `/play weightless` queues for it there (`common::OFF_RING`), and the bench opens it.
 
 ## The hub: Le Brasier
 
