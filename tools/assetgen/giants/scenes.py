@@ -410,8 +410,28 @@ SCENES.update({
 
 # ------------------------------------------------------------------ the size ladder
 
-def lineup(scene, names=("hillcrab", "tusker", "forge", "drake", "grove", "wanderer", "worm", "sovereign",
-                         "turtle", "tempest", "whale"), gap=10, extra=None):
+# The proof of concept's giants in the size ladder: (game model, clip, frame, size, native size).
+GAME_GIANTS = {
+    "behemoth48": ("StoneBehemoth", "Walk", 0, 48, 12),
+    "titan64": ("CairnTitan", "Walk", 0, 64, 16),
+    "wyrm70": ("EmberWyrm", "Fly", 9, 70, 20),
+}
+
+
+def _game_bounds(piv):
+    """The world bounds of the meshes under an imported game model's pivot."""
+    import bpy
+    from mathutils import Vector
+    bpy.context.view_layer.update()
+    pts = []
+    for o in piv.children_recursive:
+        if o.type == "MESH":
+            pts += [o.matrix_world @ Vector(c) for c in o.bound_box]
+    return (min(p.x for p in pts), max(p.x for p in pts), min(p.z for p in pts))
+
+
+def lineup(scene, names=("hillcrab", "tusker", "forge", "drake", "behemoth48", "grove", "titan64", "wyrm70",
+                         "wanderer", "worm", "sovereign", "turtle", "tempest", "whale"), gap=10, extra=None):
     """Every concept giant side by side, seen from the side with no perspective, against a wall
     ruled every 10 blocks; an explorer, an oak and a house first, for scale. Writes the x span
     of each into lineup.json beside the picture, for the page's labels."""
@@ -429,13 +449,18 @@ def lineup(scene, names=("hillcrab", "tusker", "forge", "drake", "grove", "wande
     world.mesh_land(land)
     explorer((-3, 0, 0), yaw=R(-90))
     spans["refs"] = [-30, 0]
-    flyers = {"drake": 18, "tempest": 30, "whale": 46}
+    flyers = {"drake": 18, "tempest": 30, "whale": 46, "wyrm70": 24}
     for name in names:
-        ob = beast(name)
-        bb = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
-        lo = min(c.x for c in bb)
-        hi = max(c.x for c in bb)
-        zlo = min(c.z for c in bb)
+        if name in GAME_GIANTS:
+            model, clip, frame, size, native = GAME_GIANTS[name]
+            ob = game_model(model, clip=clip, frame=frame, scale=size / native)
+            lo, hi, zlo = _game_bounds(ob)
+        else:
+            ob = beast(name)
+            bb = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+            lo = min(c.x for c in bb)
+            hi = max(c.x for c in bb)
+            zlo = min(c.z for c in bb)
         ob.location.x = cursor + gap - lo
         z = flyers.get(name, 0.0)
         if name in flyers:
