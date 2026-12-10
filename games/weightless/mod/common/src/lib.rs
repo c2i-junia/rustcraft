@@ -165,9 +165,10 @@ type Box3 = ([i32; 3], [i32; 3]);
 /// The cover of Braise's half (x below 0), mirrored into Givre's, and the pieces across the
 /// middle (given by their Braise half too, `x` of -1 or less): each a box and what fills it.
 const COVER: [(Box3, Cell); 11] = [
-    // the plates before the wall of the side, each over two of its first four places
-    (([-14, 103, -7], [-14, 107, -2]), Cell::Plate),
-    (([-14, 94, 1], [-14, 98, 6]), Cell::Plate),
+    // the plates before the wall of the side, out of the straight line of every place: one
+    // amid the first four, one beside the fifth
+    (([-12, 99, -1], [-12, 102, 1]), Cell::Plate),
+    (([-9, 106, 4], [-9, 109, 8]), Cell::Plate),
     // the crates
     (([-10, 85, -15], [-8, 87, -13]), Cell::Crate),
     (([-10, 114, 12], [-8, 116, 14]), Cell::Crate),

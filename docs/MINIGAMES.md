@@ -1636,7 +1636,7 @@ Its ceremony: the card's goal and three rules (`weightless.intro.*`), the bar of
 hits of each side, and in the results the hits of the player's side. The stats for the hub:
 `hits`, `frozen`. Its native tests check that the room is closed, its walls whole and lit, its
 symmetry, the cover clear of the walls, the zone over the room and not the gallery, the spawns
-on opposite walls within the boots' reach, the score and the throw; `server/tests/weightless_pack.rs`
+on opposite walls within the boots' reach, each with a clear view across, the score and the throw; `server/tests/weightless_pack.rs`
 checks that a joined player is weightless on its wall with the kit, that the boots hold and a
 jump lets go, that a hit freezes and thaws, and plays a match to its results. No islet in the
 lobby yet: `/play weightless` queues for it there (`common::OFF_RING`), and the bench opens it.

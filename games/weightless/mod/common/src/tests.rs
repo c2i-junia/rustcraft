@@ -235,6 +235,27 @@ fn each_side_starts_against_its_own_wall_opposite_the_other() {
 }
 
 #[test]
+fn every_start_sees_across_the_room_to_the_other_wall() {
+    // held by its boots, a player stands out of its wall along x: what it looks at across the
+    // room is the corridor of its width from one wall to the other, which no cover may block
+    let half = PLAYER_WIDTH / 2.0;
+    for side in 0..2 {
+        for index in 0..SPOTS.len() {
+            let (feet, _) = spawn(side, index);
+            let (y, z) = (feet[1] + PLAYER_HEIGHT / 2.0, feet[2]);
+            let min = [-HALF as f32, y - half, z - half];
+            let max = [HALF as f32, y + half, z + half];
+            for [x, y, z] in cells_of(min, max) {
+                assert!(
+                    !solid(x, y, z),
+                    "{side} {index}: blinded by ({x}, {y}, {z})"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_side_reaching_the_hits_or_the_clock_ends_the_match() {
     let time = TIME_SECS * TICKS_PER_SECOND;
     assert!(!decided([0, 0], HITS_TO_WIN, 0));
