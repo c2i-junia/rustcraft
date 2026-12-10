@@ -633,6 +633,7 @@ pub fn bridge(side: usize, lane: i32, turn: Option<(f32, i32)>) -> Vec<(i32, i32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustcraft_minigame_kit::sidebar::clip_lines;
 
     #[test]
     fn two_bases_face_each_other_across_the_void_each_with_its_goal() {
@@ -963,7 +964,9 @@ mod tests {
         let breach = sidebar([3, 2], 0, &armed, Some(1));
         assert!(breach.contains(&lang("pass.sidebar.header.breach", &[])));
         assert!(!breach.contains(&lang("pass.sidebar.header", &[])));
-        assert!(breach[5].ends_with(&FIREBALLS.to_string()), "{}", breach[5]);
+        // what the players read: the lines as the kit cuts them
+        let shown = clip_lines(breach);
+        assert!(shown[5].ends_with(&FIREBALLS.to_string()), "{}", shown[5]);
         for variant in [None, Some(99)] {
             let many: Vec<Row> = (0..8)
                 .map(|i| Row {
@@ -972,16 +975,62 @@ mod tests {
                 })
                 .collect();
             let lines = sidebar([0, 0], 0, &many, None);
-            assert!(lines.len() <= 15, "{lines:?}");
-            for line in lines.iter().filter(|line| !line.starts_with('\u{1F}')) {
-                let tags = ["{ember}", "{frost}", "{/}"]
-                    .iter()
-                    .map(|tag| line.matches(tag).count() * tag.len())
-                    .sum::<usize>();
-                assert!(line.chars().count() - tags <= 40, "{line}");
-            }
+            // the kit cuts nothing of it: no line, no column
+            assert_eq!(clip_lines(lines.clone()), lines);
             assert_eq!(lines.last().unwrap(), &lang("minigame.spectating", &[]));
         }
+    }
+
+    #[test]
+    fn the_header_of_the_side_panel_lines_up_with_its_columns_in_every_language() {
+        // where each word of a text ends, in characters
+        let ends = |text: &str| {
+            let chars: Vec<char> = text.chars().collect();
+            (0..chars.len())
+                .filter(|&i| chars[i] != ' ' && chars.get(i + 1).is_none_or(|&c| c == ' '))
+                .map(|i| i + 1)
+                .collect::<Vec<_>>()
+        };
+        // the columns of a row, past the name: a short name and figures of one digit
+        let row = Row {
+            name: "a".into(),
+            side: 0,
+            goals: 1,
+            kills: 2,
+            fireballs: Some(3),
+        };
+        let line = sidebar([0, 0], 0, &[row], None)[5].clone();
+        let plain = ["{ember}", "{frost}", "{/}"]
+            .iter()
+            .fold(line, |line, tag| line.replace(tag, ""));
+        let columns = &ends(&plain)[1..];
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../assets/lang");
+        let mut checked = 0;
+        for file in std::fs::read_dir(dir).unwrap() {
+            let path = file.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (key, count) in [
+                ("pass.sidebar.header", columns.len() - 1),
+                ("pass.sidebar.header.breach", columns.len()),
+            ] {
+                let prefix = format!("\"{key}\": \"");
+                let Some(header) = text
+                    .lines()
+                    .find_map(|line| line.trim().strip_prefix(prefix.as_str()))
+                    .and_then(|rest| rest.strip_suffix("\","))
+                else {
+                    continue;
+                };
+                // each label ends where its column does, past the player's
+                assert_eq!(
+                    ends(header)[1..],
+                    columns[..count],
+                    "{key} in {path:?}: {header:?}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked >= 2, "no header found in {dir}");
     }
 
     #[test]
