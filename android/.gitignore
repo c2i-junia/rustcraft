@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+# What tools/dev/android.sh puts in the app: the game's library and its asset pack
+app/rust/
+*.keystore
+*.jks

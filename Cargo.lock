@@ -2446,6 +2446,7 @@ dependencies = [
  "getrandom 0.2.15",
  "getrandom 0.4.3",
  "image",
+ "jni",
  "jpeg-decoder",
  "jpeg-encoder",
  "js-sys",
@@ -6502,7 +6503,9 @@ version = "0.26.0"
 dependencies = [
  "bevy",
  "client",
+ "libc",
  "server",
+ "shared",
 ]
 
 [[package]]

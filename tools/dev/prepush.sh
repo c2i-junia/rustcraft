@@ -7,7 +7,8 @@
 #
 # Clippy runs on the root workspace when a crate of it changed (shared, server, client, crates/,
 # Cargo.*, .cargo/), with `cargo check` of the browser's build (`tools/dev/web-build.sh --check`,
-# web/play/README.md), and on the hub's when hub/ changed; a change of assets/, games/ or docs/
+# web/play/README.md) and of Android's where the NDK is (`tools/dev/android.sh check`,
+# android/README.md), and on the hub's when hub/ changed; a change of assets/, games/ or docs/
 # only needs the formatting. PREPUSH_RUNNER, when set, prefixes the cargo commands (a wrapper
 # that queues or limits the builds of a machine, for instance).
 set -euo pipefail
@@ -42,6 +43,8 @@ if grep -qE '^(shared|server|client|crates)/|^Cargo\.(toml|lock)$|^\.cargo/|^rus
         echo "prepush: rustup target add wasm32-unknown-unknown, for the browser's build" >&2
         failed=1
     fi
+    step "cargo check for Android (arm64)"
+    "${runner[@]}" tools/dev/android.sh check --quiet --optional || failed=1
 fi
 if grep -qE '^hub/.*\.(rs|toml)$|^hub/Cargo\.lock$' <<< "$changed"; then
     step "cargo clippy (hub)"

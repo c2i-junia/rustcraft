@@ -18,7 +18,11 @@ doctest = false
 [target.'cfg(target_os = "android")'.dependencies]
 client = { path = "../../client", default-features = false }
 server = { path = "../../server", default-features = false }
+# the asset pack the APK carries (`src/data.rs`)
+shared = { path = "../../shared" }
 bevy = { workspace = true, features = ["android-game-activity"] }
+# `_exit`, to end the process when the game ends (`src/lib.rs`)
+libc.workspace = true
 
 [lints]
 workspace = true

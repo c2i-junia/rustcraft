@@ -116,6 +116,26 @@ jobs:
     - name: Check the browser's build
       run: tools/dev/web-build.sh --check
 
+  # `cargo check` of the Android app's library for arm64 (`tools/dev/android.sh check`,
+  # android/README.md), with the NDK of the runner's SDK, as `just prepush` runs it where the NDK
+  # is, with a cache of its own. Not among the jobs that the server's machine waits for.
+  android-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: android
+        save-cache: 'true'
+
+    - name: Check the Android build
+      run: tools/dev/android.sh check
+
   # Everything but the client: what the machine of the official server runs
   shared-server:
     runs-on: ubuntu-latest

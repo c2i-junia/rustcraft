@@ -12,7 +12,7 @@ use shared::world::{
     Chunk, Container, DroppedItem, MobId, ServerMob, WorldGenSettings, WorldSeed, Zipline,
 };
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -229,7 +229,7 @@ fn sync_each(pending: &[PendingFile]) -> Vec<io::Result<()>> {
 /// Writes to disk everything written to the file system of `dir`.
 #[cfg(target_os = "linux")]
 fn sync_file_system(dir: &Path) -> io::Result<()> {
-    rustix::fs::syncfs(File::open(dir)?)?;
+    rustix::fs::syncfs(std::fs::File::open(dir)?)?;
     Ok(())
 }
 

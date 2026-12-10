@@ -240,6 +240,20 @@ web *args:
 web-check:
     tools/dev/web-build.sh --check
 
+# The game on Android (android/README.md): builds the APK, installs it on the phone or the
+# emulator adb sees, starts it and follows its log. The client's options after `--`:
+# `just android -- --bench abyss`; `--abi x86_64` for the emulator, `--release` for a release APK.
+android *args:
+    tools/dev/android.sh run {{args}}
+
+# The APK alone, printed at the end (tools/dev/android.sh build): same options as `just android`.
+android-build *args:
+    tools/dev/android.sh build {{args}}
+
+# `cargo check` of the Android app's library for arm64, as `just prepush` and the CI run it.
+android-check:
+    tools/dev/android.sh check
+
 # Opens the site `just web` built in Chrome on the real GPU, headless (gamescope), for SECONDS:
 # screenshots and the console in target/web-chrome/, and a summary of the problems found
 # (tools/dev/web-chrome.py --help for the clicks, the keys and the rest).
