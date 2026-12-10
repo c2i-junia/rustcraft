@@ -121,6 +121,28 @@ fn show_typed_text(
     ));
 }
 
+/// Characters that take no room and that no key types (zero-width spaces and joiners, the word
+/// joiner, the byte-order mark, the soft hyphen), which a keyboard's text may carry along.
+#[cfg(any(test, target_os = "android"))]
+const INVISIBLE: [char; 6] = [
+    '\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{00AD}',
+];
+
+/// The text of the soft keyboard as a field takes it, and whether it holds a new line, which is
+/// the keyboard's Enter. GameTextInput writes into its text the character of every key event it
+/// is sent: `\n` for Enter, `\t` for Tab, `\0` for a key that has none (End, Ctrl, Escape...).
+/// Control characters and invisible ones are left out: no field shows them, and some refuse
+/// them (a world's name), with nothing to see of why.
+#[cfg(any(test, target_os = "android"))]
+fn from_keyboard(text: &str) -> (String, bool) {
+    let submitted = text.contains(['\n', '\r']);
+    let value = text
+        .chars()
+        .filter(|c| !c.is_control() && !INVISIBLE.contains(c))
+        .collect();
+    (value, submitted)
+}
+
 #[cfg(target_os = "android")]
 mod android {
     use bevy::android::android_activity::input::{TextInputState, TextSpan};
@@ -224,17 +246,20 @@ mod android {
         };
         let keyboard = app.text_input_state().text;
         if keyboard != mirror.keyboard {
-            // the player typed: the field takes the keyboard's text, less a new line, which is
-            // the keyboard's Enter
-            let submitted = keyboard.contains(['\n', '\r']);
-            let value = keyboard.replace(['\n', '\r'], "");
+            // the player typed: the field takes the keyboard's text, less what no field holds
+            // (`from_keyboard`)
+            let (value, submitted) = super::from_keyboard(&keyboard);
             if text.value().to_string() != value {
                 set_text(&mut text, &value);
             }
-            mirror.keyboard = keyboard;
-            if submitted {
+            if value == keyboard {
+                mirror.keyboard = keyboard;
+            } else {
+                // the keyboard drops it too, or its next edit would bring it back
                 app.set_text_input_state(state_of(&value));
                 mirror.keyboard = value;
+            }
+            if submitted {
                 // Done closes the keyboard, as in any app; a touch opens it again
                 app.hide_soft_input(false);
                 if mirror.since_enter > ENTER_FRAMES {
@@ -267,5 +292,29 @@ mod android {
                 window,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_key_writes_into_the_keyboards_text_stays_out_of_the_field() {
+        // End or Ctrl before the letters typed, as `adb shell input` or a hardware keyboard sends
+        // them: GameTextInput writes a `\0` for a key with no character
+        let (value, submitted) = from_keyboard("New world 2\u{0}Rec\t\u{200B}");
+        assert_eq!(value, "New world 2Rec");
+        assert!(!submitted);
+        assert!(crate::ui::menus::worlds::check_world_name(&value, &[]).is_ok());
+    }
+
+    #[test]
+    fn the_keyboards_enter_submits_the_text_without_its_new_line() {
+        let (value, submitted) = from_keyboard("Alex\n");
+        assert_eq!(value, "Alex");
+        assert!(submitted);
+        // letters of every script stay
+        assert_eq!(from_keyboard("Élise 李").0, "Élise 李");
     }
 }
