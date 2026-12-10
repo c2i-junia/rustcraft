@@ -185,8 +185,8 @@ pub struct Footwork {
     pub kicks: u8,
     /// Left of the last wall-kick (`WALL_KICK_MS`).
     pub kick_ms: u32,
-    /// Whether the press of jump still held opened the wings or kicked off a wall: it is not
-    /// kept for the landing (`JUMP_BUFFER_MS`).
+    /// Whether the press of jump still held opened the wings, kicked off a wall or was held into
+    /// a catch of the magnetic boots: it is not kept for the landing (`JUMP_BUFFER_MS`).
     pub jump_spent: bool,
     /// The flaps of the wings spent since the player last stood on the ground (`FLAPS`).
     pub flaps: u8,
@@ -542,9 +542,16 @@ fn move_player(
     let outcome = move_in_frame(player, world_map, action);
     // What a body that weighs little meets, the magnetic boots catch, and the edge walked off
     // they let go
+    let catches = player.footwork.magnet_catches;
     let caught = super::space_moves::magnetise(player, world_map, going, held);
     if caught.is_some() {
         player.weight = weight_at(player, world_map);
+    }
+    if player.footwork.magnet_catches != catches && action.is_pressed(NetworkAction::JumpOrFlyUp) {
+        // Jump held into a catch, as the jetpack's up, does not jump off again at once, which
+        // threw a body to and fro between two faces: it lets go on a new press
+        player.footwork.jump_spent = true;
+        player.footwork.jump_buffer_ms = 0;
     }
     MovementOutcome {
         regravitated: regravitated.or(caught),

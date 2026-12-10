@@ -469,3 +469,87 @@ fn on_a_sky_islet_the_jetpack_pushes_and_the_boots_hold_but_never_in_the_world()
     const { assert!(crate::world::bodies::STRENGTH < JETPACK_MAX_WEIGHT) };
     const { assert!(JETPACK_MAX_WEIGHT < 1.0) };
 }
+
+/// A sky islet of stone of half size 8 round the cell (0, 100, 0), as `bodies::SkyIslets` makes
+/// them, and a slab of stone over the middle of its top face, `gap` blocks over it, inside its
+/// fading field: the leaves of a tree. Returns the world and the height of the top face.
+fn islet_under_a_slab(gap: i32) -> (ChunkMap, f32) {
+    let body = crate::world::Body {
+        centre: IVec3::new(0, 100, 0),
+        half: 8.0,
+        strength: crate::world::bodies::STRENGTH,
+    };
+    let mut world = ChunkMap::with_loaded_region(IVec3::new(-32, 64, -32), IVec3::new(31, 143, 31));
+    let (low, high) = body.cell_bounds();
+    for x in low.x..=high.x {
+        for y in low.y..=high.y {
+            for z in low.z..=high.z {
+                let cell = IVec3::new(x, y, z);
+                if body.holds_cell(cell) {
+                    world.set_block(cell, stone().unwrap());
+                }
+            }
+        }
+    }
+    let top = (body.centre.y..)
+        .find(|&y| world.get_block(IVec3::new(0, y, 0)).is_none())
+        .unwrap();
+    for x in -3..=3 {
+        for z in -3..=3 {
+            world.set_block(IVec3::new(x, top + gap, z), stone().unwrap());
+        }
+    }
+    world.set_bodies(crate::world::Bodies::new(vec![body]));
+    (world, top as f32)
+}
+
+/// A player of the islet of `islet_under_a_slab` standing on its top face, under the slab,
+/// wearing the jetpack and the magnetic boots as asked.
+fn on_the_islet(top: f32, jetpack: bool, boots: bool) -> Player {
+    let mut player = player(
+        Gravity::Down,
+        Vec3::new(0.5, top + 0.9 + 1e-3, 0.5),
+        Vec3::ZERO,
+        jetpack,
+        boots,
+    );
+    player.on_ground = true;
+    player
+}
+
+#[test]
+fn jump_held_with_the_jetpack_and_the_boots_on_an_islet_lifts_to_the_slab_over_it_and_stays() {
+    let (islet, top) = islet_under_a_slab(4);
+    let mut flyer = on_the_islet(top, true, true);
+    // standing, the boots hold it to the face
+    for _ in 0..10 {
+        step(&mut flyer, &islet, &ahead(Gravity::Down, &[]));
+    }
+    assert!(flyer.footwork.magnetised && flyer.on_ground);
+    let caught = flyer.footwork.magnet_catches;
+    // jump held: off the face, up to the slab, which the boots catch, and there it stays while
+    // the key is held, never jumping back down at once
+    let up = ahead(Gravity::Down, &[NetworkAction::JumpOrFlyUp]);
+    let mut heights = Vec::new();
+    for _ in 0..300 {
+        step(&mut flyer, &islet, &up);
+        heights.push(flyer.position.y);
+    }
+    assert!(
+        flyer.footwork.magnetised && flyer.gravity == Gravity::Up,
+        "held under the slab: {:?} at {}",
+        flyer.gravity,
+        flyer.position
+    );
+    assert_eq!(
+        flyer.footwork.magnet_catches,
+        caught.wrapping_add(1),
+        "caught once, the slab, between {} and {}",
+        heights.iter().copied().fold(f32::MAX, f32::min),
+        heights.iter().copied().fold(f32::MIN, f32::max),
+    );
+    // let go and pressed again, the key jumps off the slab
+    step(&mut flyer, &islet, &ahead(Gravity::Up, &[]));
+    step(&mut flyer, &islet, &ahead(Gravity::Up, &PRESS_JUMP));
+    assert!(!flyer.footwork.magnetised);
+}
