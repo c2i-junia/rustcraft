@@ -35,6 +35,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/time` | `/time set <day\|night>` | operators |
 | `/tp` | `/tp <x\|player> <y> <z>` | operators |
 | `/transfer` | `/transfer <player> <host:port>` | operators |
+| `/vehicle` | `/vehicle <spawn\|save\|anchor\|remove\|list> <name>` | operators |
 | `/weather` | `/weather <clear\|rain\|thunder>` | operators |
 | `/whitelist` | `/whitelist <on\|off\|add\|remove\|list> <player>` | operators |
 | `/workshop` | `/workshop <buy\|equip\|unequip> <cosmetic>` | every player |

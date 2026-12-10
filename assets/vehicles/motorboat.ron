@@ -1,0 +1,41 @@
+// A motorboat: a hull whose hold of air keeps it high, two engines below the helm and two
+// propellers under the stern.
+(
+    palette: {
+        'P': "spruce_planks",
+        'C': "vehicle_core",
+        'H': "vehicle_helm@north",
+        'E': "vehicle_engine@south",
+        'R': "vehicle_propeller@south",
+    },
+    layers: [
+        [
+            "..P..",
+            ".PPP.",
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "R...R",
+        ],
+        [
+            "..P..",
+            ".PPP.",
+            "P...P",
+            "P...P",
+            "P...P",
+            "P...P",
+            "P.C.P",
+            "P.H.P",
+            "PE.EP",
+            "P...P",
+            "PPPPP",
+        ],
+    ],
+    origin: (2, 1, 6),
+)

@@ -23,6 +23,7 @@ mod gravity;
 mod inventory;
 pub mod music;
 pub mod settings;
+mod vehicles;
 pub(crate) mod weather;
 mod zipline;
 
@@ -40,6 +41,7 @@ pub fn audio_plugin(app: &mut App) {
             weather::weather_sound_plugin,
             glide::glide_sound_plugin,
             zipline::zipline_sound_plugin,
+            vehicles::vehicle_sound_plugin,
             music::music_plugin,
             ambience::ambience_plugin,
         ))

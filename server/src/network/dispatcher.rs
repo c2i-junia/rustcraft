@@ -96,6 +96,8 @@ pub fn setup_resources_and_events(app: &mut App) {
         .init_resource::<InputQueues>()
         // a server starts it at 0 (`init::run`)
         .init_resource::<RealtimeTick>()
+        .init_resource::<crate::vehicles::VehiclePhysics>()
+        .init_resource::<crate::vehicles::VehicleViews>()
         .add_observer(buffer_server_event);
 
     setup_chat_resources(app);
@@ -211,6 +213,8 @@ pub enum FeatureSet {
     Parties,
     /// The prints of the cameras and the photo frames (`crate::photos`).
     Photos,
+    /// The physics of the vehicles and what the clients hear of them (`crate::vehicles`).
+    Vehicles,
 }
 
 /// Registers the systems of a tick in `FixedUpdate`, in the order of `ServerSet`. The loop of
@@ -282,6 +286,10 @@ pub fn register_systems(app: &mut App) {
                         crate::mods::use_system.in_set(FeatureSet::Mods),
                     )
                         .chain()
+                        .run_if(world_runs),
+                    // the vehicles move at every real-time tick, as their drivers asked
+                    crate::vehicles::vehicle_physics_system
+                        .in_set(FeatureSet::Vehicles)
                         .run_if(world_runs),
                 )
                     .chain(),
@@ -450,6 +458,9 @@ pub fn register_systems(app: &mut App) {
                     .chain(),
                 // the projectiles' motions and landings of the other real-time ticks
                 crate::world::broadcast_world::broadcast_projectiles_system,
+                // the blocks of the vehicles at every real-time tick, their motions at the
+                // world rate
+                crate::vehicles::broadcast_vehicles_system.in_set(FeatureSet::Vehicles),
             ),
             // after every system of the tick that may send a player away
             send_transfers_system,

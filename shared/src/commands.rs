@@ -364,6 +364,13 @@ pub const COMMANDS: &[CommandSyntax] = &[
         args: &[Arg::Player, Arg::Address],
     },
     CommandSyntax {
+        name: "vehicle",
+        args: &[
+            Arg::Word(&["spawn", "save", "anchor", "remove", "list"]),
+            Arg::Name,
+        ],
+    },
+    CommandSyntax {
         name: "weather",
         args: &[Arg::Word(&crate::world::WeatherKind::NAMES)],
     },

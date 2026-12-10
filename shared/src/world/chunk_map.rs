@@ -80,6 +80,9 @@ pub struct ChunkMap {
     /// The cracks of the blocks being mined (`mining`), an overlay of the blocks: a hit
     /// changes no block. Never saved.
     cracks: crate::world::MiningCracks,
+    /// The vehicles of the world (`crate::vehicles`): all of them on the server, those in view
+    /// on a client. Empty in a vehicle's own grid.
+    vehicles: crate::vehicles::Vehicles,
 }
 
 /// What blocks of one kind hold, by position, like the contents of the chests, and the
@@ -297,6 +300,14 @@ impl ChunkMap {
 
     pub fn ziplines_mut(&mut self) -> &mut Ziplines {
         &mut self.ziplines
+    }
+
+    pub fn vehicles(&self) -> &crate::vehicles::Vehicles {
+        &self.vehicles
+    }
+
+    pub fn vehicles_mut(&mut self) -> &mut crate::vehicles::Vehicles {
+        &mut self.vehicles
     }
 
     /// The gravity crystals of the chunk at `chunk_pos`, lit or out, ordered by cell (x, then

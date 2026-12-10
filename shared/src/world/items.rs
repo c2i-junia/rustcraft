@@ -729,6 +729,8 @@ Dagger,
 Camera,
 /// A print of a camera's shot (`ItemType::Photo`), hung on photo frames.
 Photo,
+/// Placed in the world, makes a vehicle of its block (`vehicles`).
+VehicleCore,
 }
 
 impl ItemId {

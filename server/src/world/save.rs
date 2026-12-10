@@ -143,6 +143,11 @@ fn queue_save(
     world_map
         .paper_maps
         .save(dir.as_deref(), &world_map.numbers.blocks);
+    crate::vehicles::save::save_vehicles(
+        dir.as_deref(),
+        &world_map.chunks,
+        &world_map.numbers.blocks,
+    );
     let dirty: Vec<IVec3> = world_map.dirty_chunks.drain().collect();
     if dirty.is_empty() {
         debug!(

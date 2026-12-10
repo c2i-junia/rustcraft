@@ -143,6 +143,38 @@ pub fn handle_block_interactions(
     // A right click, sneaking, on a donkey or a mule of the player opens the chest on its back;
     // on a minecart with a chest, it opens its chest
     let sneaking = is_action_pressed(GameAction::FlyDown, &keyboard_input, &key_map);
+    // Aimed at the grid of a vehicle nearer than at the world, the clicks go to the grid
+    // (`vehicles::building`), predicted on the copy of it here, which the server's news restate
+    frame_inputs.0.deck_frame = shared::vehicles::aboard::frame_for(&player, &world_map.blocks);
+    if let Some(frame) =
+        shared::vehicles::building::aims_at_grid(&player, &world_map.blocks, &frame_inputs.0)
+    {
+        for (button, action) in [
+            (MouseButton::Left, NetworkAction::LeftClick),
+            (MouseButton::Right, NetworkAction::RightClick),
+        ] {
+            if held(button) {
+                frame_inputs.0.inputs.insert(action);
+            }
+        }
+        if sneaking {
+            frame_inputs.0.inputs.insert(NetworkAction::SneakOrFlyDown);
+        }
+        let slots = player.inventory.inner.clone();
+        let input = frame_inputs.0.clone();
+        shared::vehicles::building::interact_on_grid(
+            &mut player,
+            &mut world_map.blocks,
+            &input,
+            frame,
+            |player, grid, action| {
+                simulate_player_block_interactions(player, grid, action, CallerType::Client)
+            },
+        );
+        let consumed = consumed_since(&slots, &player.inventory);
+        frame_inputs.0.consumed.extend(consumed);
+        return;
+    }
     if !wields
         && mouse_input.just_pressed(MouseButton::Right)
         && !pressed_in_ui.contains(&MouseButton::Right)

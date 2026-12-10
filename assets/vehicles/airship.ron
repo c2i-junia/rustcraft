@@ -1,0 +1,67 @@
+// An airship: an envelope of balloons over a gondola, which a gyroscope keeps level. `rise`
+// climbs and sinks; two propellers push it and turn it by their difference.
+(
+    palette: {
+        'P': "oak_planks",
+        'B': "vehicle_balloon",
+        'C': "vehicle_core",
+        'G': "vehicle_gyroscope",
+        'H': "vehicle_helm@north",
+        'E': "vehicle_engine@south",
+        'R': "vehicle_propeller@south",
+    },
+    layers: [
+        [
+            ".....",
+            ".PPP.",
+            ".PCP.",
+            ".PGP.",
+            ".PPP.",
+            ".PPP.",
+            "R...R",
+        ],
+        [
+            ".....",
+            ".PHP.",
+            ".....",
+            ".....",
+            ".....",
+            ".PEP.",
+        ],
+        [
+            ".....",
+            ".P.P.",
+            ".....",
+            ".....",
+            ".....",
+            ".P.P.",
+        ],
+        [
+            ".....",
+            ".P.P.",
+            ".....",
+            ".....",
+            ".....",
+            ".P.P.",
+        ],
+        [
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+        ],
+        [
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+            ".BBB.",
+        ],
+    ],
+    origin: (2, 0, 2),
+)

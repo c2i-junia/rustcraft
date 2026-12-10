@@ -1,0 +1,151 @@
+//! The blocks of a vehicle that put forces on it (`docs/rfcs/vehicles.md`, Parts and
+//! channels), and which way each faces.
+//!
+//! A part faces one of six ways: its block's `BlockDirection` for the four sides, or the bits
+//! `FACING_UP` and `FACING_DOWN` of its `level`. A part placed against a block faces away from
+//! it: a propeller put on a stern faces back.
+
+use bevy::math::{IVec3, Vec3};
+use serde::{Deserialize, Serialize};
+
+use crate::world::{BlockData, BlockDirection, BlockId};
+
+/// The bit of a part's `level` that turns it to face up.
+pub const FACING_UP: u8 = 1 << 6;
+/// The bit of a part's `level` that turns it to face down.
+pub const FACING_DOWN: u8 = 1 << 7;
+
+/// What a block does for its vehicle.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PartKind {
+    Core,
+    Helm,
+    Engine,
+    Propeller,
+    Wheel,
+    Wing,
+    Flap,
+    Balloon,
+    Thruster,
+    Gyroscope,
+}
+
+impl PartKind {
+    /// The part a block is, none for an ordinary block.
+    pub fn of(id: BlockId) -> Option<Self> {
+        Some(match id {
+            BlockId::VehicleCore => Self::Core,
+            BlockId::VehicleHelm => Self::Helm,
+            BlockId::VehicleEngine => Self::Engine,
+            BlockId::VehiclePropeller => Self::Propeller,
+            BlockId::VehicleWheel => Self::Wheel,
+            BlockId::VehicleWing => Self::Wing,
+            BlockId::VehicleFlap => Self::Flap,
+            BlockId::VehicleBalloon => Self::Balloon,
+            BlockId::VehicleThruster => Self::Thruster,
+            BlockId::VehicleGyroscope => Self::Gyroscope,
+            _ => return None,
+        })
+    }
+
+    /// Whether the part faces six ways (else it faces the four sides, as most blocks).
+    pub fn faces_six_ways(self) -> bool {
+        matches!(
+            self,
+            Self::Propeller | Self::Thruster | Self::Wing | Self::Flap | Self::Wheel
+        )
+    }
+
+    /// Whether the physics leaves the part out of the vehicle's collider: a wheel or a
+    /// propeller would scrape the ground with a whole cube.
+    pub fn is_out_of_collider(self) -> bool {
+        matches!(self, Self::Propeller | Self::Wheel)
+    }
+}
+
+/// The grid direction a block faces: up or down by its level's bits, else its direction.
+pub fn facing(block: &BlockData) -> IVec3 {
+    if block.level & FACING_UP != 0 {
+        IVec3::Y
+    } else if block.level & FACING_DOWN != 0 {
+        IVec3::NEG_Y
+    } else {
+        block.direction.offset()
+    }
+}
+
+/// A part's block facing `toward` (a unit grid step).
+pub fn facing_block(id: BlockId, toward: IVec3) -> BlockData {
+    let mut block = BlockData::new(id, BlockDirection::Front);
+    match toward {
+        IVec3::Y => block.level |= FACING_UP,
+        IVec3::NEG_Y => block.level |= FACING_DOWN,
+        side => block.direction = BlockDirection::toward(side).unwrap_or(BlockDirection::Front),
+    }
+    block
+}
+
+/// A part of a vehicle, as the physics and the visuals use it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    pub kind: PartKind,
+    pub cell: IVec3,
+    /// The grid direction it faces.
+    pub facing: IVec3,
+    /// The side its block's direction gives: the normal of a plate standing vertical.
+    pub side: IVec3,
+}
+
+impl Part {
+    /// The centre of its cell, in grid coordinates.
+    pub fn centre(&self) -> Vec3 {
+        self.cell.as_vec3() + Vec3::splat(0.5)
+    }
+
+    /// The normal of a plate (a wing, a flap): placed against a side, it faces that way and
+    /// stands horizontal; placed against a top or a bottom, it stands vertical, across its
+    /// block's direction.
+    pub fn plate_normal(&self) -> IVec3 {
+        if self.facing.y != 0 {
+            self.side
+        } else {
+            IVec3::Y
+        }
+    }
+}
+
+/// The parts among these blocks, in their order.
+pub fn parts_of(blocks: impl IntoIterator<Item = (IVec3, BlockData)>) -> Vec<Part> {
+    blocks
+        .into_iter()
+        .filter_map(|(cell, block)| {
+            let kind = PartKind::of(block.id)?;
+            Some(Part {
+                kind,
+                cell,
+                facing: facing(&block),
+                side: block.direction.offset(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_faces_each_of_the_six_ways_it_is_given() {
+        for toward in [
+            IVec3::X,
+            IVec3::NEG_X,
+            IVec3::Y,
+            IVec3::NEG_Y,
+            IVec3::Z,
+            IVec3::NEG_Z,
+        ] {
+            let block = facing_block(BlockId::VehiclePropeller, toward);
+            assert_eq!(facing(&block), toward);
+        }
+    }
+}

@@ -126,6 +126,9 @@ pub enum Command {
     /// `/giant kill`: the giant nearest to the author falls dead (`mob::giants::fell`), as one
     /// slain does, so that its fall and what it leaves are seen without its fight.
     KillGiant,
+    /// `/vehicle spawn <name>`, `save <name>`, `anchor`, `remove`, `list`: the vehicles near
+    /// the author (`crate::vehicles::command`).
+    Vehicle(crate::vehicles::command::VehicleCommand),
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -360,6 +363,10 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             })
         }
         ["savemap", ..] => Err(usage("savemap")),
+        ["vehicle", ref rest @ ..] => match crate::vehicles::command::parse(rest) {
+            Some(command) => command.map(Command::Vehicle),
+            None => Err(usage("vehicle")),
+        },
         ["orders"] | ["orders", "list"] => Ok(Command::Orders(OrdersAction::List)),
         ["orders", action @ ("take" | "drop"), number] => {
             let number = number
@@ -559,7 +566,8 @@ pub fn run_command(
         | Command::Giant { .. }
         | Command::KillGiant
         | Command::TeleportToPlayer(_)
-        | Command::Workshop(_) => String::new(),
+        | Command::Workshop(_)
+        | Command::Vehicle(_) => String::new(),
     }
 }
 

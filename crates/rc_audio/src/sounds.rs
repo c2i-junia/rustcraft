@@ -413,6 +413,12 @@ pub enum Sound {
     JetpackHiss,
     /// The magnetic boots catching a wall: a heavy iron clank.
     MagnetClank,
+    /// The engine of a vehicle at work: a loop, faster and louder with its throttle.
+    VehicleEngine,
+    /// The propellers of a vehicle turning: a loop, faster and louder with its throttle.
+    VehiclePropeller,
+    /// A vehicle crashing: blocks torn off it (`VehicleNews::Torn`).
+    VehicleCrash,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -626,6 +632,9 @@ impl Sound {
                 Sound::DashWhoosh,
                 Sound::JetpackHiss,
                 Sound::MagnetClank,
+                Sound::VehicleEngine,
+                Sound::VehiclePropeller,
+                Sound::VehicleCrash,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -827,6 +836,9 @@ impl Sound {
             Sound::DashWhoosh => one("player/dash_whoosh"),
             Sound::JetpackHiss => one("player/jetpack_hiss"),
             Sound::MagnetClank => one("player/magnet_clank"),
+            Sound::VehicleEngine => one("vehicle/engine"),
+            Sound::VehiclePropeller => one("vehicle/propeller"),
+            Sound::VehicleCrash => one("vehicle/crash"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

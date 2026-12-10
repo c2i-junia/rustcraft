@@ -13,7 +13,7 @@ use crate::{
     players::{movement::MovementOutcome, Player},
     world::{
         decor::{chair_heading, SEAT_HEIGHT},
-        BlockDirection, ChunkMap, DecorKind,
+        BlockDirection, BlockId, ChunkMap, DecorKind,
     },
 };
 
@@ -58,11 +58,14 @@ pub fn sit(player: &mut Player, at: IVec3, direction: BlockDirection) -> bool {
     true
 }
 
+/// Whether a block of `id` is sat on: a chair, or the helm of a vehicle (`vehicles`).
+pub fn is_seat(id: BlockId) -> bool {
+    id.decor_kind() == Some(DecorKind::Chair) || id == BlockId::VehicleHelm
+}
+
 /// Whether the block at `at` is a chair.
 fn is_chair(world: &ChunkMap, at: IVec3) -> bool {
-    world
-        .get_block(at)
-        .is_some_and(|block| block.id.decor_kind() == Some(DecorKind::Chair))
+    world.get_block(at).is_some_and(|block| is_seat(block.id))
 }
 
 /// Stands `player` up from its chair: in front of it where there is room, else beside it, behind

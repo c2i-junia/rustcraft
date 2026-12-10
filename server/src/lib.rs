@@ -15,6 +15,7 @@ mod shutdown;
 mod spells;
 #[doc(hidden)]
 pub mod testing;
+pub mod vehicles;
 mod world;
 
 pub use clock::ServerClock;

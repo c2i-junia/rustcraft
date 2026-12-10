@@ -1,0 +1,167 @@
+//! Building on vehicles and using their blocks (`docs/rfcs/vehicles.md`, Building on a
+//! vehicle): the clicks of an input go to the grid of the vehicle it names
+//! (`PlayerFrameInput::deck_frame`) when the player aims at that grid nearer than at the world.
+//! The world's code does it all: the player and its look are moved into the grid's frame, and
+//! the grid's `ChunkMap` stands for the world. Breaking, placing, mining's cracks, the chairs and
+//! the helm work aboard as they do on the ground. The Core takes the anchor, and the engines and
+//! thrusters the fuel (`fuel`).
+
+use bevy::math::{
+    bounding::{Aabb3d, RayCast3d},
+    Dir3, IVec3, Vec3,
+};
+
+use super::aboard::{Deck, DeckFrame};
+use crate::{
+    messages::{NetworkAction, PlayerFrameInput},
+    players::{
+        blocks::{held_item, BlockInteractions},
+        movement::MAX_FRAME_DELTA_MS,
+        Player,
+    },
+    world::{furnace::fuel_ticks, raycast, raycast::FaceDirectionExt, BlockId, ChunkMap},
+};
+
+/// How far a ray is followed to compare the grid's hit with the world's, in blocks.
+const COMPARED_REACH: f32 = 20.0;
+
+/// The vehicle of `action.deck_frame` when the player aims at its grid, nearer than at the
+/// world's blocks.
+pub fn aims_at_grid(
+    player: &Player,
+    world: &ChunkMap,
+    action: &PlayerFrameInput,
+) -> Option<DeckFrame> {
+    let frame = action.deck_frame?;
+    let vehicle = world.vehicles().get(frame.vehicle)?;
+    let (camera, position) = (
+        frame.camera_to_local(&action.camera),
+        frame.pose.to_local(player.position),
+    );
+    let grid_hit = raycast::raycast(&vehicle.grid, &camera, &position, action.view_mode)?;
+    let (origin, direction) = raycast::aim_ray(&camera, &position, action.view_mode);
+    let grid_distance = distance_to(origin, direction, &grid_hit.bbox)?;
+    let world_distance =
+        raycast::raycast(world, &action.camera, &player.position, action.view_mode).and_then(
+            |hit| {
+                let (origin, direction) =
+                    raycast::aim_ray(&action.camera, &player.position, action.view_mode);
+                distance_to(origin, direction, &hit.bbox)
+            },
+        );
+    world_distance
+        .is_none_or(|world| grid_distance < world)
+        .then_some(frame)
+}
+
+/// How far along the ray from `origin` toward `direction` it meets `bbox`.
+fn distance_to(origin: Vec3, direction: Vec3, bbox: &Aabb3d) -> Option<f32> {
+    let direction = Dir3::new(direction).ok()?;
+    RayCast3d::new(origin, direction, COMPARED_REACH).aabb_intersection_at(bbox)
+}
+
+/// Runs `interact`, the world's code of the blocks, on the grid of the vehicle `frame` names,
+/// the player and its look moved into the grid's frame; then the vehicle takes in what changed
+/// (`Vehicle::take_in_edits`), and what the interactions tell of places is put back into the
+/// world. A player seated on a chair or the helm of the grid by it is aboard. None when the
+/// vehicle is gone.
+pub fn interact_on_grid(
+    player: &mut Player,
+    world: &mut ChunkMap,
+    action: &PlayerFrameInput,
+    frame: DeckFrame,
+    interact: impl FnOnce(&mut Player, &mut ChunkMap, &PlayerFrameInput) -> BlockInteractions,
+) -> Option<BlockInteractions> {
+    let vehicle = world.vehicles_mut().get_mut(frame.vehicle)?;
+    let mut local = action.clone();
+    local.camera = frame.camera_to_local(&action.camera);
+    local.deck_frame = None;
+    // The cell a client predicted an edit in is one of the world's
+    local.predicted_block = None;
+    let (world_position, world_velocity) = (player.position, player.velocity);
+    let seated = player.sitting.is_some();
+    player.position = frame.pose.to_local(world_position);
+    let aimed = raycast::raycast(
+        &vehicle.grid,
+        &local.camera,
+        &player.position,
+        local.view_mode,
+    );
+    // A right click on the Core lifts or drops the anchor, once a press
+    let on_core = aimed.is_some_and(|hit| hit.block.id == BlockId::VehicleCore);
+    if on_core
+        && action.is_pressed(NetworkAction::RightClick)
+        && !action.is_pressed(NetworkAction::SneakOrFlyDown)
+        && player.game_mode.may_build()
+    {
+        let ready = player.place_wait_ms <= action.delta_ms.min(MAX_FRAME_DELTA_MS);
+        if ready {
+            vehicle.anchored = !vehicle.anchored;
+        }
+        player.place_wait_ms = u64::MAX;
+        player.position = world_position;
+        return Some(BlockInteractions::default());
+    }
+    // A right click on an engine or a thruster with a fuel in the hand pours one into the tank,
+    // once a press; sneaking, the block is placed against it as against any
+    let on_burner = aimed.is_some_and(|hit| super::fuel::is_burner(hit.block.id));
+    let holds_fuel = held_item(player, action).is_some_and(|item| fuel_ticks(item).is_some());
+    if on_burner
+        && holds_fuel
+        && action.is_pressed(NetworkAction::RightClick)
+        && !action.is_pressed(NetworkAction::SneakOrFlyDown)
+    {
+        if player.place_wait_ms <= action.delta_ms.min(MAX_FRAME_DELTA_MS) {
+            super::fuel::pour(vehicle, player, action.hotbar_slot);
+        }
+        player.place_wait_ms = u64::MAX;
+        player.position = world_position;
+        return Some(BlockInteractions::default());
+    }
+    let mut interactions = interact(player, &mut vehicle.grid, &local);
+    if player.sitting.is_some() && !seated {
+        // Seated on the grid: aboard, still on the seat
+        let deck = Deck {
+            vehicle: frame.vehicle,
+            position: player.position,
+            velocity: Vec3::ZERO,
+        };
+        player.deck = Some(deck);
+        player.position = frame.pose.to_world(deck.position);
+        player.velocity = frame.velocity_at(player.position);
+    } else {
+        player.position = world_position;
+        player.velocity = world_velocity;
+    }
+    // The cell aimed at and the one before it are told again, whatever was done there: a
+    // client's prediction refused by the server is undone
+    if let Some(hit) = aimed {
+        vehicle.touch(hit.position);
+        vehicle.touch(hit.position + hit.face.to_ivec3());
+    }
+    vehicle.take_in_edits();
+    let to_world_cell = |cell: IVec3| {
+        frame
+            .pose
+            .to_world(cell.as_vec3() + Vec3::splat(0.5))
+            .floor()
+            .as_ivec3()
+    };
+    for broken in &mut interactions.broken {
+        broken.position = to_world_cell(broken.position);
+    }
+    for spawned in &mut interactions.spawned {
+        spawned.position = frame.pose.to_world(spawned.position);
+    }
+    // What names cells of the world for the server to act on does not hold for a grid's
+    interactions.signs.clear();
+    interactions.bedrolls.clear();
+    interactions.frames.clear();
+    interactions.displays.clear();
+    interactions.banners.clear();
+    interactions.fertilized.clear();
+    interactions.placed_at.clear();
+    interactions.used.clear();
+    interactions.shots.clear();
+    Some(interactions)
+}

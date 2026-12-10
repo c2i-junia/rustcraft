@@ -922,6 +922,12 @@ pub(super) fn chat_message(
                 &name,
                 corners,
             ),
+            Ok(Command::Vehicle(command)) => crate::vehicles::command::run(
+                world_map,
+                client_id,
+                &game_folder_paths.game_folder_path,
+                command,
+            ),
             Ok(command) => run_command(
                 command,
                 (time, weather, &mut world_map.difficulty),

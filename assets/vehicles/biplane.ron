@@ -1,0 +1,58 @@
+// A biplane: two wings held by struts, two propellers at the nose, ailerons at the tips of the
+// lower wing, elevators and a rudder at the tail, and three wheels to take off from the ground.
+(
+    palette: {
+        'P': "acacia_planks",
+        'C': "vehicle_core",
+        'H': "vehicle_helm@north",
+        'E': "vehicle_engine@north",
+        'R': "vehicle_propeller@north",
+        'W': "vehicle_wing@north",
+        'F': "vehicle_flap@north",
+        'D': "vehicle_flap@up@east",
+        'O': "vehicle_wheel@west",
+    },
+    layers: [
+        [
+            ".........",
+            ".........",
+            ".........",
+            "..O...O..",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            "....O....",
+        ],
+        [
+            "...R.R...",
+            "...EPE...",
+            "....P....",
+            "WWWWPWWWW",
+            "FWWWCWWWF",
+            "....P....",
+            "....P....",
+            "....P....",
+            "...FPF...",
+        ],
+        [
+            ".........",
+            ".........",
+            ".........",
+            ".P.....P.",
+            ".........",
+            "....H....",
+            ".........",
+            ".........",
+            "....D....",
+        ],
+        [
+            ".........",
+            ".........",
+            ".........",
+            "WWWWWWWWW",
+            "WWWWWWWWW",
+        ],
+    ],
+    origin: (4, 1, 4),
+)

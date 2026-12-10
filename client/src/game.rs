@@ -43,6 +43,7 @@ pub fn game_plugin(app: &mut App) {
         scenery_plugin,
         crate::spells::spells_plugin,
         crate::photo::photo_plugin,
+        crate::vehicles::vehicles_plugin,
         world_plugin,
     ))
     // The order of one in-game frame. `GameSet::Meshing` is in `PostUpdate`.

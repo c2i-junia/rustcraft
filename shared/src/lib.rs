@@ -14,6 +14,7 @@ pub mod content;
 pub mod features;
 pub mod messages;
 pub mod players;
+pub mod vehicles;
 pub mod world;
 
 pub use channels::*;

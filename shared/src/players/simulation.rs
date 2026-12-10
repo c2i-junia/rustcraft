@@ -165,7 +165,20 @@ pub fn start_player_actions(
         player.shield_ms = 0;
         return ActionsStarted { done: None };
     }
-    let interactions = simulate_player_block_interactions(player, world_map, &spared, caller_type);
+    // The clicks go to the grid of a vehicle aimed at nearer than the world (`vehicles::building`)
+    let interactions = match crate::vehicles::building::aims_at_grid(player, world_map, &spared) {
+        Some(frame) => crate::vehicles::building::interact_on_grid(
+            player,
+            world_map,
+            &spared,
+            frame,
+            |player, grid, action| {
+                simulate_player_block_interactions(player, grid, action, caller_type)
+            },
+        )
+        .unwrap_or_default(),
+        None => simulate_player_block_interactions(player, world_map, &spared, caller_type),
+    };
     let arrow = shoot_bow(player, action);
     let learned = super::spells::read_tablet(player, &spared);
     let inventory = simulate_inventory_actions(player, world_map, action, caller_type);

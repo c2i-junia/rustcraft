@@ -467,6 +467,10 @@ pub struct PlayerFrameInput {
     /// edits (`BlockPredictionLedger`) settles it with the block updates that acknowledge the
     /// input (`BlockUpdates::ack_input_seq`): no predicted block outlives its acknowledgement.
     pub predicted_block: Option<IVec3>,
+    /// The vehicle the client drew its player aboard, or near enough to board it, as it drew it
+    /// (`vehicles::aboard::frame_for`): the move aboard is made with this pose on both sides
+    /// (`vehicles::aboard::checked_frame`).
+    pub deck_frame: Option<crate::vehicles::aboard::DeckFrame>,
     /// Client only: the state it predicted after this input.
     #[serde(skip)]
     pub predicted: MovementState,

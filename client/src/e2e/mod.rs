@@ -80,6 +80,7 @@ mod staging;
 mod survival;
 mod telemetry;
 mod transfer;
+mod vehicles;
 mod veil;
 mod vines;
 mod waiting_room;

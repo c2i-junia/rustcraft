@@ -25,7 +25,8 @@ pub struct BlockId(u16);
 macro_rules! engine_blocks {
     ($($(#[$meta:meta])* $name:ident,)*) => {
         /// Numbers the constants: the position of each in the list.
-        #[allow(dead_code)]
+        // (`VehicleEngine` ends with the name of this enum, which only numbers them)
+        #[allow(dead_code, clippy::enum_variant_names)]
         #[repr(u16)]
         enum Engine {
             $($name,)*
@@ -568,6 +569,23 @@ engine_blocks! {
     EnderChest,
     /// Holds a print (`photos`), which spans the rectangle of empty frames around it.
     PhotoFrame,
+    // The vehicles: see `vehicles` and `vehicles::parts`
+    /// The first block of a vehicle: placed in the world, it makes a vehicle of itself,
+    /// anchored; used, it lifts or drops the anchor.
+    VehicleCore,
+    /// The seat of a vehicle's driver; its facing is the vehicle's forward.
+    VehicleHelm,
+    /// Gives the propellers, wheels and thrusters of its vehicle their power.
+    VehicleEngine,
+    VehiclePropeller,
+    VehicleWheel,
+    /// A flat plate that lifts, steadies and steers in the air and in water.
+    VehicleWing,
+    /// A wing that turns with the controls: elevator, aileron or rudder by its place.
+    VehicleFlap,
+    VehicleBalloon,
+    VehicleThruster,
+    VehicleGyroscope,
 }
 
 impl BlockId {
@@ -1018,6 +1036,12 @@ impl BlockId {
         self.props()
             .hardness
             .map(|hundredths| f32::from(hundredths) / 100.0)
+    }
+
+    /// How heavy a block of it is against a block of water (1), which makes a vehicle built of
+    /// it float or sink (`vehicles::mass`): oak planks 0.6, stone 2.4, iron 7.8.
+    pub fn density(&self) -> f32 {
+        f32::from(self.props().density) / 100.0
     }
 
     /// How hard a blast breaks through it (`explosion::blast_cells`), as Minecraft's blast

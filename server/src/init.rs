@@ -832,6 +832,13 @@ fn load_world(
         manifest: world_data.manifest,
     };
     cleanup_all_players_from_world(&mut world_map);
+    if !ephemeral {
+        crate::vehicles::save::load_vehicles(
+            &world_dir,
+            &mut world_map.chunks,
+            &world_map.numbers.blocks,
+        );
+    }
 
     let weather = ServerWeather::from_saved(world_data.weather, &mut rand::thread_rng());
     Ok((

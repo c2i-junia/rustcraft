@@ -143,6 +143,8 @@ pub enum DamageSource {
     Spell(PlayerId),
     /// A giant of this kind hit it with this blow (`server::mob::giants`).
     Giant(MobKind, GiantBlow),
+    /// A vehicle hit it (`server::vehicles::ram`).
+    Vehicle,
 }
 
 impl DamageSource {
@@ -200,6 +202,8 @@ pub enum DeathCause {
     Spellbound(PlayerId),
     /// A blow of a giant of this kind got it.
     Giant(MobKind, GiantBlow),
+    /// A vehicle ran it over.
+    RunOver,
 }
 
 impl DeathCause {
@@ -222,6 +226,7 @@ impl DeathCause {
             (DamageSource::Blast, _) => DeathCause::BlownUp,
             (DamageSource::Spell(caster), _) => DeathCause::Spellbound(caster),
             (DamageSource::Giant(kind, blow), _) => DeathCause::Giant(kind, blow),
+            (DamageSource::Vehicle, _) => DeathCause::RunOver,
         }
     }
 
@@ -250,6 +255,7 @@ impl DeathCause {
             DeathCause::Crash => "You hit a wall too fast".into(),
             DeathCause::BlownUp => "You were blown up".into(),
             DeathCause::Spellbound(_) => "A spell got you".into(),
+            DeathCause::RunOver => "A vehicle ran you over".into(),
             DeathCause::Mob(kind) => format!("A {} got you", kind.display_name()),
             DeathCause::ThrownOff(kind) => {
                 format!("A {} threw you off a ledge", kind.display_name())
@@ -325,6 +331,7 @@ mod tests {
             (DamageSource::Starvation, DeathCause::Starvation),
             (DamageSource::Crash, DeathCause::Crash),
             (DamageSource::Blast, DeathCause::BlownUp),
+            (DamageSource::Vehicle, DeathCause::RunOver),
             (
                 DamageSource::Mob(MobKind::Wolf),
                 DeathCause::Mob(MobKind::Wolf),

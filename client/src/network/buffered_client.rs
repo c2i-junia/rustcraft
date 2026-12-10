@@ -135,6 +135,7 @@ impl CurrentFrameInputsExt for CurrentFrameInputs {
             subtick_frac: 0,
             interpolation_ms: 0,
             predicted_block: None,
+            deck_frame: None,
             consumed: Vec::new(),
             predicted_place_wait: None,
         };

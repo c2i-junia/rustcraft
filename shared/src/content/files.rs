@@ -926,6 +926,11 @@ pub(super) struct BlockDef {
     /// stops every blast, and so does one of `BLAST_PROOF` or more, as obsidian.
     #[serde(default, deserialize_with = "present")]
     pub blast: Option<f32>,
+    /// `density`: how heavy a block of it is against a block of water (1), which makes a
+    /// vehicle built of it float or sink (`vehicles::mass`). By default from what the block is
+    /// (`default_density`).
+    #[serde(default, deserialize_with = "present")]
+    pub density: Option<f32>,
     /// `faster_tools`: the tools that mine the block faster. None by default.
     #[serde(default, deserialize_with = "present")]
     pub tools: Option<Vec<ToolKind>>,
@@ -1073,6 +1078,38 @@ fn default_opacity(visibility: BlockTransparency, glass: bool) -> Option<u8> {
 }
 
 /// What a block of `name` drops when its file does not say: the item of its name, if any.
+/// The density of a block in hundredths of water's, as `BlockProps::density` holds it.
+fn density_hundredths(density: f32) -> Result<u16, String> {
+    let hundredths = (density * 100.0).round();
+    if !(1.0..=u16::MAX as f32).contains(&hundredths) {
+        return Err(format!(
+            "density {density}: it goes from 0.01 to {} (water is 1)",
+            u16::MAX as f32 / 100.0
+        ));
+    }
+    Ok(hundredths as u16)
+}
+
+/// The density of a block whose file gives none, in hundredths of water's, from what it is:
+/// glass 2.5, wood (mined faster with an axe) 0.6, stone (a pickaxe) 2.4, earth and sand (a
+/// shovel) 1.6, and the rest (wool, leaves, plants, decorations) 0.3. Metals and the other
+/// heavy or light blocks name theirs.
+fn default_density(visibility: BlockTransparency, glass: bool, tools: &[ToolKind]) -> u16 {
+    if glass {
+        250
+    } else if tools.contains(&ToolKind::Axe) {
+        60
+    } else if tools.contains(&ToolKind::Pickaxe) {
+        240
+    } else if tools.contains(&ToolKind::Shovel) {
+        160
+    } else if visibility == BlockTransparency::Liquid {
+        100
+    } else {
+        30
+    }
+}
+
 /// The hardness of a block in hundredths, as `BlockProps::hardness` holds it.
 fn hundredths(hardness: f32) -> Result<u16, String> {
     let hundredths = (hardness * 100.0).round();
@@ -1121,6 +1158,7 @@ impl BlockDef {
             opacity,
             hardness,
             blast,
+            density,
             tools,
             needs_tool,
             drops,
@@ -1178,7 +1216,13 @@ impl BlockDef {
         let visibility = look.unwrap_or(BlockTransparency::Solid);
         let glass = glass.unwrap_or(false);
         let hitbox = collision.unwrap_or(BlockHitbox::FullBlock);
+        let tools = tools.unwrap_or_default();
+        let density = match density {
+            Some(density) => density_hundredths(density)?,
+            None => default_density(visibility, glass, &tools),
+        };
         Ok(BlockProps {
+            density,
             palette,
             visibility,
             light_opacity: opacity.map_or_else(|| default_opacity(visibility, glass), Some),
@@ -1186,7 +1230,6 @@ impl BlockDef {
             hardness: hardness.map(hundredths).transpose()?,
             blast_resistance: blast_resistance(blast.or(hardness))?,
             faster_tools: tools
-                .unwrap_or_default()
                 .into_iter()
                 .fold(0, |mask, kind| mask | tool_bit(kind)),
             required_tool: needs_tool,
@@ -1248,6 +1291,7 @@ impl Texts for BlockDef {
             opacity: _,
             hardness: _,
             blast: _,
+            density: _,
             tools: _,
             needs_tool: _,
             drops,
@@ -1326,6 +1370,7 @@ impl BlockDef {
             opacity,
             hardness,
             blast,
+            density,
             tools,
             needs_tool,
             drops,
@@ -1365,6 +1410,7 @@ impl BlockDef {
             opacity: opacity.or(base.opacity),
             hardness: hardness.or(base.hardness),
             blast: blast.or(base.blast),
+            density: density.or(base.density),
             tools: tools.or_else(|| base.tools.clone()),
             needs_tool: needs_tool.or(base.needs_tool),
             drops: drops.or_else(|| base.drops.clone()),

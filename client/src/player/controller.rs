@@ -244,7 +244,11 @@ pub fn player_movement_system(
     let sprint_key = keys_move
         && (double_tap || is_action_pressed(GameAction::Sprint, keyboard_input, &key_map));
     *sprinting = keeps_sprinting(*sprinting, sprint_key, &frame_inputs.0, player.is_flying);
-    if *sprinting {
+    // At the helm of a vehicle, the sprint key sinks it (`vehicles::Controls::rise`)
+    let at_helm = shared::vehicles::aboard::helm_of(&player, &world_map.blocks).is_some();
+    if *sprinting
+        || (at_helm && keys_move && is_action_pressed(GameAction::Sprint, keyboard_input, &key_map))
+    {
         frame_inputs.0.inputs.insert(NetworkAction::Sprint);
     }
 
@@ -281,6 +285,11 @@ pub fn player_movement_system(
             let last = step + 1 == steps;
             input.predicted_block = frame_inputs.0.predicted_block.filter(|_| last);
             input.predicted_place_wait = last.then_some(player.place_wait_ms);
+        }
+        // The vehicle the player is aboard, or near, as it is drawn: the move aboard is made
+        // with its pose here and on the server (`vehicles::aboard`)
+        if step >= first_own {
+            input.deck_frame = shared::vehicles::aboard::frame_for(&player, &world_map.blocks);
         }
         let seq = tick_buffer.next_seq();
         input.delta_ms = fixed_step_ms(u64::from(seq));
@@ -331,10 +340,13 @@ pub fn player_movement_system(
         // (`smoothing`), but across a teleport or a portal at once
         if let Some(step_back) = step_back.as_deref_mut() {
             let jumped = outcome.turned.is_some() || player.teleport_epoch != epoch;
-            step_back.0 = if jumped {
-                Vec3::ZERO
-            } else {
-                from.position - player.position
+            step_back.0 = match (from.deck, player.deck, input.deck_frame) {
+                _ if jumped => Vec3::ZERO,
+                // Aboard, the step is the one on the deck, which is drawn moving under it
+                (Some(before), Some(after), Some(frame)) if before.vehicle == after.vehicle => {
+                    frame.pose.dir_to_world(before.position - after.position)
+                }
+                _ => from.position - player.position,
             };
         }
 

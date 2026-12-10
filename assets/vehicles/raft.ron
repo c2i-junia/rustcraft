@@ -1,0 +1,32 @@
+// A raft of planks: two propellers at the stern steer it by their difference.
+(
+    palette: {
+        'P': "oak_planks",
+        'C': "vehicle_core",
+        'H': "vehicle_helm@north",
+        'E': "vehicle_engine@south",
+        'R': "vehicle_propeller@south",
+    },
+    // from the bottom up; in each layer, rows go toward +Z (the stern) and characters toward +X
+    layers: [
+        [
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "PPCPP",
+            "PPPPP",
+            "PPPPP",
+            "PPPPP",
+            "R...R",
+        ],
+        [
+            ".....",
+            "..H..",
+            ".....",
+            ".....",
+            ".....",
+            "..E..",
+        ],
+    ],
+    origin: (2, 0, 3),
+)

@@ -1,0 +1,25 @@
+// A buggy: four wheels on a chassis of planks, the front ones steering.
+(
+    palette: {
+        'P': "oak_planks",
+        'C': "vehicle_core",
+        'H': "vehicle_helm@north",
+        'E': "vehicle_engine@south",
+        'L': "vehicle_wheel@west",
+        'R': "vehicle_wheel@east",
+    },
+    layers: [
+        [
+            "LPPPR",
+            ".PPP.",
+            ".PCP.",
+            ".PPP.",
+            "LPEPR",
+        ],
+        [
+            ".....",
+            "..H..",
+        ],
+    ],
+    origin: (2, 0, 2),
+)

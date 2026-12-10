@@ -1238,13 +1238,12 @@ fn use_block(
     // In adventure, the doors, the blocks of the signal and the blocks of the mods above, and
     // the chairs: nothing that writes, decorates, grows or fills
     if !player.game_mode.may_build() {
-        return block.id.decor_kind() == Some(DecorKind::Chair)
-            && sitting::sit(player, pos, block.direction);
+        return sitting::is_seat(block.id) && sitting::sit(player, pos, block.direction);
     }
     match (block.id, held) {
         (BlockId::Sign, _) => signs.push(pos),
         (id, _) if id.is_bedroll() => bedrolls.push(pos),
-        (id, _) if id.decor_kind() == Some(DecorKind::Chair) => {
+        (id, _) if sitting::is_seat(id) => {
             if !sitting::sit(player, pos, block.direction) {
                 return false;
             }

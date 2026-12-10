@@ -165,11 +165,13 @@ impl ChannelResolvableExt for ServerToClientMessage {
     fn get_channel_id(&self) -> u8 {
         match self {
             ServerToClientMessage::PlayerSnapshot(_)
+            | ServerToClientMessage::VehicleMotions(_)
             | ServerToClientMessage::MobMotions(_)
             | ServerToClientMessage::ItemMotions(_) => STC_SNAPSHOT_CHANNEL,
             // A block edit no longer waits behind the chunks: the client orders it against
             // its chunk by `BlockUpdate::generation`
             ServerToClientMessage::BlockUpdates(_)
+            | ServerToClientMessage::Vehicles(_)
             | ServerToClientMessage::BlockCracks(_)
             | ServerToClientMessage::PlayerSpawn(_)
             | ServerToClientMessage::PlayerLeft(_)

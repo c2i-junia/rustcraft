@@ -1,0 +1,43 @@
+// The parts of the vehicles (`docs/rfcs/vehicles.md`). A vehicle is a grid of ordinary blocks
+// moved by the server's physics; these blocks put forces on it (`shared/src/vehicles/parts.rs`,
+// `server/src/vehicles/forces.rs`). The Core placed in the world makes a vehicle of itself.
+// `density` (water is 1) weighs each block of a vehicle.
+(
+    blocks: {
+        "vehicle_core": (hardness: 2.0, tools: [Axe], density: 0.8, usable: true, faces: (all: "VehicleCore", top: "VehicleCoreTop", bottom: "VehicleCoreTop")),
+        "vehicle_helm": (look: Decoration, hardness: 1.5, tools: [Axe], density: 0.6, usable: true, collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "VehicleHelm")),
+        "vehicle_engine": (hardness: 3.0, tools: [Pickaxe], density: 3.0, faces: (all: "FurnaceSide", front: "VehicleEngineFront", top: "VehicleEngineTop", bottom: "FurnaceBottom")),
+        "vehicle_propeller": (look: Decoration, hardness: 1.0, tools: [Axe], density: 0.5, collision: None, outline: FullBlock, faces: (all: "VehiclePropeller")),
+        "vehicle_wheel": (look: Decoration, hardness: 1.5, tools: [Axe], density: 1.2, collision: None, outline: FullBlock, faces: (all: "VehicleWheel")),
+        "vehicle_wing": (hardness: 1.0, tools: [Axe], density: 0.3, faces: (all: "VehicleWing")),
+        "vehicle_flap": (hardness: 1.0, tools: [Axe], density: 0.3, faces: (all: "VehicleFlap")),
+        "vehicle_balloon": (hardness: 0.8, density: 0.05, faces: (all: "VehicleBalloon")),
+        "vehicle_thruster": (look: Decoration, hardness: 3.0, tools: [Pickaxe], density: 2.0, faces: (all: "VehicleThruster", front: "VehicleThrusterNozzle")),
+        "vehicle_gyroscope": (hardness: 3.0, tools: [Pickaxe], density: 4.0, faces: (all: "VehicleGyroscope", top: "VehicleGyroscopeTop", bottom: "VehicleGyroscopeTop")),
+    },
+    recipes: [
+        // the first block of a vehicle: a frame round the ember of a furnace
+        (out: "vehicle_core", pattern: ["PCP", "CFC", "PCP"], key: {'P': "#planks", 'C': "copper_ingot", 'F': "furnace"}),
+        (out: "vehicle_helm", pattern: ["SIS", "PPP"], key: {'S': "stick", 'I': "iron_ingot", 'P': "#planks"}),
+        (out: "vehicle_engine", pattern: ["ICI", "IFI", "III"], key: {'I': "iron_ingot", 'C': "copper_ingot", 'F': "furnace"}),
+        (out: "vehicle_propeller", pattern: [" P ", "PIP", " P "], key: {'P': "#planks", 'I': "iron_ingot"}),
+        (out: "vehicle_wheel", count: 2, pattern: [" L ", "LIL", " L "], key: {'L': "leather", 'I': "iron_ingot"}),
+        (out: "vehicle_wing", count: 3, pattern: ["WWW", "SSS"], key: {'W': "#wool", 'S': "stick"}),
+        (out: "vehicle_flap", shapeless: ["vehicle_wing", "iron_ingot"]),
+        (out: "vehicle_balloon", count: 2, pattern: ["WWW", "W W", "WWW"], key: {'W': "#wool"}),
+        (out: "vehicle_thruster", pattern: ["I I", "IFI", "III"], key: {'I': "iron_ingot", 'F': "furnace"}),
+        (out: "vehicle_gyroscope", pattern: ["GIG", "ICI", "GIG"], key: {'G': "gold_ingot", 'I': "iron_ingot", 'C': "copper_ingot"}),
+    ],
+    items: {
+        "vehicle_core": (category: Stations),
+        "vehicle_helm": (category: Stations, name: (en: "Helm", fr: "Barre")),
+        "vehicle_engine": (category: Stations, name: (en: "Engine", fr: "Moteur")),
+        "vehicle_propeller": (category: Stations, name: (en: "Propeller", fr: "Hélice")),
+        "vehicle_wheel": (category: Stations, name: (en: "Wheel", fr: "Roue")),
+        "vehicle_wing": (category: Stations, name: (en: "Wing", fr: "Aile")),
+        "vehicle_flap": (category: Stations, name: (en: "Flap", fr: "Volet")),
+        "vehicle_balloon": (category: Stations, name: (en: "Balloon", fr: "Ballon")),
+        "vehicle_thruster": (category: Stations, name: (en: "Thruster", fr: "Propulseur")),
+        "vehicle_gyroscope": (category: Stations, name: (en: "Gyroscope", fr: "Gyroscope")),
+    },
+)

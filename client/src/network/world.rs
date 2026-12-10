@@ -717,6 +717,13 @@ pub fn update_world_from_network(
             ServerToClientMessage::PlayerTeams(teams) => {
                 commands.insert_resource(crate::player::PlayerTeams(teams.into_iter().collect()));
             }
+            ServerToClientMessage::Vehicles(news) => {
+                commands.write_message(crate::vehicles::VehicleNewsSeen(news));
+            }
+            ServerToClientMessage::VehicleMotions(motions) => {
+                observe(&mut clock, motions.tick);
+                commands.write_message(crate::vehicles::VehicleMotionsSeen(motions));
+            }
             ServerToClientMessage::SpellCast(seen) => {
                 commands.write_message(crate::spells::SeenCast(seen));
             }

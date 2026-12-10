@@ -839,6 +839,18 @@ pub fn handle_player_inputs_system(
         player.pearl_cooldown_ms =
             rules.rift_pearl_cooldown * 1000 / shared::TICKS_PER_SECOND as u32;
         player.in_storm = storm;
+        // The vehicle the player moves aboard, or boards, as the client saw it near enough
+        let frame = shared::vehicles::aboard::checked_frame(player, input, mob_world.chunks);
+        let framed;
+        let input: &PlayerFrameInput = if frame == input.deck_frame {
+            input
+        } else {
+            framed = PlayerFrameInput {
+                deck_frame: frame,
+                ..input.clone()
+            };
+            &framed
+        };
         let started =
             start_player_actions(player, mob_world.chunks, input, taken, CallerType::Server);
         // The blow strikes once the fencing stepped, before the move
@@ -851,6 +863,9 @@ pub fn handle_player_inputs_system(
             &mut rng,
         );
         let outcome = started.finish(player, mob_world.chunks, input);
+        // A Core placed in the world makes a vehicle, and a driver at its helm steers it
+        crate::vehicles::helm::found_on_cores(mob_world.chunks, &outcome.placed_at);
+        crate::vehicles::helm::steer(player, input, mob_world.chunks);
         // A chain of hits ends once its target is back on the ground and out of its hitstun
         if player.on_ground && player.fencing.hitstun_ms == 0 {
             player.chain_hits = 0;

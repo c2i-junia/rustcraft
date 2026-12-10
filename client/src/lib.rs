@@ -40,6 +40,7 @@ mod spells;
 mod state;
 mod storage;
 mod ui;
+mod vehicles;
 pub mod web;
 mod window_icon;
 mod world;

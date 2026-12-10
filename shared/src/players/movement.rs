@@ -432,7 +432,7 @@ pub fn finish_move(
     MovementOutcome {
         spell: start.spell,
         swing: start.swing,
-        ..move_player(player, world_map, action)
+        ..crate::vehicles::aboard::move_on_decks(player, world_map, action, move_player)
     }
 }
 

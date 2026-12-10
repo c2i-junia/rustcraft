@@ -1,0 +1,206 @@
+//! The parts of a vehicle drawn moving (`docs/rfcs/vehicles.md`, Client): a propeller is the
+//! disc of its blades, turning about its axis as fast as its driver opens the throttle; a wheel
+//! is a disc on each side of its cell, rolling with the ground under it. The grid's mesh leaves
+//! their cells out (`mesh::mesh_vehicles`), so that they do not show as still blocks too.
+
+use std::f32::consts::TAU;
+
+use bevy::prelude::*;
+use shared::vehicles::parts::{parts_of, Part, PartKind};
+use shared::vehicles::{Vehicle, VehicleId};
+
+use crate::world::ClientWorldMap;
+
+/// How fast a propeller turns at full throttle, in radians per second.
+const PROPELLER_SPIN: f32 = 40.0;
+/// How quickly a propeller's spin follows its throttle, per second.
+const SPIN_UP: f32 = 2.5;
+/// The radius of a wheel, in blocks: what it turns by for the distance it rolls.
+const WHEEL_RADIUS: f32 = 0.5;
+/// How far from its cell's centre each disc of a wheel lies along its axle.
+const WHEEL_HALF_WIDTH: f32 = 0.4;
+
+/// A part of a vehicle drawn moving, a child of the vehicle's entity.
+#[derive(Component, Debug)]
+pub struct MovingPart {
+    vehicle: VehicleId,
+    kind: PartKind,
+    /// The centre of its cell, in grid coordinates.
+    centre: Vec3,
+    /// The axis it turns about, in grid axes: a propeller's facing, a wheel's axle.
+    axis: Vec3,
+    /// How far it turned, in radians.
+    angle: f32,
+    /// How fast it turns, in radians per second.
+    speed: f32,
+}
+
+impl MovingPart {
+    /// The orientation of its disc: across its axis, turned by its angle.
+    fn rotation(&self) -> Quat {
+        Quat::from_axis_angle(self.axis, self.angle) * Quat::from_rotation_arc(Vec3::Z, self.axis)
+    }
+}
+
+/// The meshes and materials of the moving parts, made once.
+pub struct MovingLooks {
+    disc: Handle<Mesh>,
+    propeller: Handle<StandardMaterial>,
+    wheel: Handle<StandardMaterial>,
+}
+
+impl MovingLooks {
+    pub fn new(
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<StandardMaterial>,
+        asset_server: &AssetServer,
+    ) -> Self {
+        let mut material = |texture: &str| {
+            materials.add(StandardMaterial {
+                base_color_texture: Some(
+                    asset_server.load(format!("graphics/base_textures/blocks/{texture}.png")),
+                ),
+                alpha_mode: AlphaMode::Mask(0.5),
+                perceptual_roughness: 0.9,
+                reflectance: 0.1,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            })
+        };
+        Self {
+            disc: meshes.add(Rectangle::new(1.0, 1.0)),
+            propeller: material("VehiclePropeller"),
+            wheel: material("VehicleWheel"),
+        }
+    }
+}
+
+/// The cells of a grid drawn as moving parts: its propellers and wheels.
+pub fn moving_cells(vehicle: &Vehicle) -> Vec<IVec3> {
+    moving_parts(vehicle).map(|part| part.cell).collect()
+}
+
+fn moving_parts(vehicle: &Vehicle) -> impl Iterator<Item = Part> {
+    parts_of(vehicle.blocks())
+        .into_iter()
+        .filter(|part| matches!(part.kind, PartKind::Propeller | PartKind::Wheel))
+}
+
+/// Spawns the moving parts of `vehicle` under its entity `root`; returns their entities.
+pub fn spawn_moving_parts(
+    id: VehicleId,
+    vehicle: &Vehicle,
+    root: Entity,
+    looks: &MovingLooks,
+    commands: &mut Commands,
+) -> Vec<Entity> {
+    let mut spawned = Vec::new();
+    for part in moving_parts(vehicle) {
+        let axis = part.facing.as_vec3();
+        let (material, offsets) = match part.kind {
+            PartKind::Propeller => (&looks.propeller, vec![0.0]),
+            _ => (&looks.wheel, vec![-WHEEL_HALF_WIDTH, WHEEL_HALF_WIDTH]),
+        };
+        for offset in offsets {
+            let moving = MovingPart {
+                vehicle: id,
+                kind: part.kind,
+                centre: part.centre(),
+                axis,
+                angle: 0.0,
+                speed: 0.0,
+            };
+            let transform = Transform {
+                translation: part.centre() + axis * offset,
+                rotation: moving.rotation(),
+                scale: Vec3::ONE,
+            };
+            spawned.push(
+                commands
+                    .spawn((
+                        Name::new("Vehicle part"),
+                        moving,
+                        transform,
+                        Visibility::Inherited,
+                        Mesh3d(looks.disc.clone()),
+                        MeshMaterial3d(material.clone()),
+                        ChildOf(root),
+                    ))
+                    .id(),
+            );
+        }
+    }
+    spawned
+}
+
+/// Turns the propellers with their vehicle's throttle and rolls the wheels with its speed.
+pub(super) fn turn_moving_parts(
+    time: Res<Time<Real>>,
+    world: Res<ClientWorldMap>,
+    mut parts: Query<(&mut MovingPart, &mut Transform)>,
+) {
+    let dt = time.delta_secs();
+    for (mut part, mut transform) in &mut parts {
+        let Some(vehicle) = world.blocks.vehicles().get(part.vehicle) else {
+            continue;
+        };
+        part.speed = match part.kind {
+            PartKind::Propeller => {
+                let wanted = throttle(vehicle, part.axis) * PROPELLER_SPIN;
+                part.speed + (wanted - part.speed) * (SPIN_UP * dt).min(1.0)
+            }
+            _ => rolling(vehicle, part.centre, part.axis),
+        };
+        part.angle = (part.angle + part.speed * dt).rem_euclid(TAU);
+        transform.rotation = part.rotation();
+    }
+}
+
+/// The throttle a propeller turning about `axis` reads: `rise` for a lifting one, else
+/// `forward`, or `turn` when only that is held; none once the vehicle is out of fuel.
+fn throttle(vehicle: &Vehicle, axis: Vec3) -> f32 {
+    let controls = vehicle.controls;
+    if !vehicle.has_fuel() {
+        0.0
+    } else if axis.y.abs() > 0.5 {
+        controls.rise
+    } else if controls.forward != 0.0 {
+        controls.forward
+    } else {
+        controls.turn.abs()
+    }
+}
+
+/// How fast a wheel at `centre` with its axle along `axis` (grid frame) turns, in radians per
+/// second about its axle: rolling with the ground speed under it.
+fn rolling(vehicle: &Vehicle, centre: Vec3, axis: Vec3) -> f32 {
+    let at = vehicle.pose.to_world(centre);
+    let velocity = vehicle.velocity_at(at);
+    let up = vehicle.pose.dir_to_world(Vec3::Y);
+    // rolling without slipping: the point on the ground stands still, ω × (-up · r) = -v
+    up.cross(velocity).dot(vehicle.pose.dir_to_world(axis)) / WHEEL_RADIUS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::vehicles::parts::facing_block;
+    use shared::vehicles::VehiclePose;
+    use shared::world::BlockId;
+
+    #[test]
+    fn a_wheel_rolls_with_its_top_going_the_way_the_vehicle_goes() {
+        let mut vehicle = Vehicle::from_blocks(
+            [(IVec3::ZERO, facing_block(BlockId::VehicleWheel, IVec3::X))],
+            VehiclePose::at(Vec3::ZERO),
+        );
+        assert_eq!(rolling(&vehicle, Vec3::splat(0.5), Vec3::X), 0.0, "still");
+        for ahead in [Vec3::NEG_Z, Vec3::Z] {
+            vehicle.velocity = ahead * 3.0;
+            let turn = rolling(&vehicle, Vec3::splat(0.5), Vec3::X);
+            let top = Quat::from_axis_angle(Vec3::X, turn * 0.01) * Vec3::Y;
+            assert!(top.dot(ahead) > 0.0, "going {ahead}, turned by {turn}");
+        }
+    }
+}

@@ -43,6 +43,46 @@ when the horse is saddled (`ServerMob::saddled`, which a saddle item sets). The 
 `MobKind::Boat` (`is_vehicle`: no behaviour, no voice, it floats), put down from `ItemId::Boat` as a
 spawn egg aimed like a bucket, on the water, and dropping its item when broken.
 
+## Vehicles
+
+Player-built vehicles (design and decisions: `docs/rfcs/vehicles.md`). A vehicle
+(`shared/src/vehicles/`) is a grid of ordinary blocks, a `ChunkMap` of its own in grid coordinates,
+with a pose, velocities, an anchor and the driver's `Controls`; `ChunkMap::vehicles` holds them on
+both sides. Mass, centre of mass and inertia come from each block's `density` (`mass.rs`); the
+parts (`parts.rs`: core, helm, engine, propeller, wheel, wing, flap, balloon, thruster, gyroscope)
+face six ways.
+
+Only the server simulates them, with Rapier (`server/src/vehicles/physics.rs`, `VehiclePhysics`): a
+body per vehicle (fixed while anchored) with a `Voxels` collider of its blocks but the wheels and
+propellers, and fixed `Voxels` colliders of the world's chunks near awake vehicles. Rapier's
+gravity is zero: each real-time tick `forces.rs` puts on each body its weight from
+`vehicles::gravity_at`, the buoyancy of its blocks and of the sealed air of its hold, the drag of
+its faces, and the forces of its parts read from the controls; then `step_with_events`, the poses
+read back, the players aboard carried (`aboard::carry`), and the hard contacts collected
+(`damage::ImpactCollector`) tear off blocks (`damage::break_cells`), dropped as items but in a
+Creative world. A grid that a break cut in two is split (`Vehicle::split_off`). Engines and
+thrusters burn the vehicle's `fuel`, poured from a furnace fuel (`shared/src/vehicles/fuel.rs`),
+none under a Creative driver (`Vehicle::free_fuel`); `ram.rs` pushes aside, hurts and throws the
+players a vehicle runs into (`DeathCause::RunOver`). `helm.rs` turns the keys of the player
+seated at a helm into the controls and makes a vehicle of a Core placed in the world;
+`broadcast.rs` sends the vehicles in view (spawned, blocks, motions at 20 Hz, removed); `save.rs` keeps them in `<world>/vehicles.bin`;
+`command.rs` is `/vehicle` and the prefabs of `assets/vehicles/`.
+
+A player aboard (`aboard.rs`) is moved in the grid's frame: `Player::deck` (in the `MovementState`)
+holds its place and velocity on the deck, and `move_on_decks`, at the end of each move, runs the
+movement on the grid's `ChunkMap` with the camera turned into it, then finds the world position
+again; it boards, leaves and bumps into vehicles there. Each input names the vehicle the client drew
+(`PlayerFrameInput::deck_frame`), which the server takes within a tolerance (`checked_frame`), so
+both sides move the player with the same pose. Clicks that hit a grid nearer than the world run the
+world's block code on the grid (`building.rs`). On the client, `client/src/vehicles/` keeps a track
+of each vehicle's motions (`track.rs`, Hermite between them), poses and meshes it with the terrain's
+mesher (`mesh.rs`), draws its propellers and wheels turning (`moving.rs`), and carries the local
+player and its view with its deck (`follow_decks`); the camera chases a driven vehicle, and
+`ui/hud/mount.rs` writes its speed, height and fuel. `effects.rs` throws the smoke, flames, spray,
+dust and torn pieces, `overlay.rs` draws the builder's overlay (centre of mass and the forces of
+the parts) while a part is held, and `client/src/audio/vehicles.rs` plays the loops of the engines,
+propellers, thrusters and wind and the crashes.
+
 ## Companions and steeds
 
 `server/src/mob/companions.rs` keeps the tamed animals beside their owners. A right click of its

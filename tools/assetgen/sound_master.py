@@ -98,6 +98,8 @@ LOOPS = {
     "player/veil_hover",
     "player/wind_river",
     "player/rocket_roar",
+    "vehicle/engine",
+    "vehicle/propeller",
 }
 
 

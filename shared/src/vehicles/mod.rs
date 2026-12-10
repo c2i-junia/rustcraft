@@ -1,0 +1,656 @@
+//! Player-built vehicles (`docs/rfcs/vehicles.md`): grids of ordinary blocks that leave the
+//! world's grid, moved by the server's physics (`server::vehicles`).
+//!
+//! A vehicle's blocks are a `ChunkMap` of their own, in grid coordinates: the cell `(0, 0, 0)`
+//! is the vehicle's first block, and the cell `c` fills the box `c..c + 1` of the grid's frame.
+//! The pose maps the grid's frame into the world: `world = translation + rotation * local`.
+//! Being a `ChunkMap`, a grid is walked on, collided with, aimed at and meshed by the code that
+//! does it for the world.
+
+pub mod aboard;
+pub mod blueprint;
+pub mod building;
+pub mod fuel;
+pub mod mass;
+pub mod parts;
+
+use std::collections::BTreeMap;
+
+use bevy::math::{IVec3, Quat, Vec3};
+use serde::{Deserialize, Serialize};
+
+use crate::world::{global_block_to_chunk_pos, BlockData, Chunk, ChunkMap};
+use crate::CHUNK_SIZE;
+
+pub use mass::MassReport;
+
+/// A grid's cells stay within `-GRID_HALF..GRID_HALF` on each axis.
+pub const GRID_HALF: i32 = 64;
+/// The most blocks a vehicle holds.
+pub const MAX_VEHICLE_BLOCKS: usize = 4096;
+/// The most vehicles a world holds.
+pub const MAX_VEHICLES: usize = 256;
+
+/// The gravity at the world point `at`, in blocks per second squared: the players' everywhere
+/// for now. The physics of the vehicles has none of its own (`docs/rfcs/vehicles.md`, D4), so
+/// that a place may change it (a moon, open space).
+pub fn gravity_at(_at: Vec3) -> Vec3 {
+    Vec3::new(0.0, crate::players::constants::GRAVITY, 0.0)
+}
+
+/// A vehicle's number, given by the server and saved with it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct VehicleId(pub u64);
+
+/// Where a vehicle's grid is: the world position of its frame's origin (the corner of the cell
+/// `(0, 0, 0)`), and its rotation.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct VehiclePose {
+    pub translation: Vec3,
+    pub rotation: Quat,
+}
+
+impl Default for VehiclePose {
+    fn default() -> Self {
+        Self {
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+        }
+    }
+}
+
+impl VehiclePose {
+    pub fn at(translation: Vec3) -> Self {
+        Self {
+            translation,
+            rotation: Quat::IDENTITY,
+        }
+    }
+
+    /// The world position of the grid point `local`.
+    pub fn to_world(&self, local: Vec3) -> Vec3 {
+        self.translation + self.rotation * local
+    }
+
+    /// The grid point at the world position `world`.
+    pub fn to_local(&self, world: Vec3) -> Vec3 {
+        self.rotation.inverse() * (world - self.translation)
+    }
+
+    /// A direction of the grid's frame, in the world.
+    pub fn dir_to_world(&self, local: Vec3) -> Vec3 {
+        self.rotation * local
+    }
+
+    /// A direction of the world, in the grid's frame.
+    pub fn dir_to_local(&self, world: Vec3) -> Vec3 {
+        self.rotation.inverse() * world
+    }
+
+    /// How far the grid's up leans from the world's up, in radians.
+    pub fn tilt(&self) -> f32 {
+        (self.rotation * Vec3::Y).y.clamp(-1.0, 1.0).acos()
+    }
+}
+
+/// What the driver asks of a vehicle, each from -1 to 1 (`docs/rfcs/vehicles.md`, Parts and
+/// channels): `forward` (forward and back keys), `turn` (right is positive) and `rise` (jump
+/// up, sprint down).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Controls {
+    pub forward: f32,
+    pub turn: f32,
+    pub rise: f32,
+}
+
+impl Controls {
+    pub const IDLE: Self = Self {
+        forward: 0.0,
+        turn: 0.0,
+        rise: 0.0,
+    };
+
+    /// The controls as sent: each channel in 1/127.
+    pub fn to_wire(self) -> [i8; 3] {
+        [self.forward, self.turn, self.rise].map(|c| (c.clamp(-1.0, 1.0) * 127.0).round() as i8)
+    }
+
+    pub fn from_wire(wire: [i8; 3]) -> Self {
+        let [forward, turn, rise] = wire.map(|c| f32::from(c) / 127.0);
+        Self {
+            forward,
+            turn,
+            rise,
+        }
+    }
+
+    pub fn is_idle(&self) -> bool {
+        *self == Self::IDLE
+    }
+}
+
+/// Why a block cannot go into a grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GridRefusal {
+    /// The cell is outside `-GRID_HALF..GRID_HALF`.
+    OutOfGrid,
+    /// The grid holds `MAX_VEHICLE_BLOCKS` already.
+    Full,
+}
+
+/// A vehicle: its blocks, where it is and how it moves.
+#[derive(Clone, Debug)]
+pub struct Vehicle {
+    /// The blocks, in grid coordinates. Empty chunks are kept loaded around the blocks
+    /// (`MARGIN_CHUNKS`), so that a player aboard is never held by unloaded terrain.
+    pub grid: ChunkMap,
+    pub pose: VehiclePose,
+    /// The velocity of the centre of mass, in blocks per second, world frame.
+    pub velocity: Vec3,
+    /// The angular velocity, in radians per second, world frame.
+    pub spin: Vec3,
+    /// An anchored vehicle does not move (`docs/rfcs/vehicles.md`, D7).
+    pub anchored: bool,
+    pub controls: Controls,
+    /// The fuel in its tank, in ticks of a furnace's burning (`fuel`), `fuel::MAX_FUEL` at most.
+    pub fuel: f32,
+    /// Whether its driver plays in Creative: it burns no fuel (`fuel`). Set by the server from
+    /// the helm, and sent; not saved.
+    pub free_fuel: bool,
+    mass: MassReport,
+    count: usize,
+    bounds: Option<(IVec3, IVec3)>,
+    /// Counts the changes of the blocks, for what is derived from them (the physics' body).
+    revision: u64,
+    /// The cells changed since the last `take_changed_cells`: to send (the server) or to mesh
+    /// again (the client).
+    changed: std::collections::BTreeSet<[i32; 3]>,
+}
+
+/// The empty chunks kept loaded around a grid's blocks.
+const MARGIN_CHUNKS: i32 = 1;
+
+impl Vehicle {
+    /// A vehicle without blocks at `pose`.
+    pub fn new(pose: VehiclePose) -> Self {
+        Self {
+            grid: ChunkMap::default(),
+            pose,
+            velocity: Vec3::ZERO,
+            spin: Vec3::ZERO,
+            anchored: false,
+            controls: Controls::IDLE,
+            fuel: 0.0,
+            free_fuel: false,
+            mass: MassReport::default(),
+            count: 0,
+            bounds: None,
+            revision: 0,
+            changed: Default::default(),
+        }
+    }
+
+    /// A vehicle of these chunks of grid cells (as `chunks` gives them), at `pose`. Blocks
+    /// outside the grid's limits are dropped.
+    pub fn from_chunks(
+        chunks: impl IntoIterator<Item = (IVec3, Chunk)>,
+        pose: VehiclePose,
+    ) -> Self {
+        let mut vehicle = Self::new(pose);
+        for (chunk_pos, chunk) in chunks {
+            vehicle.grid.insert_chunk(chunk_pos, chunk);
+        }
+        let outside: Vec<IVec3> = vehicle
+            .blocks()
+            .map(|(cell, _)| cell)
+            .filter(|cell| !in_grid(*cell))
+            .collect();
+        for cell in outside {
+            vehicle.grid.remove_block(cell);
+        }
+        vehicle.grid.take_changed_blocks();
+        vehicle.grid.take_unsent_blocks();
+        vehicle.rebuild();
+        vehicle
+    }
+
+    /// A vehicle of these blocks, by cell, at `pose`.
+    pub fn from_blocks(
+        blocks: impl IntoIterator<Item = (IVec3, BlockData)>,
+        pose: VehiclePose,
+    ) -> Self {
+        let mut vehicle = Self::new(pose);
+        for (cell, block) in blocks {
+            if in_grid(cell) {
+                load_chunk(&mut vehicle.grid, global_block_to_chunk_pos(&cell));
+                vehicle.grid.set_block(cell, block);
+            }
+        }
+        vehicle.grid.take_changed_blocks();
+        vehicle.grid.take_unsent_blocks();
+        vehicle.rebuild();
+        vehicle
+    }
+
+    /// The block at `cell`, none for air.
+    pub fn block(&self, cell: IVec3) -> Option<&BlockData> {
+        self.grid.get_block(cell)
+    }
+
+    /// Puts `block` at `cell`, or air for `None`. Returns whether the grid changed.
+    pub fn set_block(
+        &mut self,
+        cell: IVec3,
+        block: Option<BlockData>,
+    ) -> Result<bool, GridRefusal> {
+        if !in_grid(cell) {
+            return Err(GridRefusal::OutOfGrid);
+        }
+        let before = self.grid.get_block(cell).copied();
+        if before == block {
+            return Ok(false);
+        }
+        if before.is_none() && self.count >= MAX_VEHICLE_BLOCKS {
+            return Err(GridRefusal::Full);
+        }
+        load_chunk(&mut self.grid, global_block_to_chunk_pos(&cell));
+        match block {
+            Some(block) => self.grid.set_block(cell, block),
+            None => {
+                self.grid.remove_block(cell);
+            }
+        }
+        self.grid.take_changed_blocks();
+        self.grid.take_unsent_blocks();
+        self.changed.insert(cell.to_array());
+        self.rebuild();
+        Ok(true)
+    }
+
+    /// Tells `cell` again to those who copy the grid (`take_changed_cells`), as if it changed.
+    pub fn touch(&mut self, cell: IVec3) {
+        if in_grid(cell) {
+            self.changed.insert(cell.to_array());
+        }
+    }
+
+    /// Takes in the edits made straight on `grid` by the world's code of the blocks
+    /// (`building`): a block put out of the grid's limits is taken out again, and the vehicle
+    /// is counted and weighed again.
+    pub fn take_in_edits(&mut self) {
+        let mut edited = self.grid.take_changed_blocks();
+        edited.extend(self.grid.take_unsent_blocks());
+        if edited.is_empty() {
+            return;
+        }
+        for cell in edited {
+            if !in_grid(cell) {
+                self.grid.remove_block(cell);
+            }
+            self.changed.insert(cell.to_array());
+        }
+        self.grid.take_changed_blocks();
+        self.grid.take_unsent_blocks();
+        self.rebuild();
+    }
+
+    /// Takes the parts of the grid that no face joins to its largest part out of it, each a
+    /// vehicle of its own at the same pose, moving as the grid moved there: what a break cut
+    /// off. None when the grid holds together.
+    pub fn split_off(&mut self) -> Vec<Vehicle> {
+        let blocks: BTreeMap<[i32; 3], BlockData> = self
+            .blocks()
+            .map(|(cell, block)| (cell.to_array(), block))
+            .collect();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut parts: Vec<Vec<IVec3>> = Vec::new();
+        for &start in blocks.keys() {
+            if !seen.insert(start) {
+                continue;
+            }
+            let mut part = vec![IVec3::from_array(start)];
+            let mut next = 0;
+            while next < part.len() {
+                let cell = part[next];
+                next += 1;
+                for side in FACES {
+                    let neighbour = (cell + side).to_array();
+                    if blocks.contains_key(&neighbour) && seen.insert(neighbour) {
+                        part.push(IVec3::from_array(neighbour));
+                    }
+                }
+            }
+            parts.push(part);
+        }
+        if parts.len() < 2 {
+            return Vec::new();
+        }
+        // The largest part stays, the first of the equal ones
+        let kept = (0..parts.len())
+            .max_by_key(|&i| (parts[i].len(), std::cmp::Reverse(i)))
+            .expect("two parts");
+        let mut cut = Vec::new();
+        for (i, part) in parts.into_iter().enumerate() {
+            if i == kept {
+                continue;
+            }
+            let mut off = Vehicle::from_blocks(
+                part.iter().map(|cell| (*cell, blocks[&cell.to_array()])),
+                self.pose,
+            );
+            off.velocity = self.velocity_at(off.centre_of_mass());
+            off.spin = self.spin;
+            for cell in part {
+                self.grid.remove_block(cell);
+                self.changed.insert(cell.to_array());
+            }
+            cut.push(off);
+        }
+        self.grid.take_changed_blocks();
+        self.grid.take_unsent_blocks();
+        self.rebuild();
+        cut
+    }
+
+    /// The cells changed by `set_block` since the previous call, in order.
+    pub fn take_changed_cells(&mut self) -> Vec<IVec3> {
+        std::mem::take(&mut self.changed)
+            .into_iter()
+            .map(IVec3::from_array)
+            .collect()
+    }
+
+    /// Every block, by cell, in the order of the chunks then of their cells.
+    pub fn blocks(&self) -> impl Iterator<Item = (IVec3, BlockData)> + '_ {
+        let mut chunks: Vec<IVec3> = self.grid.chunk_positions().collect();
+        chunks.sort_by_key(|c| c.to_array());
+        chunks.into_iter().flat_map(move |chunk_pos| {
+            let chunk = self.grid.chunk(chunk_pos).expect("listed chunk");
+            chunk
+                .iter()
+                .map(move |(local, block)| (chunk_pos * CHUNK_SIZE + local, *block))
+        })
+    }
+
+    /// The chunks that hold blocks, to send or save.
+    pub fn chunks(&self) -> std::collections::HashMap<IVec3, Chunk> {
+        self.grid
+            .chunk_positions()
+            .filter_map(|chunk_pos| {
+                let chunk = self.grid.chunk(chunk_pos)?;
+                chunk
+                    .iter()
+                    .next()
+                    .is_some()
+                    .then(|| (chunk_pos, chunk.clone()))
+            })
+            .collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// The smallest and the largest cell holding a block, none for an empty grid.
+    pub fn bounds(&self) -> Option<(IVec3, IVec3)> {
+        self.bounds
+    }
+
+    /// A number that changes with every change of the blocks.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The mass, centre of mass and inertia of the blocks (`mass::mass_report`).
+    pub fn mass(&self) -> &MassReport {
+        &self.mass
+    }
+
+    /// The world position of the centre of mass.
+    pub fn centre_of_mass(&self) -> Vec3 {
+        self.pose.to_world(self.mass.centre)
+    }
+
+    /// The velocity of the world point `at` carried by the vehicle.
+    pub fn velocity_at(&self, at: Vec3) -> Vec3 {
+        self.velocity_about(self.centre_of_mass(), at)
+    }
+
+    /// Whether its engines and thrusters have fuel to burn (`fuel`).
+    pub fn has_fuel(&self) -> bool {
+        self.free_fuel || self.fuel > 0.0
+    }
+
+    /// The velocity of the world point `at`, `centre` being the world centre of mass.
+    fn velocity_about(&self, centre: Vec3, at: Vec3) -> Vec3 {
+        self.velocity + self.spin.cross(at - centre)
+    }
+
+    /// The world box around the blocks, whatever the rotation (the box of the turned box), none
+    /// for an empty grid.
+    pub fn world_box(&self) -> Option<(Vec3, Vec3)> {
+        let (min, max) = self.bounds?;
+        let (min, max) = (min.as_vec3(), (max + IVec3::ONE).as_vec3());
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = Vec3::splat(f32::NEG_INFINITY);
+        for i in 0..8 {
+            let corner = Vec3::new(
+                if i & 1 == 0 { min.x } else { max.x },
+                if i & 2 == 0 { min.y } else { max.y },
+                if i & 4 == 0 { min.z } else { max.z },
+            );
+            let world = self.pose.to_world(corner);
+            lo = lo.min(world);
+            hi = hi.max(world);
+        }
+        Some((lo, hi))
+    }
+
+    /// Counts the blocks, finds the bounds, keeps the margin chunks loaded and weighs the grid
+    /// again: after every change of the blocks.
+    fn rebuild(&mut self) {
+        let mut count = 0;
+        let mut bounds: Option<(IVec3, IVec3)> = None;
+        for (cell, _) in self.blocks() {
+            count += 1;
+            bounds = Some(match bounds {
+                None => (cell, cell),
+                Some((lo, hi)) => (lo.min(cell), hi.max(cell)),
+            });
+        }
+        self.count = count;
+        self.bounds = bounds;
+        if let Some((lo, hi)) = bounds {
+            let (lo, hi) = (
+                global_block_to_chunk_pos(&lo) - IVec3::splat(MARGIN_CHUNKS),
+                global_block_to_chunk_pos(&hi) + IVec3::splat(MARGIN_CHUNKS),
+            );
+            for x in lo.x..=hi.x {
+                for y in lo.y..=hi.y {
+                    for z in lo.z..=hi.z {
+                        load_chunk(&mut self.grid, IVec3::new(x, y, z));
+                    }
+                }
+            }
+        }
+        self.mass = mass::mass_report(self.blocks());
+        self.revision += 1;
+    }
+}
+
+/// The six neighbours of a cell across its faces.
+const FACES: [IVec3; 6] = [
+    IVec3::X,
+    IVec3::NEG_X,
+    IVec3::Y,
+    IVec3::NEG_Y,
+    IVec3::Z,
+    IVec3::NEG_Z,
+];
+
+/// Whether `cell` is within the grid's limits.
+pub fn in_grid(cell: IVec3) -> bool {
+    cell.cmpge(IVec3::splat(-GRID_HALF)).all() && cell.cmplt(IVec3::splat(GRID_HALF)).all()
+}
+
+fn load_chunk(grid: &mut ChunkMap, chunk_pos: IVec3) {
+    if !grid.is_chunk_loaded(chunk_pos) {
+        grid.insert_chunk(chunk_pos, Chunk::new());
+    }
+}
+
+/// The vehicles of a world, by id: in `ChunkMap::vehicles` on the server and on the client.
+#[derive(Clone, Debug, Default)]
+pub struct Vehicles {
+    vehicles: BTreeMap<VehicleId, Vehicle>,
+}
+
+impl Vehicles {
+    pub fn get(&self, id: VehicleId) -> Option<&Vehicle> {
+        self.vehicles.get(&id)
+    }
+
+    pub fn get_mut(&mut self, id: VehicleId) -> Option<&mut Vehicle> {
+        self.vehicles.get_mut(&id)
+    }
+
+    pub fn insert(&mut self, id: VehicleId, vehicle: Vehicle) {
+        self.vehicles.insert(id, vehicle);
+    }
+
+    pub fn remove(&mut self, id: VehicleId) -> Option<Vehicle> {
+        self.vehicles.remove(&id)
+    }
+
+    pub fn contains(&self, id: VehicleId) -> bool {
+        self.vehicles.contains_key(&id)
+    }
+
+    /// Every vehicle, by id.
+    pub fn iter(&self) -> impl Iterator<Item = (VehicleId, &Vehicle)> {
+        self.vehicles.iter().map(|(id, v)| (*id, v))
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (VehicleId, &mut Vehicle)> {
+        self.vehicles.iter_mut().map(|(id, v)| (*id, v))
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = VehicleId> + '_ {
+        self.vehicles.keys().copied()
+    }
+
+    pub fn len(&self) -> usize {
+        self.vehicles.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.vehicles.is_empty()
+    }
+
+    /// The vehicles whose world box, inflated by `margin`, holds the world point `at`.
+    pub fn near(&self, at: Vec3, margin: f32) -> impl Iterator<Item = (VehicleId, &Vehicle)> {
+        self.iter().filter(move |(_, vehicle)| {
+            vehicle.world_box().is_some_and(|(lo, hi)| {
+                at.cmpge(lo - Vec3::splat(margin)).all() && at.cmple(hi + Vec3::splat(margin)).all()
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{BlockDirection, BlockId};
+
+    fn planks() -> BlockData {
+        BlockData::new(BlockId::OakPlanks, BlockDirection::Front)
+    }
+
+    #[test]
+    fn a_block_outside_the_grid_is_refused() {
+        let mut vehicle = Vehicle::new(VehiclePose::default());
+        assert_eq!(
+            vehicle.set_block(IVec3::new(GRID_HALF, 0, 0), Some(planks())),
+            Err(GridRefusal::OutOfGrid)
+        );
+        assert_eq!(
+            vehicle.set_block(IVec3::new(GRID_HALF - 1, 0, 0), Some(planks())),
+            Ok(true)
+        );
+    }
+
+    #[test]
+    fn the_bounds_follow_the_blocks_placed_and_broken() {
+        let mut vehicle = Vehicle::new(VehiclePose::default());
+        vehicle.set_block(IVec3::ZERO, Some(planks())).unwrap();
+        vehicle
+            .set_block(IVec3::new(-20, 3, 5), Some(planks()))
+            .unwrap();
+        assert_eq!(
+            vehicle.bounds(),
+            Some((IVec3::new(-20, 0, 0), IVec3::new(0, 3, 5)))
+        );
+        vehicle.set_block(IVec3::new(-20, 3, 5), None).unwrap();
+        assert_eq!(vehicle.bounds(), Some((IVec3::ZERO, IVec3::ZERO)));
+        assert_eq!(vehicle.len(), 1);
+    }
+
+    #[test]
+    fn the_chunks_around_the_blocks_are_loaded_for_a_player_aboard() {
+        let vehicle = Vehicle::from_blocks([(IVec3::ZERO, planks())], VehiclePose::default());
+        for offset in [
+            IVec3::new(0, 17, 0),
+            IVec3::new(-1, -1, -1),
+            IVec3::new(20, 0, -16),
+        ] {
+            assert!(vehicle
+                .grid
+                .is_chunk_loaded(global_block_to_chunk_pos(&offset)));
+        }
+    }
+
+    #[test]
+    fn a_pose_turns_grid_points_into_the_world_and_back() {
+        let pose = VehiclePose {
+            translation: Vec3::new(10.0, 64.0, -3.0),
+            rotation: Quat::from_euler(bevy::math::EulerRot::YXZ, 0.7, 0.2, -0.4),
+        };
+        let local = Vec3::new(1.5, -2.0, 7.25);
+        assert!(pose.to_local(pose.to_world(local)).abs_diff_eq(local, 1e-4));
+    }
+
+    #[test]
+    fn a_grid_cut_in_two_by_a_break_splits_and_the_larger_part_stays() {
+        let row = (0..5).map(|x| (IVec3::new(x, 0, 0), planks()));
+        let mut vehicle = Vehicle::from_blocks(row, VehiclePose::at(Vec3::new(0.0, 10.0, 0.0)));
+        vehicle.velocity = Vec3::new(3.0, 0.0, 0.0);
+        assert!(vehicle.split_off().is_empty(), "whole");
+        vehicle.set_block(IVec3::new(1, 0, 0), None).unwrap();
+        let cut = vehicle.split_off();
+        assert_eq!(cut.len(), 1);
+        assert_eq!(cut[0].len(), 1);
+        assert_eq!(cut[0].block(IVec3::ZERO), Some(&planks()));
+        assert!(
+            cut[0].velocity.abs_diff_eq(vehicle.velocity, 1e-4),
+            "moves as it did"
+        );
+        assert_eq!(vehicle.len(), 3);
+        assert!(vehicle.block(IVec3::ZERO).is_none());
+    }
+
+    #[test]
+    fn controls_survive_the_wire() {
+        let controls = Controls {
+            forward: 1.0,
+            turn: -0.5,
+            rise: 0.0,
+        };
+        let back = Controls::from_wire(controls.to_wire());
+        assert!((back.forward - 1.0).abs() < 0.01 && (back.turn + 0.5).abs() < 0.01);
+        assert_eq!(back.rise, 0.0);
+    }
+}

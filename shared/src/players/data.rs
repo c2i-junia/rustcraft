@@ -482,6 +482,10 @@ pub struct Player {
     /// who joins is up.
     #[serde(skip)]
     pub sleeping: Option<super::sleeping::Rest>,
+    /// Where the player stands aboard a vehicle, in its grid (`vehicles::aboard`): `position`
+    /// and `velocity` stay in the world, found from it. Part of the `MovementState`; not saved.
+    #[serde(skip)]
+    pub deck: Option<crate::vehicles::aboard::Deck>,
     /// The status effects on the player (`effects`). Only the server changes them; saved.
     #[serde(default)]
     pub effects: StatusEffects,
@@ -631,6 +635,9 @@ pub struct MovementState {
     pub sitting: Option<super::sitting::Seat>,
     /// `Player::sleeping`: the others see the player lying in its bed.
     pub sleeping: Option<super::sleeping::Rest>,
+    /// `Player::deck`: aboard, the state that the reconciliation compares, rather than the world
+    /// position and velocity, which follow the vehicle as each side draws it.
+    pub deck: Option<crate::vehicles::aboard::Deck>,
     /// `Player::spellbook`: the others see the staff raised to trace.
     pub spellbook: super::spells::Spellbook,
     /// `Player::teleport_epoch`.
@@ -651,12 +658,24 @@ impl MovementState {
     /// server's state by it.
     pub fn approx_eq(&self, other: &Self) -> bool {
         let near = |a: f32, b: f32| (a - b).abs() <= STATE_EPSILON;
+        // Aboard the same vehicle, the place on its deck is compared, not the world's, which
+        // each side finds from the vehicle as it drew it
+        let (mine, theirs) = match (self.deck, other.deck) {
+            (Some(mine), Some(theirs)) if mine.vehicle == theirs.vehicle => (
+                (mine.position, mine.velocity),
+                (theirs.position, theirs.velocity),
+            ),
+            _ => (
+                (self.position, self.velocity),
+                (other.position, other.velocity),
+            ),
+        };
         let ropes_near = match (self.footwork.rope, other.footwork.rope) {
             (Some(mine), Some(theirs)) => near(mine.length, theirs.length),
             (mine, theirs) => mine.is_none() && theirs.is_none(),
         };
-        let continuous_near = self.position.abs_diff_eq(other.position, STATE_EPSILON)
-            && self.velocity.abs_diff_eq(other.velocity, STATE_EPSILON)
+        let continuous_near = mine.0.abs_diff_eq(theirs.0, STATE_EPSILON)
+            && mine.1.abs_diff_eq(theirs.1, STATE_EPSILON)
             && near(self.fall_distance, other.fall_distance)
             && near(self.spellbook.ether, other.spellbook.ether)
             && near(self.fencing.posture, other.fencing.posture)
@@ -672,6 +691,12 @@ impl MovementState {
         let mut aligned = *other;
         aligned.position = self.position;
         aligned.velocity = self.velocity;
+        if let (Some(mine), Some(theirs)) = (self.deck, aligned.deck.as_mut()) {
+            if mine.vehicle == theirs.vehicle {
+                theirs.position = mine.position;
+                theirs.velocity = mine.velocity;
+            }
+        }
         aligned.fall_distance = self.fall_distance;
         aligned.spellbook.ether = self.spellbook.ether;
         aligned.fencing.posture = self.fencing.posture;
@@ -684,7 +709,7 @@ impl MovementState {
 
     /// The state moved by a teleport to `position`, the middle of its box along `gravity` (`/tp`,
     /// a mod, the void, a respawn, a rift pearl): still, in the air, with no fall, off any mount,
-    /// seat or bed, its footwork, its glide, its drag and its rest on a portal forgotten. The rest
+    /// seat, bed or deck, its footwork, its glide, its drag and its rest on a portal forgotten. The rest
     /// stays: what the rules give the player (`forbidden_moves`, `combat`, `in_storm`,
     /// `pearl_cooldown_ms`), its wizardry (`spellbook`), its fencing and its waits, so that the
     /// client's prediction resumes from it as the server goes on. `teleport_epoch` goes up by one.
@@ -702,6 +727,7 @@ impl MovementState {
             riding: None,
             sitting: None,
             sleeping: None,
+            deck: None,
             teleport_epoch: self.teleport_epoch.wrapping_add(1),
             ..self
         }
@@ -769,6 +795,7 @@ impl Player {
             fencing: self.fencing,
             sitting: self.sitting,
             sleeping: self.sleeping,
+            deck: self.deck,
             spellbook: self.spellbook,
             teleport_epoch: self.teleport_epoch,
         }
@@ -803,6 +830,7 @@ impl Player {
         self.fencing = state.fencing;
         self.sitting = state.sitting;
         self.sleeping = state.sleeping;
+        self.deck = state.deck;
         self.spellbook = state.spellbook;
         self.teleport_epoch = state.teleport_epoch;
     }
@@ -1097,6 +1125,7 @@ impl Player {
             riding: None,
             sitting: None,
             sleeping: None,
+            deck: None,
             effects: StatusEffects::default(),
             spellbook: Default::default(),
             slowness: 0,

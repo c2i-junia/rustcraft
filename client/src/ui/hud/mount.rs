@@ -1,9 +1,11 @@
 //! What the local player knows of the mount it rides, over the hotbar: a horse's coat, its
 //! health, the gallop it has left and the charge of its jump; and how to get off, or for a
-//! flying mount's driver, how to fly it.
+//! flying mount's driver, how to fly it. At the helm of a vehicle, its speed, its height and,
+//! out of Creative, its fuel.
 
 use bevy::prelude::*;
 use shared::players::{riding::Riding, Player};
+use shared::vehicles::{aboard::helm_of, fuel, Vehicle};
 use shared::world::MobKind;
 
 use crate::i18n::{mob_name, tr, trf};
@@ -12,6 +14,7 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::theme;
+use crate::world::ClientWorldMap;
 
 /// How far above the bottom of the screen the line is, over the bars of the player.
 const BOTTOM: f32 = 112.0;
@@ -89,22 +92,49 @@ pub fn mount_text(riding: &Riding, mob: Option<&Mob>) -> String {
     parts.join("  ·  ")
 }
 
-/// Writes the line while the local player rides, and empties it once it is off.
+/// The line of the driver of `vehicle`: how fast it goes, how high, the fuel in its tank when
+/// `fuel_shown` and it burns any, and how to stand up.
+pub fn vehicle_text(vehicle: &Vehicle, fuel_shown: bool) -> String {
+    let speed = vehicle.velocity.length().round() as u32;
+    let height = vehicle.centre_of_mass().y.floor() as i32;
+    let mut parts = vec![
+        trf("hud.vehicle.speed", &[("speed", &speed)]),
+        trf("hud.vehicle.altitude", &[("height", &height)]),
+    ];
+    if fuel_shown && fuel::burns_fuel(vehicle) {
+        parts.push(if vehicle.fuel > 0.0 {
+            let percent = (vehicle.fuel / fuel::MAX_FUEL * 100.0).ceil() as u32;
+            trf("hud.vehicle.fuel", &[("percent", &percent)])
+        } else {
+            tr("hud.vehicle.no_fuel").to_string()
+        });
+    }
+    parts.push(tr("hud.vehicle.leave").to_string());
+    parts.join("  ·  ")
+}
+
+/// Writes the line while the local player rides or drives, and empties it once it is off.
 pub fn update_mount_line(
     player: Query<&Player, With<CurrentPlayerMarker>>,
     entities: Res<MobEntities>,
     mobs: Query<&Mob>,
+    world: Res<ClientWorldMap>,
     mut lines: Query<&mut Text, With<MountLine>>,
 ) {
     let Ok(mut line) = lines.single_mut() else {
         return;
     };
-    let text = match player.single().ok().and_then(|player| player.riding) {
-        Some(riding) => {
+    let Ok(player) = player.single() else {
+        return;
+    };
+    let driven = helm_of(player, &world.blocks).and_then(|id| world.blocks.vehicles().get(id));
+    let text = match (player.riding, driven) {
+        (Some(riding), _) => {
             let mob = entities.get(riding.mob).and_then(|e| mobs.get(e).ok());
             mount_text(&riding, mob)
         }
-        None => String::new(),
+        (None, Some(vehicle)) => vehicle_text(vehicle, !player.game_mode.is_creative()),
+        (None, None) => String::new(),
     };
     if line.0 != text {
         line.0 = text;

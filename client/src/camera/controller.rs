@@ -188,7 +188,9 @@ pub fn camera_control_system(
                     view_rotation(frame, look) * Quat::from_rotation_z(*roll);
             }
             ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => {
-                controller.distance = THIRD_PERSON_DISTANCE;
+                // At the helm of a vehicle, far enough to see it whole
+                controller.distance = crate::vehicles::chase_distance(player, &world_map.blocks)
+                    .unwrap_or(THIRD_PERSON_DISTANCE);
                 // From the player toward the camera behind it, which looks the way the player
                 // does; the camera in front of the player is on the other side, looking back
                 let behind = frame.to_world(Vec3::new(

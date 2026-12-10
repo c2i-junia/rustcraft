@@ -29,6 +29,7 @@ pub const SLUGS: &[&str] = &[
     "ice-axes",
     "accessories",
     "weightlessness",
+    "vehicles",
     "wyverns",
     "multiplayer",
     "skyway",

@@ -23,8 +23,9 @@ raised, an ether bridge opened and one of its slabs fading; and the ice axes bit
 wall, and the wingbeat of a ridden wyvern; and the air accessories: the whoof of an air jump,
 the Rocket Boots catching fire, their roar, a seamless loop, and their cough as the fuel runs
 out; the creak of the Spring Soles fully charged and the twang of their jump, and the thud of
-the Anvil Heels' slam; the blow of the Gust Bellows and the whoosh of the Dash Bracer; and the
-hiss of the jetpack, a seamless loop, and the clank of the magnetic boots catching a wall.
+the Anvil Heels' slam; the blow of the Gust Bellows and the whoosh of the Dash Bracer; the
+hiss of the jetpack, a seamless loop, and the clank of the magnetic boots catching a wall; and
+the vehicles: an engine and a propeller, both seamless loops, and a crash.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -1369,6 +1370,53 @@ CAVE_CREATURES = {
 }
 
 
+# --- the vehicles ------------------------------------------------------------
+
+
+def build_vehicle_engine(rng):
+    """Seamless 2 s loop of a vehicle's engine idling: two cylinders firing 25 times a second,
+    a little unevenly (a lope at half that), through the rumble of a muffler, and the faint whine
+    of its gears. The client plays it faster and louder with the throttle. Every partial has a
+    whole number of cycles in the loop; the rumble is crossfaded at the seam with equal power."""
+    d, xf = 2.0, 0.4
+    t = t_axis(d)
+
+    def tone(cycles, gain):
+        return gain * np.sin(2 * np.pi * cycles * t / d + rng.uniform(0, 2 * np.pi))
+
+    firing = sum(tone(50 * k, 1.0 / k**0.9) for k in range(1, 14))
+    lope = 1 + 0.35 * np.sin(2 * np.pi * 25 * t / d + rng.uniform(0, 2 * np.pi))
+    rumble = band(colored(rng, d + xf, 2), 40, 450, order=2)
+    rumble = seam(rumble * loop_swell(rng, d + xf, d, 0.2, (1, 2)), d, xf)
+    whine = tone(1300, 0.03) + tone(2600, 0.01)
+    y = firing * lope * 0.6 + rumble * 0.8 + whine
+    return y * 10 ** ((-22 - loudness(y)) / 20)
+
+
+def build_vehicle_propeller(rng):
+    """Seamless 2 s loop of a propeller turning: air chopped by its two blades 16 times a second,
+    over the hum of its shaft. The client speeds it up with the spin of the blades. The noise is
+    crossfaded at the seam with equal power; the chop and the hum wrap whole."""
+    d, xf = 2.0, 0.4
+    t = t_axis(d)
+    air = seam(band(colored(rng, d + xf, 1), 150, 1600, order=2), d, xf)
+    chop = 0.3 + 0.7 * np.abs(np.sin(np.pi * 32 * t / d)) ** 3
+    hum = 0.2 * np.sin(2 * np.pi * 64 * t / d) + 0.08 * np.sin(2 * np.pi * 128 * t / d)
+    y = air * chop + hum
+    return y * 10 ** ((-24 - loudness(y)) / 20)
+
+
+def build_vehicle_crash(rng):
+    """A vehicle crashing into something hard: a heavy thud of the hull, its planks cracking,
+    and the blocks torn off it clattering down."""
+    d = 1.2
+    hit = thump(rng, d, 120, 45, 0.09)
+    hull = modes(rng, d, [(240, 0.12, 1.0), (410, 0.08, 0.6), (690, 0.05, 0.4)], 0.03)
+    crack = band(white(rng, d), 700, 6000) * env(d, 0.0005, 0.03)
+    debris = rubble(rng, d, 9, 700, 2600, 0.12)
+    return finish(outdoors(rng, hit + hull * 0.5 + crack * 0.5 + debris * 0.5, 0.18), -17)
+
+
 def main():
     write_ogg("armour/leather_on", build_leather_on)
     write_ogg("armour/leather_off", build_leather_off)
@@ -1484,6 +1532,9 @@ def main():
     write_ogg("player/dash_whoosh", build_dash_whoosh)
     write_ogg("player/jetpack_hiss", build_jetpack_hiss)
     write_ogg("player/magnet_clank", build_magnet_clank)
+    write_ogg("vehicle/engine", build_vehicle_engine)
+    write_ogg("vehicle/propeller", build_vehicle_propeller)
+    write_ogg("vehicle/crash", build_vehicle_crash)
 
 
 if __name__ == "__main__":

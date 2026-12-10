@@ -3,6 +3,7 @@ mod chat;
 pub mod mob;
 pub mod player;
 mod scenery;
+pub mod vehicle;
 mod world;
 
 use crate::content::Content;
@@ -400,6 +401,10 @@ pub enum ServerToClientMessage {
     BlockCracks(Vec<BlockCrack>),
     /// A message of a feature module (`crate::features::FeatureCodec`).
     Feature(FeatureMessage),
+    /// A vehicle came into view, changed blocks or went (`vehicle::VehicleNews`).
+    Vehicles(vehicle::VehicleNews),
+    /// Where the vehicles in view are (unreliable, `STC_SNAPSHOT_CHANNEL`).
+    VehicleMotions(vehicle::VehicleMotions),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.
@@ -1479,6 +1484,16 @@ mod tests {
                 }),
                 86,
             ),
+            (
+                ServerToClientMessage::Vehicles(vehicle::VehicleNews::Removed(
+                    crate::vehicles::VehicleId(0),
+                )),
+                87,
+            ),
+            (
+                ServerToClientMessage::VehicleMotions(vehicle::VehicleMotions::default()),
+                88,
+            ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -1633,6 +1648,7 @@ mod tests {
             (DeathCause::BlownUp, 12),
             (DeathCause::Spellbound(0), 13),
             (DeathCause::Giant(MobKind::Titan, GiantBlow::Stomp), 14),
+            (DeathCause::RunOver, 15),
         ] {
             assert_eq!(variant_index(&cause), expected, "{ENCODING_WARNING}");
         }

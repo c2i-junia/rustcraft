@@ -1,7 +1,8 @@
 # Vehicles
 
-Status: being built on `feat/vehicles`. Ordered by the owner on 2026-12-09: a study (the vision
-artifact "Larguer les amarres") and a playable proof of concept, ideally ready to merge.
+Status: the playable proof of concept on `feat/vehicles`, lots 0 to 8 done and lot 9 in part,
+2026-12-10; not merged. Ordered by the owner on 2026-12-09: a study (the vision artifact
+"Larguer les amarres") and a playable proof of concept, ideally ready to merge.
 
 Player-built vehicles: boats, wheeled vehicles and aircraft, built block by block and moved by a
 physics engine. Far inspirations: Scrap Mechanic and Space Engineers. Close prior art in
@@ -141,8 +142,8 @@ The helm's facing defines the vehicle's frame: forward, right, up (grid axes). C
 | Helm | `vehicle_helm` | A seat: the player sitting on it drives. Its facing is forward. |
 | Engine | `vehicle_engine` | Power for propellers, wheels and thrusters, shared among them; burns fuel in survival. |
 | Propeller | `vehicle_propeller` | Thrust along its axis, either way: an axis along forward reads `forward` (plus `turn` when it sits left or right of the centre of mass: differential thrust); a vertical axis reads `rise`. In water it pushes 4× harder. Needs engine power. |
-| Wheel | `vehicle_wheel` | A ray-cast suspension along the grid's down: spring, damper, rest length; tyre forces with friction limited by load. Drive from `forward` with engine power; wheels ahead of the centre of mass steer with `turn`; `rise` is the handbrake. Not in the collider. |
-| Wing | `vehicle_wing` | A flat plate: force `-k · (v·n) · |v| · n` along its normal `n`, with `k` from the medium (air, or water when submerged: a keel). Gives lift with an angle of attack, and drag. |
+| Wheel | `vehicle_wheel` | A ray-cast suspension along the grid's down: spring, damper, rest length; tyre forces with friction limited by load. Drive from `forward` with engine power; wheels ahead of the centre of mass steer with `turn`; `rise` is the handbrake, on a vehicle where no part climbs with it (a plane pulling up on its run-up must not stand on its nose). Not in the collider. |
+| Wing | `vehicle_wing` | A flat plate: force `-k · (v·n) · |v| · n` along its normal `n`, with `k` from the medium (air, or water when submerged: a keel). Gives lift with an angle of attack, and drag. A level wing lifts as if tilted up by 8° toward the front (a cambered wing): a plane built flat flies once fast enough. |
 | Flap | `vehicle_flap` | A wing whose normal turns up to ±20° with a channel chosen by its place: horizontal behind the centre of mass → `rise` (pitch); horizontal far left or right → `turn` (roll); vertical behind → `turn` (yaw, and a rudder in water). |
 | Balloon | `vehicle_balloon` | Lift against gravity; holds the vertical speed at zero when `rise` is 0, climbs or sinks with it, within its maximum lift. |
 | Thruster | `vehicle_thruster` | Strong one-way thrust out of its nozzle, read from the channel of its direction; burns fuel fast. |
@@ -166,41 +167,50 @@ smoothed); first person stays available.
 
 ### The aboard frame (D3)
 
-`MovementState::aboard: Option<VehicleId>`. While it is set, the player's `position` and
-`velocity` are in grid coordinates and the movement simulation runs on the grid's `ChunkMap`
-instead of the world (`Turned::new(&grid, Gravity::Down)`): walking, jumping, sitting, stairs and
-ladders work unchanged on a deck. "Down" is the deck's down (sea legs): a tilted deck does not
-make the player slide; a deck tilted beyond 70° throws its players off.
+`Player::deck: Option<Deck>` (`shared/src/vehicles/aboard.rs`), part of the `MovementState`:
+the vehicle, and the player's position and velocity in its grid. `Player::position` and
+`velocity` stay in the world for everything else (the view, the blows, the reach, the others),
+found from the deck through the vehicle's pose. While aboard, the movement simulation runs on the
+grid's `ChunkMap` in the grid's frame: walking, jumping, sitting, stairs and ladders work
+unchanged on a deck. "Down" is the deck's down (sea legs): a tilted deck does not make the player
+slide; a deck tilted beyond 70° throws its players off. The reconciliation compares the deck, not
+the world position (`MovementState::approx_eq`).
 
-The input carries the vehicle's rotation as the client saw it (`PlayerFrameInput::frame`), so the
-look in the grid frame is the same on both sides and the walk aboard is predicted exactly. The
-camera's yaw turns with the vehicle's yaw while aboard.
+Each input names the vehicle the client drew its player on, or near enough to board, with its
+pose, velocity and spin as drawn (`PlayerFrameInput::deck_frame`, `aboard::frame_for`). Both
+sides move the player with that frame, so the look turned into the grid, the boarding and the
+velocity kept on leaving are the same on both: the walk aboard is predicted exactly. The server
+takes the client's frame within 16 blocks and 0.6 rad of its own pose, its own beyond
+(`aboard::checked_frame`). The camera's yaw turns with the vehicle's yaw while aboard, and the
+local player is drawn on the deck as the vehicle is drawn.
 
-- **Boarding**: a player in the world frame whose feet stand on a vehicle block (the cell under
-  the feet, in grid coordinates, is a colliding grid block) boards: its position and velocity
-  move into the grid frame (velocity minus the vehicle's velocity at that point).
+- **Boarding**: a player in the world whose feet stand on a block of the named grid, or whose
+  move crossed one, or whom the deck rose into by no more than 0.6, boards: its velocity minus
+  the grid's at that point moves into the grid's frame.
 - **Leaving**: a player aboard whose box leaves the grid's box (inflated by 2 blocks), or whose
   world box enters world terrain (a low bridge sweeps it off), or whose deck tilts beyond 70°,
-  leaves: back to the world frame with the vehicle's velocity at that point added.
-- **Vehicles as obstacles**: in the world frame, a vehicle's blocks collide with players: the
-  player's box is moved into the grid frame (the box of the turned box, conservative) and tested
-  against the grid. A vehicle that moves into a player pushes it out (the existing "stuck in a
-  block may walk out" rule), and the server hurts a player hit faster than 6 blocks/s.
+  leaves, with the grid's velocity at that point added. What holds it to places of the grid (a
+  seat, a chain, a cable, a wall it climbs) lets go.
+- **Vehicles as obstacles**: a player in the world who walks into the named grid's side stays
+  where it was across, as against a wall (`aboard::bump`).
 
-Others aboard are sent in grid coordinates (`RemotePose::aboard`) and drawn relative to the
-vehicle's interpolated pose, so a crew walking on a moving deck looks steady.
+The server carries the players aboard after each step of the physics (`aboard::carry`); the
+others see them at those world positions, interpolated as any player, on the same timeline as
+the vehicle.
 
 ### Building on a vehicle
 
 - The Core item placed in the world creates a vehicle of one block there, anchored, axis-aligned
   on the world grid. A right click on the Core lifts or drops the anchor (dropping it again aligns
   nothing: an anchored vehicle stays where it is, at any angle).
-- Aiming tests the world and every nearby grid (the camera ray moved into each grid frame, the
-  same `raycast` on the grid's `ChunkMap`); the nearest hit wins. The outline is drawn in the
-  grid's frame.
-- Placing and breaking on a grid go in a message of their own,
-  `VehicleEdit { vehicle, cell, face, action }`, checked by the server with its own pose (reach,
-  game mode, item, the cell free and next to the grid, the grid's limits). Not predicted in v1.
+- The clicks of an input go to the grid it names (`deck_frame`) when the camera ray, moved into
+  the grid's frame, hits the grid nearer than the world (`building::aims_at_grid`). The world's
+  code of the blocks then runs on the grid's `ChunkMap`, the player and its look moved into the
+  grid's frame (`building::interact_on_grid`): breaking, placing, cracks, chairs and the helm work
+  aboard as on the ground, predicted by the client on its copy of the grid. The server tells the
+  aimed cell and the one before it again after each such input, so that a refused prediction is
+  undone; the vehicle is counted and weighed again (`Vehicle::take_in_edits`).
+- Sitting on the helm from the world boards the player, on the seat.
 - Breaking a block that disconnects the grid splits it: each part but the largest becomes a new
   vehicle with the same velocity (`split_grid`, a flood fill over face neighbours). A grid without
   its Core keeps going; a new Core is not needed.
@@ -210,8 +220,21 @@ vehicle's interpolated pose, so a crew walking on a moving deck looks steady.
 
 Rapier's contact force events above a threshold break the vehicle's blocks near the contact whose
 strength (from hardness) is below the impulse; the blocks drop as items (survival) or vanish
-(creative). The grid may split. A world-frame player or mob in a vehicle's way faster than
-6 blocks/s takes damage and knockback.
+(creative). The grid may split. A world-frame player in a vehicle's way faster than 6 blocks/s
+takes damage and knockback (`DeathCause::RunOver`); slower, it is only pushed aside. Mobs are
+not hit in v1.
+
+### Fuel
+
+A vehicle has one tank, `Vehicle::fuel`, counted in ticks of a furnace's burning
+(`furnace::fuel_ticks`: a coal 1600, a plank 300), `MAX_FUEL` at most (twenty coals). A right
+click on an engine or a thruster with a fuel in the hand pours one in, when it fits (sneak to
+place a block against it instead); a lava bucket leaves its bucket. An engine burns at a
+furnace's rate for the share of its power in use, a thruster at twice that for its throttle:
+an idle or anchored vehicle burns nothing. Dry, engines give no power and thrusters no thrust;
+balloons, wings and gyroscopes need none. A vehicle whose driver is in Creative burns nothing
+(`Vehicle::free_fuel`, set from the driver each tick, not saved), and `/vehicle spawn` fills the
+tank. The driver's HUD shows the tank of a vehicle that burns fuel.
 
 ### Network
 
@@ -219,10 +242,11 @@ Server to client:
 
 | Message | Channel | When |
 |---|---|---|
-| `VehicleSpawned { id, grid, pose, velocity, spin, anchored }` | gameplay (reliable) | entering view (12 chunks), creation |
+| `VehicleSpawned { id, grid, pose, velocity, spin, anchored, fuel, free_fuel }` | gameplay (reliable) | entering view (12 chunks), creation |
 | `VehicleBlocks { id, updates }` | gameplay | a block of the grid changed |
-| `VehicleMotions { tick, entries }` | snapshot (unreliable) | each world tick, vehicles in view that moved: id, pose (f32 position, rotation as 4×i16), velocity, spin (i16), controls (3×i8), anchored |
+| `VehicleMotions { tick, entries }` | snapshot (unreliable) | each world tick, vehicles in view that moved: id, pose (f32 position, rotation as 4×i16), velocity, spin (i16), controls (3×i8), anchored, fuel (u16), free fuel |
 | `VehicleRemoved { id }` | gameplay | gone or out of view |
+| `VehicleTorn { id, blocks }` | gameplay | an impact tore blocks off: their world centres and ids, to players within the view (the crash's sound and pieces) |
 
 Client to server: `VehicleEdit` (standard, reliable); the driving channels ride in the existing
 `PlayerFrameInput` (keys held).
@@ -241,21 +265,31 @@ Client to server: `VehicleEdit` (standard, reliable); the driving channels ride 
   controls and the speed; a wheel's height comes from a client ray cast on the terrain.
 - The driver's own vehicle is drawn at the latest pose extrapolated to the present (no
   interpolation delay), other vehicles interpolated.
-- HUD while driving: speed, altitude, throttle, fuel. Build overlay while holding a part or the
-  Core near a vehicle: centre of mass, centre of lift and buoyancy, thrust arrows.
-- Sounds: engine loop (pitch with throttle), propeller, wheels, wind with speed, water, impacts.
+- HUD while driving: speed, altitude, fuel (out of Creative). Build overlay (`overlay`) while
+  holding a part near a vehicle, with gizmos: centre of mass, forward, thrust arrows, wing
+  normals, wheels.
+- Particles (`effects`): engine smoke and thruster flame with the throttle, spray off the keel's
+  cells in water and dust off the wheels on the ground (of the ground's minimap colour) with the
+  speed, and the pieces of torn blocks (of their colours).
+- Sounds (`audio/vehicles.rs`): engine, propeller and thruster loops of the loudest vehicle at
+  work within 48 blocks (pitch and volume with the throttle; the engine idles under its local
+  driver), the wind aboard with the speed, and a crash at each `VehicleTorn`. The engine,
+  propeller and crash are generated (`tools/assetgen/generate_feature_sounds.py`, `vehicle/`); the
+  thruster is the Rocket Boots' roar.
 
 ### Saving
 
-`saves/<world>/vehicles/<id>.bin` (`encode_stored`; block ids through `SavedNumbers`, as chunks),
-holding the grid's chunks, the pose, the velocities, the anchor and the fuel. Written with the
-world's save job when dirty; read at load. `WorldMeta` keeps the next vehicle id.
+`<world>/vehicles.bin` (`server/src/vehicles/save.rs`), every vehicle of the world in one
+file: its id, the grid's chunks (block ids in the numbers of the world, `SavedBlocks`, as
+chunks), the pose, the velocities and the anchor. Written whole at each save of the world,
+before its metadata (which lists the numbers of the blocks); read at load. A world that never
+had a vehicle writes nothing. Ids are random and checked against the vehicles already there.
 
 ### Commands and blueprints
 
 `/vehicle spawn <blueprint>` (operator) puts a prefab in front of the player; `/vehicle save
 <name>` saves the vehicle aimed at or ridden; `/vehicle remove`; `/vehicle list`. Blueprints are
-RON with a palette of block names (as `SavedMap`), in `data/vehicles/` (prefabs: raft, motorboat,
+RON with a palette of block names (as `SavedMap`), in `assets/vehicles/` (prefabs: raft, motorboat,
 buggy, biplane, airship) and `<game folder>/blueprints/`.
 
 ### Later: mods
@@ -275,5 +309,5 @@ beside `mobs`, after v1.
 5. Air: wings, flaps, balloons, thrusters, gyroscope. Planes, airships.
 6. Damage: impacts break blocks, splits, hits on players and mobs.
 7. Feel: sounds, particles (wake, dust, smoke, flame), build overlay, speed cues.
-8. Survival: recipes, fuel, Codex guide (en, fr), lang, CHANGELOG, `ARCHITECTURE.md`.
+8. Survival: recipes, fuel, Codex guide (en, fr), lang, changelog fragment, architecture page.
 9. Polish: bandwidth and many vehicles, chunk unloading, e2e smoke test, prefabs tuned.

@@ -690,6 +690,7 @@ outputs = [
     "assets/sounds/ui/trade_open.ogg",
     "assets/sounds/ui/trade_refused.ogg",
     "assets/sounds/ui/victory.ogg",
+    "assets/sounds/vehicle/*.ogg",
 ]
 
 [targets.fireball]
@@ -1307,6 +1308,19 @@ kind = "model"
 runner = "blender"
 outputs = [
     "assets/models/animated/TrainingDummy.glb",
+]
+
+[targets.vehicle_parts]
+kind = "texture"
+note = "draws the helm, propeller, wheel, wing, flap and gyroscope; the core, engine, thruster and balloon textures were drawn by hand with the vehicles study and are not its"
+outputs = [
+    "assets/graphics/base_textures/blocks/VehicleFlap.png",
+    "assets/graphics/base_textures/blocks/VehicleGyroscope.png",
+    "assets/graphics/base_textures/blocks/VehicleGyroscopeTop.png",
+    "assets/graphics/base_textures/blocks/VehicleHelm.png",
+    "assets/graphics/base_textures/blocks/VehiclePropeller.png",
+    "assets/graphics/base_textures/blocks/VehicleWheel.png",
+    "assets/graphics/base_textures/blocks/VehicleWing.png",
 ]
 
 [targets.village_textures]
