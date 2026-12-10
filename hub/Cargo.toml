@@ -10,7 +10,7 @@ description = "The Rustcraft hub: accounts, device certificates and hosted world
 
 [dependencies]
 anyhow = "1"
-argon2 = "0.5"
+argon2 = "0.6"
 # `ws`: the gateway of the browser game (`src/gateway/`)
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
