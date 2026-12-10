@@ -428,6 +428,19 @@ outputs = [
     "assets/graphics/base_textures/items/IronBuckle.png",
 ]
 
+[targets.camera_sounds]
+kind = "sound"
+outputs = [
+    "assets/sounds/camera/advance.ogg",
+    "assets/sounds/camera/film.ogg",
+    "assets/sounds/camera/lower.ogg",
+    "assets/sounds/camera/print.ogg",
+    "assets/sounds/camera/raise.ogg",
+    "assets/sounds/camera/refused.ogg",
+    "assets/sounds/camera/shutter.ogg",
+    "assets/sounds/camera/zoom.ogg",
+]
+
 [targets.caverns]
 kind = "model"
 runner = "blender"
