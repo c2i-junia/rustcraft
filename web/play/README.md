@@ -65,6 +65,17 @@ Open it in Chrome; on Linux with NVIDIA, start Chrome with
 `--enable-unsafe-webgpu --enable-features=Vulkan`. The game's arguments go after the `#` of the
 address: `http://127.0.0.1:PORT/#--hub http://127.0.0.1:8080`.
 
+To check a build in Chrome on the real GPU, headless, as an agent does:
+
+    just web-chrome 40
+    # = tools/dev/headless.sh 70 python3 tools/dev/web-chrome.py --seconds 40
+
+It serves `target/web-site`, opens it in a headed Chrome inside the headless gamescope of
+`tools/dev/headless.sh`, takes screenshots, and writes them, the console and a summary to
+`target/web-chrome/run-*`; it exits with 1 on a panic, a WGSL error, a failed request or no
+WebGPU. `tools/dev/web-chrome.py --help` lists its clicks, keys and evaluations. With
+`--headless`, Chrome's own headless mode, the page gets SwiftShader, a software GPU.
+
 ## Not in the browser
 
 - Solo worlds, the bench, and anything that runs a server on this computer: the menus leave

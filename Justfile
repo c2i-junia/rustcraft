@@ -239,6 +239,12 @@ web *args:
 web-check:
     tools/dev/web-build.sh --check
 
+# Opens the site `just web` built in Chrome on the real GPU, headless (gamescope), for SECONDS:
+# screenshots and the console in target/web-chrome/, and a summary of the problems found
+# (tools/dev/web-chrome.py --help for the clicks, the keys and the rest).
+web-chrome seconds="40" *args="":
+    tools/dev/headless.sh $(( {{seconds}} + 30 )) python3 tools/dev/web-chrome.py --seconds {{seconds}} {{args}}
+
 # The perf viewer (tools/perf-viewer/): the performance reports of .run/*/perf-reports, and of
 # the FOLDERS given (game folders or their perf-reports), drawn in the browser from the .json the
 # game writes beside each report. Served on http://127.0.0.1:8765 until Ctrl+C.
