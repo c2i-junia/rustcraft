@@ -1,72 +1,92 @@
-#!/bin/python3
+#!/usr/bin/env python3
+"""Builds the archive of the game for this system, Linux or Windows, in the current folder:
 
+    python3 tools/dev/generate_release.py <name>
+
+writes rustcraft-<name>-linux-x86_64.tar.gz or rustcraft-<name>-windows-x86_64.zip. <name> is the tag
+of a release (v0.27) or the channel (nightly), whose archives keep one name. The game and the
+server say the version of RUSTCRAFT_VERSION (as `cargo xtask version` prints it), else that of the
+workspace; version.txt says it too. --no-compression leaves the folder instead of the archive.
+
+An archive that lacks a file the game needs, or the built mod of a pack, is refused.
+"""
+
+import argparse
 import os
-import shutil
 import platform
+import shutil
 import subprocess
 import sys
+import tarfile
+import zipfile
+from pathlib import Path
 
-def log(message):
-    """Log messages to the console."""
-    print(f"[INFO] {message}")
+# What every archive holds, beside the mods of the packs and the two binaries
+FILES = ["version.txt", "LICENSE.txt", "CHANGELOG.md", "ASSETS.md", "data/credits.txt"]
+BINARIES = ["bin/rustcraft", "bin/rustcraft-server"]
+# Where the packs of the repository go in an archive (`generate-release-folder` of the Justfile)
+PACKS = {"assets/content": "data/content", "games": "data/network"}
 
-def run_command(command):
-    """Run a shell command and ensure it succeeds."""
-    log(f"Executing: {command}")
-    result = subprocess.run(command, shell=True)
-    if result.returncode != 0:
-        log(f"Command failed: {command}")
-        sys.exit(1)
 
-def run_python_script(script, args=""):
-    """Run a Python script cross-platform."""
-    python_executable = "python3" if platform.system() != "Windows" else "python"
-    command = f"{python_executable} {script} {args}"
-    run_command(command)
+def names_in(archive):
+    """The paths of the files of an archive, from its root."""
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive) as opened:
+            names = opened.namelist()
+    else:
+        with tarfile.open(archive) as opened:
+            names = opened.getnames()
+    return {name.removeprefix("./") for name in names}
+
+
+def missing(names, repository, windows):
+    """What an archive that holds `names` lacks to play every pack of `repository`."""
+    suffix = ".exe" if windows else ""
+    wanted = FILES + [binary + suffix for binary in BINARIES]
+    lacking = [name for name in wanted if name not in names]
+    for source, packed in PACKS.items():
+        for manifest in sorted(repository.glob(f"{source}/*/mod/Cargo.toml")):
+            pack = f"{packed}/{manifest.parent.parent.name}"
+            built = (n for n in names if n.endswith(".wasm") and n.rpartition("/")[0] == pack)
+            if not any(built):
+                lacking.append(f"{pack}/*.wasm")
+    return lacking
+
 
 def main():
-    if len(sys.argv) < 2:
-        print("Usage: python build_package.py <version> [--no-compression]")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
+    parser.add_argument("name", help="what the archive is named after: v0.27, nightly")
+    parser.add_argument("--no-compression", action="store_true", help="leave the folder")
+    args = parser.parse_args()
 
-    version = sys.argv[1]
-    no_compression = "--no-compression" in sys.argv
-    working_dir = "release"
-    versioned_dir = ""
+    system = platform.system().lower()
+    if system not in ("linux", "windows"):
+        sys.exit("Only Linux and Windows have an archive")
+    folder = Path(f"rustcraft-{args.name}-{system}-x86_64")
+    if Path("release").exists() or folder.exists():
+        sys.exit(f"release/ or {folder}/ is left from another build: remove it first")
 
-    # Step 1: Run `just release`
-    run_command("just generate-release-folder")
+    # the commit built, which is not always the one GitHub names in GITHUB_SHA
+    env = dict(os.environ)
+    if not env.get("RUSTCRAFT_COMMIT"):
+        head = ["git", "rev-parse", "--short=7", "HEAD"]
+        env["RUSTCRAFT_COMMIT"] = subprocess.check_output(head, text=True).strip()
+    subprocess.run(["just", "generate-release-folder"], check=True, env=env)
+    version = env.get("RUSTCRAFT_VERSION") or args.name
+    Path("release", "version.txt").write_text(version)
+    shutil.move("release", folder)
+    if args.no_compression:
+        print(f"{folder}/: {version}")
+        return
 
-    # Step 2: Create a `version.txt` file
-    version_file_path = os.path.join(working_dir, "version.txt")
-    with open(version_file_path, "w") as version_file:
-        version_file.write(version)
-    log(f"Created version.txt with version: {version}")
+    kind = "gztar" if system == "linux" else "zip"
+    archive = Path(shutil.make_archive(str(folder), kind, root_dir=folder))
+    lacking = missing(names_in(archive), Path("."), system == "windows")
+    if lacking:
+        archive.unlink()
+        sys.exit(f"{archive.name} lacks {', '.join(lacking)}")
+    print(f"{archive.name}: {version}")
 
-    # Step 3: Detect operating system
-    os_name = platform.system().lower()
-
-    if os_name == "linux":
-        versioned_dir = f"rustcraft-{version}-linux-x86_64"
-        shutil.move(working_dir, versioned_dir)
-        log(f"Renamed {working_dir} to {versioned_dir}")
-        if not no_compression:
-            tar_file = f"{versioned_dir}.tar.gz"
-            shutil.make_archive(versioned_dir, 'gztar', root_dir=versioned_dir)
-            log(f"Compressed {versioned_dir} into {tar_file}")
-    elif os_name == "windows":
-        versioned_dir = f"rustcraft-{version}-windows-x86_64"
-        shutil.move(working_dir, versioned_dir)
-        log(f"Renamed {working_dir} to {versioned_dir}")
-        if not no_compression:
-            zip_file = f"{versioned_dir}.zip"
-            shutil.make_archive(versioned_dir, 'zip', root_dir=versioned_dir)
-            log(f"Compressed {versioned_dir} into {zip_file}")
-    else:
-        log("Unsupported operating system. Only Linux and Windows are supported.")
-        sys.exit(1)
-
-    log("Build and packaging process completed successfully.")
 
 if __name__ == "__main__":
     main()
