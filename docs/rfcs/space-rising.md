@@ -198,3 +198,101 @@ saved: the bodies and the vault are asked of the pack at each load. New blocks a
    guide to the Voûte, the changelog fragment, this document's "As built", play build.
 
 Lots 2 and 3 only need lot 1, and touch different crates; lot 4 needs both.
+
+## As built — lot 1 (Vault and declared bodies)
+
+Built on `feat/space-rise`, 2026-12-10.
+
+**Mod API** (`crates/modapi/wit/modapi.wit`, world `worldgen`, additions to 0.3.0 listed in
+`docs/MODS.md`): `record vault { fade-bottom: s32, void-bottom: s32 }`, `record body { centre:
+block-pos, half: f32, strength: f32, look: block-id }`, `export vault: func() -> option<vault>`
+and `export bodies: func() -> list<body>`, asked once at load after `zones`. SDK
+(`crates/modapi`): `Worldgen::vault(&self) -> Option<Vault>` and `Worldgen::bodies(&self) ->
+Vec<Body>`, both empty by default, their glue in `worldgen.rs` and `worldgen!`; `Vault` and
+`Body` re-exported at the crate's root and in the prelude. A pack declares them so:
+
+```rust
+fn vault(&self) -> Option<Vault> {
+    Some(Vault { fade_bottom: 400, void_bottom: 1500 })
+}
+
+fn bodies(&self) -> Vec<Body> {
+    vec![Body { centre: BlockPos { x, y: 4200, z }, half: 192.0, strength: 0.4, look: regolith }]
+}
+```
+
+**Server** (`server/src/mods/worldgen.rs`): `WorldgenPack::{vault, bodies}`, asked in `compile`
+after the zones (`ask_vault`, `ask_bodies`) and converted by `vault_of` and `declared_of`, which
+refuse a void not above its fade, a half size not over 0 or over `MOST_BODY_HALF` (1024), a
+strength out of `0..=1` (NaN included), a centre farther than `MOST_BODY_CENTRE` (2²⁴) along an
+axis, and a look of no block: the operators are told (`Mod <pack>: its vault left: …`, `its
+body <n> left: …`) and the rest of the pack loads. `WorldgenMods::vault()` is the first pack's
+(by name) that has one, `WorldgenMods::bodies()` those of every pack in that order. `Mods` keeps
+them beside the sky wells (`Mods::vault()`, `Mods::declared_bodies()`), and
+`Mods::set_worldgen_on(&mut ChunkMap)` gives a map the wells' columns, the zones, the vault and
+the bodies (beside the islets it has, replacing the declared ones it had); `load_generator` and
+the worldgen reload both call it.
+
+**Shared.** `shared::world::Vault { fade_bottom, void_bottom }` (`shared/src/world/vault.rs`):
+`Vault::new(fade, void) -> Option<Vault>` (none unless `void > fade`) and `weight_at(y) -> f32`
+(1 up to `fade_bottom`, 0 from `void_bottom`, linear between with the span taken in integers,
+never rising). `ChunkMap::vault()`, `set_vault(Option<Vault>)` and `world_pull(y) -> Pull` (down,
+the vault's weight, `Pull::WORLD` without a vault). `crystals::select_pull` falls back on
+`map.world_pull(point.y)` where it returned `Pull::WORLD`, and the fast path of
+`crystals::body_pull` returns `world_pull(centre.y)` (the world's whole in a liquid, as before),
+so players (`movement::weight_at`, the boots' `keep_hold`), dropped items and every projectile of
+`arrow::pull_on` weigh by it. Zones' `Pull`/`Outward`, crystals and bodies keep their own weight.
+`shared::world::DeclaredBody { body: Body, look: BlockId }` (`bodies.rs`, `Body` is now
+`Serialize`); `Bodies` holds them beside the given bodies and the islets:
+`Bodies::with_declared(Vec<DeclaredBody>)` replaces the declared list, `Bodies::declared() ->
+&[DeclaredBody]` reads it (with the looks, for lot 4's impostor), and `may_reach`, `reaching`
+(given, then declared, then the islet of the region), `near`, `lowest_cell` and
+`chunk_boxes_near` see them.
+
+**Login and client.** `AuthRegisterResponse::vault: Option<Vault>` and `bodies:
+Vec<DeclaredBody>` (`shared/src/messages/auth.rs`); the client sets them in
+`client/src/network/setup.rs`: `set_bodies(generation.bodies(seed, noises).with_declared(
+message.bodies))` and `set_vault(message.vault)`. Later lots read them on the client from
+`ChunkMap::vault()` and `ChunkMap::bodies().declared()`. Protocol:
+`crates/protocol/changes/vault-and-declared-bodies.md`.
+
+**Mobs.** `body_gravity` gives mobs only a way, so they keep the world's whole weight in the
+vault, as TNT, minecarts and mounts (which read no pull). No hostile spawns where the world
+weighs less than whole (`spawning::weighs_whole`, on a floor and in water), nor any animal
+(`wildlife::ground`).
+
+**Reach of a big body.** A body of half size 192 has a box of about 50 chunks a side.
+`ChunkReach::bodies` keeps its box only when its columns lie within the render distance and it
+has chunks within `max(distance, BODY_VERTICAL_REACH) + MAX_REACH_MARGIN` up or down, and
+`well_offsets` clips the box to the render distance across and to `max(distance, 16)` up and
+down: next to the moon, at most the box of the wells' reach ((2d+1)² × (2·max(d,16)+1) chunks,
+the inside of the moon included, generated and sent as solid chunks), from the ground under it
+nothing. `chunk_boxes_near`, `near` and `BodyShadows` are a filter over the declared list (one
+body), and `Body::lowest_cell` is a fourth root and at most a step: no cost that grows with the
+size. Unchanged; a test checks the clip.
+
+**Flight.** A flyer already takes a body's gravity (`regravitate` turns flyers too); a Creative
+flyer that stops flying in a big body's field falls onto the face under it, from any gravity:
+nothing to fix.
+
+**Known limits.** Mobs, TNT, minecarts and mounts keep the world's full weight up there. A
+worldgen reload changes the server's vault and bodies, but players already connected keep what
+they were sent at login (as the sky wells). The engine never generates a declared body's
+blocks: without its pack's `generate`, a body pulls toward nothing.
+
+**Tests.** `vault::tests` (a vault upside down or flat is none; the weight is whole below the
+fade, none above the void, never rising between); `movement::tests`
+(`the_world_weighs_less_as_one_climbs_the_vault_and_whole_without_one`,
+`a_flyer_who_stops_flying_above_the_void_drifts_and_falls_without_a_vault`,
+`a_client_resumed_from_the_servers_state_in_the_vault_weighs_as_the_server`,
+`a_body_a_pack_declares_pulls_a_player_onto_its_face`,
+`a_flyer_who_stops_flying_in_a_big_bodys_field_falls_onto_the_face_under_it`); `dropped_items`
+(an item above the void floats, one in the fade falls slower); `bodies::tests` (declared bodies
+pull beside the islets, a new list replaces the old); `reach::tests` (a moon's chunks are
+reached no farther up or down than an islet's); `spawning::tests` (no hostile where the vault
+lightens the world); `mods::worldgen::tests` (a nonsense vault or body is left);
+`simulation::tests` (the probe's vault and body reach the server's map); `mods_worldgen` (the
+first vault of two packs is kept and the bodies of both); `mods_hooks` (the join answer carries
+the vault and the bodies). The probe's worldgen (`server/tests/fixtures/packs/probe`,
+`probe_core::Diagonal`) declares a vault (`VAULT`, another in its second build) and one body of
+stone.
