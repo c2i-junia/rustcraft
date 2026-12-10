@@ -151,7 +151,8 @@ const PANEL_HEIGHT: f32 = 620.0;
 
 pub fn settings_plugin(app: &mut App) {
     controls::plugin(app);
-    app.add_systems(OnEnter(MenuState::Settings), open_menu_settings)
+    app.init_resource::<about::ThisRelease>()
+        .add_systems(OnEnter(MenuState::Settings), open_menu_settings)
         .add_systems(
             Update,
             (
@@ -167,6 +168,7 @@ pub fn settings_plugin(app: &mut App) {
                 show_scale_limit.run_if(any_with_component::<interface::ScaleLimitNote>),
                 show_render_distance_note.run_if(any_with_component::<video::RenderDistanceNote>),
                 show_target_fps_note.run_if(any_with_component::<video::TargetFpsNote>),
+                about::fill_release_notes.run_if(any_with_component::<about::ReleaseNotesHost>),
             ),
         )
         .add_systems(PostUpdate, close_settings);

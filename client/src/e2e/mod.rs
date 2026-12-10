@@ -64,6 +64,7 @@ mod portals;
 mod preload;
 mod progress;
 mod raw_client;
+mod release_notes;
 mod review;
 mod round_ceremony;
 mod scenery;
