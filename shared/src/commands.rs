@@ -71,6 +71,8 @@ pub enum Arg {
     Count,
     /// The number of a thing in a list, from 1: an order of `/orders`.
     Number,
+    /// A whole number above 0 that the usage names: the power of a `/disaster`.
+    Amount(&'static str),
     /// The key of a biome, such as `jungle` or `rustcraft:jungle`. The biomes of the base game
     /// are suggested; those the mods of the server add are only known to it.
     Biome,
@@ -110,7 +112,7 @@ impl Arg {
             Arg::Count => "<count>".into(),
             Arg::Number => "<number>".into(),
             Arg::Biome => "<biome>".into(),
-            Arg::Coordinate(axis) => format!("<{axis}>"),
+            Arg::Coordinate(axis) | Arg::Amount(axis) => format!("<{axis}>"),
             Arg::Player => "<player>".into(),
             Arg::Destination => "<x|player>".into(),
             Arg::Reason => "[reason]".into(),
@@ -134,6 +136,7 @@ impl Arg {
             Arg::Item => ItemId::all().map(|item| item.name()).collect(),
             Arg::Count
             | Arg::Number
+            | Arg::Amount(_)
             | Arg::Coordinate(_)
             | Arg::Player
             | Arg::Destination
@@ -168,7 +171,9 @@ impl Arg {
                 words.contains(&word) || mods.places.iter().any(|place| place == word)
             }
             Arg::Item => ItemId::from_name(word).is_some(),
-            Arg::Count | Arg::Number => word.parse::<u32>().is_ok_and(|count| count > 0),
+            Arg::Count | Arg::Number | Arg::Amount(_) => {
+                word.parse::<u32>().is_ok_and(|count| count > 0)
+            }
             Arg::Coordinate(_) => Coordinate::parse(word).is_some(),
             Arg::Size => word
                 .parse::<f32>()
@@ -215,6 +220,7 @@ impl CommandSyntax {
             Arg::Item => format!("Unknown item: {word}"),
             Arg::Count => format!("Invalid count: {word}"),
             Arg::Number => format!("Invalid number: {word}"),
+            Arg::Amount(name) => format!("Invalid {name}: {word}"),
             Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Address => format!("Invalid address: {word}"),
@@ -241,6 +247,15 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "difficulty",
         args: &[Arg::Word(&crate::world::hostiles::Difficulty::NAMES)],
+    },
+    CommandSyntax {
+        name: "disaster",
+        // `/disaster stop` and `list` stop after their first word
+        args: &[
+            Arg::Word(&["tornado", "eruption", "tsunami", "stop", "list"]),
+            Arg::Amount("power"),
+            Arg::Amount("distance"),
+        ],
     },
     CommandSyntax {
         name: "gamemode",

@@ -198,6 +198,8 @@ pub enum FeatureSet {
     /// Funnels and conveyors.
     Logistics,
     Tnt,
+    /// The natural disasters (`world::disasters`).
+    Disasters,
     /// The liquid flow.
     Flow,
     /// The cracks of the blocks no longer hit.
@@ -354,6 +356,9 @@ pub fn register_systems(app: &mut App) {
                     (
                         world::ticks::block_ticks_system,
                         crate::mods::tick_system.in_set(FeatureSet::Mods),
+                        // the disasters' edits before the flow, so that the water fills the
+                        // holes they make in the tick they are made
+                        world::disasters::disasters_system.in_set(FeatureSet::Disasters),
                     )
                         .chain(),
                     // the signal after every other change of the blocks of the tick, which wakes
@@ -561,7 +566,7 @@ pub fn register_systems(app: &mut App) {
 /// world's `ActiveFeatures`, its systems do not run. The sets of no module, or whose moves the
 /// world rules turn off (`ActiveFeatures::apply_module_gates_to_rules`), always run.
 #[cfg(test)]
-pub const FEATURE_MODULES: [(FeatureSet, &str); 13] = [
+pub const FEATURE_MODULES: [(FeatureSet, &str); 14] = [
     (FeatureSet::Survival, ids::SURVIVAL),
     (FeatureSet::Spells, ids::MAGIC),
     (FeatureSet::Ether, ids::MAGIC),
@@ -575,6 +580,7 @@ pub const FEATURE_MODULES: [(FeatureSet, &str); 13] = [
     (FeatureSet::Logistics, ids::ENGINEERING),
     (FeatureSet::Tnt, ids::ENGINEERING),
     (FeatureSet::Combat, ids::COMBAT),
+    (FeatureSet::Disasters, ids::DISASTERS),
 ];
 
 /// Gives each set of `FEATURE_MODULES` the condition that its module is on, through the

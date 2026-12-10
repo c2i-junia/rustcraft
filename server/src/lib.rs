@@ -33,6 +33,8 @@ pub use perf::telemetry::set_build;
 pub use shutdown::request_shutdown;
 pub use world::chunk_files::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 pub use world::data::ServerWorldMap;
+/// The natural disasters, which the tests order and watch.
+pub use world::disasters;
 /// The TNT and the blasts, which the tests of the packs tick by hand.
 pub use world::explosion;
 /// The flow of the liquids, which the tests of the packs tick by hand.

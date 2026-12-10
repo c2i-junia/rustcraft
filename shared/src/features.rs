@@ -35,12 +35,13 @@ pub mod ids {
     pub const PORTALS: &str = "rustcraft:portals";
     pub const GRAVITY: &str = "rustcraft:gravity";
     pub const MINIGAMES: &str = "rustcraft:minigames";
+    pub const DISASTERS: &str = "rustcraft:disasters";
     /// The Abyss, a pack (`assets/content/abyss/`).
     pub const ABYSS: &str = "abyss";
 }
 
 /// Every official module, in the order of `rustcraft/pack.toml`.
-pub const OFFICIAL_MODULES: [&str; 13] = [
+pub const OFFICIAL_MODULES: [&str; 14] = [
     ids::CORE,
     ids::SURVIVAL,
     ids::MAGIC,
@@ -54,6 +55,7 @@ pub const OFFICIAL_MODULES: [&str; 13] = [
     ids::PORTALS,
     ids::GRAVITY,
     ids::MINIGAMES,
+    ids::DISASTERS,
 ];
 
 /// The experience of everything on, the game as it was before the modules.

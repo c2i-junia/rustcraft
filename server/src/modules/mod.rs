@@ -192,6 +192,16 @@ official_module! {
     }
 }
 
+official_module! {
+    /// The natural disasters an operator unleashes with `/disaster`.
+    DisastersModule {
+        id: "disasters",
+        feature: Some(ids::DISASTERS),
+        sets: [Disasters],
+        depends_on: [],
+    }
+}
+
 /// Every official module of the server, each after the modules it needs.
 pub fn official_modules() -> Vec<Arc<dyn ServerModule>> {
     vec![
@@ -206,6 +216,7 @@ pub fn official_modules() -> Vec<Arc<dyn ServerModule>> {
         Arc::new(CombatModule),
         Arc::new(BotsModule),
         Arc::new(GhostsModule),
+        Arc::new(DisastersModule),
         Arc::new(crate::photos::PhotosModule),
     ]
 }

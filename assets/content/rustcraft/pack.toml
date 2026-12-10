@@ -430,3 +430,16 @@ default_enabled = true
 locked = false
 extra_keybinds = 0
 extra_hud_gauges = 0
+
+[[modules]]
+id = "rustcraft:disasters"
+name = { en = "Natural disasters", fr = "Catastrophes naturelles" }
+summary = { en = "Tornadoes, eruptions and tsunamis an operator unleashes with /disaster.", fr = "Tornades, éruptions et raz-de-marée qu'un opérateur déchaîne avec /disaster." }
+files = []
+features = ["disasters"]
+requires = []
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0

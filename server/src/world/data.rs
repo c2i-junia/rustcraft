@@ -182,6 +182,8 @@ pub struct ServerWorldMap {
     pub bots: crate::bots::Bots,
     /// The spells cast and what they raised (`spells`).
     pub spells: crate::spells::Spells,
+    /// The natural disasters running and settling (`world::disasters`).
+    pub disasters: crate::world::disasters::Disasters,
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,

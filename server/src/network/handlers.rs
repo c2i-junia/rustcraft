@@ -838,6 +838,23 @@ pub(super) fn chat_message(
                 }
                 _ => "/profile is only available on the official server".to_string(),
             },
+            // the director runs it on its next world tick, and answers then
+            Ok(Command::Disaster(order)) => {
+                let on = features
+                    .is_none_or(|features| features.is_enabled(shared::features::ids::DISASTERS));
+                if on {
+                    let feet = player.position - Vec3::Y * player.height / 2.0;
+                    let facing = player.camera_transform.forward().as_vec3();
+                    world_map.disasters.request(client_id, order, feet, facing);
+                } else {
+                    let text = LangText {
+                        key: "disaster.module_off".to_string(),
+                        args: Vec::new(),
+                    };
+                    server.send_game_message(client_id, ServerToClientMessage::ModLangChat(text));
+                }
+                String::new()
+            }
             Ok(Command::Workshop(action)) => match (parties, author_account) {
                 (Some(parties), Some(account)) => {
                     parties.workshop(client_id, account, action);

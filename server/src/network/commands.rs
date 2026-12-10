@@ -64,6 +64,9 @@ pub enum Command {
     GameRuleChoice { name: String, value: Option<String> },
     /// `/weather <clear|rain|thunder>`: for as long as it would last on its own.
     SetWeather(WeatherKind),
+    /// `/disaster <tornado|eruption|tsunami> [power] [distance]`, `/disaster stop`,
+    /// `/disaster list`: run by the director of the disasters, on its next world tick.
+    Disaster(crate::world::disasters::Order),
     /// `/locate biome <biome>`, `/locate village` or `/locate` and a kind of dungeon: the nearest
     /// column of the biome, village or dungeon to the author of the command.
     Locate(Place),
@@ -315,6 +318,29 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             .map(Command::SetWeather)
             .ok_or_else(|| usage("weather")),
         ["weather", ..] => Err(usage("weather")),
+        ["disaster", "stop"] => Ok(Command::Disaster(crate::world::disasters::Order::Stop)),
+        ["disaster", "list"] => Ok(Command::Disaster(crate::world::disasters::Order::List)),
+        ["disaster", kind, ref rest @ ..] if rest.len() <= 2 => {
+            let kind = shared::world::disasters::DisasterKind::from_name(kind)
+                .ok_or_else(|| usage("disaster"))?;
+            let number = |word: Option<&&str>, name: &str| -> Result<Option<u32>, String> {
+                word.map(|word| {
+                    word.parse::<u32>()
+                        .ok()
+                        .filter(|&value| value > 0)
+                        .ok_or_else(|| format!("Invalid {name}: {word}"))
+                })
+                .transpose()
+            };
+            let power = number(rest.first(), "power")?;
+            let distance = number(rest.get(1), "distance")?;
+            Ok(Command::Disaster(crate::world::disasters::Order::Start {
+                kind,
+                power,
+                distance,
+            }))
+        }
+        ["disaster", ..] => Err(usage("disaster")),
         ["locate", "biome", biome] => Ok(Command::Locate(Place::Biome(biome.to_string()))),
         ["locate", "village"] => Ok(Command::Locate(Place::Village)),
         ["locate", "shipwreck"] => Ok(Command::Locate(Place::Wreck)),
@@ -567,7 +593,8 @@ pub fn run_command(
         | Command::KillGiant
         | Command::TeleportToPlayer(_)
         | Command::Workshop(_)
-        | Command::Vehicle(_) => String::new(),
+        | Command::Vehicle(_)
+        | Command::Disaster(_) => String::new(),
     }
 }
 

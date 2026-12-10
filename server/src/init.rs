@@ -795,6 +795,13 @@ fn load_world(
         } else {
             crate::world::home::Places::load(&world_dir)
         },
+        disasters: {
+            let mut disasters = crate::world::disasters::Disasters::default();
+            if !ephemeral {
+                disasters.settle_from_record(crate::world::disasters::record::load(&world_dir));
+            }
+            disasters
+        },
         home: Default::default(),
         recharges: Default::default(),
         feed_waits: Default::default(),

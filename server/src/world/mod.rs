@@ -10,6 +10,7 @@ pub mod container_files;
 pub mod cracks;
 pub(crate) mod data;
 pub mod decor;
+pub mod disasters;
 pub mod dropped_items;
 pub mod ether;
 pub mod explosion;

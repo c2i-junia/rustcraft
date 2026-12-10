@@ -1,0 +1,151 @@
+//! The natural disasters (`server::disasters`) on a server without a network
+//! (`server::testing`): `/disaster` starts one ahead of its author, at most three at once,
+//! `stop` settles them; a tornado tears blocks off only within its footprint, never more in a
+//! tick than the edit stream's budget.
+
+use bevy::math::{IVec3, Vec3};
+use bevy::prelude::{App, Transform};
+use server::disasters::edits::BUDGET;
+use server::disasters::Order;
+use server::testing::tick_app;
+use server::ServerWorldMap;
+use shared::players::{Player, PLAYER_HEIGHT};
+use shared::world::disasters::{DisasterKind, Phase};
+use shared::world::{BlockId, ChunkMap};
+
+const ID: u64 = 1;
+/// The half side of the world loaded, in blocks.
+const HALF: i32 = 160;
+
+/// A floor of stone under a layer of dirt and one of leaves, its top at y = 2, the air above it
+/// loaded, a player standing at the origin and looking along +x.
+fn world() -> ServerWorldMap {
+    let mut chunks = ChunkMap::with_loaded_region(
+        IVec3::new(-HALF, -16, -HALF),
+        IVec3::new(HALF - 1, 47, HALF - 1),
+    );
+    chunks.fill_box(
+        IVec3::new(-HALF, -16, -HALF),
+        IVec3::new(HALF - 1, 0, HALF - 1),
+        BlockId::Stone,
+    );
+    chunks.fill_box(
+        IVec3::new(-HALF, 1, -HALF),
+        IVec3::new(HALF - 1, 1, HALF - 1),
+        BlockId::Dirt,
+    );
+    chunks.fill_box(
+        IVec3::new(-HALF, 2, -HALF),
+        IVec3::new(HALF - 1, 2, HALF - 1),
+        BlockId::OakLeaves,
+    );
+    chunks.take_changed_blocks();
+    let mut world_map = ServerWorldMap {
+        name: "disasters".into(),
+        chunks,
+        ..Default::default()
+    };
+    let feet = Vec3::new(0.5, 3.0 + PLAYER_HEIGHT / 2.0, 0.5);
+    let player = Player::new(ID, "Ada".into(), feet, Transform::default());
+    world_map.players.insert(ID, player);
+    world_map
+}
+
+fn map(app: &App) -> &ServerWorldMap {
+    app.world().resource::<ServerWorldMap>()
+}
+
+fn order(app: &mut App, order: Order) {
+    app.world_mut()
+        .resource_mut::<ServerWorldMap>()
+        .disasters
+        .request(ID, order, Vec3::new(0.5, 3.0, 0.5), Vec3::X);
+    app.update();
+}
+
+fn tornado(app: &mut App, distance: u32) {
+    order(
+        app,
+        Order::Start {
+            kind: DisasterKind::Tornado,
+            power: Some(3),
+            distance: Some(distance),
+        },
+    );
+}
+
+#[test]
+fn a_tornado_starts_ahead_of_its_author_and_stop_settles_it() {
+    let mut app = tick_app(world(), 1);
+    tornado(&mut app, 60);
+    let specs: Vec<_> = map(&app).disasters.specs().copied().collect();
+    assert_eq!(specs.len(), 1);
+    assert!(
+        specs[0].origin.x > 30,
+        "not ahead of its author: {}",
+        specs[0].origin
+    );
+    assert!(map(&app).chunks.disasters.get(specs[0].id).is_some());
+    order(&mut app, Order::Stop);
+    assert_eq!(map(&app).disasters.specs().count(), 0);
+    assert!(map(&app).chunks.disasters.is_empty());
+}
+
+#[test]
+fn a_fourth_disaster_is_refused() {
+    let mut app = tick_app(world(), 1);
+    for _ in 0..4 {
+        tornado(&mut app, 60);
+    }
+    assert_eq!(
+        map(&app).disasters.specs().count(),
+        shared::world::disasters::MAX_ACTIVE
+    );
+}
+
+#[test]
+fn a_tornado_tears_only_within_its_footprint_and_never_beyond_the_budget_of_a_tick() {
+    let mut app = tick_app(world(), 1);
+    tornado(&mut app, 50);
+    let spec = *map(&app).disasters.specs().next().unwrap();
+    let active = map(&app).chunks.disasters.get(spec.id).unwrap().clone();
+    let peak = spec.phase_start(Phase::Peak);
+    let top = |app: &App| -> Vec<Option<BlockId>> {
+        let chunks = &map(app).chunks;
+        let mut cells = Vec::new();
+        for x in -HALF..HALF {
+            for z in -HALF..HALF {
+                for y in 1..=2 {
+                    cells.push(chunks.get_block(IVec3::new(x, y, z)).map(|block| block.id));
+                }
+            }
+        }
+        cells
+    };
+    let mut before = top(&app);
+    let mut torn = 0;
+    // up to 20 s into its peak
+    let ticks = ((peak + 20.0) * 20.0) as usize;
+    for _ in 0..ticks {
+        app.update();
+        let after = top(&app);
+        let mut changed = 0;
+        for (index, (a, b)) in before.iter().zip(&after).enumerate() {
+            if a == b {
+                continue;
+            }
+            changed += 1;
+            let column = index / 2;
+            let x = -HALF + (column as i32 / (2 * HALF));
+            let z = -HALF + (column as i32 % (2 * HALF));
+            assert!(
+                active.in_footprint(Vec3::new(x as f32 + 0.5, 2.0, z as f32 + 0.5)),
+                "({x}, {z}) changed outside the footprint"
+            );
+        }
+        assert!(changed <= BUDGET, "{changed} changes in one tick");
+        torn += changed;
+        before = after;
+    }
+    assert!(torn > 0, "the tornado tore nothing off");
+}
