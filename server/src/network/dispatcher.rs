@@ -442,6 +442,7 @@ pub fn register_systems(app: &mut App) {
                         world::ether::broadcast_columns_system.in_set(FeatureSet::Ether),
                         world::chest_lids::broadcast_chest_lids_system,
                         world::explosion::broadcast_tnt_system.in_set(FeatureSet::Tnt),
+                        crate::mob::giants::broadcast_quakes_system,
                         crate::spells::broadcast_spells_system.in_set(FeatureSet::Spells),
                     )
                         .run_if(on_world_tick),
@@ -514,6 +515,7 @@ pub fn register_systems(app: &mut App) {
                     crate::mods::think_system.in_set(FeatureSet::Mods),
                     crate::mob::villager::villager_day_system.in_set(FeatureSet::Villages),
                     mob_behavior_system,
+                    crate::mob::giants::giants_system,
                     crate::mob::dummy::training_dummy_system.in_set(FeatureSet::Combat),
                     crate::mob::leash::leash_system,
                     crate::mob::cinder::cinder_system,

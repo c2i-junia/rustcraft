@@ -1695,14 +1695,15 @@ pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) ->
     mob.hurt_ticks = MOB_INVULNERABILITY_TICKS;
     // A plain blow, unless the striker says otherwise
     mob.struck = None;
-    // A boss is not moved by a blow, nor a mob a mod pinned (`mobs.pin`)
-    if !mob.kind.is_boss() && !mob.pinned {
+    // A boss is not moved by a blow, nor a giant, nor a mob a mod pinned (`mobs.pin`)
+    if !mob.kind.is_boss() && !mob.kind.is_giant() && !mob.pinned {
         mob.velocity = push + Vec3::Y * KNOCK_SPEED;
         mob.on_ground = false;
     }
     if mob.kind.is_hostile() {
         super::hostile::provoke(mob, striker);
-    } else {
+    } else if !mob.kind.is_giant() {
+        // A giant does not run away: it goes on with what it does (`giants`)
         mob.action = MobAction::Flee;
         mob.action_ticks = FLEE_TICKS;
         mob.target = MobTarget::Player(striker);

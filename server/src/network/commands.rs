@@ -116,6 +116,13 @@ pub enum Command {
     /// of the official network, the Workshop of the hub, which opens on its screen
     /// (`network::party`), a command of every player.
     Workshop(WorkshopAction),
+    /// `/giant <titan|wyrm|behemoth> [size]`: a giant of that family in front of the author
+    /// (`mob::giants::summon`), of its native size when none, the size brought within
+    /// `shared::world::giants::SIZE_RANGE`.
+    Giant {
+        kind: shared::world::MobKind,
+        size: Option<f32>,
+    },
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -240,6 +247,21 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             Ok(Command::Give { item, count })
         }
         ["give", ..] => Err(usage("give")),
+        ["giant", family] | ["giant", family, _] => {
+            let kind = shared::world::giants::family(family).ok_or_else(|| usage("giant"))?;
+            let size = match words.get(2) {
+                None => None,
+                Some(word) => Some(
+                    word.parse::<f32>()
+                        .ok()
+                        .filter(|size| size.is_finite() && *size > 0.0)
+                        .map(shared::world::giants::clamp_size)
+                        .ok_or_else(|| format!("Invalid size: {word}"))?,
+                ),
+            };
+            Ok(Command::Giant { kind, size })
+        }
+        ["giant", ..] => Err(usage("giant")),
         ["gamemode", mode] => GameMode::from_name(mode)
             .map(Command::SetGameMode)
             .ok_or_else(|| usage("gamemode")),
@@ -530,6 +552,7 @@ pub fn run_command(
         | Command::Night(_)
         | Command::Profile
         | Command::SaveMap { .. }
+        | Command::Giant { .. }
         | Command::TeleportToPlayer(_)
         | Command::Workshop(_) => String::new(),
     }
@@ -740,6 +763,31 @@ mod tests {
         let usage = Err("Usage: /give <item> <count>".to_string());
         for wrong in ["give", "give dirt", "give dirt 3 4"] {
             assert_eq!(parse_command(wrong), usage, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn giant_names_a_family_and_brings_its_size_within_the_range_of_the_giants() {
+        use shared::world::giants::{FAMILIES, SIZE_RANGE};
+        let (least, most) = (*SIZE_RANGE.start(), *SIZE_RANGE.end());
+        let inside = (least + most) / 2.0;
+        for (name, kind) in FAMILIES {
+            let giant = |size| Ok(Command::Giant { kind, size });
+            assert_eq!(parse_command(&format!("giant {name}")), giant(None));
+            let sized = |size: f32| parse_command(&format!("giant {name} {size}"));
+            assert_eq!(sized(inside), giant(Some(inside)));
+            assert_eq!(sized(most * 10.0), giant(Some(most)));
+            assert_eq!(sized(least / 2.0), giant(Some(least)));
+        }
+        for wrong in ["giant", "giant sheep", "giant titan 16 2"] {
+            assert_eq!(parse_command(wrong), Err(usage("giant")), "{wrong}");
+        }
+        for size in ["0", "-4", "big", "NaN", "inf"] {
+            assert_eq!(
+                parse_command(&format!("giant titan {size}")),
+                Err(format!("Invalid size: {size}")),
+                "{size}"
+            );
         }
     }
 

@@ -1114,8 +1114,14 @@ pub fn handle_player_inputs_system(
 
 /// The mob a player hatched from a spawn egg: a hostile as strong as the depth makes it; a
 /// guardian or a mob of a pack kind remembers where it was put (`ServerMob::hatched`), and lives
-/// there, the guardian keeping to it as to its hall.
+/// there, the guardian keeping to it as to its hall; a giant is of the size the egg says.
 pub(crate) fn hatch(chunks: &ChunkMap, mob: &SpawnedMob) -> ServerMob {
+    // a giant of the egg's size, its feet where the egg was put (`giants`)
+    if mob.kind.is_giant() {
+        let feet = mob.position - Vec3::Y * (mob.kind.size().y / 2.0);
+        let size = mob.size.or(mob.kind.native_size()).unwrap_or(16.0);
+        return ServerMob::new_giant(mob.kind, feet, shared::world::giants::clamp_size(size));
+    }
     let tier =
         DepthTier::of(chunks, mob.position.floor().as_ivec3()).filter(|_| mob.kind.is_hostile());
     let mut hatched = ServerMob::new(mob.kind, mob.position).in_tier(tier);
@@ -1314,6 +1320,42 @@ mod tests {
             input,
         });
         app.update();
+    }
+
+    #[test]
+    fn an_egg_of_a_size_hatches_a_giant_of_that_size_on_the_cell_it_was_put_on() {
+        let chunks = ChunkMap::default();
+        let mut eggs = 0;
+        for item in shared::world::ItemId::all() {
+            let (Some(kind), Some(size)) = (item.spawned_mob(), item.spawned_size()) else {
+                continue;
+            };
+            eggs += 1;
+            let put = SpawnedMob {
+                kind,
+                position: ServerMob::standing_at(kind, 0.5, 1.0, 0.5),
+                size: Some(size),
+            };
+            let giant = hatch(&chunks, &put);
+            assert_eq!(giant.giant.as_ref().map(|giant| giant.size), Some(size));
+            let feet = giant.position.y - giant.height / 2.0;
+            assert!(
+                (feet - 1.0).abs() < 1e-3,
+                "{item:?} stands on the cell: {feet}"
+            );
+            assert_eq!(
+                Vec3::new(giant.width, giant.height, giant.depth),
+                giant.kind_box()
+            );
+            // the bigger, the stronger
+            let native = ServerMob::new_giant(kind, Vec3::ZERO, kind.native_size().unwrap());
+            assert_eq!(
+                giant.max_health() > native.max_health(),
+                size > kind.native_size().unwrap(),
+                "{item:?}"
+            );
+        }
+        assert!(eggs > 0, "the giants have their eggs");
     }
 
     #[test]

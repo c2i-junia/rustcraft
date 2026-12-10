@@ -78,6 +78,8 @@ pub struct ServerWorldMap {
     pub dropped_items: DroppedItems,
     /// The primed TNT, the blasts of the tick and the shields against them (`explosion`).
     pub tnt: crate::world::explosion::Tnts,
+    /// The quakes of the giants to send and the cells they crush (`mob::giants`).
+    pub giants: crate::mob::giants::GiantWorld,
     /// For each connected client, the dropped items it has been told of.
     pub sent_items: HashMap<PlayerId, HashSet<DroppedItemId>>,
     /// The chunks that are new or changed since they were last handed to the writer.

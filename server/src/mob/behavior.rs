@@ -107,7 +107,10 @@ fn flee_speed(kind: MobKind) -> f32 {
         | MobKind::ThrownPearl
         | MobKind::Fireball
         | MobKind::TrainingDummy
-        | MobKind::EtherOrb => 0.0,
+        | MobKind::EtherOrb
+        | MobKind::Boulder => 0.0,
+        // Never flee: they move by themselves (`super::giants`)
+        MobKind::Titan | MobKind::EmberWyrm | MobKind::Behemoth => 0.0,
         // Never struck
         MobKind::Farmer
         | MobKind::Smith
@@ -244,7 +247,8 @@ fn step_mobs(
     let mut thrown = Vec::new();
     let mut pathing = Pathing::default();
     awake.for_each_mut(mobs, |id, mob| {
-        if mob.kind.is_projectile() || mob.kind.is_boss() {
+        // the giants walk by themselves (`giants::giants_system`)
+        if mob.kind.is_projectile() || mob.kind.is_boss() || mob.kind.is_giant() {
             return;
         }
         mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
@@ -1062,8 +1066,10 @@ fn push_mobs(
         // A projectile goes through what it does not hit; a rider moves its mount; a minecart
         // is pushed along its rails (`minecart`)
         // An orb is pushed by the bodies itself (`orb::step`)
+        // A giant is not pushed, nor pushes: it crushes (`giants`)
         if mob.kind.is_projectile()
             || mob.kind.is_boss()
+            || mob.kind.is_giant()
             || mob.kind.is_cart()
             || mob.kind.is_orb()
             || super::riding::is_driven(mob)

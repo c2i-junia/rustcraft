@@ -774,6 +774,7 @@ fn load_world(
         sent_players: HashMap::new(),
         dropped_items: DroppedItems::from_saved(world_data.dropped_items),
         tnt: Default::default(),
+        giants: Default::default(),
         sent_items: HashMap::new(),
         dirty_chunks: HashSet::new(),
         plate_chunks: HashSet::new(),

@@ -1034,6 +1034,7 @@ mod tests {
         let egg = shared::players::blocks::SpawnedMob {
             kind,
             position: ServerMob::standing_at(kind, 0.5, 1.0, 0.5),
+            size: None,
         };
         let king = crate::world::simulation::hatch(&map.chunks, &egg);
         assert_eq!(

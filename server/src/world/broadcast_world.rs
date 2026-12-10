@@ -521,7 +521,7 @@ fn mob_news(
             news.removed.push(id);
             return false;
         };
-        if !view.holds(mob.position, MOB_VIEW_MARGIN) {
+        if !view.holds_mob(mob, MOB_VIEW_MARGIN) {
             news.out_of_view.push(id);
             return false;
         }
@@ -537,12 +537,17 @@ fn mob_news(
         true
     });
     let mut newcomers = Vec::new();
-    columns.within(&view, |id| {
+    let mut come = |id: MobId| {
         let mob = &mobs[&id];
-        if !sent.contains_key(&id) && view.holds(mob.position, 0) {
+        if !sent.contains_key(&id) && view.holds_mob(mob, 0) {
             newcomers.push((view.distance(mob.position), id));
         }
-    });
+    };
+    columns.within(&view, &mut come);
+    // the giants are seen from beyond the columns of the view
+    for &id in &columns.giants {
+        come(id);
+    }
     // the others come on the next ticks
     first(&mut newcomers, MAX_NEW_MOBS_PER_TICK, |a, b| {
         a.0.total_cmp(&b.0)
@@ -574,16 +579,24 @@ fn mob_news(
 /// clients: each client looks only at the columns of its view (`MobView`) for the mobs that
 /// come into it, not at every mob of the world.
 struct MobColumns {
-    /// The column of each mob, and its id, sorted by column.
+    /// The column of each mob, and its id, sorted by column: all but the giants.
     mobs: Vec<(IVec2, MobId)>,
+    /// The giants, seen from farther than the columns of a view (`MobView::holds_mob`).
+    giants: Vec<MobId>,
     /// Where the mobs of each column lie in `mobs`.
     columns: bevy::platform::collections::HashMap<IVec2, std::ops::Range<usize>>,
 }
 
 impl MobColumns {
     fn of(mobs: &HashMap<MobId, ServerMob>) -> Self {
+        let giants = mobs
+            .iter()
+            .filter(|(_, mob)| mob.kind.is_giant())
+            .map(|(&id, _)| id)
+            .collect();
         let mut listed: Vec<(IVec2, MobId)> = mobs
             .iter()
+            .filter(|(_, mob)| !mob.kind.is_giant())
             .map(|(&id, mob)| (world_position_to_chunk_position(mob.position).xz(), id))
             .collect();
         listed.sort_unstable_by_key(|&(column, _)| (column.x, column.y));
@@ -597,6 +610,7 @@ impl MobColumns {
         }
         Self {
             mobs: listed,
+            giants,
             columns,
         }
     }
@@ -887,6 +901,9 @@ struct MobView {
     level: i32,
     vertical: i32,
     twins: Vec<TwinArea>,
+    /// The client's render distance, in chunks: how far it sees the giants
+    /// (`giants::view_distance`).
+    render_distance: i32,
 }
 
 impl MobView {
@@ -909,6 +926,20 @@ impl MobView {
                     ..area
                 })
                 .collect(),
+            render_distance: reach.distance,
+        }
+    }
+
+    /// Whether `mob` is within the view grown by `margin` chunks: a giant as far as the
+    /// client's render distance and its size (`giants::view_distance`), at any height.
+    fn holds_mob(&self, mob: &ServerMob, margin: i32) -> bool {
+        match mob.giant.as_ref().filter(|_| mob.kind.is_giant()) {
+            Some(giant) => {
+                let reach = crate::mob::giants::view_distance(self.render_distance, giant.size)
+                    + (margin * CHUNK_SIZE) as f32;
+                mob.position.is_finite() && self.distance(mob.position) < reach
+            }
+            None => self.holds(mob.position, margin),
         }
     }
 
@@ -1885,6 +1916,34 @@ mod tests {
             looks: &mut HashMap::new(),
         };
         mob_news(&reach, mobs, &MobColumns::of(mobs), changes, sent)
+    }
+
+    #[test]
+    fn a_giant_beyond_the_view_of_the_mobs_is_sent_as_far_as_the_render_distance_and_its_size() {
+        use shared::world::MobKind;
+        let distance = MOB_VIEW_DISTANCE * 2;
+        let size = 2.0 * CHUNK_SIZE as f32;
+        let giant = |chunks: f32, below: i32| {
+            let at = sheep(chunks, below).position;
+            ServerMob::new_giant(MobKind::Titan, at, size)
+        };
+        // past the view of the mobs, within the render distance and its size
+        let far = distance as f32 + 1.0;
+        let out = distance as f32 + size / CHUNK_SIZE as f32 + MOB_VIEW_MARGIN as f32 + 1.0;
+        let mobs = HashMap::from([
+            (1, sheep(far, 0)),
+            (2, giant(far, 0)),
+            // far below, as in a shaft: at any height
+            (3, giant(far, 2 * distance)),
+            (4, giant(out, 0)),
+        ]);
+        let mut sent = HashMap::new();
+        let told = mobs_told(distance, &Portals::default(), &mobs, &[], &mut sent);
+        assert_eq!(told, (vec![2, 3], vec![], vec![]));
+        // it walks away out of it, and is taken back
+        let mobs = HashMap::from([(2, giant(out, 0)), (3, giant(far, 0))]);
+        let told = mobs_told(distance, &Portals::default(), &mobs, &[2, 3], &mut sent);
+        assert_eq!(told, (vec![3], vec![2], vec![]));
     }
 
     #[test]

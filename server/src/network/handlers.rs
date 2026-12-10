@@ -908,6 +908,9 @@ pub(super) fn chat_message(
                     None => format!("{name} is not online"),
                 }
             }
+            Ok(Command::Giant { kind, size }) => {
+                crate::mob::giants::summon(world_map, client_id, kind, size)
+            }
             Ok(Command::SaveMap { name, corners }) => crate::world::saved_map::save_map_command(
                 world_map,
                 client_id,

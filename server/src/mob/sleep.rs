@@ -11,11 +11,12 @@
 //!
 //! A world with no player has none of this: every mob is awake, as before, the terrain under it
 //! being what keeps it still (`is_terrain_loaded`). The projectiles and the boss are always
-//! awake, their own systems flying and fighting them.
+//! awake, their own systems flying and fighting them. A giant is awake while a player sees it,
+//! as far as it is sent (`giants::view_distance`), and sleeps only once none does.
 
 use bevy::platform::collections::{HashMap, HashSet};
 
-use bevy::math::{IVec2, Vec3};
+use bevy::math::{IVec2, Vec2, Vec3};
 use bevy::prelude::*;
 use shared::{
     players::movement::is_terrain_loaded,
@@ -149,6 +150,9 @@ struct AwakeArea {
     low: IVec2,
     high: IVec2,
     twins: Vec<TwinArea>,
+    /// Where each player stands along x and z, and its render distance in chunks: the giants
+    /// within its view of them are awake (`super::giants::view_distance`).
+    viewers: Vec<(Vec2, i32)>,
 }
 
 impl AwakeArea {
@@ -164,13 +168,14 @@ impl AwakeArea {
             low: IVec2::MAX,
             high: IVec2::MIN,
             twins: Vec::new(),
+            viewers: Vec::new(),
         };
         for player in world_map.players.values() {
-            let reach = ChunkReach::of_player(
-                player,
-                world_map.render_distances.get(player.id),
-                world_map.chunks.portals(),
-            );
+            let render_distance = world_map.render_distances.get(player.id);
+            if player.position.is_finite() {
+                area.viewers.push((player.position.xz(), render_distance));
+            }
+            let reach = ChunkReach::of_player(player, render_distance, world_map.chunks.portals());
             let center = reach.center.xz();
             area.centres.push(center);
             area.low = area.low.min(center - radius);
@@ -197,8 +202,16 @@ impl AwakeArea {
         (centres, self.twins.clone())
     }
 
-    /// Whether `mob` is awake in the area: the projectiles and the boss always are.
+    /// Whether `mob` is awake in the area: the projectiles and the boss always are, a giant
+    /// while a player sees it.
     fn wakes(&self, mob: &ServerMob) -> bool {
+        if let Some(giant) = mob.giant.as_ref().filter(|_| mob.kind.is_giant()) {
+            return mob.position.is_finite()
+                && self.viewers.iter().any(|&(at, render_distance)| {
+                    let reach = super::giants::view_distance(render_distance, giant.size);
+                    at.distance_squared(mob.position.xz()) <= reach * reach
+                });
+        }
         mob.kind.is_projectile()
             || mob.kind.is_boss()
             || mob.position.is_finite() && self.holds(mob.position)
@@ -377,6 +390,22 @@ mod tests {
         // 7 and 8 chunks away live, 9 sleeps
         let map = world(10, &[0], vec![sheep(7), sheep(8), sheep(9)]);
         assert_eq!(moved(map), [0, 1]);
+    }
+
+    #[test]
+    fn a_giant_far_beyond_the_simulation_distance_is_awake_while_a_player_sees_it() {
+        let size = 64.0;
+        let giant = |chunks: i32| {
+            ServerMob::new_giant(MobKind::Titan, Vec3::new(x_of(chunks), 20.0, 8.0), size)
+        };
+        // the player sees 8 chunks and a giant's size farther: 12 chunks of 16 blocks
+        let seen = MOB_SIMULATION_DISTANCE + 3;
+        let unseen = MOB_SIMULATION_DISTANCE + 6;
+        let mut map = world(unseen, &[0], vec![giant(seen), giant(unseen), sheep(seen)]);
+        wake(&mut map, false);
+        let mut awake: Vec<MobId> = map.awake_mobs.iter(&map.mobs).map(|(id, _)| id).collect();
+        awake.sort();
+        assert_eq!(awake, [0]);
     }
 
     #[test]
