@@ -16,7 +16,7 @@ How to write one: [MODS.md](../MODS.md). The Rust side of a mod uses the binding
 | [`terrain`](#interface-terrain) | 6 | The ground of the world: pure functions of its seed. |
 | [`registry`](#interface-registry) | 14 | What the mod handles; callable during `init` only. |
 | [`world`](#interface-world) | 23 | The blocks of the world. |
-| [`players`](#interface-players) | 56 | The players of the server. |
+| [`players`](#interface-players) | 57 | The players of the server. |
 | [`bots`](#interface-bots) | 15 | The bots: players with no connection, which the mod adds to fill a game. |
 | [`mobs`](#interface-mobs) | 17 | The mobs of the world. |
 | [`client`](#interface-client) | 40 | What the players see and hear. |
