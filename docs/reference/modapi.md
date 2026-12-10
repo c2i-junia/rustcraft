@@ -16,7 +16,7 @@ How to write one: [MODS.md](../MODS.md). The Rust side of a mod uses the binding
 | [`terrain`](#interface-terrain) | 6 | The ground of the world: pure functions of its seed. |
 | [`registry`](#interface-registry) | 14 | What the mod handles; callable during `init` only. |
 | [`world`](#interface-world) | 23 | The blocks of the world. |
-| [`players`](#interface-players) | 57 | The players of the server. |
+| [`players`](#interface-players) | 59 | The players of the server. |
 | [`bots`](#interface-bots) | 15 | The bots: players with no connection, which the mod adds to fill a game. |
 | [`mobs`](#interface-mobs) | 17 | The mobs of the world. |
 | [`client`](#interface-client) | 40 | What the players see and hear. |
@@ -195,6 +195,24 @@ The players of the server. What a mod changes of a player is sent to its client 
 - `set-ether: func(player: player-id, ether: f32) -> bool;` — Sets the ether of `player`, from 0 to 150 (the most the Ember Sceptre holds; a plain staff fills it up to 100 only), its staff rested. False for a player not connected, or an ether that is not a number.
 - `launch: func(player: player-id, velocity: vec3);` — Adds `velocity`, in blocks per second, to that of `player`: a launch pad, a knock back. The server moves the players, and its client follows. The velocity it ends with is at most 50 blocks per second; its horizontal part is kept through the air and lost on landing, so that a launch on the ground needs a lift. Nothing for a velocity that is not finite, or for a player dead or flying.
 - `recharge-moves: func(player: player-id) -> bool;` — Gives back at once all that the moves of the air spend, in the air too: the fuel of the Rocket Boots, the charges of the Gust Bellows, the air jump of the Gust Anklet, the air dash of the Dash Bracer and its cooldown, the flaps of the wings and the wall-kicks (the energy crystals of Overload). A move under way goes on. False for a player not connected or dead.
+- **`air-state`** — What the body of a player does in the air, as the server last moved it: a game reads a move of the air accessories from it (`docs/rfcs/air-accessories.md`). `slams`, `gusts` and `air-jumps` count the slams of the Anvil Heels landed, the gusts of the Gust Bellows blown and the air jumps of the Gust Anklet made since the player came, wrapping past 255: a count that changed since a mod last looked tells it one happened, `position` where.
+
+  ```wit
+  record air-state {
+    on-ground: bool,
+    /// In blocks per second.
+    velocity: vec3,
+    /// Dropping straight down in a slam of the Anvil Heels, until it lands.
+    slamming: bool,
+    slams: u8,
+    gusts: u8,
+    air-jumps: u8,
+    /// The charges of the Gust Bellows left, whole, of three.
+    gusts-left: u8,
+  }
+  ```
+
+- `air-moves: func(player: player-id) -> option<air-state>;` — The moves in the air of `player`, if it is connected.
 - **`effect`** — A status effect of the game.
 
   ```wit
