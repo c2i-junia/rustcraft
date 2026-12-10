@@ -76,6 +76,51 @@ pub enum Cell {
 /// The box and every lane of every circuit: what the worldgen lays.
 pub struct Map {
     pub circuits: Vec<Circuit>,
+    /// The cells of each circuit laid out in a box, read for every cell of every chunk the
+    /// worldgen makes: an index where a lookup in the circuit's map took the most of a chunk.
+    grids: Vec<Grid>,
+}
+
+/// The cells of a circuit in the box around them, in the coordinates of a lane.
+struct Grid {
+    min: [i32; 3],
+    size: [i32; 3],
+    cells: Vec<Option<Block>>,
+}
+
+impl Grid {
+    fn of(circuit: &Circuit) -> Self {
+        let mut min = [i32::MAX; 3];
+        let mut max = [i32::MIN; 3];
+        for cell in circuit.cells.keys() {
+            for axis in 0..3 {
+                min[axis] = min[axis].min(cell[axis]);
+                max[axis] = max[axis].max(cell[axis]);
+            }
+        }
+        let size = [0, 1, 2].map(|axis| (max[axis] - min[axis] + 1).max(0));
+        let mut grid = Self {
+            min,
+            size,
+            cells: vec![None; (size[0] * size[1] * size[2]) as usize],
+        };
+        for (&cell, &block) in &circuit.cells {
+            let index = grid.index(cell).expect("within its box");
+            grid.cells[index] = Some(block);
+        }
+        grid
+    }
+
+    fn index(&self, cell: [i32; 3]) -> Option<usize> {
+        let [x, y, z] = [0, 1, 2].map(|axis| cell[axis] - self.min[axis]);
+        let [sx, sy, sz] = self.size;
+        ((0..sx).contains(&x) && (0..sy).contains(&y) && (0..sz).contains(&z))
+            .then(|| ((x * sy + y) * sz + z) as usize)
+    }
+
+    fn get(&self, cell: [i32; 3]) -> Option<Block> {
+        self.index(cell).and_then(|index| self.cells[index])
+    }
 }
 
 impl Default for Map {
@@ -86,9 +131,9 @@ impl Default for Map {
 
 impl Map {
     pub fn new() -> Self {
-        Self {
-            circuits: circuits(),
-        }
+        let circuits = circuits();
+        let grids = circuits.iter().map(Grid::of).collect();
+        Self { circuits, grids }
     }
 
     /// What the map holds at `(x, y, z)`.
@@ -101,10 +146,9 @@ impl Map {
         let Some((circuit, _, lz)) = strip_of(z, self.circuits.len()) else {
             return Cell::Air;
         };
-        self.circuits[circuit]
-            .cells
-            .get(&[x - START_X, y, lz])
-            .map_or(Cell::Air, |&block| Cell::Block(block))
+        self.grids[circuit]
+            .get([x - START_X, y, lz])
+            .map_or(Cell::Air, Cell::Block)
     }
 
     /// The highest block of the column `(x, z)`, if the map puts one there.
