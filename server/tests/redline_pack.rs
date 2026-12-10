@@ -18,7 +18,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
-use shared::messages::LangText;
+use shared::messages::{LangText, RoundVerdict};
 use shared::players::accessories::ACTIVE_SLOT;
 use shared::players::game_mode::GameMode;
 use shared::players::{Player, PLAYER_HEIGHT};
@@ -135,8 +135,11 @@ impl Game {
             Some(content),
             &[("redline".to_string(), redline_pack())],
             Some(handle),
+            // a loaded machine, not the pack, makes a tick or the average of a few slow: the
+            // budgets are not what these tests check
             ModLimits {
                 tick_ms: 2000,
+                average_ms: 2000.0,
                 load_ms: 20_000,
                 generate_ms: 2000,
                 ..Default::default()
@@ -307,6 +310,16 @@ impl Game {
         let (x, y) = lane.gates[gate];
         self.block_at(IVec3::new(x, y, lane.z)) == Some(block("red_stained_glass"))
     }
+
+    /// The verdict the last results showed `player`, if any since the last call.
+    fn verdict(&mut self, player: u64) -> Option<RoundVerdict> {
+        self.mods
+            .take_verdicts()
+            .into_iter()
+            .rev()
+            .find(|(who, _)| *who == player)
+            .map(|(_, verdict)| verdict)
+    }
 }
 
 fn feet(world_map: &ServerWorldMap, player: u64) -> Vec3 {
@@ -476,7 +489,8 @@ fn a_run_of_the_red_line_strikes_every_target_to_the_finish() {
         );
     }
     assert!(game.targets(&lane).is_empty(), "every target down");
-    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
+    let notices = game.mods.take_notices();
+    assert!(notices.is_empty(), "the pack still runs: {notices:?}");
 
     // The run goes to the hub as a ghost of the circuit, and the results with its time
     let saved = format!("PUT /v1/network/ghosts/redline-ligne/{}", account(1));
@@ -498,6 +512,8 @@ fn a_run_of_the_red_line_strikes_every_target_to_the_finish() {
     );
     assert_eq!(ann["won"].as_bool(), Some(true));
     assert!(ann["time_ms"].as_u64().is_some(), "her time");
+    // alone, a finish with a medal is a victory
+    assert_eq!(game.verdict(1), Some(RoundVerdict::Victory));
 
     // Play again: the title of the finish and the bar over the hotbar go with the round, which
     // would stay their few seconds over the waiting room and the next intro
@@ -587,4 +603,36 @@ fn three_runners_race_in_lanes_of_their_own_and_the_first_gate_shuts_the_last_ou
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
     assert_eq!(game.world_map.mod_spawns.get(&2), Some(&lanes[1].pads[1]));
     assert_eq!(feet(&game.world_map, 3), BOX, "Cid out, in the box");
+}
+
+#[test]
+fn alone_a_run_the_clock_ends_short_of_the_finish_is_a_defeat_not_a_draw() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann")]);
+    let start = game.world_map.mod_spawns[&1];
+    let lane = game.lay_lane(start);
+    game.tick(2);
+    // a target down, and no further: the clock runs out on the start
+    let (first, _) = game.section(&lane, 0)[0];
+    game.hit(first);
+    game.tick(1);
+    let mut verdict = None;
+    let mut waited = 0;
+    while verdict.is_none() {
+        game.tick(20);
+        verdict = game.verdict(1);
+        waited += 1;
+        assert!(waited < 15 * 60, "the round never ended");
+    }
+    assert!(game.mods.take_notices().is_empty(), "the pack still runs");
+    assert_eq!(verdict, Some(RoundVerdict::Defeat));
+    wait_hub(&mut game, "sent the results", || {
+        !hub.requests("POST /v1/network/results").is_empty()
+    });
+    let [results] = &bodies(&hub, "POST /v1/network/results")[..] else {
+        panic!("the results once");
+    };
+    let results: serde_json::Value = serde_json::from_str(results).unwrap();
+    assert_eq!(results["results"][0]["won"].as_bool(), Some(false));
 }

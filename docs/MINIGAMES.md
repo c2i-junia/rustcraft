@@ -1267,7 +1267,9 @@ runner back to its last checkpoint, and the targets of its section and those aft
 
 The circuit is the option `circuit` of the waiting room (`redline.circuit.*`); its records and
 ghosts are `redline-<circuit>`, recorded and played alone only (`has_ghosts`): a run recorded in
-one lane would play in another.
+one lane would play in another. Alone, a finish with a medal is a victory and anything else a
+defeat (`Game::verdict`), never the kit's draw of a round nobody won; in a race, the winner wins
+and the others lose.
 
 **Tests.** The native tests of `common` (`tools/dev/check.sh`) fly every leap of every circuit
 against its move, check every wall and chimney, cross every chain with its kills and never
@@ -1275,7 +1277,8 @@ without, strike every target with the flight that should, and check the lanes, t
 checkpoints, the medals and the bookkeeping of a lane. `server/tests/redline_pack.rs` plays a run
 alone (the checkpoint shut while targets stand, a blow and a run-into, the moves given back, the
 gate opening, a fall standing the section's targets again, the finish only with every target down,
-the ghost and the results) and a race of three (a lane each, kills that count for their runner
+the ghost, the results and the victory), a run alone the clock ends short of the finish (a
+defeat, not a draw), and a race of three (a lane each, kills that count for their runner
 only, the first gate shutting the last one out).
 
 **The hub.** The game is in the bench (`just bench redline`, and the *Mini-game bench* of the

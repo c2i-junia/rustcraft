@@ -21,7 +21,7 @@ use rustcraft_minigame_kit::race::{self, Moment, Race, Track};
 use rustcraft_minigame_kit::{
     rule, Ctx, Game, GameOption, MiniGame, ResultLine, Settings, Standing as Place,
 };
-use rustcraft_modapi::client::{self, lang, CameraKey, CameraSubject, RoundHud};
+use rustcraft_modapi::client::{self, lang, CameraKey, CameraSubject, RoundHud, Verdict};
 use rustcraft_modapi::network::LoadedGhost;
 use rustcraft_modapi::prelude::*;
 
@@ -532,6 +532,26 @@ impl Game for Redline {
 
     fn results(&self, ctx: &Ctx) -> Vec<Place> {
         self.race.results(ctx)
+    }
+
+    /// Alone, a finish with a medal is a victory and anything else a defeat; in a race of
+    /// several, the first to finish wins and the others lose. Never the kit's draw of a round
+    /// nobody won: the line was there to be crossed.
+    fn verdict(&self, ctx: &Ctx, viewer: PlayerId) -> Option<Verdict> {
+        let standing = self.results(ctx).into_iter().find(|s| s.player == viewer)?;
+        let won = if self.lanes.len() == 1 {
+            standing
+                .time_ms
+                .and_then(|time| self.round().medals.of(time))
+                .is_some()
+        } else {
+            standing.won
+        };
+        Some(if won {
+            Verdict::Victory
+        } else {
+            Verdict::Defeat
+        })
     }
 
     /// The players chose to play again: their progress goes, the ghosts of the round stop, the
