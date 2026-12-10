@@ -518,6 +518,29 @@ fn on_the_islet(top: f32, jetpack: bool, boots: bool) -> Player {
 }
 
 #[test]
+fn on_a_sky_islet_the_jetpack_burns_its_fuel_while_it_lifts_and_while_it_holds_the_body_up() {
+    let (islet, top) = islet_under_a_slab(30);
+    let mut flyer = on_the_islet(top, true, false);
+    let up = ahead(Gravity::Down, &[NetworkAction::JumpOrFlyUp]);
+    let mut spent = flyer.footwork.jet_spent_ms;
+    // a jump, then the jetpack lifts it off the face
+    for _ in 0..10 {
+        step(&mut flyer, &islet, &up);
+    }
+    assert!(!flyer.on_ground && flyer.weight < JETPACK_MAX_WEIGHT);
+    assert!(flyer.position.y > top + 1.0, "{}", flyer.position);
+    assert!(flyer.footwork.jet_spent_ms > spent, "pushing burns fuel");
+    // no key: its dampeners hold it up against the pull of the islet, and burn on
+    spent = flyer.footwork.jet_spent_ms;
+    for _ in 0..60 {
+        step(&mut flyer, &islet, &ahead(Gravity::Down, &[]));
+        assert!(!flyer.on_ground);
+    }
+    assert!(flyer.footwork.jet_spent_ms > spent, "braking burns fuel");
+    assert!(jet_fuel_left(flyer.footwork.jet_spent_ms) < 1.0);
+}
+
+#[test]
 fn jump_held_with_the_jetpack_and_the_boots_on_an_islet_lifts_to_the_slab_over_it_and_stays() {
     let (islet, top) = islet_under_a_slab(4);
     let mut flyer = on_the_islet(top, true, true);
