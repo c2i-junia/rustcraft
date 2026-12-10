@@ -112,12 +112,13 @@ links are relative: serve the folder under any path (`/play/`). The hashed files
 for good; `index.html` must not be.
 
 `--dist` makes the build that rustcraft.dev serves, as the CI does ("Deploy"): the `web-release`
-profile of `Cargo.toml` (the release's, with the whole program optimized at its link, `lto =
-"fat"`, in one codegen unit, and stripped of the names of its functions), the module optimized
+profile of `Cargo.toml` (the release's, with thin LTO, stripped of the names of its functions;
+a fat LTO in one codegen unit saved 1 MB of brotli but needed more memory than the CI's runner
+has), the module optimized
 again by binaryen's `wasm-opt -O2`, and a brotli (`-q 11`) and a gzip (`-9`) copy of the module,
 its glue and the pack beside them, which Caddy serves. It needs `wasm-opt` (binaryen 134, which
 the CI installs) and `brotli`, and time: 66 min from nothing on 4 jobs, about 40 of them for the
-game's crate and its link, then 4 min for the rest. Measured on 2026-12-10:
+game's crate and its link, then 4 min for the rest. Measured on 2026-12-10, with the fat LTO:
 
 | File                       | Built   | Brotli  | Gzip    |
 | -------------------------- | ------- | ------- | ------- |

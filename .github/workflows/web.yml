@@ -43,8 +43,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # The `web-release` profile links the whole game with LTO, in one codegen unit: 66 min from
-    # nothing on 4 jobs of a desktop, about 40 of them for the last crate and its link
+    # The `web-release` profile links the whole game with thin LTO; a build from nothing takes
+    # about an hour, the cache of the target folder makes the next ones shorter
     timeout-minutes: 180
 
     steps:
@@ -88,8 +88,29 @@ jobs:
         rm "$archive" "$archive.sha256"
         echo "/opt/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
 
+    # The link of the module takes more memory than the runner's 16 GB at its peak: swap on the
+    # runner's second disk keeps it from being killed
+    - name: Add swap
+      run: |
+        sudo fallocate -l 16G /mnt/web-swap
+        sudo chmod 600 /mnt/web-swap
+        sudo mkswap /mnt/web-swap > /dev/null
+        sudo swapon /mnt/web-swap
+        free -h
+
     - name: Build the site
-      run: tools/dev/web-build.sh --dist
+      shell: bash
+      run: |
+        set -o pipefail
+        tools/dev/web-build.sh --dist 2>&1 | tee web-build.log
+
+    # The log of a failed build as annotations, which anyone can read without the run's logs
+    - name: Tell why the build failed
+      if: failure()
+      shell: bash
+      run: |
+        free -h || true
+        tail -n 40 web-build.log 2> /dev/null | sed 's/^/::error::/' || true
 
     # version.json says what the site is: its commit, and the protocol it speaks, which the
     # machine compares with its official server's. The machine's script counts the protocol from
