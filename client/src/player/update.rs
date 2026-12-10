@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, VecDeque};
 use crate::{
     camera::CameraController,
     network::{
-        buffered_client::PlayerTickInputsBuffer, session::SessionOrigin, CurrentPlayerProfile,
-        TargetServer, TargetServerState, UnacknowledgedInputs,
+        buffered_client::{expected_tick, PlayerTickInputsBuffer},
+        session::SessionOrigin,
+        CurrentPlayerProfile, TargetServer, TargetServerState, UnacknowledgedInputs,
     },
     player::{
         accessories::WornAccessories,
@@ -391,12 +392,13 @@ pub fn update_players_system(
             clock.nudge(own.input_buffer_margin);
             clock.catch_up(own.last_ack_seq, own.inputs_made_up, tick_buffer.last_seq);
         }
-        let stamped = unacknowledged_inputs
-            .0
-            .iter()
-            .find(|input| input.seq == own.last_ack_seq)
-            .and_then(|input| input.sim_tick);
-        tick_buffer.note_ack(own.last_ack_seq, own.last_ack_tick, stamped);
+        // the inputs sent after one whose stamp the server refused are predicted again
+        let refused = tick_buffer.note_ack(
+            own.last_ack_seq,
+            own.last_ack_tick,
+            &unacknowledged_inputs.0,
+        );
+        let sim_offset = tick_buffer.sim_offset();
         let Some((mut player, mut transform, .., error)) =
             players.iter_mut().find(|(player, ..)| player.id == my_id)
         else {
@@ -406,14 +408,16 @@ pub fn update_players_system(
         align_place_wait(&mut player, &own, &mut unacknowledged_inputs.0);
         let before = (player.position, player.teleport_epoch);
         // A ghost block the moves were predicted on (or in) was settled away since the last
-        // state: they are replayed on the world as it is (`world::prediction`)
+        // state, or the server takes the inputs in flight at other ticks: they are replayed on
+        // the world as it is (`world::prediction`)
         let settled = ledger
             .as_deref_mut()
-            .is_some_and(|ledger| ledger.take_reconcile());
+            .is_some_and(|ledger| ledger.take_reconcile())
+            || refused;
         let laid = reconcile_prediction(
             &mut player,
             &own,
-            sync.first_needed(own.last_ack_seq),
+            (sync.first_needed(own.last_ack_seq), sim_offset),
             (&mut unacknowledged_inputs.0, &mut tick_buffer.buffer),
             &mut world_map.blocks,
             settled,
@@ -497,13 +501,14 @@ pub fn update_players_system(
 /// computed. When they differ by more than the float noise of two machines
 /// (`MovementState::approx_eq`), the prediction resumes from the server's state: every input
 /// the server has not simulated yet is replayed on top of it, after the slabs of an open ether
-/// bridge it lays (`ether::lay_bridge`), as live; and so they are when `settled`, a block
-/// predicted where the player moved having been taken back since. The inputs before
-/// `keep_from`, or before the acknowledged one, are forgotten. Returns the slabs it laid anew.
+/// bridge it lays (`ether::lay_bridge`), as live, each at the tick the server takes it at by
+/// `sim_offset` (`expected_tick`); and so they are when `settled`, a block predicted where the
+/// player moved having been taken back since. The inputs before `keep_from`, or before the
+/// acknowledged one, are forgotten. Returns the slabs it laid anew.
 fn reconcile_prediction(
     player: &mut Player,
     own: &OwnMotion,
-    keep_from: u32,
+    (keep_from, sim_offset): (u32, Option<i64>),
     (unacknowledged_inputs, not_uploaded_inputs): (
         &mut Vec<PlayerFrameInput>,
         &mut [PlayerFrameInput],
@@ -568,7 +573,11 @@ fn reconcile_prediction(
         // The acknowledged input is only given the state the server sent
         if input.seq > acknowledged {
             laid.extend(lay_bridge(player, blocks, input));
+            // the stamp it went with stays, which the server judges
+            let stamp = input.sim_tick;
+            input.sim_tick = expected_tick(sim_offset, input);
             simulate_player_movement(player, blocks, input);
+            input.sim_tick = stamp;
         }
         input.predicted = player.movement_state();
     }
@@ -901,6 +910,107 @@ mod tests {
         }
     }
 
+    /// The server refused the stamp of an input, its queue having stood still meanwhile, and
+    /// takes it and those sent after it at its own ticks, where a wall pushes the player: the
+    /// client replays them there, though it predicted the acknowledged one right, so that each
+    /// of the next ones is not corrected in turn (`server/tests/movers.rs`).
+    #[test]
+    fn the_inputs_after_a_refused_stamp_are_replayed_at_the_server_ticks() {
+        use shared::world::{Mover, MoverCell, MoverKey};
+        let mut blocks = ChunkMap::with_loaded_region(IVec3::splat(-32), IVec3::splat(63));
+        blocks.fill_box(
+            IVec3::new(-32, 0, -32),
+            IVec3::new(32, 3, 32),
+            BlockId::Stone,
+        );
+        // a wall two high that glides south (+z) at 10 blocks a second, its north face reaching
+        // the player's box at about tick 116
+        let cells = (-8..=8)
+            .flat_map(|x| (4..=5).map(move |y| (x, y)))
+            .map(|(x, y)| MoverCell {
+                at: IVec3::new(x, y, 0),
+                block: BlockId::Stone,
+            })
+            .collect();
+        let key = |tick: u64, z: f32| MoverKey {
+            tick,
+            origin: Vec3::new(0.0, 0.0, z),
+        };
+        blocks
+            .movers_mut()
+            .set(Mover::new(1, cells, vec![key(100, -3.5), key(178, 9.5)]));
+        let mut client = Player::new(PLAYER_ID, "me".into(), Vec3::new(0.5, 4.9, 0.5), default());
+        client.on_ground = true;
+        let mut server = client.clone();
+
+        // The client stamped six inputs standing still at ticks 101 to 106, before the wall came
+        let mut sent: Vec<_> = (1..=6)
+            .map(|seq| PlayerFrameInput {
+                seq,
+                delta_ms: shared::fixed_step_ms(u64::from(seq)),
+                sim_tick: Some(100 + u64::from(seq)),
+                ..default()
+            })
+            .collect();
+        for input in &mut sent {
+            simulate_player_movement(&mut client, &blocks, input);
+            input.predicted = client.movement_state();
+        }
+        // The server took them 12 ticks later, out of its window: at its own ticks
+        let late = shared::world::movers::MAX_SIM_TICK_DRIFT + 6;
+        let mut states = Vec::new();
+        for input in &sent {
+            let taken = PlayerFrameInput {
+                sim_tick: input.sim_tick.map(|tick| tick + late),
+                ..input.clone()
+            };
+            simulate_player_movement(&mut server, &blocks, &taken);
+            states.push(server.movement_state());
+        }
+        assert_eq!(sent[0].predicted, states[0], "the wall had not come yet");
+        assert!(
+            !sent[5].predicted.approx_eq(&states[5]),
+            "the wall pushed the player on the server only"
+        );
+
+        // The state after the first comes back, at the server's tick
+        let mut buffer = crate::network::buffered_client::PlayerTickInputsBuffer::default();
+        let refused = buffer.note_ack(1, 101 + late, &sent);
+        assert!(refused);
+        let own = OwnMotion {
+            last_ack_seq: 1,
+            last_ack_time: 0,
+            last_ack_tick: 101 + late,
+            inventory_seq: 1,
+            movement: states[0],
+            orientation: Quat::IDENTITY,
+            parries: 0,
+            inputs_made_up: 0,
+            input_buffer_margin: 0,
+            place_wait_ms: 0,
+        };
+        reconcile_prediction(
+            &mut client,
+            &own,
+            (u32::MAX, buffer.sim_offset()),
+            (&mut sent, &mut []),
+            &mut blocks,
+            refused,
+        );
+        for (input, state) in sent.iter().zip(&states).skip(1) {
+            assert!(
+                input.predicted.approx_eq(state),
+                "input {} predicted at the stamp it went with",
+                input.seq
+            );
+            assert_eq!(
+                input.sim_tick,
+                Some(100 + u64::from(input.seq)),
+                "re-stamped"
+            );
+        }
+    }
+
     #[test]
     fn a_knock_back_by_the_server_sticks_through_the_reconciliation() {
         let mut blocks = ChunkMap::with_loaded_region(IVec3::splat(-32), IVec3::splat(63));
@@ -962,7 +1072,7 @@ mod tests {
         reconcile_prediction(
             &mut client,
             &update(&server, 10).own(),
-            u32::MAX,
+            (u32::MAX, None),
             (&mut sent, &mut []),
             &mut blocks,
             false,
@@ -986,7 +1096,7 @@ mod tests {
         reconcile_prediction(
             &mut client,
             &update(&server, 20).own(),
-            u32::MAX,
+            (u32::MAX, None),
             (&mut sent, &mut []),
             &mut blocks,
             false,
@@ -1066,7 +1176,7 @@ mod tests {
         reconcile_prediction(
             &mut client,
             &update.own(),
-            u32::MAX,
+            (u32::MAX, None),
             (&mut sent, &mut []),
             &mut blocks,
             false,
@@ -1232,7 +1342,7 @@ mod tests {
         reconcile_prediction(
             &mut client,
             &acknowledging(&server, 3, 10_000).own(),
-            u32::MAX,
+            (u32::MAX, None),
             (&mut sent, &mut []),
             &mut blocks,
             false,
@@ -1250,7 +1360,7 @@ mod tests {
         reconcile_prediction(
             &mut client,
             &acknowledging(&server, 3, 10_000).own(),
-            u32::MAX,
+            (u32::MAX, None),
             (&mut sent, &mut []),
             &mut blocks,
             false,
@@ -1282,7 +1392,7 @@ mod tests {
         reconcile_prediction(
             &mut client,
             &update.own(),
-            u32::MAX,
+            (u32::MAX, None),
             (&mut sent, &mut []),
             &mut blocks,
             false,
@@ -1294,7 +1404,7 @@ mod tests {
         reconcile_prediction(
             &mut client,
             &update.own(),
-            u32::MAX,
+            (u32::MAX, None),
             (&mut sent, &mut []),
             &mut blocks,
             false,

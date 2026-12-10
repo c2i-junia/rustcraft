@@ -56,6 +56,16 @@ pub fn resolve_sim_tick(claimed: Option<u64>, now: u64) -> u64 {
         .unwrap_or(now)
 }
 
+/// The tick the server will simulate an input stamped `stamped` at, as its client reckons once
+/// it learned where its inputs now fall (`now`: the tick of the input's number by the last
+/// stamp the server refused, `PlayerTickInputsBuffer::sim_tick` on the client): its stamp if
+/// the server will take it, else `now`, as `resolve_sim_tick`. The inputs sent before the client
+/// learned of a refusal are refused as well: predicted again at this tick, they are corrected
+/// once, not each in turn.
+pub fn expected_sim_tick(stamped: Option<u64>, now: Option<u64>) -> Option<u64> {
+    now.map(|now| resolve_sim_tick(stamped, now)).or(stamped)
+}
+
 /// A block of a mover, at a cell relative to the mover's origin.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MoverCell {

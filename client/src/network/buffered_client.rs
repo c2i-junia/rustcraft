@@ -2,6 +2,7 @@ use bevy::{platform::collections::HashSet, prelude::*};
 use shared::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{MovementState, ViewMode},
+    world::movers::expected_sim_tick,
 };
 
 #[derive(Debug, Default, Resource)]
@@ -39,14 +40,32 @@ impl PlayerTickInputsBuffer {
         self.sim_offset = None;
     }
 
-    /// Learns that the server simulated the input `seq`, stamped `stamped`, at its real-time
-    /// tick `tick`: when it did not take the stamp, the next inputs are stamped from its tick, a
-    /// tick a number, as the server takes them one a tick. An input stamped before and taken
+    /// Learns that the server simulated the input `seq` at its real-time tick `tick`, `sent`
+    /// being the inputs sent and not acknowledged before. When it did not take the input's
+    /// stamp, the next inputs are stamped from its tick, a tick a number, as the server takes
+    /// them one a tick; those queued and not sent yet are stamped again, and those sent since
+    /// are refused as well, which the client predicts again at the server's tick
+    /// (`expected_tick`). Returns whether it did not take it. An input stamped before and taken
     /// changes nothing, so that the stamps settle rather than swing.
-    pub fn note_ack(&mut self, seq: u32, tick: u64, stamped: Option<u64>) {
-        if seq != 0 && tick != 0 && stamped != Some(tick) {
-            self.sim_offset = Some(tick as i64 - i64::from(seq));
+    pub fn note_ack(&mut self, seq: u32, tick: u64, sent: &[PlayerFrameInput]) -> bool {
+        let stamped = sent
+            .iter()
+            .find(|input| input.seq == seq)
+            .and_then(|input| input.sim_tick);
+        if seq == 0 || tick == 0 || stamped == Some(tick) {
+            return false;
         }
+        self.sim_offset = Some(tick as i64 - i64::from(seq));
+        for input in &mut self.buffer {
+            input.sim_tick = expected_tick(self.sim_offset, input);
+        }
+        true
+    }
+
+    /// The real-time tick of the server, less its number, that the inputs are simulated at
+    /// since the last stamp it did not take (`note_ack`).
+    pub fn sim_offset(&self) -> Option<i64> {
+        self.sim_offset
     }
 
     /// The real-time tick of the server the input `seq` is simulated at
@@ -77,6 +96,14 @@ impl PlayerTickInputsBuffer {
         input.sim_tick = input.sim_tick.map(|tick| tick + u64::from(step));
         Some(input)
     }
+}
+
+/// The tick the server simulates `input` at, as sent, with what the client knows of where its
+/// inputs fall (`PlayerTickInputsBuffer::sim_offset`): its stamp if the server takes it, else
+/// the tick of its number by the last stamp refused (`expected_sim_tick`).
+pub fn expected_tick(sim_offset: Option<i64>, input: &PlayerFrameInput) -> Option<u64> {
+    let now = sim_offset.and_then(|offset| u64::try_from(i64::from(input.seq) + offset).ok());
+    expected_sim_tick(input.sim_tick, now)
 }
 
 #[derive(Resource, Default)]
@@ -148,6 +175,7 @@ impl SyncTimeExt for SyncTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::world::movers::MAX_SIM_TICK_DRIFT;
 
     /// The stamps of the inputs follow the server's tick when it refused one, and stay put when
     /// it takes one stamped before a change: else they swing from one end of the window to the
@@ -160,13 +188,18 @@ mod tests {
             None,
             "unknown before an acknowledgement"
         );
-        inputs.note_ack(5, 105, None);
+        let stamped = |seq: u32, tick: u64| PlayerFrameInput {
+            seq,
+            sim_tick: Some(tick),
+            ..Default::default()
+        };
+        inputs.note_ack(5, 105, &[]);
         assert_eq!(inputs.sim_tick(6), Some(106));
         // refused: the server's tick wins
-        inputs.note_ack(6, 110, Some(106));
+        inputs.note_ack(6, 110, &[stamped(6, 106)]);
         assert_eq!(inputs.sim_tick(7), Some(111));
         // an input stamped before, taken late: nothing changes
-        inputs.note_ack(7, 107, Some(107));
+        inputs.note_ack(7, 107, &[stamped(7, 107)]);
         assert_eq!(inputs.sim_tick(8), Some(112));
         // the inputs the server makes up are a tick a number after the last
         inputs.queue(PlayerFrameInput {
@@ -175,6 +208,44 @@ mod tests {
         });
         let made_up = inputs.made_up_after_last(2).unwrap();
         assert_eq!(made_up.sim_tick, inputs.sim_tick(inputs.last_seq + 2));
+    }
+
+    /// The inputs sent before the client learned that the server refused a stamp are refused
+    /// too, and simulated at the server's tick: the client predicts them there, else it
+    /// corrects each of them in turn in a push (`server/tests/movers.rs`). Those not sent yet
+    /// go with a stamp the server takes.
+    #[test]
+    fn the_inputs_in_flight_are_predicted_at_the_tick_of_a_refusal() {
+        let mut inputs = PlayerTickInputsBuffer::default();
+        inputs.note_ack(1, 101, &[]);
+        let sent: Vec<_> = (2..=4)
+            .map(|seq| PlayerFrameInput {
+                seq,
+                sim_tick: inputs.sim_tick(seq),
+                ..Default::default()
+            })
+            .collect();
+        inputs.last_seq = 4;
+        inputs.queue(PlayerFrameInput {
+            sim_tick: inputs.sim_tick(5),
+            ..Default::default()
+        });
+        assert!(!inputs.note_ack(2, 102, &sent), "taken where it said");
+        // refused, the server's queue grown by more than the window
+        let late = MAX_SIM_TICK_DRIFT + 2;
+        assert!(inputs.note_ack(3, 103 + late, &sent));
+        let offset = inputs.sim_offset();
+        assert_eq!(sent[2].sim_tick, Some(104), "sent as it was");
+        assert_eq!(expected_tick(offset, &sent[2]), Some(104 + late));
+        assert_eq!(inputs.buffer[0].sim_tick, Some(105 + late), "not sent yet");
+        // the server's queue shrinks back a little: the next inputs refused, it takes them
+        // later than first said, but not where the last refusal put them
+        assert!(inputs.note_ack(4, 104 + late - 2, &sent));
+        assert_eq!(
+            expected_tick(inputs.sim_offset(), &inputs.buffer[0]),
+            Some(105 + late),
+            "a stamp within the window of the server's tick is taken"
+        );
     }
 
     #[test]
