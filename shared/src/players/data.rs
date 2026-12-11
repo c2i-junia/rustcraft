@@ -8,7 +8,7 @@ use bevy::{
 use bevy_platform::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
-use super::air::{full_air, MAX_AIR};
+use super::air::{full_air, full_bottle, MAX_AIR, MAX_BOTTLE};
 use super::constants::{DRAG_MS, DRIFT_WEIGHT, GRAVITY};
 use super::effects::StatusEffects;
 use super::experience::Experience;
@@ -430,6 +430,11 @@ pub struct Player {
     /// The ticks spent with no air left since the last hit of drowning.
     #[serde(skip)]
     pub drowning_ticks: u16,
+    /// The ticks of air in the bottle of the space suit, up to `MAX_BOTTLE` (`air`): the suit
+    /// carries it, but the player keeps it while a piece is off. Saved; saves from before it
+    /// have a full one.
+    #[serde(default = "full_bottle")]
+    pub bottle: u32,
     /// The ticks the player has left to burn, set by a fire it touches. Not saved.
     #[serde(skip)]
     pub burning_ticks: u16,
@@ -1059,6 +1064,8 @@ impl Player {
         self.last_mob_hit = None;
         self.air = MAX_AIR;
         self.drowning_ticks = 0;
+        // a full bottle, so that one who comes back where nothing is breathed has time
+        self.bottle = MAX_BOTTLE;
         self.burning_ticks = 0;
         self.fire_damage_wait = 0;
         self.lava_damage_wait = 0;
@@ -1117,6 +1124,7 @@ impl Player {
             last_mob_hit: None,
             air: MAX_AIR,
             drowning_ticks: 0,
+            bottle: MAX_BOTTLE,
             burning_ticks: 0,
             fire_damage_wait: 0,
             lava_damage_wait: 0,

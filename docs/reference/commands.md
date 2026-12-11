@@ -17,7 +17,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/disaster` | `/disaster <tornado\|eruption\|tsunami\|stop\|list> <power> <distance> <seconds>` | operators |
 | `/fill` | `/fill <x1> <y1> <z1> <x2> <y2> <z2> <block> <solid\|hollow\|walls\|outline> <cuboid\|cylinder\|sphere>` | operators |
 | `/gamemode` | `/gamemode <survival\|creative\|adventure>` | operators |
-| `/gamerule` | `/gamerule <pvp\|hunger\|mob_spawning\|natural_regen\|fall_damage\|item_drops\|keep_inventory\|daylight_cycle\|weather\|sliding\|mantling\|wall_kicking\|gliding\|flapping\|grappling\|ziplining\|bouncing\|blinking\|climbing\|blast_breaking\|giant_breaking\|rift_pearls\|air_jumping\|rocketing\|slow_falling\|charged_jumping\|slamming\|gusting\|dashing\|photography\|jetpacking\|magnetising\|combat> <true\|false\|classic\|crossed>` | operators |
+| `/gamerule` | `/gamerule <pvp\|hunger\|mob_spawning\|natural_regen\|fall_damage\|item_drops\|keep_inventory\|daylight_cycle\|weather\|sliding\|mantling\|wall_kicking\|gliding\|flapping\|grappling\|ziplining\|bouncing\|blinking\|climbing\|blast_breaking\|giant_breaking\|rift_pearls\|air_jumping\|rocketing\|slow_falling\|charged_jumping\|slamming\|gusting\|dashing\|photography\|jetpacking\|magnetising\|vacuum\|combat> <true\|false\|classic\|crossed>` | operators |
 | `/giant` | `/giant <titan\|wyrm\|behemoth\|kill> [size]` | operators |
 | `/give` | `/give <item> <count>` | operators |
 | `/kick` | `/kick <player> [reason]` | operators |

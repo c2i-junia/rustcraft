@@ -329,6 +329,7 @@ pub fn update_players_system(
         if let Some(vitals) = news.vitals.take() {
             if let Some((mut player, ..)) = players.iter_mut().find(|(p, ..)| p.id == my_id) {
                 player.air = vitals.air;
+                player.bottle = vitals.bottle;
                 player.food = vitals.food;
                 player.experience = vitals.experience;
                 player.burning_ticks = vitals.burning_ticks;
@@ -786,6 +787,7 @@ mod tests {
         }
         news.vitals = Some(OwnVitals {
             air: update.air,
+            bottle: shared::players::air::MAX_BOTTLE,
             food: update.food,
             experience: update.experience,
             burning_ticks: update.burning_ticks,

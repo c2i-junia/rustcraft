@@ -392,6 +392,8 @@ pub struct OwnInventory {
 pub struct OwnVitals {
     /// The ticks of air the player has left (`Player::air`).
     pub air: u16,
+    /// The ticks of air in the bottle of its space suit (`Player::bottle`), for its gauge.
+    pub bottle: u32,
     /// The food of the player (`Player::food`): the client's prediction refuses the sprint
     /// with it as the server does.
     pub food: u8,

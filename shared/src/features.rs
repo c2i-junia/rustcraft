@@ -37,6 +37,9 @@ pub mod ids {
     pub const MINIGAMES: &str = "rustcraft:minigames";
     pub const DISASTERS: &str = "rustcraft:disasters";
     pub const ELECTRICITY: &str = "rustcraft:electricity";
+    /// Living in space: the air that thins up in the vault, the suit, the sealed rooms
+    /// (`docs/rfcs/space-living.md`).
+    pub const SPACE_LIVING: &str = "rustcraft:space_living";
     /// The Abyss, a pack (`assets/content/abyss/`).
     pub const ABYSS: &str = "abyss";
     /// Space, a pack (`assets/content/space/`).
@@ -44,7 +47,7 @@ pub mod ids {
 }
 
 /// Every official module, in the order of `rustcraft/pack.toml`.
-pub const OFFICIAL_MODULES: [&str; 15] = [
+pub const OFFICIAL_MODULES: [&str; 16] = [
     ids::CORE,
     ids::SURVIVAL,
     ids::MAGIC,
@@ -60,19 +63,24 @@ pub const OFFICIAL_MODULES: [&str; 15] = [
     ids::MINIGAMES,
     ids::DISASTERS,
     ids::ELECTRICITY,
+    ids::SPACE_LIVING,
 ];
 
 /// The official modules added after worlds were saved without them, each with the module whose
 /// worlds take it on: a manifest that does not list the first gets it on exactly when the second
 /// is on (`WorldManifest::adopt_new_modules`). A module added without an entry here reaches new
 /// worlds only, as the disasters did.
-const ADOPTED_MODULES: [(&str, &str); 1] = [(ids::ELECTRICITY, ids::ENGINEERING)];
+const ADOPTED_MODULES: [(&str, &str); 2] = [
+    (ids::ELECTRICITY, ids::ENGINEERING),
+    // the air only thins where a pack hangs a vault over the world (Space)
+    (ids::SPACE_LIVING, ids::CORE),
+];
 
 /// The experience of everything on, the game as it was before the modules.
 pub const FULL_EXPERIENCE: &str = "full";
 
 /// The world rules each module holds the moves of: off, they are turned off.
-const GATES: [(&str, &[&str]); 4] = [
+const GATES: [(&str, &[&str]); 5] = [
     (
         ids::AIR_MOBILITY,
         &[
@@ -95,6 +103,7 @@ const GATES: [(&str, &[&str]); 4] = [
     ),
     (ids::MAGIC, &["blinking"]),
     (ids::SURVIVAL, &["hunger"]),
+    (ids::SPACE_LIVING, &["vacuum"]),
 ];
 
 /// The modules and the packs a world has on.
@@ -205,8 +214,8 @@ impl ActiveFeatures {
 
     /// Turns off the rules of the moves of the modules that are off: those of the wings and the
     /// air accessories without `AIR_MOBILITY`, the grapples, ziplines, ice axes and rift pearls
-    /// without `TRAVERSAL`, the ether runes without `MAGIC`, hunger without `SURVIVAL`, and the
-    /// classic blows without `COMBAT`. The rules of the modules on are left as they are.
+    /// without `TRAVERSAL`, the ether runes without `MAGIC`, hunger without `SURVIVAL`, the
+    /// vacuum without `SPACE_LIVING`, and the classic blows without `COMBAT`. The rules of the modules on are left as they are.
     pub fn apply_module_gates_to_rules(&self, rules: &mut WorldRules) {
         for (module, gated) in GATES {
             if !self.is_enabled(module) {

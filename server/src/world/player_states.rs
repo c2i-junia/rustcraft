@@ -262,6 +262,7 @@ fn send_own_state(
             player.id,
             ServerToClientMessage::OwnVitals(OwnVitals {
                 air: player.air,
+                bottle: player.bottle,
                 food: player.food,
                 experience: player.experience,
                 burning_ticks: player.burning_ticks,
@@ -272,7 +273,7 @@ fn send_own_state(
 }
 
 /// What the HUD shows of the vitals of `player`, which change at each tick while it is under
-/// water, burns or has an effect: its bubbles, its food, its levels, whether it burns, and the
+/// water, burns or has an effect: its bubbles, its bottle, its food, its levels, whether it burns, and the
 /// seconds each effect has left. The vitals are sent again when it changes, with their values.
 fn vitals_key(player: &Player) -> u64 {
     let bubbles: Vec<u8> = (0..BUBBLES)
@@ -284,8 +285,11 @@ fn vitals_key(player: &Player) -> u64 {
         .iter()
         .map(|effect| (effect.kind, effect.level, effect.seconds_left()))
         .collect();
+    // the bottle's gauge moves by whole percents
+    let bottle = (player.bottle_left() * 100.0) as u32;
     state_hash(&(
         bubbles,
+        bottle,
         player.food,
         player.experience,
         player.is_burning(),

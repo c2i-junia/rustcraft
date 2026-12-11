@@ -111,6 +111,10 @@ pub struct WorldRules {
     /// The magnetic boots worn hold their wearer to what it drifts against
     /// (`players::space_moves`): off, they catch nothing and let go.
     pub magnetising: bool,
+    /// The open air thins with height, and nobody breathes it in the void
+    /// (`docs/rfcs/space-living.md`): off, the air is breathed everywhere, and a bed works
+    /// anywhere.
+    pub vacuum: bool,
     /// The points of health a rift pearl takes from its thrower where it lands
     /// (`pearl::PEARL_DAMAGE` by default).
     pub rift_pearl_damage: u32,
@@ -234,6 +238,7 @@ impl Default for WorldRules {
             photography: true,
             jetpacking: true,
             magnetising: true,
+            vacuum: true,
             rift_pearl_damage: super::pearl::PEARL_DAMAGE,
             rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
             combat: CombatStyle::default(),
@@ -243,7 +248,7 @@ impl Default for WorldRules {
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 32] = [
+    pub const NAMES: [&'static str; 33] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -276,6 +281,7 @@ impl WorldRules {
         "photography",
         "jetpacking",
         "magnetising",
+        "vacuum",
     ];
 
     /// The names of the rules that hold a number, as the mods write them (`get_number`).
@@ -287,8 +293,8 @@ impl WorldRules {
 
     /// Every name `/gamerule` takes: the switches (`NAMES`), then the rules of a few words
     /// (`CHOICE_NAMES`).
-    pub const COMMAND_NAMES: [&'static str; 33] = {
-        let mut names = [""; 33];
+    pub const COMMAND_NAMES: [&'static str; 34] = {
+        let mut names = [""; 34];
         let mut i = 0;
         while i < Self::NAMES.len() {
             names[i] = Self::NAMES[i];
@@ -412,6 +418,7 @@ impl WorldRules {
             "photography" => &mut self.photography,
             "jetpacking" => &mut self.jetpacking,
             "magnetising" => &mut self.magnetising,
+            "vacuum" => &mut self.vacuum,
             _ => return None,
         })
     }
@@ -549,6 +556,7 @@ mod tests {
                 photography: false,
                 jetpacking: false,
                 magnetising: false,
+                vacuum: false,
                 ..WorldRules::default()
             }
         );

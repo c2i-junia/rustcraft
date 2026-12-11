@@ -23,6 +23,7 @@
         "rustcraft:minigames",
         "rustcraft:disasters",
         "rustcraft:electricity",
+        "rustcraft:space_living",
     ],
     enabled_packs: ["abyss", "space"],
     rule_overrides: {},

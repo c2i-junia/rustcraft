@@ -5,6 +5,7 @@ use rand::Rng;
 use shared::{
     messages::{PlayerFrameInput, PlayerId},
     players::{
+        air::Breath,
         blocks::{CallerType, SpawnedMob},
         effects::EffectKind,
         experience::smelting_experience,
@@ -1237,12 +1238,26 @@ pub fn tick_damage_timers_system(mut world_map: ResMut<ServerWorldMap>) {
 
 /// Each player breathes for a tick: it loses air while its eyes are in a liquid, and drowns
 /// with none left. Runs once the inputs of the tick moved the players.
-pub fn breathe_system(mut world_map: ResMut<ServerWorldMap>) {
+pub fn breathe_system(mut world_map: ResMut<ServerWorldMap>, rules: Option<Res<WorldRules>>) {
+    let vacuum = super::rules::rules_of(rules.as_deref()).vacuum;
     let ServerWorldMap {
         chunks, players, ..
     } = &mut *world_map;
     for player in players.values_mut() {
-        player.breathe(eye_in_liquid(chunks, player.eye_position()));
+        let breath = breath_at(chunks, vacuum, player.eye_position());
+        player.breathe(breath);
+    }
+}
+
+/// What eyes at `eyes` breathe: a liquid, or with the rule `vacuum` on (`WorldRules::vacuum`)
+/// nothing where the open air is too thin (`ChunkMap::breathable_air_at`), else air.
+pub fn breath_at(chunks: &ChunkMap, vacuum: bool, eyes: Vec3) -> Breath {
+    if eye_in_liquid(chunks, eyes) {
+        Breath::Liquid
+    } else if vacuum && !chunks.breathable_air_at(eyes.y) {
+        Breath::Vacuum
+    } else {
+        Breath::Air
     }
 }
 
@@ -1565,6 +1580,96 @@ mod tests {
         let players = &app.world().resource::<ServerWorldMap>().players;
         assert_eq!(players[&1].air, MAX_AIR - 10);
         assert_eq!(players[&2].air, MAX_AIR);
+    }
+
+    /// A world of Space's vault and four players, at the spawn, up in the void, up in the void
+    /// in creative, and up in the void wearing the space suit, after `ticks` breaths under
+    /// `rules`.
+    fn breathing_under_the_vault(rules: WorldRules, ticks: u32) -> ServerWorldMap {
+        let vault = shared::world::Vault::new(400, 1500).unwrap();
+        let mut world_map = ServerWorldMap::default();
+        world_map.chunks.set_vault(Some(vault));
+        let at = |id, y: i32, game_mode| Player {
+            id,
+            position: Vec3::new(0.5, y as f32, 0.5),
+            game_mode,
+            ..Default::default()
+        };
+        let high = vault.void_bottom + 50;
+        let survival = shared::players::game_mode::GameMode::Survival;
+        let creative = shared::players::game_mode::GameMode::Creative;
+        world_map.players.insert(1, at(1, 70, survival));
+        world_map.players.insert(2, at(2, high, survival));
+        world_map.players.insert(3, at(3, high, creative));
+        let mut suited = at(4, high, survival);
+        for item_id in [
+            ItemId::SpaceHelmet,
+            ItemId::SpaceSuit,
+            ItemId::SpaceTrousers,
+            ItemId::SpaceBoots,
+        ] {
+            let slot = item_id.worn_piece().unwrap().slot();
+            let stack = shared::world::ItemStack {
+                item_id,
+                item_type: item_id.get_default_type(),
+                nb: 1,
+            };
+            suited.inventory.inner.insert(slot, stack);
+        }
+        world_map.players.insert(4, suited);
+        let mut app = App::new();
+        app.insert_resource(world_map)
+            .insert_resource(rules)
+            .add_systems(Update, breathe_system);
+        for _ in 0..ticks {
+            app.update();
+        }
+        app.world_mut().remove_resource::<ServerWorldMap>().unwrap()
+    }
+
+    #[test]
+    fn a_player_runs_out_of_air_up_in_the_void_and_not_at_the_spawn_nor_in_creative() {
+        let world_map = breathing_under_the_vault(WorldRules::default(), u32::from(MAX_AIR) + 60);
+        let players = &world_map.players;
+        assert_eq!(players[&1].air, MAX_AIR, "at the spawn");
+        assert_eq!(players[&1].health, MAX_HEALTH);
+        assert_eq!(players[&2].air, 0, "in the void");
+        assert!(players[&2].health < MAX_HEALTH);
+        assert_eq!(players[&3].air, MAX_AIR, "in creative");
+        assert_eq!(players[&4].air, MAX_AIR, "breathing from its bottle");
+        assert!(players[&4].bottle < shared::players::air::MAX_BOTTLE);
+    }
+
+    #[test]
+    fn with_the_vacuum_off_the_void_is_breathed() {
+        let rules = WorldRules {
+            vacuum: false,
+            ..Default::default()
+        };
+        let world_map = breathing_under_the_vault(rules, u32::from(MAX_AIR) + 60);
+        for player in world_map.players.values() {
+            assert_eq!(player.air, MAX_AIR, "{}", player.id);
+            assert_eq!(player.health, MAX_HEALTH, "{}", player.id);
+        }
+    }
+
+    #[test]
+    fn a_player_breathes_again_once_back_under_the_thin_air() {
+        let vault = shared::world::Vault::new(400, 1500).unwrap();
+        let mut chunks = ChunkMap::default();
+        chunks.set_vault(Some(vault));
+        let mut player = Player {
+            position: Vec3::new(0.5, (vault.void_bottom + 50) as f32, 0.5),
+            ..Default::default()
+        };
+        for _ in 0..100 {
+            player.breathe(breath_at(&chunks, true, player.eye_position()));
+        }
+        assert!(player.air < MAX_AIR);
+        let short = player.air;
+        player.position.y = (vault.fade_bottom - 10) as f32;
+        player.breathe(breath_at(&chunks, true, player.eye_position()));
+        assert!(player.air > short);
     }
 
     #[test]

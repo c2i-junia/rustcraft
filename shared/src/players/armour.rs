@@ -57,6 +57,9 @@ pub enum ArmourMaterial {
     Bronze,
     Iron,
     Diamond,
+    /// The space suit (`docs/rfcs/space-living.md`): cloth over an iron frame, weaker than
+    /// iron, worn whole for the bottle of air it carries (`Inventory::wears_space_suit`).
+    Space,
 }
 
 impl ArmourMaterial {
@@ -68,6 +71,7 @@ impl ArmourMaterial {
             Self::Bronze => [2, 4, 3, 2],
             Self::Iron => [2, 6, 5, 2],
             Self::Diamond => [3, 7, 6, 3],
+            Self::Space => [1, 4, 3, 1],
         }
     }
 
@@ -78,6 +82,7 @@ impl ArmourMaterial {
             Self::Bronze => 11,
             Self::Iron => 16,
             Self::Diamond => 32,
+            Self::Space => 10,
         }
     }
 }
@@ -134,6 +139,10 @@ impl ItemId {
             Self::EmberforgedChestplate => (Diamond, Chestplate),
             Self::EmberforgedLeggings => (Diamond, Leggings),
             Self::EmberforgedBoots => (Diamond, Boots),
+            Self::SpaceHelmet => (Space, Helmet),
+            Self::SpaceSuit => (Space, Chestplate),
+            Self::SpaceTrousers => (Space, Leggings),
+            Self::SpaceBoots => (Space, Boots),
             _ => return None,
         };
         Some(Armour { piece, material })
@@ -189,6 +198,15 @@ impl Inventory {
             .0
             .iter()
             .all(|item| item.is_some_and(ItemId::is_emberforged))
+    }
+
+    /// Whether the four pieces worn are those of the space suit: it carries a bottle of air
+    /// (`Player::bottle`).
+    pub fn wears_space_suit(&self) -> bool {
+        self.worn().0.iter().all(|item| {
+            item.and_then(|item| item.armour())
+                .is_some_and(|armour| armour.material == ArmourMaterial::Space)
+        })
     }
 
     /// The levels of `enchantment` the pieces worn carry, added up.
@@ -334,13 +352,25 @@ mod tests {
         };
         let suits = ["Leather", "Bronze", "Iron", "Diamond"].map(points);
         assert_eq!(suits, [7, 11, 15, 19]);
-        assert_eq!(
-            ItemId::ENGINE
+        // every material has its four pieces, one of each
+        let materials: std::collections::HashSet<_> = ItemId::ENGINE
+            .iter()
+            .filter_map(|item| item.armour())
+            .map(|armour| armour.material)
+            .collect();
+        for material in materials {
+            let pieces: Vec<_> = ItemId::ENGINE
                 .iter()
-                .filter(|item| item.armour().is_some())
-                .count(),
-            20
-        );
+                .filter_map(|item| item.armour())
+                .filter(|armour| armour.material == material)
+                .map(|armour| armour.piece)
+                .collect();
+            for piece in ArmourPiece::ALL {
+                assert!(pieces.contains(&piece), "{material:?} {piece:?}");
+            }
+        }
+        // the space suit guards less than iron
+        assert!(points("Space") < suits[2]);
         const { assert!(MAX_ARMOUR_POINTS * ABSORBED_PER_POINT < 100) };
     }
 

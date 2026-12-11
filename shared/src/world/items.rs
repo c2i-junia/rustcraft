@@ -762,6 +762,15 @@ Multimeter,
 WireSpool,
 /// The part of most electrical recipes.
 CopperCoil,
+// Space living: the space suit (`players::armour`, `docs/rfcs/space-living.md`)
+/// The helmet of the space suit, whose four pieces carry a bottle of air.
+SpaceHelmet,
+/// The chest of the space suit.
+SpaceSuit,
+/// The trousers of the space suit.
+SpaceTrousers,
+/// The boots of the space suit.
+SpaceBoots,
 }
 
 impl ItemId {

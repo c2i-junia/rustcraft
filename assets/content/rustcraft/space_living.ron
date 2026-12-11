@@ -1,0 +1,21 @@
+// Living in space (`docs/rfcs/space-living.md`), the module `rustcraft:space_living`: the air thins
+// up in the vault, and nobody breathes it in the void (the world rule `vacuum`). The space suit's
+// four pieces, worn together, carry a bottle of five minutes of air
+// (`shared/src/players/air.rs`); each guards less than iron (`shared/src/players/armour.rs`).
+// Everything here is made from what the ground gives. The textures are drawn by
+// `tools/assetgen/generate_space_living.py`.
+(
+    items: {
+        "space_helmet": (stack: 1, durability: 110, category: Tools, default_type: Tool(wear: 0)),
+        "space_suit": (stack: 1, durability: 160, category: Tools, default_type: Tool(wear: 0)),
+        "space_trousers": (stack: 1, durability: 150, category: Tools, default_type: Tool(wear: 0)),
+        "space_boots": (stack: 1, durability: 130, category: Tools, default_type: Tool(wear: 0)),
+    },
+    recipes: [
+        // a glass visor in a copper ring, and the wool of the hood
+        (out: "space_helmet", pattern: ["CWC", "WGW"], key: {'C': "copper_ingot", 'W': "#wool", 'G': "glass"}),
+        (out: "space_suit", pattern: ["L L", "WIW", "WCW"], key: {'L': "leather", 'W': "#wool", 'I': "iron_ingot", 'C': "copper_ingot"}),
+        (out: "space_trousers", pattern: ["WIW", "W W", "L L"], key: {'W': "#wool", 'I': "iron_ingot", 'L': "leather"}),
+        (out: "space_boots", pattern: ["C C", "W W", "L L"], key: {'C': "copper_ingot", 'W': "#wool", 'L': "leather"}),
+    ],
+)

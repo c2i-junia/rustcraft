@@ -1651,6 +1651,7 @@ mod tests {
             (DeathCause::Spellbound(0), 13),
             (DeathCause::Giant(MobKind::Titan, GiantBlow::Stomp), 14),
             (DeathCause::RunOver, 15),
+            (DeathCause::Suffocated, 16),
         ] {
             assert_eq!(variant_index(&cause), expected, "{ENCODING_WARNING}");
         }

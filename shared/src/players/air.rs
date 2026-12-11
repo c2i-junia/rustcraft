@@ -1,4 +1,8 @@
-//! The air of a player: it runs out while the eyes are in a liquid, and then the player drowns.
+//! The air of a player: it runs out while the eyes are in a liquid, and then the player drowns,
+//! or where there is no air to breathe (the void over the vault, `docs/rfcs/space-living.md`),
+//! and then it suffocates. A whole space suit worn (`Inventory::wears_space_suit`) carries a
+//! bottle of air (`Player::bottle`), which it breathes from in the void and which fills back
+//! where the air can be breathed.
 
 use super::constants::{EYE_HEIGHT, SLIDE_BODY_SCALE, SNEAK_BODY_SCALE};
 use super::game_mode::DamageSource;
@@ -15,6 +19,24 @@ pub const DROWNING_DAMAGE: u32 = 2;
 pub const DROWNING_INTERVAL: u16 = 20;
 /// The bubbles of a full air.
 pub const BUBBLES: u16 = 10;
+/// The ticks of air of a full bottle of the space suit: five minutes.
+pub const MAX_BOTTLE: u32 = 5 * 60 * 20;
+/// The ticks of air a bottle gets back each tick its wearer breathes: full in about 10 s.
+pub const BOTTLE_REFILL: u32 = MAX_BOTTLE / 200;
+/// Under this share of a full bottle, its gauge warns.
+pub const LOW_BOTTLE: f32 = 0.25;
+
+/// What the eyes of a player are in, for its breath (`Player::breathe`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Breath {
+    /// Air it can breathe.
+    Air,
+    /// A liquid: it drowns.
+    Liquid,
+    /// No air it can breathe, the void's (`ChunkMap::breathable_air_at`), outside any
+    /// pressurised room: it suffocates, but for the bottle of its suit.
+    Vacuum,
+}
 
 /// What a bubble of the air row shows.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -45,6 +67,10 @@ pub(super) fn full_air() -> u16 {
     MAX_AIR
 }
 
+pub(super) fn full_bottle() -> u32 {
+    MAX_BOTTLE
+}
+
 impl Player {
     /// Where the eyes of the player are, once its stance has settled: `EYE_HEIGHT` above the
     /// centre of its box along the up of its gravity, lower while it sneaks and lower still while
@@ -71,11 +97,13 @@ impl Player {
         self.position + self.gravity.to_world(Vec3::Y * EYE_HEIGHT)
     }
 
-    /// One tick of breathing: with `eyes_in_liquid`, a survival player loses a tick of air,
-    /// and with none left takes `DROWNING_DAMAGE` every `DROWNING_INTERVAL` ticks; else, or in
-    /// creative or under water breathing, the air comes back `AIR_REFILL` a tick. A dead player
-    /// does not breathe.
-    pub fn breathe(&mut self, eyes_in_liquid: bool) {
+    /// One tick of breathing, the eyes in `breath`. A survival player in a liquid, or in the
+    /// vacuum without air left in the bottle of a whole suit, loses a tick of air, and with none
+    /// left takes `DROWNING_DAMAGE` every `DROWNING_INTERVAL` ticks, as drowning or suffocation;
+    /// in the vacuum with air in its bottle, it breathes from it, a tick a tick. Else, or in
+    /// creative or under water breathing, the air comes back `AIR_REFILL` a tick, and the bottle
+    /// of a suit worn `BOTTLE_REFILL`. A dead player does not breathe.
+    pub fn breathe(&mut self, breath: Breath) {
         if self.is_dead() {
             return;
         }
@@ -83,7 +111,22 @@ impl Player {
             .effects
             .level(super::effects::EffectKind::WaterBreathing)
             > 0;
-        if !eyes_in_liquid || !self.game_mode.takes_damage() || water_breathing {
+        let suited = self.inventory.wears_space_suit();
+        let breathes = match breath {
+            Breath::Air => true,
+            Breath::Liquid => water_breathing,
+            Breath::Vacuum => false,
+        };
+        if breathes || !self.game_mode.takes_damage() {
+            self.air = (self.air + AIR_REFILL).min(MAX_AIR);
+            self.drowning_ticks = 0;
+            if breathes && suited {
+                self.bottle = (self.bottle + BOTTLE_REFILL).min(MAX_BOTTLE);
+            }
+            return;
+        }
+        if breath == Breath::Vacuum && suited && self.bottle > 0 {
+            self.bottle -= 1;
             self.air = (self.air + AIR_REFILL).min(MAX_AIR);
             self.drowning_ticks = 0;
             return;
@@ -104,8 +147,18 @@ impl Player {
         self.drowning_ticks += 1;
         if self.drowning_ticks >= DROWNING_INTERVAL {
             self.drowning_ticks = 0;
-            self.hurt(DROWNING_DAMAGE, DamageSource::Drowning);
+            let source = if breath == Breath::Vacuum {
+                DamageSource::Suffocation
+            } else {
+                DamageSource::Drowning
+            };
+            self.hurt(DROWNING_DAMAGE, source);
         }
+    }
+
+    /// The share of a full bottle left, from 0 to 1.
+    pub fn bottle_left(&self) -> f32 {
+        self.bottle.min(MAX_BOTTLE) as f32 / MAX_BOTTLE as f32
     }
 }
 
@@ -121,9 +174,18 @@ mod tests {
 
     /// `ticks` of breathing, the damage timers counted down first as on the server.
     fn breathe(player: &mut Player, eyes_in_liquid: bool, ticks: u32) {
+        let breath = if eyes_in_liquid {
+            Breath::Liquid
+        } else {
+            Breath::Air
+        };
+        breathe_in(player, breath, ticks);
+    }
+
+    fn breathe_in(player: &mut Player, breath: Breath, ticks: u32) {
         for _ in 0..ticks {
             player.tick_damage_timers();
-            player.breathe(eyes_in_liquid);
+            player.breathe(breath);
         }
     }
 
@@ -295,5 +357,103 @@ mod tests {
         assert!(eye.x > eyes.x && eye.x < 0.5, "{eye}");
         assert_eq!((eye.y, eye.z), (65.0, 0.5));
         assert_eq!(player.standing_eyes(), eyes, "whatever the stance");
+    }
+
+    /// A survivor wearing the pieces of the space suit `pieces`.
+    fn suited(pieces: &[crate::world::ItemId]) -> Player {
+        let mut player = survivor();
+        for &item_id in pieces {
+            let slot = item_id.worn_piece().unwrap().slot();
+            let stack = crate::world::ItemStack {
+                item_id,
+                item_type: item_id.get_default_type(),
+                nb: 1,
+            };
+            player.inventory.inner.insert(slot, stack);
+        }
+        player
+    }
+
+    const SUIT: [crate::world::ItemId; 4] = [
+        crate::world::ItemId::SpaceHelmet,
+        crate::world::ItemId::SpaceSuit,
+        crate::world::ItemId::SpaceTrousers,
+        crate::world::ItemId::SpaceBoots,
+    ];
+
+    #[test]
+    fn in_the_vacuum_a_player_runs_out_of_air_and_suffocates() {
+        let mut player = survivor();
+        breathe_in(&mut player, Breath::Vacuum, 1);
+        assert!(player.air < MAX_AIR);
+        breathe_in(&mut player, Breath::Vacuum, u32::from(MAX_AIR));
+        assert_eq!(player.air, 0);
+        player.health = DROWNING_DAMAGE;
+        breathe_in(&mut player, Breath::Vacuum, u32::from(DROWNING_INTERVAL));
+        assert!(player.is_dead());
+        assert_eq!(player.death_cause, Some(DeathCause::Suffocated));
+    }
+
+    #[test]
+    fn creative_never_runs_out_of_air_in_the_vacuum() {
+        let mut player = Player {
+            game_mode: GameMode::Creative,
+            ..survivor()
+        };
+        breathe_in(&mut player, Breath::Vacuum, 3 * u32::from(MAX_AIR));
+        assert_eq!(player.air, MAX_AIR);
+        assert_eq!(player.health, MAX_HEALTH);
+    }
+
+    #[test]
+    fn a_suited_player_keeps_its_air_while_the_bottle_lasts_and_runs_out_after() {
+        let mut player = suited(&SUIT);
+        assert!(player.inventory.wears_space_suit());
+        let bottle = player.bottle;
+        breathe_in(&mut player, Breath::Vacuum, bottle - 1);
+        assert_eq!(player.air, MAX_AIR, "the bottle keeps the air full");
+        assert!(player.bottle > 0 && player.bottle < bottle);
+        breathe_in(&mut player, Breath::Vacuum, 1);
+        assert_eq!(player.bottle, 0);
+        breathe_in(&mut player, Breath::Vacuum, 1);
+        assert!(player.air < MAX_AIR, "an empty bottle gives no air");
+        breathe_in(&mut player, Breath::Vacuum, u32::from(MAX_AIR));
+        assert_eq!(player.air, 0);
+        assert_eq!(player.health, MAX_HEALTH);
+    }
+
+    #[test]
+    fn the_bottle_fills_back_where_the_air_is_breathed_and_not_under_water() {
+        let mut player = suited(&SUIT);
+        player.bottle = 0;
+        breathe_in(&mut player, Breath::Liquid, 20);
+        assert_eq!(player.bottle, 0, "no air to fill it from under water");
+        breathe_in(&mut player, Breath::Air, 1);
+        assert!(player.bottle > 0);
+        // full again in well under a minute
+        breathe_in(&mut player, Breath::Air, 60 * 20);
+        assert_eq!(player.bottle, MAX_BOTTLE);
+        // nor does the bottle help under water: it drowns as without
+        breathe_in(&mut player, Breath::Liquid, 10);
+        assert!(player.air < MAX_AIR);
+        assert_eq!(player.bottle, MAX_BOTTLE);
+    }
+
+    #[test]
+    fn three_pieces_are_not_a_suit_and_keep_their_bottle_as_it_is() {
+        for missing in 0..SUIT.len() {
+            let pieces: Vec<_> = (0..SUIT.len())
+                .filter(|&i| i != missing)
+                .map(|i| SUIT[i])
+                .collect();
+            let mut player = suited(&pieces);
+            assert!(!player.inventory.wears_space_suit(), "{pieces:?}");
+            player.bottle = MAX_BOTTLE / 2;
+            breathe_in(&mut player, Breath::Vacuum, 10);
+            assert!(player.air < MAX_AIR, "{pieces:?}");
+            assert_eq!(player.bottle, MAX_BOTTLE / 2, "{pieces:?}");
+            breathe_in(&mut player, Breath::Air, 10);
+            assert_eq!(player.bottle, MAX_BOTTLE / 2, "{pieces:?}");
+        }
     }
 }

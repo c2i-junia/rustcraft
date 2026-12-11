@@ -118,6 +118,8 @@ pub fn repair_material(item: ItemId) -> Option<Ingredient> {
             ArmourMaterial::Bronze => ItemId::BronzeIngot,
             ArmourMaterial::Iron => ItemId::IronIngot,
             ArmourMaterial::Diamond => ItemId::Diamond,
+            // its leather and its wool patched
+            ArmourMaterial::Space => ItemId::Leather,
         }));
     }
     if let Some(tool) = item.tool() {

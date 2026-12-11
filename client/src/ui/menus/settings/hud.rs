@@ -29,6 +29,7 @@ const COLUMNS: [&[(&str, &[HudGauge])]; 2] = [
                 HudGauge::Armour,
                 HudGauge::Hunger,
                 HudGauge::Air,
+                HudGauge::Bottle,
                 HudGauge::Experience,
             ],
         ),

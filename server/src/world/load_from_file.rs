@@ -420,6 +420,7 @@ pub fn load_player_data(
             player.health = saved.health;
             player.death_cause = saved.death_cause;
             player.food = saved.food;
+            player.bottle = saved.bottle;
             player.saturation = saved.saturation;
             player.exhaustion = saved.exhaustion;
             player.experience = saved.experience;
@@ -569,6 +570,19 @@ mod tests {
         let loaded =
             load_player_data(WORLD, &7, "miner", None, SPAWN, GameMode::Survival, &paths).unwrap();
         assert_eq!(loaded.food, 3);
+    }
+
+    #[test]
+    fn a_saved_player_keeps_the_air_of_its_bottle() {
+        use shared::players::air::MAX_BOTTLE;
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths(&tmp);
+        let mut saved = Player::new(7, "spacer".into(), Vec3::ZERO, Transform::default());
+        saved.bottle = MAX_BOTTLE / 3;
+        save_player_data(&saved, &player_file(&tmp, 7)).unwrap();
+        let loaded =
+            load_player_data(WORLD, &7, "spacer", None, SPAWN, GameMode::Survival, &paths).unwrap();
+        assert_eq!(loaded.bottle, saved.bottle);
     }
 
     #[test]

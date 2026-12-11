@@ -327,7 +327,8 @@ impl ImpactArmour {
             .max_by_key(|m| *m as u8);
         match chest.or(hardest) {
             None => Self::Flesh,
-            Some(ArmourMaterial::Leather) => Self::Leather,
+            // the space suit is cloth over a frame
+            Some(ArmourMaterial::Leather | ArmourMaterial::Space) => Self::Leather,
             Some(ArmourMaterial::Bronze | ArmourMaterial::Iron) => Self::Mail,
             Some(ArmourMaterial::Diamond) => Self::Diamond,
         }
@@ -419,6 +420,11 @@ pub enum Sound {
     VehiclePropeller,
     /// A vehicle crashing: blocks torn off it (`VehicleNews::Torn`).
     VehicleCrash,
+    // Space living (`docs/rfcs/space-living.md`)
+    /// The bottle of the space suit runs low: a soft two-note alarm, once.
+    BottleAlarm,
+    /// A sealed room leaks through a breach: the hiss of its air going out.
+    AirHiss,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -696,6 +702,8 @@ impl Sound {
                 Sound::VehicleEngine,
                 Sound::VehiclePropeller,
                 Sound::VehicleCrash,
+                Sound::BottleAlarm,
+                Sound::AirHiss,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -902,6 +910,8 @@ impl Sound {
             Sound::VehicleEngine => one("vehicle/engine"),
             Sound::VehiclePropeller => one("vehicle/propeller"),
             Sound::VehicleCrash => one("vehicle/crash"),
+            Sound::BottleAlarm => one("player/bottle_alarm"),
+            Sound::AirHiss => one("player/air_hiss"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),
@@ -1018,6 +1028,8 @@ fn armour_name(material: ArmourMaterial) -> &'static str {
         ArmourMaterial::Bronze => "bronze",
         ArmourMaterial::Iron => "iron",
         ArmourMaterial::Diamond => "diamond",
+        // cloth over an iron frame
+        ArmourMaterial::Space => "leather",
     }
 }
 

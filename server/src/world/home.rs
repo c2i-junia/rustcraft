@@ -2,7 +2,8 @@
 //! and the night they sleep through. Both are kept in `places.ron`, in the folder of the world.
 //!
 //! A right click on a bed, either half of it, makes it the player's home (its foot,
-//! `decor::bed_foot`), at any time. At night or in a thunderstorm the player also lies down in it
+//! `decor::bed_foot`), at any time, but where the air cannot be breathed (`WorldRules::vacuum`,
+//! `docs/rfcs/space-living.md`): there it is not, and the player is told why. At night or in a thunderstorm the player also lies down in it
 //! (`sleeping::lie_down`), unless a monster is near (`MONSTERS_NEAR`) or another player sleeps in
 //! it; each one who lies down is told to all with how many sleep. A sleeper gets up beside the
 //! bed with the jump or the sneak key (`sleeping::simulate_sleeping`), once its bed is broken,
@@ -137,6 +138,17 @@ impl Unrest {
             Self::Occupied => "This bed is occupied",
         }
     }
+}
+
+/// What a player who clicks a bed where the air cannot be breathed is told.
+pub const NO_AIR_TO_SLEEP: &str = "You cannot sleep here: there is no air to breathe";
+
+/// Whether the air over the block `pos` can be breathed, with the rule `vacuum`
+/// (`simulation::breath_at`).
+pub fn air_breathed_at(world_map: &ServerWorldMap, vacuum: bool, pos: IVec3) -> bool {
+    let over = pos.as_vec3() + Vec3::new(0.5, 1.5, 0.5);
+    super::simulation::breath_at(&world_map.chunks, vacuum, over)
+        != shared::players::air::Breath::Vacuum
 }
 
 /// Whether `id` may lie down in the bed whose foot is `foot`, at a time of rest (`may_rest`).
@@ -340,8 +352,13 @@ pub fn home_system(
     mut time: ResMut<ServerTime>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    (mut weather, mods): (Option<ResMut<ServerWeather>>, Option<Res<Mods>>),
+    (mut weather, mods, rules): (
+        Option<ResMut<ServerWeather>>,
+        Option<Res<Mods>>,
+        Option<Res<shared::world::WorldRules>>,
+    ),
 ) {
+    let vacuum = super::rules::rules_of(rules.as_deref()).vacuum;
     let world_map = world_map.as_mut();
     let mut notices = std::mem::take(&mut world_map.home.notices);
     // A sign placed or clicked opens its editor, which shows what it says
@@ -367,6 +384,11 @@ pub fn home_system(
             continue;
         }
         let foot = bed_foot(pos, &block, |at| world_map.chunks.get_block(at).copied());
+        // where the air cannot be breathed, the bed is no home
+        if !air_breathed_at(world_map, vacuum, foot) {
+            notices.push((id, NO_AIR_TO_SLEEP.to_string()));
+            continue;
+        }
         let name = player.name.clone();
         let mut notice = String::new();
         if world_map.places.bedrolls.insert(name.clone(), foot) != Some(foot) {
@@ -670,6 +692,31 @@ mod tests {
         );
         player.watch_the_night(dawn);
         assert!(!player.progress.has(Achievement::Night));
+    }
+
+    #[test]
+    fn a_bed_where_the_air_cannot_be_breathed_sets_no_home_unless_the_vacuum_is_off() {
+        for vacuum in [true, false] {
+            let mut world = bedroom(&[1], NIGHT);
+            // a vault whose void lies below the bed
+            let vault = shared::world::Vault::new(FOOT.y - 100, FOOT.y - 50).unwrap();
+            world
+                .resource_mut::<ServerWorldMap>()
+                .chunks
+                .set_vault(Some(vault));
+            world.insert_resource(shared::world::WorldRules {
+                vacuum,
+                ..Default::default()
+            });
+            sleep(&mut world, 1, FOOT);
+            let world_map = world.resource::<ServerWorldMap>();
+            assert_eq!(
+                world_map.places.bedrolls.contains_key("sleeper 1"),
+                !vacuum,
+                "vacuum {vacuum}"
+            );
+            assert_eq!(asleep(&world, 1), !vacuum, "vacuum {vacuum}");
+        }
     }
 
     #[test]

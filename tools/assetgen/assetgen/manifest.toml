@@ -1240,6 +1240,19 @@ outputs = [
     "assets/sounds/weather/*.ogg",
 ]
 
+[targets.space_living]
+kind = "texture"
+note = "also writes two sounds, whose Vorbis bytes differ at each run"
+outputs = [
+    "assets/graphics/armour/Space.png",
+    "assets/graphics/base_textures/items/SpaceBoots.png",
+    "assets/graphics/base_textures/items/SpaceHelmet.png",
+    "assets/graphics/base_textures/items/SpaceSuit.png",
+    "assets/graphics/base_textures/items/SpaceTrousers.png",
+    "assets/sounds/player/air_hiss.ogg",
+    "assets/sounds/player/bottle_alarm.ogg",
+]
+
 [targets.spawn_eggs]
 kind = "texture"
 outputs = [

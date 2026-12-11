@@ -456,3 +456,22 @@ default_enabled = true
 locked = false
 extra_keybinds = 0
 extra_hud_gauges = 0
+
+[[modules]]
+id = "rustcraft:space_living"
+name = { en = "Living in space", fr = "Vivre dans l'espace" }
+summary = { en = "The air that thins up in the sky, the space suit and its bottle of air, sealed rooms, air generators and pumps, and the respawn beacon.", fr = "L'air qui se raréfie dans le ciel, la combinaison spatiale et sa bouteille d'air, les pièces étanches, les générateurs et pompes à air, et la balise de réapparition." }
+files = ["space_living.ron"]
+features = ["vacuum", "sealed_rooms"]
+requires = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 1
+
+[[modules.settings]]
+key = "vacuum"
+kind = { Bool = true }
+rule = "vacuum"
+label = { en = "Vacuum", fr = "Vide" }
+help = { en = "Nobody breathes the open air high up in the sky.", fr = "Personne ne respire l'air libre haut dans le ciel." }

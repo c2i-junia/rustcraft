@@ -50,6 +50,8 @@ pub mod hotbar;
 pub mod inventory;
 pub mod item_browser;
 pub mod jetpack_fuel;
+// Space living: the bottle of the space suit
+pub mod bottle;
 pub mod minimap;
 pub mod mount;
 pub mod party;
@@ -170,6 +172,7 @@ pub fn hud_plugin(app: &mut App) {
                 stamina::spawn_stamina_gauge,
                 rocket_fuel::spawn_rocket_fuel_gauge,
                 jetpack_fuel::spawn_jetpack_fuel_gauge,
+                bottle::spawn_bottle_gauge,
                 active_accessory::spawn_active_accessory,
             )
                 .chain(),
@@ -367,6 +370,7 @@ pub fn hud_plugin(app: &mut App) {
             stamina::update_stamina_gauge,
             rocket_fuel::update_rocket_fuel_gauge,
             jetpack_fuel::update_jetpack_fuel_gauge,
+            bottle::update_bottle_gauge,
             weight::update_weight_cue,
             active_accessory::update_active_accessory,
             accessory_feedback::tell_new_moves,

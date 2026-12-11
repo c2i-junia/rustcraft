@@ -198,6 +198,8 @@ pub struct HudGaugeSettings {
     pub ice_axes: bool,
     pub rocket_fuel: bool,
     pub jetpack_fuel: bool,
+    /// The bottle of air of the space suit (`hud::bottle`).
+    pub bottle: bool,
     pub accessory: bool,
     pub grapple_hint: bool,
     pub posture: bool,
@@ -223,6 +225,7 @@ impl HudGaugeSettings {
             ice_axes: true,
             rocket_fuel: true,
             jetpack_fuel: true,
+            bottle: true,
             accessory: true,
             grapple_hint: true,
             posture: true,
@@ -259,6 +262,7 @@ pub enum HudGauge {
     IceAxes,
     RocketFuel,
     JetpackFuel,
+    Bottle,
     Accessory,
     GrappleHint,
     Posture,
@@ -266,7 +270,7 @@ pub enum HudGauge {
 
 impl HudGauge {
     #[cfg(test)]
-    pub const ALL: [HudGauge; 13] = [
+    pub const ALL: [HudGauge; 14] = [
         HudGauge::Hearts,
         HudGauge::Armour,
         HudGauge::Hunger,
@@ -277,6 +281,7 @@ impl HudGauge {
         HudGauge::IceAxes,
         HudGauge::RocketFuel,
         HudGauge::JetpackFuel,
+        HudGauge::Bottle,
         HudGauge::Accessory,
         HudGauge::GrappleHint,
         HudGauge::Posture,
@@ -294,6 +299,7 @@ impl HudGauge {
             HudGauge::IceAxes => tr("settings.hud.ice_axes"),
             HudGauge::RocketFuel => tr("settings.hud.rocket_fuel"),
             HudGauge::JetpackFuel => tr("settings.hud.jetpack_fuel"),
+            HudGauge::Bottle => tr("settings.hud.bottle"),
             HudGauge::Accessory => tr("settings.hud.accessory"),
             HudGauge::GrappleHint => tr("settings.hud.grapple_hint"),
             HudGauge::Posture => tr("settings.hud.posture"),
@@ -316,6 +322,7 @@ impl HudGauge {
                 Some(ids::AIR_MOBILITY)
             }
             HudGauge::IceAxes | HudGauge::GrappleHint => Some(ids::TRAVERSAL),
+            HudGauge::Bottle => Some(ids::SPACE_LIVING),
             HudGauge::Posture => Some(ids::COMBAT),
         }
     }
@@ -343,6 +350,7 @@ impl HudGauge {
             HudGauge::IceAxes => &mut hud.ice_axes,
             HudGauge::RocketFuel => &mut hud.rocket_fuel,
             HudGauge::JetpackFuel => &mut hud.jetpack_fuel,
+            HudGauge::Bottle => &mut hud.bottle,
             HudGauge::Accessory => &mut hud.accessory,
             HudGauge::GrappleHint => &mut hud.grapple_hint,
             HudGauge::Posture => &mut hud.posture,
