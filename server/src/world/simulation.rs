@@ -1238,7 +1238,8 @@ pub fn tick_damage_timers_system(mut world_map: ResMut<ServerWorldMap>) {
 
 /// Each player breathes for a tick: it loses air while its eyes are in a liquid or in the
 /// vacuum, and drowns or suffocates with none left. Runs once the inputs of the tick moved the
-/// players; the rooms it breathes in are those of the last tick (`rooms`).
+/// players; the rooms it breathes in are those of the last tick (`rooms`). The pilot of a sealed
+/// cockpit breathes whatever the air outside (`aboard::in_sealed_cockpit`).
 pub fn breathe_system(
     mut world_map: ResMut<ServerWorldMap>,
     rules: Option<Res<WorldRules>>,
@@ -1249,7 +1250,12 @@ pub fn breathe_system(
         chunks, players, ..
     } = &mut *world_map;
     for player in players.values_mut() {
-        let breath = breath_at(chunks, vacuum, rooms.as_deref(), player.eye_position());
+        // a sealed cockpit holds air for its pilot, and fills the suit's bottle
+        let breath = if shared::vehicles::aboard::in_sealed_cockpit(player, chunks) {
+            Breath::Air
+        } else {
+            breath_at(chunks, vacuum, rooms.as_deref(), player.eye_position())
+        };
         player.breathe(breath);
     }
 }
@@ -1649,6 +1655,89 @@ mod tests {
         assert_eq!(players[&3].air, MAX_AIR, "in creative");
         assert_eq!(players[&4].air, MAX_AIR, "breathing from its bottle");
         assert!(players[&4].bottle < shared::players::air::MAX_BOTTLE);
+    }
+
+    /// The bug caught: the pilot of a sealed cockpit, flying up through the void, suffocated in
+    /// its seat, or its suit's bottle never filled there.
+    #[test]
+    fn the_pilot_of_a_sealed_cockpit_breathes_in_the_void_and_its_bottle_fills() {
+        use shared::players::air::MAX_BOTTLE;
+        use shared::vehicles::{Vehicle, VehicleId, VehiclePose};
+        use shared::world::{BlockData, BlockDirection, BlockId};
+        let vault = shared::world::Vault::new(400, 1500).unwrap();
+        let high = (vault.void_bottom + 50) as f32;
+        for (seat, breathes) in [
+            (BlockId::VehicleCockpit, true),
+            (BlockId::VehicleHelm, false),
+        ] {
+            let mut world_map = ServerWorldMap::default();
+            world_map.chunks.set_vault(Some(vault));
+            let mut vehicle = Vehicle::new(VehiclePose {
+                translation: Vec3::new(0.0, high, 0.0),
+                ..Default::default()
+            });
+            let at = IVec3::new(1, 1, 1);
+            vehicle
+                .set_block(at, Some(BlockData::new(seat, BlockDirection::Front)))
+                .unwrap();
+            world_map
+                .chunks
+                .vehicles_mut()
+                .insert(VehicleId(1), vehicle);
+            let mut pilot = Player {
+                id: 1,
+                game_mode: shared::players::game_mode::GameMode::Survival,
+                ..Default::default()
+            };
+            for item_id in [
+                ItemId::SpaceHelmet,
+                ItemId::SpaceSuit,
+                ItemId::SpaceTrousers,
+                ItemId::SpaceBoots,
+            ] {
+                let slot = item_id.worn_piece().unwrap().slot();
+                let stack = shared::world::ItemStack {
+                    item_id,
+                    item_type: item_id.get_default_type(),
+                    nb: 1,
+                };
+                pilot.inventory.inner.insert(slot, stack);
+            }
+            pilot.bottle = MAX_BOTTLE / 2;
+            assert!(shared::players::sitting::sit(
+                &mut pilot,
+                at,
+                BlockDirection::Front
+            ));
+            let seated = shared::players::sitting::seated_centre(at, pilot.height);
+            pilot.deck = Some(shared::vehicles::aboard::Deck {
+                vehicle: VehicleId(1),
+                position: seated,
+                velocity: Vec3::ZERO,
+            });
+            // the seat is in the vehicle's grid, up in the void
+            pilot.position = seated + Vec3::new(0.0, high, 0.0);
+            world_map.players.insert(1, pilot);
+            let mut app = App::new();
+            app.insert_resource(world_map)
+                .insert_resource(WorldRules::default())
+                .add_systems(Update, breathe_system);
+            for _ in 0..u32::from(MAX_AIR) {
+                app.update();
+            }
+            let pilot = &app.world().resource::<ServerWorldMap>().players[&1];
+            assert_eq!(pilot.air, MAX_AIR, "{seat:?}");
+            if breathes {
+                assert!(pilot.bottle > MAX_BOTTLE / 2, "{seat:?}: the bottle fills");
+            } else {
+                assert!(
+                    pilot.bottle < MAX_BOTTLE / 2,
+                    "{seat:?}: it breathes its bottle: {} at {}",
+                    pilot.bottle,
+                    pilot.eye_position()
+                );
+            }
+        }
     }
 
     #[test]

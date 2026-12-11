@@ -40,6 +40,7 @@ pub mod ids {
     /// Living in space: the air that thins up in the vault, the suit, the sealed rooms
     /// (`docs/rfcs/space-living.md`).
     pub const SPACE_LIVING: &str = "rustcraft:space_living";
+    /// Spaceflight: the rockets and their parts (`docs/rfcs/space-living.md`, 5).
     pub const SPACE_SHIPS: &str = "rustcraft:space_ships";
     /// The Abyss, a pack (`assets/content/abyss/`).
     pub const ABYSS: &str = "abyss";
@@ -48,7 +49,7 @@ pub mod ids {
 }
 
 /// Every official module, in the order of `rustcraft/pack.toml`.
-pub const OFFICIAL_MODULES: [&str; 16] = [
+pub const OFFICIAL_MODULES: [&str; 17] = [
     ids::CORE,
     ids::SURVIVAL,
     ids::MAGIC,
@@ -72,7 +73,7 @@ pub const OFFICIAL_MODULES: [&str; 16] = [
 /// worlds take it on: a manifest that does not list the first gets it on exactly when the second
 /// is on (`WorldManifest::adopt_new_modules`). A module added without an entry here reaches new
 /// worlds only, as the disasters did.
-const ADOPTED_MODULES: [(&str, &str); 2] = [
+const ADOPTED_MODULES: [(&str, &str); 3] = [
     (ids::ELECTRICITY, ids::ENGINEERING),
     // the air only thins where a pack hangs a vault over the world (Space)
     (ids::SPACE_LIVING, ids::CORE),
