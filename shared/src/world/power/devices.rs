@@ -99,7 +99,8 @@ pub(super) struct DeviceState {
     pub(super) rates: VecDeque<i64>,
     /// What a free producer last read of the blocks around it, and the tick it reads them again.
     pub(super) seen: Option<(Surroundings, u64)>,
-    /// Whether a drill shows that it works (`state::WORKING`), by the rule of the cables.
+    /// Whether a drill shows that it works (`state::WORKING`), or a generator aboard that it is
+    /// lit, by the rule of the cables.
     pub(super) live: Option<Live>,
     /// A drill's job as it last looked for it (`drill_job`).
     pub(super) job: Option<DrillJob>,
@@ -663,9 +664,14 @@ pub(super) fn step_net(
     for (k, &(pos, block, stopped)) in generators.iter().enumerate() {
         let (offer, used) = (supply.fuel[k], flow.fuel_used[k]);
         if aboard.is_some() {
-            // it burnt the vehicle's tank, lit while it gives
+            // it burnt the vehicle's tank, lit while it gives by the rule of the cables: a drive
+            // that comes and goes does not make it blink
             effects.burnt += used;
-            let id = if used > 0 {
+            let device = devices
+                .entry(pos)
+                .or_insert_with(|| DeviceState::new(PowerStatus::Idle));
+            let lit = block.id == BlockId::LitCombustionGenerator;
+            let id = if follow_live(&mut device.live, ctx.tick, used > 0, lit) {
                 BlockId::LitCombustionGenerator
             } else {
                 BlockId::CombustionGenerator
@@ -1009,18 +1015,24 @@ fn dig(
         }
     }
     let lit = block.level & state::WORKING != 0;
-    let on = match live {
+    let on = follow_live(live, tick, got > 0, lit);
+    set_state(world, pos, block, state::WORKING, on);
+}
+
+/// Whether a device that shows it works by the rule of the cables, `live`, shows it after a tick
+/// it worked or not (`worked`); `lit`, whether it shows it now, starts the rule.
+fn follow_live(live: &mut Option<Live>, tick: u64, worked: bool, lit: bool) -> bool {
+    match live {
         Some(live) => {
-            live.step(tick, got > 0);
+            live.step(tick, worked);
             live.on
         }
         None => {
-            let on = got > 0 || lit;
+            let on = worked || lit;
             *live = Some(Live::start(on, tick));
             on
         }
-    };
-    set_state(world, pos, block, state::WORKING, on);
+    }
 }
 
 /// What the Tesla coil at `pos` wants: what its buffer lacks, at most its rate; nothing when

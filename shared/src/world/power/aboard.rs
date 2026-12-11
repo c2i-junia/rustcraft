@@ -154,6 +154,7 @@ pub fn step_vehicle(
 mod tests {
     use super::*;
     use crate::vehicles::building::interact_on_grid;
+    use crate::world::power::devices::{LIVE_HOLD_TICKS, LIVE_OFF_TICKS};
     use crate::world::power::specs::FUEL_MJ_PER_TICK;
     use crate::world::power::world::VOID_SUN_FACTOR;
     use crate::world::power::{state, PowerCell, PowerStatus};
@@ -396,6 +397,8 @@ mod tests {
         assert!(charged.abs_diff(burnt) < 1000, "{charged} of {burnt}");
         assert_eq!(ride.charged_in(10), 0, "the tank empty");
         assert_eq!(ride.status(generator), Some(PowerStatus::NoFuel));
+        // it goes out by the rule of the cables
+        ride.ticks(LIVE_HOLD_TICKS + LIVE_OFF_TICKS);
         assert_eq!(
             ride.vehicle.block(generator).unwrap().id,
             BlockId::CombustionGenerator
@@ -406,6 +409,32 @@ mod tests {
         free.vehicle.free_fuel = true;
         assert!(free.charged_in_after(3, 10) > 0);
         assert_eq!(free.vehicle.fuel, 0.0);
+    }
+
+    /// The bug caught: a generator aboard lit only on the ticks it gave, so that a drive that
+    /// came and went made it blink, and told its vehicle's blocks again every tick.
+    #[test]
+    fn a_generator_aboard_does_not_blink_while_a_motor_asks_on_and_off() {
+        let generator = IVec3::ZERO;
+        let mut ship = vehicle(
+            &[
+                (generator, BlockId::CombustionGenerator),
+                (MOTOR, BlockId::ElectricMotor),
+            ],
+            VehiclePose::at(Vec3::Y * HIGH),
+        );
+        ship.fuel = crate::vehicles::fuel::MAX_FUEL;
+        let mut ride = Ride::new(world(), ship);
+        ride.driven(&[(MOTOR, 1.0)], 1);
+        let lit = |ride: &Ride| ride.vehicle.block(generator).unwrap().id;
+        assert_eq!(lit(&ride), BlockId::LitCombustionGenerator);
+        ride.vehicle.take_changed_cells();
+        for tick in 0..20 {
+            let asked: &[(IVec3, f32)] = if tick % 2 == 0 { &[] } else { &[(MOTOR, 1.0)] };
+            ride.driven(asked, 1);
+            assert_eq!(lit(&ride), BlockId::LitCombustionGenerator, "tick {tick}");
+            assert!(!ride.vehicle.take_changed_cells().contains(&generator));
+        }
     }
 
     #[test]
