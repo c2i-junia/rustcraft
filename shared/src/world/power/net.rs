@@ -10,15 +10,22 @@
 //!
 //! Each network keeps what it moved in its last `READING_TICKS` steps, and each device what it
 //! gave or took, for the multimeter (`reading`); a network flooded again starts afresh.
+//!
+//! The sim also keeps the lightning rods of its networks: a strike drawn near one that sees the
+//! sky lands on it (`nearest_rod`), and its energy goes straight into the batteries of its
+//! network (`strike`), outside the balance; the rod glows hot for `HOT_ROD_TICKS`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use bevy::math::IVec3;
 
-use super::devices::{self, DeviceState, PowerContext, PowerEffects};
+use super::balance::share;
+use super::devices::{self, battery_fullness, DeviceState, PowerContext, PowerEffects};
 use super::msg::{DeviceReading, NetReading, PowerReading, READING_TICKS};
-use super::{conducts, PowerKind, PowerStatus, Role};
-use crate::world::{signal::SIDES, to_global_pos, ChunkMap};
+use super::{conducts, PowerCell, PowerKind, PowerStatus, Role};
+use crate::world::signal::{self, SIDES};
+use crate::world::ticks::sees_sky;
+use crate::world::{to_global_pos, BlockData, BlockId, ChunkMap};
 
 /// The id of a network, unique for the life of the sim.
 pub type NetId = u32;
@@ -27,6 +34,8 @@ pub type NetId = u32;
 pub const MAX_REBUILD_NODES: usize = 65_536;
 /// The most nodes of a network: one larger is too big, and nothing flows in it.
 pub const MAX_NET_NODES: usize = 32_768;
+/// The ticks a lightning rod glows hot after a strike: 5 s.
+pub const HOT_ROD_TICKS: u16 = 100;
 
 /// A network: its nodes, and its devices by role, each list sorted by position (but those of a
 /// network too big, in which nothing flows), and the chunks it spans.
@@ -195,6 +204,12 @@ pub struct PowerSim {
     budget: usize,
     /// The most nodes of a network.
     cap: usize,
+    /// The lightning rods of the networks, for the strikes.
+    rods: BTreeSet<[i32; 3]>,
+    /// The rods that glow hot, which cool down in `step`.
+    hot: BTreeSet<[i32; 3]>,
+    /// The batteries a strike filled since the last step: the gauges beside them read them again.
+    struck: Vec<IVec3>,
 }
 
 impl Default for PowerSim {
@@ -207,6 +222,9 @@ impl Default for PowerSim {
             seeds: BTreeSet::new(),
             budget: MAX_REBUILD_NODES,
             cap: MAX_NET_NODES,
+            rods: BTreeSet::new(),
+            hot: BTreeSet::new(),
+            struck: Vec::new(),
         }
     }
 }
@@ -366,9 +384,11 @@ impl PowerSim {
     }
 
     /// One tick of every network, in the order of their ids: the balance, and what each device
-    /// does with its share (`devices`). A network too big moves nothing.
+    /// does with its share (`devices`). A network too big moves nothing. Then the hot rods cool.
     pub fn step(&mut self, world: &mut ChunkMap, ctx: &PowerContext) -> PowerEffects {
-        let mut effects = PowerEffects::default();
+        let mut effects = PowerEffects {
+            gauges: std::mem::take(&mut self.struck),
+        };
         for net in self.nets.values_mut() {
             if net.too_big {
                 devices::settle_too_big(world, net, ctx.tick);
@@ -376,7 +396,157 @@ impl PowerSim {
                 devices::step_net(world, ctx, net, &mut self.devices, &mut effects);
             }
         }
+        self.cool_rods(world);
         effects
+    }
+
+    /// The lightning rod a strike drawn at `at` lands on: the nearest within `reach` blocks that
+    /// sees the sky and receives no signal, the first by position of two as near; none without
+    /// one.
+    pub fn nearest_rod(&self, world: &ChunkMap, at: IVec3, reach: f32) -> Option<IVec3> {
+        let mut near: Vec<(f32, IVec3)> = self
+            .rods
+            .iter()
+            .map(|&rod| IVec3::from_array(rod))
+            .map(|rod| (rod.as_vec3().distance(at.as_vec3()), rod))
+            .filter(|&(distance, _)| distance <= reach)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.into_iter().map(|(_, rod)| rod).find(|&rod| {
+            world
+                .get_block(rod)
+                .is_some_and(|block| block.id.power() == Some(PowerKind::Rod))
+                && sees_sky(world, rod)
+                && signal::power_at(world, rod) == 0
+        })
+    }
+
+    /// A strike lands on the rod at `rod`: it glows hot for `HOT_ROD_TICKS`, and its energy (its
+    /// `PowerProps::capacity`) goes at once into the batteries of its network, in proportion to
+    /// their room, past their rate but not past their capacity; the rest is lost. Returns the
+    /// energy stored, in mJ: none where no rod stands, nor in a network too big.
+    pub fn strike(&mut self, world: &mut ChunkMap, rod: IVec3) -> u64 {
+        let Some(block) = world
+            .get_block(rod)
+            .copied()
+            .filter(|block| block.id.power() == Some(PowerKind::Rod))
+        else {
+            return 0;
+        };
+        let energy = block.id.power_props().capacity;
+        if block.id != BlockId::HotLightningRod {
+            world.set_block(
+                rod,
+                BlockData {
+                    id: BlockId::HotLightningRod,
+                    ..block
+                },
+            );
+        }
+        match world.power_cell_mut(rod) {
+            Some(cell) => cell.timer = HOT_ROD_TICKS,
+            None => world.insert_power_cell(
+                rod,
+                PowerCell {
+                    timer: HOT_ROD_TICKS,
+                    ..PowerCell::default()
+                },
+            ),
+        }
+        self.hot.insert(rod.to_array());
+        let Some(batteries) = self
+            .net_of(rod)
+            .and_then(|id| self.nets.get(&id))
+            .filter(|net| !net.too_big)
+            .map(|net| net.storages.clone())
+        else {
+            return 0;
+        };
+        // what each holds, and its room
+        let held: Vec<(u64, u64)> = batteries
+            .iter()
+            .map(|&pos| {
+                let capacity = world
+                    .get_block(pos)
+                    .filter(|block| block.id.power() == Some(PowerKind::Battery))
+                    .map_or(0, |block| block.id.power_props().capacity);
+                let energy = world.power_cell(pos).map_or(0, |cell| cell.energy);
+                (energy.min(capacity), capacity - energy.min(capacity))
+            })
+            .collect();
+        let rooms: Vec<u64> = held.iter().map(|&(_, room)| room).collect();
+        let stored = energy.min(rooms.iter().fold(0, |sum, &room| sum.saturating_add(room)));
+        for ((&pos, &(energy, _)), add) in batteries.iter().zip(&held).zip(share(stored, &rooms)) {
+            if add == 0 {
+                continue;
+            }
+            let fullness = battery_fullness(world, pos);
+            match world.power_cell_mut(pos) {
+                Some(cell) => cell.energy = energy + add,
+                None => world.insert_power_cell(
+                    pos,
+                    PowerCell {
+                        energy: energy + add,
+                        ..PowerCell::default()
+                    },
+                ),
+            }
+            if battery_fullness(world, pos) != fullness {
+                self.struck.push(pos);
+            }
+        }
+        stored
+    }
+
+    /// Each hot rod cools a tick, and is a rod again once its `PowerCell::timer` is out.
+    fn cool_rods(&mut self, world: &mut ChunkMap) {
+        if self.hot.is_empty() {
+            return;
+        }
+        let hot: Vec<[i32; 3]> = self.hot.iter().copied().collect();
+        for key in hot {
+            let pos = IVec3::from_array(key);
+            let Some(block) = world
+                .get_block(pos)
+                .copied()
+                .filter(|block| block.id == BlockId::HotLightningRod)
+            else {
+                self.hot.remove(&key);
+                continue;
+            };
+            let timer = world
+                .power_cell(pos)
+                .map_or(0, |cell| cell.timer)
+                .saturating_sub(1);
+            if let Some(cell) = world.power_cell_mut(pos) {
+                cell.timer = timer;
+            }
+            if timer == 0 {
+                world.set_block(
+                    pos,
+                    BlockData {
+                        id: BlockId::LightningRod,
+                        ..block
+                    },
+                );
+                self.hot.remove(&key);
+            }
+        }
+    }
+
+    /// Notes the node at `pos`, of `kind`, among the rods if it is one, and among the hot ones if
+    /// it glows (a world saved with one).
+    fn note_rod(&mut self, world: &ChunkMap, pos: IVec3, kind: PowerKind) {
+        if kind != PowerKind::Rod {
+            return;
+        }
+        self.rods.insert(pos.to_array());
+        if world
+            .get_block(pos)
+            .is_some_and(|block| block.id == BlockId::HotLightningRod)
+        {
+            self.hot.insert(pos.to_array());
+        }
     }
 
     /// Dissolves the networks of `pos` and its six neighbours, and floods from them again.
@@ -397,6 +567,7 @@ impl PowerSim {
         for pos in net.nodes {
             self.index.remove(&pos);
             self.devices.remove(&pos);
+            self.rods.remove(&pos.to_array());
             self.seeds.insert(pos.to_array());
         }
     }
@@ -412,6 +583,7 @@ impl PowerSim {
         let mut too_big_met = BTreeSet::new();
         let mut queue = VecDeque::from([start]);
         self.index.insert(start, (id, kind));
+        self.note_rod(world, start, kind);
         net.push(start, kind);
         while let Some(pos) = queue.pop_front() {
             for step in SIDES {
@@ -438,6 +610,7 @@ impl PowerSim {
                     continue;
                 }
                 self.index.insert(next, (id, kind));
+                self.note_rod(world, next, kind);
                 net.push(next, kind);
                 queue.push_back(next);
             }

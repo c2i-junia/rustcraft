@@ -1,6 +1,7 @@
 //! The weather of the world, held by the server: it counts down and changes on its own, and
 //! `/weather` sets it. The clients only hear its kind. During a thunderstorm the server also
-//! draws the lightning strikes, so that every player sees the same ones.
+//! draws the lightning strikes, so that every player sees the same ones; a lightning rod near
+//! one draws it to itself (`power::strikes`).
 
 use std::ops::RangeInclusive;
 
@@ -24,6 +25,8 @@ use crate::init::ServerLobby;
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
 use crate::world::format::SavedWeather;
+use crate::world::power::strikes::{rod_takes_strike, STRIKE_SOUND};
+use crate::world::power::Power;
 
 /// Ticks between two lightning strikes of a thunderstorm: 3 to 15 seconds.
 pub const STRIKE_INTERVAL_TICKS: RangeInclusive<u32> = 60..=300;
@@ -175,7 +178,8 @@ pub fn strike_glider(player: &mut Player) -> bool {
 /// Counts the weather down and tells the players when it changes, then lets a lightning
 /// strike fall when one is due, told to the players within `LIGHTNING_REACH` of it: on a
 /// glider on the Ember Wings out in the storm one time in four (`may_be_struck`), else near a
-/// player.
+/// player, or on the lightning rod near there that takes it, heard too.
+#[allow(clippy::too_many_arguments)]
 pub fn weather_system(
     mut weather: ResMut<ServerWeather>,
     mut server: ResMut<RenetServer>,
@@ -183,6 +187,7 @@ pub fn weather_system(
     mut world_map: ResMut<ServerWorldMap>,
     rules: Option<Res<shared::world::WorldRules>>,
     mods: Option<Res<crate::mods::Mods>>,
+    mut power: Option<ResMut<Power>>,
 ) {
     let mut rng = rand::thread_rng();
     // without `WorldRules::weather`, it stays as it is, its lightning included
@@ -214,7 +219,7 @@ pub fn weather_system(
     let target = gliders
         .choose(&mut rng)
         .filter(|_| rng.gen_bool(GLIDER_STRIKE_CHANCE));
-    let at = if let Some(player) = target.and_then(|id| world_map.players.get_mut(id)) {
+    let (at, caught) = if let Some(player) = target.and_then(|id| world_map.players.get_mut(id)) {
         let at = player.position.floor().as_ivec3();
         if strike_glider(player) {
             info!(
@@ -222,7 +227,7 @@ pub fn weather_system(
                 player.name
             );
         }
-        at
+        (at, false)
     } else {
         let Some(at) = draw_strike(&players, &world_map.chunks, &mut rng) else {
             return;
@@ -230,12 +235,24 @@ pub fn weather_system(
         if under_a_veil(&wells, at) {
             return;
         }
-        at
+        // a lightning rod near there takes it, while electricity is on
+        match power
+            .as_deref_mut()
+            .and_then(|power| rod_takes_strike(&mut world_map, power, at))
+        {
+            Some(rod) => (rod, true),
+            None => (at, false),
+        }
     };
     let message = ServerToClientMessage::LightningStrike {
         at,
         seed: rng.gen(),
     };
+    let caught = caught.then(|| ServerToClientMessage::ModSound {
+        name: STRIKE_SOUND.to_string(),
+        at: at.as_vec3() + Vec3::new(0.5, 1.0, 0.5),
+        volume: 1.0,
+    });
     // Farther off, it would be neither heard nor seen
     let struck = at.xz().as_vec2() + 0.5;
     for &id in lobby.players.keys() {
@@ -245,6 +262,9 @@ pub fn weather_system(
             .is_some_and(|player| player.position.xz().distance(struck) <= LIGHTNING_REACH);
         if near {
             server.send_game_message(id, message.clone());
+            if let Some(sound) = &caught {
+                server.send_game_message(id, sound.clone());
+            }
         }
     }
 }
@@ -701,5 +721,73 @@ mod tests {
             heard += received(&mut app, 8, &mut far).len();
         }
         assert!(heard > 0);
+    }
+
+    #[test]
+    fn a_strike_near_a_lightning_rod_lands_on_it_heard_and_charges_its_battery() {
+        use crate::world::power::strikes::ROD_REACH;
+        let mut chunks = flat_ground();
+        let rod = IVec3::new(3, 1, 3);
+        let battery = rod + IVec3::X;
+        for (at, id) in [(rod, BlockId::LightningRod), (battery, BlockId::Battery)] {
+            chunks.set_block(at, BlockData::new(id, BlockDirection::Front));
+        }
+        let mut power = Power::default();
+        let loaded: Vec<IVec3> = chunks.chunk_positions().collect();
+        for chunk in loaded {
+            power.sim.load_chunk(&chunks, chunk);
+        }
+        while power.sim.pending() > 0 {
+            power.sim.rebuild(&chunks);
+        }
+        let mut app = App::new();
+        let mut server = RenetServer::new(shared::get_shared_renet_config());
+        let mut client = server.new_local_client(7);
+        let mut lobby = ServerLobby::default();
+        lobby.players.insert(7, LobbyPlayer::new("p".into()));
+        let mut world_map = ServerWorldMap {
+            chunks,
+            ..default()
+        };
+        let feet = Vec3::new(0.5, 1.0, 0.5);
+        world_map
+            .players
+            .insert(7, Player::new(7, "p".into(), feet, Transform::default()));
+        app.insert_resource(server)
+            .insert_resource(lobby)
+            .insert_resource(world_map)
+            .insert_resource(power)
+            .insert_resource(ServerWeather {
+                kind: WeatherKind::Thunder,
+                ticks_left: 100_000,
+                strike_in: 1,
+            })
+            .add_systems(Update, weather_system);
+
+        let (mut caught, mut heard) = (0, 0);
+        for _ in 0..40 {
+            app.world_mut().resource_mut::<ServerWeather>().strike_in = 1;
+            app.update();
+            for message in received(&mut app, 7, &mut client) {
+                match message {
+                    ServerToClientMessage::LightningStrike { at, .. } if at == rod => caught += 1,
+                    ServerToClientMessage::LightningStrike { at, .. } => {
+                        let distance = at.as_vec3().distance(rod.as_vec3());
+                        assert!(distance > ROD_REACH, "{at} is {distance} from the rod");
+                    }
+                    ServerToClientMessage::ModSound { name, .. } => {
+                        assert_eq!(name, STRIKE_SOUND);
+                        heard += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(caught > 0);
+        assert_eq!(heard, caught, "each strike a rod takes is heard");
+        let chunks = &app.world().resource::<ServerWorldMap>().chunks;
+        assert!(chunks
+            .power_cell(battery)
+            .is_some_and(|cell| cell.energy > 0));
     }
 }

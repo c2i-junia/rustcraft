@@ -1,13 +1,16 @@
 //! Electricity (`server::power`) on a server without a network (`server::testing`): a generator
 //! burning coal charges a battery through cables, a starved induction furnace smelts slower than
 //! a fed one, the signal stops a generator, a gauge reads a battery, a funnel feeds a generator
-//! from a side only, a network whose chunk goes keeps balancing what is left, and a multimeter
-//! within reach is answered.
+//! from a side only, a network whose chunk goes keeps balancing what is left, a multimeter
+//! within reach is answered, a solar panel works by day only, and a lightning rod takes the
+//! strikes near it into its batteries.
 
 use bevy::math::{IVec3, Vec3};
-use bevy::prelude::{App, Transform};
+use bevy::prelude::{App, Mut, Transform};
 use bevy_renet::{RenetClient, RenetServer};
 use server::modules::FeatureMessageRouter;
+use server::power::strikes::{rod_takes_strike, ROD_REACH};
+use server::power::Power;
 use server::testing::{connect_local, tick_app};
 use server::ServerWorldMap;
 use shared::features::FeatureCodec;
@@ -15,7 +18,7 @@ use shared::messages::ServerToClientMessage;
 use shared::players::blocks::INTERACTION_DISTANCE;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::power::specs::INDUCTION_COOK_TICKS;
-use shared::world::power::{PowerCell, PowerKind, PowerMsg, PowerReading};
+use shared::world::power::{PowerCell, PowerKind, PowerMsg, PowerReading, HOT_ROD_TICKS};
 use shared::world::signal::state;
 use shared::world::{
     BlockData, BlockDirection, BlockId, ChunkMap, Container, Furnace, ItemId, ItemStack,
@@ -355,6 +358,90 @@ fn a_solar_panel_charges_a_battery_by_day_and_not_by_night() {
     app.world_mut().resource_mut::<server::ServerTime>().0 = midnight;
     ticks(&mut app, 20);
     assert_eq!(energy(&app, battery), charged, "not by night");
+}
+
+/// A strike drawn at `at`, as the weather draws one: the rod it lands on instead, if one.
+fn strike(app: &mut App, at: IVec3) -> Option<IVec3> {
+    app.world_mut()
+        .resource_scope(|world, mut power: Mut<Power>| {
+            let mut map = world.resource_mut::<ServerWorldMap>();
+            rod_takes_strike(&mut map, &mut power, at)
+        })
+}
+
+/// A world without a player, whose chunks the server generates no terrain into over the rods,
+/// with a lightning rod at `rod` and a battery beside it: the app, a few ticks in.
+fn rod_and_battery(rod: IVec3, battery: IVec3, roofed: bool) -> App {
+    let mut world_map = world();
+    world_map.players.clear();
+    let chunks = &mut world_map.chunks;
+    put(chunks, rod, BlockId::LightningRod);
+    put(chunks, battery, BlockId::Battery);
+    if roofed {
+        put(chunks, rod + IVec3::Y * 3, BlockId::Stone);
+    }
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, 2);
+    app
+}
+
+#[test]
+fn a_rod_takes_a_strike_near_it_and_charges_its_battery() {
+    let rod = IVec3::new(0, 1, 6);
+    let battery = rod + IVec3::X;
+    let mut app = rod_and_battery(rod, battery, false);
+    // on the ground near it
+    assert_eq!(strike(&mut app, rod + IVec3::new(20, -1, -10)), Some(rod));
+    assert!(energy(&app, battery) > 0);
+    // too far, it lands where it was drawn
+    let far = rod + IVec3::X * (ROD_REACH as i32 + 1);
+    assert_eq!(strike(&mut app, far), None);
+}
+
+#[test]
+fn a_rod_under_a_roof_takes_no_strike() {
+    let rod = IVec3::new(0, 1, 6);
+    let battery = rod + IVec3::X;
+    let mut app = rod_and_battery(rod, battery, true);
+    assert_eq!(strike(&mut app, rod + IVec3::new(5, -1, 0)), None);
+    assert_eq!(energy(&app, battery), 0);
+    assert_eq!(block_at(&app, rod).unwrap().id, BlockId::LightningRod);
+
+    // one in the open, farther, takes it
+    let open = rod + IVec3::new(-30, 0, 0);
+    put(chunks_mut(&mut app), open, BlockId::LightningRod);
+    ticks(&mut app, 2);
+    assert_eq!(strike(&mut app, rod + IVec3::new(5, -1, 0)), Some(open));
+}
+
+#[test]
+fn a_strike_charges_past_the_battery_rate_but_never_past_its_capacity() {
+    let rod = IVec3::new(0, 1, 6);
+    let battery = rod + IVec3::X;
+    let mut app = rod_and_battery(rod, battery, false);
+    let props = BlockId::Battery.power_props();
+    let strike_energy = BlockId::LightningRod.power_props().capacity;
+    assert_eq!(strike(&mut app, rod), Some(rod));
+    let charged = energy(&app, battery);
+    assert!(charged > props.rate, "past its rate: {charged}");
+    assert!(charged <= props.capacity);
+    // enough strikes to fill it and more
+    for _ in 0..props.capacity / strike_energy.max(1) + 2 {
+        strike(&mut app, rod);
+    }
+    assert_eq!(energy(&app, battery), props.capacity);
+}
+
+#[test]
+fn a_rod_glows_hot_after_a_strike_and_cools_down() {
+    let rod = IVec3::new(0, 1, 6);
+    let mut app = rod_and_battery(rod, rod + IVec3::X, false);
+    assert_eq!(strike(&mut app, rod), Some(rod));
+    assert_eq!(block_at(&app, rod).unwrap().id, BlockId::HotLightningRod);
+    ticks(&mut app, u64::from(HOT_ROD_TICKS) / 2);
+    assert_eq!(block_at(&app, rod).unwrap().id, BlockId::HotLightningRod);
+    ticks(&mut app, u64::from(HOT_ROD_TICKS));
+    assert_eq!(block_at(&app, rod).unwrap().id, BlockId::LightningRod);
 }
 
 /// Sends the probe of a multimeter aimed at `at` from the client of the player `ID`, as the

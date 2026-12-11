@@ -21,6 +21,6 @@ pub use cell::PowerCell;
 pub use devices::{battery_fullness, PowerContext, PowerEffects};
 pub use kinds::{cable_reaches, conducts, is_open, state, PowerKind, Role};
 pub use msg::{DeviceReading, NetReading, PowerLine, PowerMsg, PowerReading, POWER_FEATURE};
-pub use net::{Net, NetId, PowerSim, MAX_NET_NODES, MAX_REBUILD_NODES};
+pub use net::{Net, NetId, PowerSim, HOT_ROD_TICKS, MAX_NET_NODES, MAX_REBUILD_NODES};
 pub use specs::{PowerDef, PowerProps};
 pub use status::PowerStatus;

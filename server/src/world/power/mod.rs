@@ -6,6 +6,8 @@
 //! updates and with the open furnace, and is saved with its chunk. At the end of the tick it
 //! answers the multimeters that aimed at a block (`PowerMsg::Probe`) with what they read.
 
+pub mod strikes;
+
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::features::{ids, FeatureCodec};

@@ -85,7 +85,7 @@ impl DeviceState {
 /// when its network is flooded again: a block placed or broken near it shows within that time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Surroundings {
-    /// A solar panel: whether it sees the sky (`ticks::sees_sky`).
+    /// A solar panel or a lightning rod: whether it sees the sky (`ticks::sees_sky`).
     Sky(bool),
     /// A wind turbine: whether its rotor is blocked (`world::rotor_blocked`).
     Rotor { blocked: bool },
@@ -122,7 +122,9 @@ fn surroundings(
     }
     let facing = block.direction.offset();
     let (seen, every) = match kind {
-        PowerKind::Solar => (Surroundings::Sky(sees_sky(world, pos)), SKY_REFRESH_TICKS),
+        PowerKind::Solar | PowerKind::Rod => {
+            (Surroundings::Sky(sees_sky(world, pos)), SKY_REFRESH_TICKS)
+        }
         PowerKind::Wind => (
             Surroundings::Rotor {
                 blocked: rotor_blocked(world, pos, facing),
@@ -420,12 +422,17 @@ pub(super) fn step_net(
                 free.push((pos, around));
                 supply.free.push(offer);
             }
-            // a lightning rod gives its strikes, outside the balance
+            // a lightning rod gives its strikes, outside the balance: it says whether it may take
+            // one, and works while it glows from the last
             _ => {
                 let status = if stopped {
                     PowerStatus::StoppedBySignal
                 } else {
-                    PowerStatus::Idle
+                    match surroundings(world, devices, pos, &block, PowerKind::Rod, ctx.tick) {
+                        Surroundings::Sky(false) => PowerStatus::NoSky,
+                        _ if block.id == BlockId::HotLightningRod => PowerStatus::Working,
+                        _ => PowerStatus::Idle,
+                    }
                 };
                 record(devices, pos, status, 0);
             }
@@ -1553,5 +1560,61 @@ mod tests {
         run.ticks(SKY_REFRESH_TICKS.max(ROTOR_CHECK_TICKS));
         assert_eq!(run.sim.status(panel), Some(PowerStatus::Working));
         assert_eq!(run.sim.status(turbine), Some(PowerStatus::Working));
+    }
+
+    #[test]
+    fn a_rod_says_whether_it_may_take_a_strike_and_glows_after_one() {
+        use crate::world::power::HOT_ROD_TICKS;
+        let mut world = world();
+        let (open, roofed) = (IVec3::ZERO, IVec3::new(10, 0, 0));
+        for rod in [open, roofed] {
+            put(&mut world, rod, BlockId::LightningRod);
+            put(&mut world, rod + IVec3::X, BlockId::Battery);
+        }
+        let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+        world.set_block(roofed + IVec3::Y * 2, stone);
+        let mut run = Run::new(world);
+        run.ticks(2);
+        assert_eq!(run.sim.status(open), Some(PowerStatus::Idle));
+        assert_eq!(run.sim.status(roofed), Some(PowerStatus::NoSky));
+
+        assert!(run.sim.strike(&mut run.world, open) > 0);
+        run.ticks(1);
+        assert_eq!(run.sim.status(open), Some(PowerStatus::Working));
+        run.ticks(u64::from(HOT_ROD_TICKS));
+        assert_eq!(run.world.get_block(open).unwrap().id, BlockId::LightningRod);
+        assert_eq!(run.sim.status(open), Some(PowerStatus::Idle));
+    }
+
+    #[test]
+    fn a_strike_fills_the_batteries_of_its_network_in_proportion_to_their_room() {
+        let rod = IVec3::ZERO;
+        let (empty, half) = (IVec3::X, IVec3::NEG_X);
+        let mut world = world();
+        put(&mut world, rod, BlockId::LightningRod);
+        put(&mut world, empty, BlockId::Battery);
+        put(&mut world, half, BlockId::Battery);
+        let capacity = props(BlockId::Battery).capacity;
+        set_energy(&mut world, half, capacity / 2);
+        let mut run = Run::new(world);
+        run.ticks(1);
+
+        let stored = run.sim.strike(&mut run.world, rod);
+        let strike = props(BlockId::LightningRod).capacity;
+        let room = capacity + capacity / 2;
+        assert_eq!(stored, strike.min(room), "all it can, the rest lost");
+        let (to_empty, to_half) = (
+            energy(&run.world, empty),
+            energy(&run.world, half) - capacity / 2,
+        );
+        assert_eq!(to_empty + to_half, stored, "no millijoule made or lost");
+        // in proportion to their room, to a millijoule
+        let (a, b) = (u128::from(to_empty), u128::from(to_half));
+        let (room_a, room_b) = (u128::from(capacity), u128::from(capacity / 2));
+        assert!((a * room_b).abs_diff(b * room_a) <= room_a.max(room_b));
+        assert!(energy(&run.world, empty) <= capacity);
+        // the gauges beside them read them again
+        run.ticks(1);
+        assert!(run.effects.gauges.contains(&empty));
     }
 }
