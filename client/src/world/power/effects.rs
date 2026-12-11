@@ -1,15 +1,20 @@
-//! The busy electrical devices near the camera (`docs/rfcs/electricity.md`, Client): a generator
-//! that burns, an induction furnace that smelts, a drill at work and its head, a rod still hot
-//! from a strike. They are found as the rotors are (`rotors::nearest_rotors`): every
-//! `SCAN_SECONDS`, or at once when a block of a busy kind changes, looking only in the chunks
-//! whose palette may hold one. The machines among them hum (`sound`).
+//! What the busy electrical devices near the camera throw into the air
+//! (`docs/rfcs/electricity.md`, Client): smoke over a generator that burns, dust and sparks at
+//! the head of a drill at work, sparks off a rod still hot from a strike. The devices are found
+//! as the rotors are (`rotors::nearest_rotors`): every `SCAN_SECONDS`, or at once when a block of
+//! a busy kind changes, looking only in the chunks whose palette may hold one. The hums of
+//! `sound` come from the same list.
 
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use rand::Rng;
 use shared::world::power::{state, PowerKind};
 use shared::world::{global_block_to_chunk_pos, BlockData, BlockId, ChunkMap};
 use shared::CHUNK_SIZE;
 
 use crate::camera::CameraController;
+use crate::portal::particles::spawn_particle;
+use crate::ui::hud::minimap::colors::MinimapColors;
 use crate::world::{BlockChanged, ClientWorldMap};
 
 /// How far from the camera the busy devices are looked for, in blocks, and how many at most, the
@@ -20,6 +25,18 @@ pub const MAX_BUSY: usize = 32;
 const SCAN_SECONDS: f32 = 0.5;
 /// How far down from a drill its pipe is followed to its head, in blocks.
 const MOST_PIPE: i32 = 512;
+
+/// Puffs of smoke a second over a generator that burns, specks of dust and sparks a second at a
+/// drill's head, sparks a second off a hot rod.
+const SMOKE_RATE: f32 = 4.0;
+const DUST_RATE: f32 = 14.0;
+const DRILL_SPARK_RATE: f32 = 6.0;
+const ROD_SPARK_RATE: f32 = 12.0;
+
+const SMOKE: [u8; 3] = [78, 76, 74];
+/// The sparks of a drill grinding rock, and the cyan sparks of a rod's charge.
+const GRIND: [u8; 3] = [255, 190, 90];
+const CHARGE: [u8; 3] = [150, 235, 255];
 
 /// What a busy device near the camera is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +158,154 @@ pub fn find_busy(
     let found = busy_devices(&world.blocks, camera.translation(), BUSY_DISTANCE, MAX_BUSY);
     if near.0 != found {
         near.0 = found;
+    }
+}
+
+/// The mesh and the materials of the particles, made once.
+#[derive(Default)]
+pub struct Looks {
+    cube: Option<Handle<Mesh>>,
+    colours: HashMap<([u8; 3], bool), Handle<StandardMaterial>>,
+}
+
+impl Looks {
+    fn cube(&mut self, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+        self.cube
+            .get_or_insert_with(|| meshes.add(Cuboid::from_length(1.0)))
+            .clone()
+    }
+
+    /// A plain material of `colour`, or one that glows of its own light.
+    fn material(
+        &mut self,
+        materials: &mut Assets<StandardMaterial>,
+        colour: [u8; 3],
+        glows: bool,
+    ) -> Handle<StandardMaterial> {
+        self.colours
+            .entry((colour, glows))
+            .or_insert_with(|| {
+                let base_color = Color::srgb_u8(colour[0], colour[1], colour[2]);
+                materials.add(StandardMaterial {
+                    base_color,
+                    emissive: if glows {
+                        base_color.to_linear() * 4.0
+                    } else {
+                        LinearRgba::BLACK
+                    },
+                    perceptual_roughness: 1.0,
+                    unlit: glows,
+                    ..default()
+                })
+            })
+            .clone()
+    }
+}
+
+/// How many particles to throw this frame at `rate` a second: the whole ones, and one more by
+/// chance for what is left.
+fn count(rate: f32, secs: f32, rng: &mut impl Rng) -> usize {
+    let expected = (rate * secs).max(0.0);
+    let whole = expected.floor();
+    whole as usize + usize::from(rng.gen_range(0.0..1.0) < expected - whole)
+}
+
+/// A direction about at random, its parts in -1..1, `up` the least it goes up.
+fn scatter(rng: &mut impl Rng, up: f32) -> Vec3 {
+    Vec3::new(
+        rng.gen_range(-1.0..1.0),
+        rng.gen_range(up..1.0),
+        rng.gen_range(-1.0..1.0),
+    )
+}
+
+/// Throws the smoke, the dust and the sparks of the busy devices near the camera.
+pub fn throw_particles(
+    mut commands: Commands,
+    time: Res<Time>,
+    near: Res<NearBusy>,
+    world: Res<ClientWorldMap>,
+    colours: Option<Res<MinimapColors>>,
+    mut looks: Local<Looks>,
+    (meshes, materials): (
+        Option<ResMut<Assets<Mesh>>>,
+        Option<ResMut<Assets<StandardMaterial>>>,
+    ),
+) {
+    let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else {
+        return;
+    };
+    let secs = time.delta_secs();
+    let mut rng = rand::thread_rng();
+    let cube = looks.cube(&mut meshes);
+    for &(at, busy) in &near.0 {
+        let centre = at.as_vec3() + Vec3::splat(0.5);
+        match busy {
+            // out of its top, rising and drifting
+            Busy::Burning => {
+                let smoke = looks.material(&mut materials, SMOKE, false);
+                for _ in 0..count(SMOKE_RATE, secs, &mut rng) {
+                    let drift = scatter(&mut rng, 0.0).with_y(0.0) * 0.3;
+                    commands.queue(spawn_particle(
+                        cube.clone(),
+                        smoke.clone(),
+                        centre + Vec3::Y * 0.6 + drift * 0.5,
+                        rng.gen_range(1.4..2.2),
+                        rng.gen_range(0.14..0.26),
+                        Vec3::Y * rng.gen_range(1.0..1.6) + drift,
+                    ));
+                }
+            }
+            // dust of what it digs, and sparks, thrown up from the top of the cell it digs
+            Busy::Digging { head } => {
+                let top = head.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+                let ground = world.blocks.get_block(head).map(|block| block.id);
+                let dust_colour = match (ground, colours.as_deref()) {
+                    (Some(id), Some(colours)) => colours.get(id),
+                    _ => [130, 120, 110],
+                };
+                let dust = looks.material(&mut materials, dust_colour, false);
+                for _ in 0..count(DUST_RATE, secs, &mut rng) {
+                    let spread = scatter(&mut rng, 0.2);
+                    commands.queue(spawn_particle(
+                        cube.clone(),
+                        dust.clone(),
+                        top + spread.with_y(0.0) * 1.2,
+                        rng.gen_range(0.5..1.0),
+                        rng.gen_range(0.06..0.12),
+                        spread * 1.2,
+                    ));
+                }
+                let sparks = looks.material(&mut materials, GRIND, true);
+                for _ in 0..count(DRILL_SPARK_RATE, secs, &mut rng) {
+                    let spread = scatter(&mut rng, 0.3);
+                    commands.queue(spawn_particle(
+                        cube.clone(),
+                        sparks.clone(),
+                        top + spread.with_y(0.0) * 0.4,
+                        rng.gen_range(0.2..0.4),
+                        rng.gen_range(0.04..0.07),
+                        spread * 4.0,
+                    ));
+                }
+            }
+            // off its tip, every way
+            Busy::Hot => {
+                let sparks = looks.material(&mut materials, CHARGE, true);
+                for _ in 0..count(ROD_SPARK_RATE, secs, &mut rng) {
+                    let spread = scatter(&mut rng, -0.5);
+                    commands.queue(spawn_particle(
+                        cube.clone(),
+                        sparks.clone(),
+                        centre + Vec3::Y * 0.45,
+                        rng.gen_range(0.25..0.5),
+                        rng.gen_range(0.04..0.08),
+                        spread * 3.0,
+                    ));
+                }
+            }
+            Busy::Smelting => {}
+        }
     }
 }
 

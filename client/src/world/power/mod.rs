@@ -1,8 +1,8 @@
 //! Electricity as a client sees it (`docs/rfcs/electricity.md`): what the server tells of the
 //! power networks (`PowerMsg`), the multimeter's card (`meter`), the rotors of the wind
 //! turbines and the water wheels (`rotors`), the arcs of the Tesla coils (`arcs`), heard as they
-//! are drawn, the overhead lines (`lines`), the busy devices near the camera (`effects`), and the
-//! hum of the machines and the swish of the blades (`sound`).
+//! are drawn, the overhead lines (`lines`), the smoke, dust and sparks of the busy devices
+//! (`effects`), and the hum of the machines and the swish of the blades (`sound`).
 
 pub mod arcs;
 pub mod effects;
@@ -44,7 +44,8 @@ pub fn power_plugin(app: &mut App) {
                 .run_if(feature_enabled(ids::ELECTRICITY)),
             arcs::age_arcs,
             lines::draw_lines.run_if(feature_enabled(ids::ELECTRICITY)),
-            effects::find_busy
+            (effects::find_busy, effects::throw_particles)
+                .chain()
                 .after(GameSet::Camera)
                 .run_if(feature_enabled(ids::ELECTRICITY)),
         )

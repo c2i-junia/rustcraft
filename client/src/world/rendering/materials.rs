@@ -148,9 +148,14 @@ impl WetSurface {
 const GLOW_BIT: u32 = 1 << 4;
 
 /// Whether the block texture called `name` glows of its own light, brighter than any light
-/// shines on it: molten rock and flames, which the bloom of the shaders makes radiant.
+/// shines on it: molten rock and flames, which the bloom of the shaders makes radiant, and the
+/// live power, a cable carrying it and a rod hot from a strike. A texture glows whole: only those
+/// whose other pixels are dark, or all hot, glow.
 fn glows(name: &str) -> bool {
-    matches!(name, "Lava" | "Magma" | "Fire" | "CampfireFlame")
+    matches!(
+        name,
+        "Lava" | "Magma" | "Fire" | "CampfireFlame" | "PowerCableLive" | "HotLightningRod"
+    )
 }
 
 /// The row of a texture in the table of `chunk.wgsl`: its first layer, its number of frames,
@@ -1575,6 +1580,18 @@ mod tests {
         assert_eq!(row.w & 1, 0);
         assert_eq!((row.w >> 1) & 7, WetSurface::Dry as u32);
         assert_ne!(row.w & GLOW_BIT, 0);
+    }
+
+    /// A live cable and a rod hot from a strike glow in the dark; the same blocks at rest do not.
+    #[test]
+    fn live_power_glows_and_the_same_blocks_at_rest_do_not() {
+        for (live, rest) in [
+            ("PowerCableLive", "PowerCable"),
+            ("HotLightningRod", "LightningRod"),
+        ] {
+            assert!(glows(live), "{live}");
+            assert!(!glows(rest), "{rest}");
+        }
     }
 
     #[test]
