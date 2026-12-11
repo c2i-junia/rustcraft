@@ -42,6 +42,9 @@ pub struct Power {
     /// The multimeters aiming at a block, by client, to answer at the end of the tick: the last
     /// probe of each client only.
     pub probes: Vec<(u64, IVec3)>,
+    /// Where the pipes of drills broken go on down into a chunk not loaded: they are taken away
+    /// once it is (`drill::pull_pipe`). Not saved.
+    pub pulls: Vec<IVec3>,
 }
 
 /// Electricity: the power networks, gated by the official module `rustcraft:electricity`, which
@@ -109,10 +112,12 @@ pub fn power_system(
     shared::perf_scope!("server.power");
     let map = &mut *world_map;
     let chunks = &mut map.chunks;
+    let power = &mut *power;
     let sim = &mut power.sim;
     // A world just loaded: its chunks loaded so far are looked at, those to come as they come
     if !chunks.keeps_power_loaded_chunks() {
         *sim = PowerSim::default();
+        power.pulls.clear();
         chunks.keep_power_loaded_chunks();
         let mut loaded: Vec<IVec3> = chunks.chunk_positions().collect();
         loaded.sort_by_key(|c| (c.x, c.y, c.z));
@@ -154,9 +159,12 @@ pub fn power_system(
     for dug in &effects.dug {
         drill::deliver(map, dug);
     }
-    for &gone in &effects.drills_gone {
-        drill::pull_pipe(map, gone);
-    }
+    let mut pulls = std::mem::take(&mut power.pulls);
+    pulls.extend(effects.drills_gone.iter().map(|&gone| gone - IVec3::Y));
+    power.pulls = pulls
+        .into_iter()
+        .filter_map(|from| drill::pull_pipe(map, from))
+        .collect();
     if !effects.tesla_ready.is_empty() {
         let targets = tesla::targets(map);
         let mut rng = rand::thread_rng();
@@ -176,7 +184,7 @@ pub fn power_system(
             signal.sim.notify(&map.chunks, pos);
         }
     }
-    answer_probes(&mut power, map, &mut server);
+    answer_probes(power, map, &mut server);
 }
 
 /// Sends each multimeter that aimed at a block this tick what it reads there, when its player is

@@ -1,10 +1,11 @@
 //! The drills on the server (`shared::world::power::drill`): what a drill digs goes into the
 //! container above it, else into those north, east, south and west of it, and what none takes
-//! falls on top of it; a drill broken takes its pipe away.
+//! falls on top of it; a drill broken takes its pipe away, in the chunks not loaded once they
+//! are.
 
 use bevy::prelude::*;
 use shared::world::power::Dug;
-use shared::world::{BlockId, DroppedItem};
+use shared::world::{global_block_to_chunk_pos, BlockId, DroppedItem};
 
 use crate::world::data::ServerWorldMap;
 
@@ -22,17 +23,24 @@ pub fn deliver(map: &mut ServerWorldMap, dug: &Dug) {
     }
 }
 
-/// Takes away the drill pipe straight under the drill that stood at `drill`, down to its end.
-pub fn pull_pipe(map: &mut ServerWorldMap, drill: IVec3) {
+/// Takes away the drill pipe straight under the drill that stood above `from`, from there down:
+/// over the gaps a player broke in it, to the first block that is neither pipe nor air. Returns
+/// where it stopped at a chunk not loaded, to go on from there once it is.
+pub fn pull_pipe(map: &mut ServerWorldMap, from: IVec3) -> Option<IVec3> {
     let floor = map.chunks.floor();
-    let mut at = drill - IVec3::Y;
-    while at.y >= floor
-        && map
-            .chunks
-            .get_block(at)
-            .is_some_and(|block| block.id == BlockId::DrillPipe)
-    {
-        map.chunks.remove_block(at);
+    let mut at = from;
+    while at.y >= floor {
+        if !map.chunks.is_chunk_loaded(global_block_to_chunk_pos(&at)) {
+            return Some(at);
+        }
+        match map.chunks.get_block(at).map(|block| block.id) {
+            Some(BlockId::DrillPipe) => {
+                map.chunks.remove_block(at);
+            }
+            Some(_) => break,
+            None => {}
+        }
         at.y -= 1;
     }
+    None
 }

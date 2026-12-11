@@ -21,6 +21,7 @@ use bevy::math::IVec3;
 
 use super::balance::share;
 use super::devices::{self, battery_fullness, DeviceState, PowerContext, PowerEffects};
+use super::drill;
 use super::msg::{DeviceReading, NetReading, PowerReading, READING_TICKS};
 use super::{conducts, PowerCell, PowerKind, PowerStatus, Role};
 use crate::world::signal::{self, SIDES};
@@ -254,14 +255,18 @@ impl PowerSim {
     /// The block at `pos` changed: its networks and those around it are flooded again, if it
     /// became or stopped being a node, or changed kind. A change of its look only (a cable live,
     /// a battery's bars, a generator lit) rebuilds nothing. A drill that is no more is reported
-    /// by the next step (`PowerEffects::drills_gone`).
+    /// by the next step (`PowerEffects::drills_gone`): one its network knew, or one whose pipe
+    /// hangs under where it stood (its network dissolved, not flooded again yet).
     pub fn notify(&mut self, world: &ChunkMap, pos: IVec3) {
         let before = self.index.get(&pos).map(|&(_, kind)| kind);
-        if node_kind(world, pos) == before {
-            return;
-        }
-        if before == Some(PowerKind::Drill) {
+        let now = node_kind(world, pos);
+        if now != Some(PowerKind::Drill)
+            && (before == Some(PowerKind::Drill) || drill::pipe_hangs_under(world, pos))
+        {
             self.drills_gone.push(pos);
+        }
+        if now == before {
+            return;
         }
         self.disturb(pos);
     }

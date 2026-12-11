@@ -51,6 +51,17 @@ fn is_pipe(world: &ChunkMap, pos: IVec3) -> bool {
         .is_some_and(|block| block.id == BlockId::DrillPipe)
 }
 
+/// Whether drill pipe hangs from nothing under `pos`, where its drill stood: pipe under it, and
+/// neither a drill nor pipe at `pos` nor above it (a gap broken in a pipe has either above it).
+pub fn pipe_hangs_under(world: &ChunkMap, pos: IVec3) -> bool {
+    let holds = |at: IVec3| {
+        world
+            .get_block(at)
+            .is_some_and(|block| matches!(block.id, BlockId::Drill | BlockId::DrillPipe))
+    };
+    is_pipe(world, pos - IVec3::Y) && !holds(pos) && !holds(pos + IVec3::Y)
+}
+
 /// The layer the drill at `drill` digs: the first under it whose centre is not drill pipe, and
 /// one under the floor of the world once its pipe reaches it.
 pub fn layer(world: &ChunkMap, drill: IVec3) -> i32 {

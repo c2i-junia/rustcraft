@@ -840,6 +840,76 @@ fn a_broken_drill_takes_its_pipe_away() {
     );
 }
 
+/// `drill_world` with an empty battery, so that the drill digs nothing, and its pipe already laid
+/// `depth` blocks down, but for a gap a player broke in it at `gap` blocks down.
+fn piped_drill_world(depth: i32, gap: i32) -> ServerWorldMap {
+    let mut world_map = drill_world();
+    let chunks = &mut world_map.chunks;
+    chunks.power_cell_mut(DRILL + IVec3::X).unwrap().energy = 0;
+    for down in 1..=depth {
+        let at = DRILL - IVec3::Y * down;
+        if down == gap {
+            chunks.remove_block(at);
+        } else {
+            put(chunks, at, BlockId::DrillPipe);
+        }
+    }
+    world_map
+}
+
+fn pipe_left(app: &App, depth: i32) -> Vec<IVec3> {
+    (1..=depth)
+        .map(|down| DRILL - IVec3::Y * down)
+        .filter(|&at| block_at(app, at).is_some_and(|block| block.id == BlockId::DrillPipe))
+        .collect()
+}
+
+#[test]
+fn a_drill_broken_while_its_network_is_flooded_again_takes_all_its_pipe_past_a_gap() {
+    let depth = 6;
+    let mut app = tick_app(piped_drill_world(depth, 3), 1);
+    ticks(&mut app, 2);
+    // in the same tick, a cable beside it, notified first, dissolves its network
+    let chunks = chunks_mut(&mut app);
+    let cable = DRILL - IVec3::X;
+    assert!(cable.to_array() < DRILL.to_array());
+    put(chunks, cable, BlockId::PowerCable);
+    chunks.remove_block(DRILL);
+    ticks(&mut app, 2);
+    assert_eq!(pipe_left(&app, depth), Vec::<IVec3>::new());
+    // what is under the pipe is as it was
+    assert_eq!(
+        block_at(&app, DRILL - IVec3::Y * (depth + 1)).unwrap().id,
+        BlockId::Stone
+    );
+}
+
+#[test]
+fn a_drill_broken_takes_its_pipe_in_a_chunk_not_loaded_once_it_is() {
+    use shared::world::global_block_to_chunk_pos;
+    use shared::CHUNK_SIZE;
+    // down into the chunk under the drill's
+    let depth = DRILL.y + CHUNK_SIZE / 2;
+    let mut app = tick_app(piped_drill_world(depth, 0), 1);
+    ticks(&mut app, 2);
+    let deep = DRILL - IVec3::Y * depth;
+    let below = global_block_to_chunk_pos(&deep);
+    assert_ne!(below, global_block_to_chunk_pos(&DRILL));
+    let chunks = chunks_mut(&mut app);
+    let chunk = chunks.remove_chunk(below).unwrap();
+    chunks.remove_block(DRILL);
+    ticks(&mut app, 2);
+    assert!(
+        pipe_left(&app, depth).is_empty(),
+        "none in the chunks loaded"
+    );
+
+    chunks_mut(&mut app).insert_chunk(below, chunk);
+    assert!(!pipe_left(&app, depth).is_empty());
+    ticks(&mut app, 2);
+    assert_eq!(pipe_left(&app, depth), Vec::<IVec3>::new());
+}
+
 const COIL: IVec3 = IVec3::new(0, 1, 6);
 
 /// A Tesla coil at `COIL` beside a full battery: its buffer charges.
