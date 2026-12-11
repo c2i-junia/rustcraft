@@ -118,13 +118,16 @@ pub fn battery_bars(energy: u64, capacity: u64, shown: u8) -> u8 {
     }
 }
 
-/// The block of the electrical device at `pos`, its cell made if it keeps one and has none
-/// (placed by a mod, a saved map or a command): none if no such device is there, its chunk
-/// gone or the block changed since the network was flooded.
+/// The block of the electrical device at `pos`, its cell and its furnace made if it keeps them
+/// and has none (placed by a mod, a saved map or a command): none if no such device is there,
+/// its chunk gone or the block changed since the network was flooded.
 fn device(world: &mut ChunkMap, pos: IVec3) -> Option<BlockData> {
     let block = *world.get_block(pos).filter(|b| b.id.power().is_some())?;
     if block.id.holds_power_cell() && world.power_cell(pos).is_none() {
         world.insert_power_cell(pos, PowerCell::default());
+    }
+    if block.id.holds_furnace() && world.furnace(pos).is_none() {
+        world.insert_furnace(pos, Furnace::default());
     }
     Some(block)
 }
@@ -1172,6 +1175,27 @@ mod tests {
         }
         let made = furnace(&run.world, BATTERY).output.map(|s| s.item_id);
         assert_eq!(made, Some(sand_makes));
+    }
+
+    #[test]
+    fn a_generator_placed_without_its_furnace_gets_one_and_burns() {
+        let mut world = generator_and_battery(0);
+        world.remove_block(IVec3::ZERO);
+        // as a command, a saved map or a mod places it: the block alone
+        world.set_block(
+            IVec3::ZERO,
+            BlockData::new(BlockId::CombustionGenerator, BlockDirection::Front),
+        );
+        assert_eq!(world.furnace(IVec3::ZERO), None);
+        let mut run = Run::new(world);
+        run.ticks(1);
+        let fire = run
+            .world
+            .furnace_mut(IVec3::ZERO)
+            .expect("a fuel slot to fill");
+        fire.fuel = Some(stack(ItemId::Coal, 1));
+        run.ticks(10);
+        assert!(energy(&run.world, BATTERY) > 0);
     }
 
     #[test]
