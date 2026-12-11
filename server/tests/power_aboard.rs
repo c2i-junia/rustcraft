@@ -321,6 +321,40 @@ fn the_charge_aboard_reaches_the_clients_with_the_ships_motion_even_at_rest() {
     );
 }
 
+/// The bug caught: the charge of a ship at rest told once, on a channel that may lose it (the
+/// snapshots'), so that a packet lost left its rider's HUD stale until it changed again.
+#[test]
+fn the_charge_of_a_ship_at_rest_is_told_again_each_second() {
+    let mut world_map = world();
+    let cell = IVec3::ZERO;
+    ship(
+        &mut world_map,
+        IVec3::new(3, 1, 3),
+        &[(cell, BlockId::Battery)],
+    );
+    let capacity = BlockId::Battery.power_props().capacity;
+    let vehicle = world_map.chunks.vehicles_mut().get_mut(SHIP).unwrap();
+    vehicle.grid.power_cell_mut(cell).unwrap().energy = capacity / 2;
+    let mut app = tick_app(world_map, 1);
+    let mut client = connect_local(&mut app, ID);
+    ticks(&mut app, 3);
+    received(&mut app, &mut client);
+
+    // each update is a world tick
+    let seconds = 3;
+    ticks(&mut app, seconds * shared::WORLD_TICKS_PER_SECOND);
+    let told = charges(&received(&mut app, &mut client));
+    assert!(
+        told.len() as u64 >= seconds,
+        "at least once a second: {told:?}"
+    );
+    assert!(
+        (told.len() as u64) < seconds * shared::WORLD_TICKS_PER_SECOND / 2,
+        "not at every tick: {told:?}"
+    );
+    assert!(told.iter().all(|charge| *charge == Some(50)), "{told:?}");
+}
+
 /// Whether the motors of `SHIP` got what they asked, as the client was told by its sighting and
 /// its motions, in order.
 fn powers(messages: &[ServerToClientMessage]) -> Vec<bool> {

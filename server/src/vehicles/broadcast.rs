@@ -3,7 +3,8 @@
 //! them at once (`VehicleNews::Blocks`), of those gone or out of its view (`Removed`), and of
 //! their motions at the world rate (`VehicleMotions`, on the snapshot channel): those of the
 //! vehicles that move, and of those whose anchor turned or whose charge changed, at rest as
-//! they may be.
+//! they may be; and once a second those of every vehicle with a charge or a motor, whose last
+//! change that channel may have lost.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -14,7 +15,7 @@ use shared::messages::vehicle::{VehicleMotion, VehicleMotions, VehicleNews, Vehi
 use shared::messages::{PlayerId, ServerToClientMessage};
 use shared::vehicles::{Vehicle, VehicleId, Vehicles};
 use shared::world::BlockId;
-use shared::{CHUNK_SIZE, MOB_VIEW_DISTANCE};
+use shared::{CHUNK_SIZE, MOB_VIEW_DISTANCE, WORLD_TICKS_PER_SECOND};
 
 use super::VehiclePhysics;
 use crate::init::RealtimeTick;
@@ -41,6 +42,8 @@ pub struct VehicleViews {
     /// The charge of each vehicle and whether its motors were fed, when last seen: a change is
     /// told with its motion, for its rider's HUD.
     powers: HashMap<VehicleId, (Option<u8>, bool)>,
+    /// The world ticks counted since the server started: the clock of the charges told again.
+    world_ticks: u64,
 }
 
 impl VehicleViews {
@@ -81,6 +84,25 @@ impl VehicleViews {
         }
         self.powers.retain(|id, _| vehicles.contains(*id));
         changed
+    }
+
+    /// The vehicles whose charge and feeding of their motors are told at this world tick: those
+    /// where they changed (`powers_changed`), and once a second every one with a charge or a
+    /// motor, at rest as it may be, since a motion that told a change may have been lost.
+    fn powers_to_tell(&mut self, vehicles: &Vehicles) -> Vec<VehicleId> {
+        let mut told = self.powers_changed(vehicles);
+        if self.world_ticks.is_multiple_of(WORLD_TICKS_PER_SECOND) {
+            told.extend(
+                vehicles
+                    .iter()
+                    .filter(|(_, vehicle)| {
+                        vehicle.charge.is_some() || !vehicle.power_fed.is_empty()
+                    })
+                    .map(|(id, _)| id),
+            );
+        }
+        self.world_ticks += 1;
+        told
     }
 }
 
@@ -208,7 +230,7 @@ pub fn broadcast_vehicles_system(
         return;
     }
     // the charge aboard, which changes at the world ticks
-    let powers = views.powers_changed(world_map.chunks.vehicles());
+    let powers = views.powers_to_tell(world_map.chunks.vehicles());
     views.moving.extend(powers);
 
     let vehicles = world_map.chunks.vehicles();
