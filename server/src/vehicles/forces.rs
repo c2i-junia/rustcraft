@@ -601,12 +601,28 @@ pub fn apply(
             cast(at, -up_w, reach).map(|(distance, _)| (part, at, distance))
         })
         .collect();
+    // how hard a propeller at `at` bites: the air carries it as thick as it is there, the
+    // water harder
+    let gain_at = |at: Vec3| {
+        let (share, _) = submerged(world, at);
+        world.air_at(at.y) * (1.0 - share) + WATER_GAIN * share
+    };
+    // the handbrake holds the wheels: they ask nothing of the engines
+    let braking = grid.rise_brakes && controls.rise > 0.0;
+    // a propeller asks as much as it bites, up to its whole demand: nothing in the Void
     let demand: f32 = parts
         .iter()
-        .filter_map(throttle_of)
-        .map(|(throttle, _)| throttle.abs() * PROPELLER_DEMAND)
+        .filter_map(|part| {
+            let (throttle, _) = throttle_of(part)?;
+            let gain = gain_at(to_world(part.centre())).min(1.0);
+            Some(throttle.abs() * PROPELLER_DEMAND * gain)
+        })
         .sum::<f32>()
-        + wheels.len() as f32 * controls.forward.abs() * WHEEL_DEMAND;
+        + if braking {
+            0.0
+        } else {
+            wheels.len() as f32 * controls.forward.abs() * WHEEL_DEMAND
+        };
     // the fuel engines give first, the electric motors the rest (A9): the motors are asked
     // together what the fuel engines leave, which the networks aboard serve with those that can,
     // and give what they got of it
@@ -627,9 +643,7 @@ pub fn apply(
                 let Some((throttle, axis)) = throttle_of(part) else {
                     continue;
                 };
-                // the air carries it as thick as it is there, the water harder
-                let (share, _) = submerged(world, at);
-                let gain = world.air_at(at.y) * (1.0 - share) + WATER_GAIN * share;
+                let gain = gain_at(at);
                 // backward along the vehicle, it pushes less; aside or up, as much either way
                 let throttle = if axis == forward {
                     astern(throttle)
@@ -717,7 +731,7 @@ pub fn apply(
                 // and the engine's braking
                 resistance * 4.0
             };
-            if grid.rise_brakes && controls.rise > 0.0 {
+            if braking {
                 long = -(v_long * 4.0).clamp(-1.0, 1.0) * grip * controls.rise;
             }
             let lat = -(v_lat * 3.0).clamp(-1.0, 1.0) * grip;
@@ -1163,6 +1177,81 @@ mod tests {
         assert_eq!(electric.burn, 0.0);
         assert_eq!(electric.drive, 1.0, "one motor's whole power");
         assert!(ahead(&electric) > 0.0 && ahead(&electric) < ahead(&both));
+    }
+
+    /// The bug caught: propellers paid for in the Void, where they push nothing: an electric
+    /// ship drained its battery there, a fuel one burnt its tank, for no push.
+    #[test]
+    fn a_propeller_in_the_void_asks_no_power() {
+        let motor = IVec3::ZERO;
+        let propeller = part(BlockId::VehiclePropeller, IVec3::Z, IVec3::Z);
+        let with = |engine: BlockId| {
+            vec![
+                (motor, BlockData::new(engine, BlockDirection::Front)),
+                propeller,
+            ]
+        };
+        let world = vaulted();
+        let void = vault().void_bottom as f32 + 10.0;
+        let fed = [(motor, 1.0)];
+        let running = Running { fed: &fed, ..FULL };
+        let drive = |blocks: Vec<(IVec3, BlockData)>, y: f32| {
+            push_with(&world, blocks, y, Vec3::ZERO, AHEAD, running)
+        };
+        let (low, high) = (
+            drive(with(BlockId::ElectricMotor), 10.0),
+            drive(with(BlockId::ElectricMotor), void),
+        );
+        assert!(low.drive > 0.0, "in the air, it asks");
+        assert_eq!(high.drive, 0.0, "in the Void, nothing");
+        let (low, high) = (
+            drive(with(BlockId::VehicleEngine), 10.0),
+            drive(with(BlockId::VehicleEngine), void),
+        );
+        assert!(low.burn > 0.0, "in the air, it burns");
+        assert_eq!(high.burn, 0.0, "in the Void, nothing");
+    }
+
+    /// The bug caught: a car held by its handbrake (`rise`, on a car with no part that rises)
+    /// paying its engines and motors for a drive its wheels do not give.
+    #[test]
+    fn a_car_held_by_its_handbrake_asks_no_power() {
+        let motor = IVec3::ZERO;
+        let blocks = vec![
+            (
+                motor,
+                BlockData::new(BlockId::ElectricMotor, BlockDirection::Front),
+            ),
+            part(BlockId::VehicleWheel, IVec3::NEG_X, IVec3::NEG_X),
+            part(BlockId::VehicleWheel, IVec3::X, IVec3::X),
+        ];
+        let vehicle = Vehicle::from_blocks(blocks, VehiclePose::at(Vec3::new(0.0, 10.0, 0.0)));
+        let grid = GridForces::of(&vehicle);
+        assert!(grid.rise_brakes);
+        let state = BodyState {
+            pose: vehicle.pose,
+            centre: vehicle.centre_of_mass(),
+            velocity: Vec3::ZERO,
+            spin: Vec3::ZERO,
+            mass: vehicle.mass().mass,
+        };
+        let fed = [(motor, 1.0)];
+        let running = Running { fed: &fed, ..FULL };
+        // its wheels on the ground, their springs half pressed
+        let ground = |_: Vec3, _: Vec3, _: f32| Some((WHEEL_RADIUS, Vec3::Y));
+        let on_ground = |controls: Controls| {
+            apply(
+                &grid,
+                &controls,
+                running,
+                &state,
+                &ChunkMap::default(),
+                &ground,
+            )
+        };
+        assert!(on_ground(AHEAD).drive > 0.0, "driven, its wheels ask");
+        let held = on_ground(Controls { rise: 1.0, ..AHEAD });
+        assert_eq!(held.drive, 0.0, "held, they ask nothing");
     }
 
     /// The bugs caught: an ion thruster that needs air, fuel or ergol, one that pushes unfed,
