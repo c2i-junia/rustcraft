@@ -3,8 +3,13 @@
 
 use accesskit::Role;
 use bevy::{
-    input::keyboard::KeyCode, pbr::wireframe::WireframeConfig, prelude::*, text::FontSource,
-    ui::UiGlobalTransform, ui_widgets::ScrollbarThumb,
+    clipboard::Clipboard,
+    input::keyboard::KeyCode,
+    pbr::wireframe::WireframeConfig,
+    prelude::*,
+    text::{FontSource, TextLayoutInfo},
+    ui::UiGlobalTransform,
+    ui_widgets::ScrollbarThumb,
 };
 use shared::commands::{complete, Suggestion};
 use shared::messages::FullChatMessage;
@@ -13,11 +18,14 @@ use shared::world::ItemId;
 
 use super::game::{enter_world, enter_world_with, hold_click_at, slot};
 use super::harness::{Harness, Options, SCREEN, SERVER};
+use super::helpers::ctrl;
 use super::locator::{is_inside, Locator as L};
 use super::seed::GameFolder;
 use crate::network::CachedChatConversation;
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
-use crate::ui::hud::chat::{chat_line_height, ChatInput, ChatLine, ChatLog, ChatRoot, CHAT_WIDTH};
+use crate::ui::hud::chat::{
+    chat_line_height, ChatInput, ChatLine, ChatLines, ChatLog, ChatRoot, CHAT_WIDTH,
+};
 use crate::ui::hud::chat_completion::{Ghost, ModCommands, SuggestionPanel};
 use crate::ui::hud::debug::{DebugOptions, HudRoot};
 use crate::ui::hud::fps_counter::FpsCounter;
@@ -108,6 +116,46 @@ impl Harness {
         self.type_text(message);
         self.press(KeyCode::Enter);
         self.wait_for(&L::text_containing(message), SERVER);
+    }
+
+    /// The lines of the log, oldest first, each with its texts: its time and what was said.
+    fn chat_lines(&mut self) -> Vec<(Entity, Vec<Entity>)> {
+        let world = self.world_mut();
+        let column = world
+            .query_filtered::<&Children, With<ChatLines>>()
+            .single(world)
+            .unwrap()
+            .to_vec();
+        column
+            .into_iter()
+            .map(|line| (line, world.get::<Children>(line).unwrap().to_vec()))
+            .collect()
+    }
+
+    /// The rectangle `entity` takes on screen, in physical pixels.
+    fn rect_of_entity(&self, entity: Entity) -> Rect {
+        let center = self.world().get::<UiGlobalTransform>(entity).unwrap();
+        let size = self.world().get::<ComputedNode>(entity).unwrap().size();
+        Rect::from_center_size(center.translation, size)
+    }
+
+    /// Whether Bevy highlights a selected part of the text `text`.
+    fn highlighted(&self, text: Entity) -> bool {
+        !self
+            .world()
+            .get::<TextLayoutInfo>(text)
+            .unwrap()
+            .selection_rects
+            .is_empty()
+    }
+
+    /// The text of the clipboard of the system; `None` where there is none.
+    fn clipboard_text(&mut self) -> Option<String> {
+        let mut read = self
+            .world_mut()
+            .get_resource_mut::<Clipboard>()?
+            .fetch_text();
+        read.poll_result()?.ok()
     }
 }
 
@@ -604,4 +652,97 @@ fn commands_are_completed_as_they_are_typed() {
     assert!(!h.is_visible(&L::marker::<SuggestionPanel>()) || !h.suggests("night"));
     h.press(KeyCode::Enter);
     h.wait_for(&L::text_containing("Time set to night"), SERVER);
+}
+
+/// A drag over the open log selects its text from the press to the pointer, which shows
+/// highlighted, and Ctrl+C copies it: the time and the words of each line, a line under the
+/// other. Closing the chat forgets the selection. The copy is checked where the system has a
+/// clipboard, which is given back after.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_drag_over_the_log_selects_its_lines_and_ctrl_c_copies_them() {
+    let mut h = enter_world(GameFolder::new().with_world("Copy"), "Copy");
+    let before = h.clipboard_text();
+    h.receive_chat(0..3);
+    h.press(KeyCode::KeyT);
+    h.frames(2);
+    let lines = h.chat_lines();
+    let received = &lines[lines.len() - 3..];
+    let (first, last) = (
+        h.rect_of_entity(received[0].0),
+        h.rect_of_entity(received[2].0),
+    );
+    let log = h.rect_of(&L::marker::<ChatLog>());
+
+    // from the left of the first line, before its time, to the right of the log on the last
+    h.hover_at(Vec2::new(first.min.x + 1.0, first.center().y));
+    h.button_down(MouseButton::Left);
+    h.hover_at(Vec2::new(log.max.x - 2.0, first.max.y + 1.0));
+    h.hover_at(Vec2::new(log.max.x - 2.0, last.center().y));
+    h.mouse_up();
+    h.frames(1);
+    for (_, texts) in received {
+        assert!(texts.iter().all(|&text| h.highlighted(text)));
+    }
+    h.snapshot("selection");
+    // the chat stays open, its field with the focus
+    assert!(h.is_visible(&L::marker::<ChatRoot>()));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("chat.label"))
+    );
+
+    let copies = h
+        .world_mut()
+        .get_resource_mut::<Clipboard>()
+        .is_some_and(|mut clipboard| clipboard.set_text("").is_ok());
+    ctrl(&mut h, KeyCode::KeyC);
+    h.frames(1);
+    if copies {
+        let expected: Vec<String> = received
+            .iter()
+            .map(|(_, texts)| {
+                let texts: Vec<&str> = texts
+                    .iter()
+                    .map(|&text| h.world().get::<Text>(text).unwrap().0.as_str())
+                    .collect();
+                texts.join(" ")
+            })
+            .collect();
+        assert_eq!(h.clipboard_text(), Some(expected.join("\n")));
+    } else {
+        eprintln!("no clipboard on this system: the copy is not checked");
+    }
+
+    // part of a line, from inside what was said
+    let said = h.rect_of_entity(received[1].1[1]);
+    h.hover_at(Vec2::new(said.center().x, said.center().y));
+    h.button_down(MouseButton::Left);
+    h.hover_at(Vec2::new(said.max.x + 1.0, said.center().y));
+    h.mouse_up();
+    h.snapshot("part");
+    assert!(h.highlighted(received[1].1[1]));
+    assert!(!h.highlighted(received[1].1[0]));
+
+    // a click without a drag selects nothing
+    h.click_at(Vec2::new(log.max.x - 2.0, last.center().y));
+    assert!(!h.highlighted(received[2].1[1]));
+    // closing the chat forgets the selection
+    h.hover_at(Vec2::new(first.min.x + 1.0, first.center().y));
+    h.button_down(MouseButton::Left);
+    h.hover_at(Vec2::new(log.max.x - 2.0, last.center().y));
+    h.mouse_up();
+    assert!(h.highlighted(received[1].1[1]));
+    h.press(KeyCode::Escape);
+    h.press(KeyCode::KeyT);
+    h.frames(1);
+    assert!(received
+        .iter()
+        .all(|(_, texts)| texts.iter().all(|&text| !h.highlighted(text))));
+
+    if let Some(text) = before {
+        if let Some(mut clipboard) = h.world_mut().get_resource_mut::<Clipboard>() {
+            let _ = clipboard.set_text(text);
+        }
+    }
 }

@@ -2453,6 +2453,7 @@ dependencies = [
  "log",
  "notify",
  "opener",
+ "parley",
  "profiling",
  "rand 0.8.6",
  "rc_audio",

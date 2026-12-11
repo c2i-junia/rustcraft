@@ -73,6 +73,8 @@ lz4 = "1.28.1"
 noise = "0.9.0"
 notify = "8"
 opener = "0.8"
+# The version Bevy's text uses, whose cursors the selection of the chat log is made of
+parley = { version = "=0.9.0", default-features = false }
 postcard = { version = "1", default-features = false }
 profiling = "1.0"
 rand = "0.8.5"

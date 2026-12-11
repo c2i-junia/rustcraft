@@ -278,6 +278,8 @@ pub fn hud_plugin(app: &mut App) {
                 lay_out_inventory_root.before(UiSystems::Layout),
                 fit_chat_width.before(UiSystems::Layout),
                 settle_chat_scroll.after(UiSystems::Layout),
+                // after Bevy lays the lines out, which empties their selection
+                show_the_log_selection.after(bevy::ui::widget::text_system),
             )
                 .run_if(in_state(GameState::Game)),
         )

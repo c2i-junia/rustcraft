@@ -1,12 +1,16 @@
 //! The chat: a log of the last messages with their times, over the field to write in, at the
-//! bottom-left above the hotbar. Closed, the recent lines stay over the game a few seconds.
+//! bottom-left above the hotbar. Closed, the recent lines stay over the game a few seconds. Open,
+//! a drag over the log selects its text, which Ctrl+C copies.
 
 use crate::i18n::tr;
+use std::ops::Range;
 use web_time::{Duration, Instant};
 
 use crate::ui::fonts::ACCENTS_FONT_CHARS;
 #[cfg(test)]
 use crate::ui::fonts::ACCENTS_FONT_PATH;
+use bevy::clipboard::Clipboard;
+use bevy::ecs::system::SystemParam;
 use bevy::input::{
     keyboard::{Key, KeyboardInput},
     ButtonState,
@@ -14,11 +18,17 @@ use bevy::input::{
 use bevy::input_focus::{
     tab_navigation::TabGroup, AcquireFocus, FocusCause, FocusLost, FocusedInput, InputFocus,
 };
+use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
-use bevy::text::{EditableText, FontSource, LineBreak, LineHeight, TextEdit};
+use bevy::text::{
+    ComputedTextBlock, EditableText, FontSource, LineBreak, LineHeight, TextCursorStyle, TextEdit,
+    TextLayoutInfo,
+};
+use bevy::ui::{ComputedUiRenderTargetInfo, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
 use bevy_renet::RenetClient;
 use chrono::{DateTime, FixedOffset, Local, TimeZone};
+use parley::{Affinity, Selection};
 use shared::messages::{ChatMessageRequest, ClientToServerMessage, FullChatMessage};
 
 use super::armour::armour_band;
@@ -88,6 +98,121 @@ pub struct ChatLine {
 
 #[derive(Component)]
 pub struct ChatInput;
+
+/// The index of what was said among the texts of a line, after its time.
+const SAID: usize = 1;
+
+/// A place in the log: a line, one of its texts (its time, or `SAID`), and a byte of that text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct LogPoint {
+    line: Entity,
+    text: usize,
+    byte: usize,
+}
+
+/// A place in the log by the index of its line, in the order of the log: the line, the text, the
+/// byte.
+type Place = (usize, usize, usize);
+
+/// What the mouse selected in the open log, from where it was pressed to where it was dragged,
+/// which Ctrl+C copies. On the `ChatLog`; forgotten as the chat closes.
+#[derive(Component, Default)]
+pub struct LogSelection(Option<(LogPoint, LogPoint)>);
+
+impl LogSelection {
+    /// Where the selection starts and ends among the `lines` of the log, in order; `None` while
+    /// nothing is selected or one of its lines is gone.
+    fn places(&self, lines: &[Entity]) -> Option<(Place, Place)> {
+        let (anchor, focus) = self.0?;
+        let place = |point: LogPoint| {
+            let line = lines.iter().position(|&line| line == point.line)?;
+            Some((line, point.text, point.byte))
+        };
+        let (anchor, focus) = (place(anchor)?, place(focus)?);
+        (anchor != focus).then(|| (anchor.min(focus), anchor.max(focus)))
+    }
+}
+
+/// The bytes of the text `text` of the line `line`, `len` long, that a selection from `start` to
+/// `end` covers.
+fn covered(
+    (line, text): (usize, usize),
+    len: usize,
+    start: Place,
+    end: Place,
+) -> Option<Range<usize>> {
+    let at = (line, text);
+    if at < (start.0, start.1) || at > (end.0, end.1) {
+        return None;
+    }
+    let from = if at == (start.0, start.1) { start.2 } else { 0 };
+    let to = if at == (end.0, end.1) { end.2 } else { len }.min(len);
+    (from < to).then_some(from..to)
+}
+
+/// The text a selection from `start` to `end` covers in `lines`, each its time and what was said:
+/// the texts of a line joined by a space, the lines by a line break.
+fn selected_text(lines: &[[&str; 2]], start: Place, end: Place) -> String {
+    lines
+        .iter()
+        .enumerate()
+        .take(end.0 + 1)
+        .skip(start.0)
+        .map(|(line, texts)| {
+            texts
+                .iter()
+                .enumerate()
+                .filter_map(|(text, value)| {
+                    covered((line, text), value.len(), start, end)
+                        .and_then(|range| value.get(range))
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The lines of the log as laid out, to find what a press or a drag points at.
+#[derive(SystemParam)]
+struct LogLayout<'w, 's> {
+    columns: Query<'w, 's, &'static Children, With<ChatLines>>,
+    lines: Query<'w, 's, &'static Children, With<ChatLine>>,
+    nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
+    blocks: Query<'w, 's, &'static ComputedTextBlock>,
+    targets: Query<'w, 's, &'static ComputedUiRenderTargetInfo, With<ChatLog>>,
+    ui_scale: Res<'w, UiScale>,
+}
+
+impl LogLayout<'_, '_> {
+    /// The place of the log under `pointer`, in logical pixels of the window: in the line at its
+    /// height (the first above the lines, the last below them), in its time left of what was
+    /// said. `None` while the log has no line.
+    fn point_at(&self, pointer: Vec2) -> Option<LogPoint> {
+        // the physical pixels of the UI, as Bevy's fields read a press
+        let position = pointer * self.targets.single().ok()?.scale_factor() / self.ui_scale.0;
+        let lines = self.columns.single().ok()?;
+        let rect = |entity| {
+            let (node, at) = self.nodes.get(entity).ok()?;
+            Some(Rect::from_center_size(at.translation, node.size()))
+        };
+        let line = lines
+            .iter()
+            .find(|&line| rect(line).is_some_and(|line| position.y <= line.max.y))
+            .or(lines.last().copied())?;
+        let texts = self.lines.get(line).ok()?;
+        let said = texts
+            .get(SAID)
+            .and_then(|&said| rect(said))
+            .is_some_and(|said| position.x >= said.min.x);
+        let text = if said { SAID } else { 0 };
+        let entity = *texts.get(text)?;
+        let ((node, at), block) = (self.nodes.get(entity).ok()?, self.blocks.get(entity).ok()?);
+        let local = at.try_inverse()?.transform_point2(position) - node.content_box().min;
+        let byte = parley::Cursor::from_point(block.buffer(), local.x, local.y).index();
+        Some(LogPoint { line, text, byte })
+    }
+}
 
 /// A screen of the game the chat opens over, with its key or `/`: the results of a round, the
 /// Game Night, a shop, the Workshop, the profile. They leave the game going and take none of the letters, so
@@ -206,7 +331,11 @@ pub fn setup_chat(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands
         .entity(log.well)
         .insert(BackgroundColor(theme::panel().with_alpha(LOG_ALPHA)));
-    commands.entity(log.list).insert(ChatLog);
+    commands
+        .entity(log.list)
+        .insert((ChatLog, LogSelection::default()))
+        .observe(start_the_log_selection)
+        .observe(drag_the_log_selection);
     // the lines sit at the bottom of the log while they are few
     commands.spawn((
         ChatLines,
@@ -250,7 +379,8 @@ pub fn setup_chat(mut commands: Commands, asset_server: Res<AssetServer>) {
         .observe(recall_on_arrows)
         .observe(close_chat_on::<Submit>)
         .observe(hide_suggestions_or_close_chat)
-        .observe(keep_the_chat_open_on_focus_lost);
+        .observe(keep_the_chat_open_on_focus_lost)
+        .observe(copy_the_log_selection);
     spawn_command_completion(&mut commands, field, &asset_server);
 }
 
@@ -599,8 +729,176 @@ fn line_text(text: String, font: Handle<Font>, color: Color) -> impl Bundle {
         },
         LineHeight::Px(chat_line_height()),
         TextColor(color),
+        // the selection of the log, which `show_the_log_selection` gives the text and Bevy draws
+        // as that of a field; the lines never have the focus
+        TextCursorStyle {
+            color: Color::NONE,
+            selection_color: theme::accent().with_alpha(0.4),
+            unfocused_selection_color: theme::accent().with_alpha(0.4),
+            selected_text_color: None,
+        },
         Pickable::IGNORE,
     )
+}
+
+/// A press in the log starts a selection there, and puts away the selection of the field, so
+/// that Ctrl+C copies the log's.
+fn start_the_log_selection(
+    press: On<Pointer<Press>>,
+    layout: LogLayout,
+    mut selections: Query<&mut LogSelection>,
+    mut fields: Query<&mut EditableText, With<ChatInput>>,
+) {
+    if press.button != PointerButton::Primary {
+        return;
+    }
+    let Ok(mut selection) = selections.get_mut(press.event_target()) else {
+        return;
+    };
+    selection.0 = layout
+        .point_at(press.pointer_location.position)
+        .map(|point| (point, point));
+    for mut field in &mut fields {
+        if field.editor.selected_text().is_some() {
+            field.queue_edit(TextEdit::CollapseSelection);
+        }
+    }
+}
+
+/// A drag from a press in the log selects up to the place under the pointer.
+fn drag_the_log_selection(
+    drag: On<Pointer<Drag>>,
+    layout: LogLayout,
+    mut selections: Query<&mut LogSelection>,
+) {
+    if drag.button != PointerButton::Primary {
+        return;
+    }
+    let Ok(mut selection) = selections.get_mut(drag.event_target()) else {
+        return;
+    };
+    let (Some((anchor, _)), Some(focus)) =
+        (selection.0, layout.point_at(drag.pointer_location.position))
+    else {
+        return;
+    };
+    selection.0 = Some((anchor, focus));
+}
+
+/// Ctrl+C (Cmd+C on macOS) in the field copies what is selected in the log to the clipboard of
+/// the system, unless the field has a selection of its own, which Bevy copies.
+fn copy_the_log_selection(
+    event: On<FocusedInput<KeyboardInput>>,
+    keys: Res<ButtonInput<Key>>,
+    fields: Query<&EditableText>,
+    logs: Query<&LogSelection>,
+    columns: Query<&Children, With<ChatLines>>,
+    lines: Query<&Children, With<ChatLine>>,
+    texts: Query<&Text>,
+    clipboard: Option<ResMut<Clipboard>>,
+) {
+    let key = &event.input;
+    let command = if cfg!(target_os = "macos") {
+        Key::Super
+    } else {
+        Key::Control
+    };
+    let copy = key.state == ButtonState::Pressed
+        && match &key.logical_key {
+            Key::Copy => true,
+            Key::Character(c) => keys.pressed(command) && c.eq_ignore_ascii_case("c"),
+            _ => false,
+        };
+    let field_selected = fields
+        .get(event.focused_entity)
+        .is_ok_and(|field| field.editor.selected_text().is_some());
+    if !copy || field_selected {
+        return;
+    }
+    let (Ok(selection), Ok(column), Some(mut clipboard)) =
+        (logs.single(), columns.single(), clipboard)
+    else {
+        return;
+    };
+    let Some((start, end)) = selection.places(column) else {
+        return;
+    };
+    let shown: Vec<[&str; 2]> = column
+        .iter()
+        .map(|line| {
+            let line = lines.get(line).map(|texts| &texts[..]).unwrap_or_default();
+            std::array::from_fn(|text| {
+                line.get(text)
+                    .and_then(|&text| texts.get(text).ok())
+                    .map_or("", |text| text.0.as_str())
+            })
+        })
+        .collect();
+    if let Err(err) = clipboard.set_text(selected_text(&shown, start, end)) {
+        warn!("Could not copy the selection of the chat: {err:?}");
+    }
+}
+
+/// Highlights what is selected in the log, once Bevy has laid its lines out: each text covered
+/// gets the rectangles of its selected part, which Bevy draws as the selection of a field. The
+/// selection is forgotten as the chat closes.
+pub fn show_the_log_selection(
+    roots: Query<&Visibility, With<ChatRoot>>,
+    mut logs: Query<&mut LogSelection>,
+    columns: Query<&Children, With<ChatLines>>,
+    lines: Query<&Children, With<ChatLine>>,
+    mut texts: Query<(&Text, &ComputedTextBlock, &mut TextLayoutInfo)>,
+) {
+    let (Ok(mut selection), Ok(column)) = (logs.single_mut(), columns.single()) else {
+        return;
+    };
+    if selection.0.is_some()
+        && roots
+            .iter()
+            .all(|visibility| *visibility == Visibility::Hidden)
+    {
+        selection.0 = None;
+    }
+    if selection.0.is_none() && !selection.is_changed() {
+        return;
+    }
+    let places = selection.places(column);
+    for (line, entity) in column.iter().enumerate() {
+        let Ok(line_texts) = lines.get(entity) else {
+            continue;
+        };
+        for (text, entity) in line_texts.iter().enumerate() {
+            let Ok((value, block, mut info)) = texts.get_mut(entity) else {
+                continue;
+            };
+            let layout = block.buffer();
+            let rects: Vec<Rect> = places
+                .and_then(|(start, end)| covered((line, text), value.0.len(), start, end))
+                .map(|range| {
+                    Selection::from_byte_index(layout, range.start, Affinity::Downstream)
+                        .extend(parley::Cursor::from_byte_index(
+                            layout,
+                            range.end,
+                            Affinity::Upstream,
+                        ))
+                        .geometry(layout)
+                        .into_iter()
+                        .map(|(rect, _)| {
+                            Rect::new(
+                                rect.x0 as f32,
+                                rect.y0 as f32,
+                                rect.x1 as f32,
+                                rect.y1 as f32,
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if info.selection_rects != rects {
+                info.selection_rects = rects;
+            }
+        }
+    }
 }
 
 /// Writes back where the log is scrolled, once laid out: the layout clamps a position past the
@@ -913,6 +1211,49 @@ mod tests {
             oldest = sent.older("").map(str::to_string);
         }
         assert_eq!(oldest.as_deref(), Some("11"));
+    }
+
+    #[test]
+    fn a_selection_over_several_lines_copies_their_texts_in_order() {
+        let lines = [
+            ["12:00", "<a> hello"],
+            ["12:01", "<b> world"],
+            ["12:02", "<c> again"],
+        ];
+        // from the words of the first line to the name of the last one
+        assert_eq!(
+            selected_text(&lines, (0, SAID, 4), (2, SAID, 3)),
+            "hello\n12:01 <b> world\n12:02 <c>"
+        );
+        // within a text
+        assert_eq!(selected_text(&lines, (1, SAID, 4), (1, SAID, 7)), "wor");
+        // a whole line, from its time
+        assert_eq!(
+            selected_text(&lines, (1, 0, 0), (1, SAID, 9)),
+            "12:01 <b> world"
+        );
+    }
+
+    #[test]
+    fn a_selection_is_the_same_dragged_either_way_and_none_once_its_line_is_gone() {
+        let mut world = World::new();
+        let lines: Vec<Entity> = (0..3).map(|_| world.spawn_empty().id()).collect();
+        let point = |line: usize, byte| LogPoint {
+            line: lines[line],
+            text: SAID,
+            byte,
+        };
+        let down = LogSelection(Some((point(0, 2), point(2, 1))));
+        let up = LogSelection(Some((point(2, 1), point(0, 2))));
+        assert_eq!(down.places(&lines), Some(((0, SAID, 2), (2, SAID, 1))));
+        assert_eq!(up.places(&lines), down.places(&lines));
+        // a press without a drag selects nothing
+        assert_eq!(
+            LogSelection(Some((point(1, 3), point(1, 3)))).places(&lines),
+            None
+        );
+        // nor a selection whose first line left the log
+        assert_eq!(down.places(&lines[1..]), None);
     }
 
     #[test]
