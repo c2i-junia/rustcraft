@@ -228,8 +228,10 @@ fn suits(world: &World, kind: DungeonKind, column: IVec2) -> Option<i32> {
     let tagged = |tag: &str| def.tags.iter().any(|t| t == tag);
     let fits = match kind {
         DungeonKind::Temple => {
-            def.ground.surface == shared::world::BlockId::Sand
-                && tagged(tags::DRY)
+            matches!(
+                def.ground.surface,
+                shared::world::BlockId::Sand | shared::world::BlockId::RedSand
+            ) && tagged(tags::DRY)
                 && !tagged(tags::OCEAN)
                 && !tagged(tags::RIVER)
                 && village::dry(shape.height)

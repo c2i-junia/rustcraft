@@ -23,14 +23,11 @@ const SALT_ANIMAL: u64 = 0x310;
 /// How far from the centre of its herd an animal stands, along x and z.
 const HERD_SPREAD: i32 = 3;
 
-/// Whether an animal may appear standing on `column`: dry land of grass, or snow in a frozen
-/// biome, where no tree, bush, cactus or spike grows, nor the trunk of a giant tree.
+/// Whether an animal may appear standing on `column`: dry land where plants root, or snow in
+/// a frozen biome, where no tree, bush, cactus or spike grows, nor the trunk of a giant tree.
 fn may_stand_on(column: &Column, seed: u32) -> bool {
-    let ground = if column.def().ground.frozen {
-        matches!(column.surface, BlockId::Grass | BlockId::Snow)
-    } else {
-        column.surface == BlockId::Grass
-    };
+    let ground = column.surface.roots_plants()
+        || column.def().ground.frozen && column.surface == BlockId::Snow;
     ground
         && column.height > SEA_LEVEL + 1
         && column.giant.is_none()

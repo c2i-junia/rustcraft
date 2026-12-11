@@ -220,16 +220,17 @@ pub enum Tree {
 /// What grows on a biome. The chances are per column.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Flora {
-    /// Dandelions and poppies, on grass.
+    /// Dandelions and poppies, on the grounds that root plants (`BlockId::roots_plants`), as
+    /// all that grows but the cacti and the spikes.
     pub flowers: f32,
     pub tall_grass: Chance,
-    /// Ferns, on grass, in place of the tall grass.
+    /// Ferns, in place of the tall grass.
     pub ferns: Chance,
-    /// Cacti, on sand.
+    /// Cacti, on sand and red sand.
     pub cacti: f32,
     /// Spikes of ice, on snow.
     pub ice_spikes: f32,
-    /// The trees, on grass, each after the previous one on the same roll.
+    /// The trees, each after the previous one on the same roll.
     pub trees: Vec<(Tree, Chance)>,
     /// Whether giant jungle trees grow deep in the biome, before any other tree.
     pub giant_trees: bool,

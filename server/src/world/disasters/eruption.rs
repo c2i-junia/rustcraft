@@ -784,7 +784,7 @@ impl EruptionState {
                 edits.push(pos, Edit::break_block(false).only_if(Some(id)));
             } else if is_tree(id) {
                 edits.push(pos, Edit::put(self.blocks.charred_log).only_if(Some(id)));
-            } else if id == BlockId::Grass {
+            } else if id.is_wild_ground() {
                 edits.push(pos, Edit::put(self.blocks.ash).only_if(Some(id)));
                 return;
             } else if is_plant(id) {

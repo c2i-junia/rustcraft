@@ -468,8 +468,8 @@ impl Content {
 
     /// Whether the chunks are drawn alike with `other`: no block changes the properties the
     /// meshes are made from (`palette`, `visibility`, `light_opacity`, `light_emission`,
-    /// `flags`, `look`, `hitbox`, which a `Shape::Box` is drawn from, and `ambience`, whose
-    /// blocks the meshing counts).
+    /// `flags`, `look`, `hitbox` and `ray_hitbox`, which a `Shape::Box` is drawn from, and
+    /// `ambience`, whose blocks the meshing counts).
     pub fn draws_like(&self, other: &Content) -> bool {
         if self.block_names != other.block_names {
             return false;
@@ -482,6 +482,7 @@ impl Content {
                 && a.flags == b.flags
                 && a.look == b.look
                 && a.hitbox == b.hitbox
+                && a.ray_hitbox == b.ray_hitbox
                 && a.ambience == b.ambience
         })
     }
@@ -2199,8 +2200,8 @@ pub(super) mod tests {
                 "block \"stone\": top: only the lower half of a shut door",
             ),
             (
-                r#"(blocks: {"sand": (hardens: "sandstone")})"#,
-                "block \"sand\": hardens: no block is named \"sandstone\"",
+                r#"(blocks: {"sand": (hardens: "no_such_block")})"#,
+                "block \"sand\": hardens: no block is named \"no_such_block\"",
             ),
         ];
         for (text, key) in cases {

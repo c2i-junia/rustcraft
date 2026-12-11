@@ -364,7 +364,9 @@ mod tests {
         }
         assert!(charcoal.contains(&leaning));
         assert_eq!(inputs(ItemId::IronIngot), [ItemId::IronOre]);
-        assert_eq!(inputs(ItemId::Glass), [ItemId::Sand]);
+        let glass = inputs(ItemId::Glass);
+        assert!(glass.contains(&ItemId::Sand));
+        assert!(glass.is_sorted_by_key(rank), "{glass:?}");
         assert!(inputs(ItemId::Dirt).is_empty());
     }
 

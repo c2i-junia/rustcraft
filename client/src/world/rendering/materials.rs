@@ -124,21 +124,23 @@ impl WetSurface {
     /// The surface of the block texture called `name`.
     pub fn of(name: &str) -> Self {
         match name {
-            "Glass" | "CampfireFlame" | "Wool" | "Lantern" | "Ice" | "Snow" | "Torch" | "Water"
-            | "Lava" | "Fire" => Self::Dry,
+            "Glass" | "CampfireFlame" | "Wool" | "Lantern" | "Ice" | "PackedIce" | "BlueIce"
+            | "Snow" | "Torch" | "Water" | "Lava" | "Fire" => Self::Dry,
             _ if name.starts_with("DestroyStage") => Self::Dry,
             _ if name.ends_with("Wool") || name.ends_with("StainedGlass") => Self::Dry,
-            "Sand" => Self::Porous,
+            "Sand" | "RedSand" => Self::Porous,
             _ if name.ends_with("ConcretePowder") => Self::Porous,
             "Grass" | "GrassTop" | "GrassSideOverlay" | "Moss" => Self::Grass,
-            "Dirt" | "Clay" | "TilledSoil" | "RammedEarth" => Self::Soil,
+            "Dirt" | "Clay" | "TilledSoil" | "RammedEarth" | "Podzol" | "PodzolTop"
+            | "Mycelium" | "MyceliumTop" | "CoarseDirt" | "Peat" => Self::Soil,
             "Reed" | "BerryBush" | "RipeBerryBush" | "RyeSprout" | "YoungRye" | "RipeRye"
             | "CarrotSprout" | "YoungCarrots" | "TallCarrots" | "RipeCarrots" | "PotatoSprout"
             | "YoungPotatoes" | "TallPotatoes" | "RipePotatoes" | "OakSapling"
             | "SpruceSapling" | "JungleSapling" | "WillowSapling" | "AcaciaSapling"
             | "BirchSapling" | "DarkOakSapling" | "MapleSapling" | "LarchSapling"
             | "AppleSapling" | "Heather" | "Mushroom" | "Thatch" | "TallGrass" | "Fern"
-            | "Dandelion" | "Poppy" | "Vine" | "Cocoa" | "Cactus" | "CactusTop" => Self::Foliage,
+            | "Dandelion" | "Poppy" | "Vine" | "Cocoa" | "Cactus" | "CactusTop" | "LargeFern"
+            | "DeadBush" | "Lavender" | "LeafLitter" => Self::Foliage,
             _ if name.ends_with("Leaves") => Self::Foliage,
             _ => Self::Hard,
         }

@@ -10,7 +10,7 @@ Casse de l’herbe haute. C’est la seule source sauvage de seigle, de carottes
 
 ## Labourer et planter
 
-1. Utilise une houe sur de la [[Dirt|terre]] ou de l’[[Grass|herbe]] sans rien dessus. Elle devient de la terre labourée, et la houe s’use de 1. N’importe quelle houe convient : bois, pierre, bronze, fer, or ou diamant.
+1. Utilise une houe sur de la [[Dirt|terre]], de l’[[Grass|herbe]], du [[Podzol|podzol]] ou de la [[Peat|tourbe]] sans rien dessus. Elle devient de la terre labourée, et la houe s’use de 1. N’importe quelle houe convient : bois, pierre, bronze, fer, or ou diamant.
 2. Utilise du seigle, une carotte ou une pomme de terre sur la terre labourée pour la planter. Les carottes et les pommes de terre sont plantées plutôt que mangées quand tu vises de la terre labourée.
 
 {{recipe WoodenHoe}}
@@ -57,7 +57,7 @@ La [[Fiber|fibre]] vient de l’herbe haute et des roseaux.
 
 ## Buissons à baies
 
-Des [[BerryBush|buissons à baies]] sauvages poussent dans les forêts qui ne sont pas chaudes. Casses-en un pour le prendre, et plante-le sur de la terre, de l’herbe ou de la terre labourée. Il mûrit tout seul en 4,3 minutes en moyenne (ou d’un coup avec du compost). Utilise un buisson mûr pour cueillir 2 [[Berries|baies]] ; il recommence ensuite. Casser un buisson donne le buisson, pas ses baies.
+Des [[BerryBush|buissons à baies]] sauvages poussent dans les forêts qui ne sont pas chaudes. Casses-en un pour le prendre, et plante-le sur n’importe quelle terre (terre, herbe, podzol, mycélium, terre stérile, tourbe) ou sur de la terre labourée. Il mûrit tout seul en 4,3 minutes en moyenne (ou d’un coup avec du compost). Utilise un buisson mûr pour cueillir 2 [[Berries|baies]] ; il recommence ensuite. Casser un buisson donne le buisson, pas ses baies.
 
 ## Pousses et arbres
 
@@ -65,7 +65,7 @@ Des [[BerryBush|buissons à baies]] sauvages poussent dans les forêts qui ne so
 - Les [[OakLeaves|feuilles de chêne]] donnent aussi une [[AppleSapling]] 1 fois sur 60.
 - Les [[AppleLeaves|feuilles de pommier]] donnent une [[Apple|pomme]] 1 fois sur 4 quand on les casse. De temps en temps, une pomme tombe aussi toute seule des feuilles de pommier qui ont de l’air dessous.
 
-Plante une pousse sur de la terre, de l’herbe ou de la terre labourée. Si elle a la place, elle devient un arbre en environ 5 minutes en moyenne, ou d’un coup une fois sur deux avec du compost.
+Plante une pousse sur n’importe quelle terre (terre, herbe, podzol, mycélium, terre stérile, tourbe) ou sur de la terre labourée. Si elle a la place, elle devient un arbre en environ 5 minutes en moyenne, ou d’un coup une fois sur deux avec du compost.
 
 | Pousse | Devient |
 |---|---|

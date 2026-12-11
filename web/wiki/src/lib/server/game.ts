@@ -222,7 +222,7 @@ function isCube(block: string): boolean {
 	return !FLAT.test(block);
 }
 const FLAT =
-	/(Sapling|Flower|Dandelion|Poppy|Tulip|TallGrass|Fern|Vine|Torch|Door|Trapdoor|Pane|Rail|Ladder|Mushroom|Sprout|Bush|Reef|Kelp|Seagrass|Rye|Wheat|Carrot|Potato|Heather|Cocoa|Fire|Banner|Lantern|Lily|Cactus$|Sugar|Shrub|Chair|Table$|Bedroll|Carpet|CaveVine|Cluster|Pod)/;
+	/(Sapling|Flower|Dandelion|Poppy|Tulip|TallGrass|Fern|Vine|Torch|Door|Trapdoor|Pane|Rail|Ladder|Mushroom|Sprout|Bush|Reef|Kelp|Seagrass|Rye|Wheat|Carrot|Potato|Heather|Lavender|LeafLitter|Cocoa|Fire|Banner|Lantern|Lily|Cactus$|Sugar|Shrub|Chair|Table$|Bedroll|Carpet|CaveVine|Cluster|Pod)/;
 
 /// Every ref, for the links of every page: small enough to send once.
 export const refs: Record<string, Ref> = Object.fromEntries([

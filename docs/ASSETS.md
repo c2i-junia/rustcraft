@@ -487,6 +487,17 @@ woods (28): the maple's and the larch's doors and trapdoors (blocks/<Wood>Door, 
 <Wood>Trapdoor, items/<Wood>Door, the oak's recoloured with the shades of their planks), and the
 icons of the slabs, stairs, fence gates, tables and chairs of the four woods.
 
+## Added after the audit, the grounds and plants of the Great Atlas (20)
+
+Taken as they are from the `main` branch of the Chorus Edit, not compared with CE: as B until they
+are (16). blocks/Podzol, PodzolTop, Mycelium, MyceliumTop, CoarseDirt, RedSand, Sandstone,
+SandstoneTop, SandstoneBottom, RedSandstone, RedSandstoneTop, RedSandstoneBottom, PackedIce,
+BlueIce, Calcite and DeadBush (`block/podzol_side`, `podzol_top`, `mycelium_side`, `mycelium_top`,
+and the others by their names).
+
+Drawn by `tools/assetgen/generate_biome_blocks.py` (MIT) (4): blocks/Peat, LargeFern (in the greys
+of the pack's fern), Lavender and LeafLitter.
+
 ## To do before the release
 
 1. Read XSSheep's page, and settle the 79 files of B and C with Nova_Wostra or with XSSheep's originals.

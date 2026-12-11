@@ -244,7 +244,7 @@ impl VoxelShape {
             Shape::Torch => Self::torch(block).textured(texture),
             Shape::WallTorch => Self::wall_torch(block).textured(texture),
             Shape::Pod => Self::pod(block).textured(texture),
-            Shape::Box => Self::boxes(texture, &[Self::collision_box(block.id)]),
+            Shape::Box => Self::boxes(texture, &[Self::drawn_box(block.id)]),
             Shape::Fence => Self::arms(texture, 6., 10., &[(7., 9., 6., 9.), (7., 9., 12., 15.)]),
             Shape::Sign => {
                 let post = Aabb3d {
@@ -254,7 +254,7 @@ impl VoxelShape {
                 Self::boxes(texture, &[SIGN, post])
             }
             Shape::Campfire => {
-                let mut shape = Self::boxes(texture, &[Self::collision_box(block.id)]);
+                let mut shape = Self::boxes(texture, &[Self::drawn_box(block.id)]);
                 shape
                     .faces
                     .extend(Self::flora(block).textured("CampfireFlame").faces);
@@ -340,9 +340,14 @@ impl VoxelShape {
         self
     }
 
-    /// The collision box of a block of `id` in its cell, the whole cell if it has none.
-    fn collision_box(id: BlockId) -> Aabb3d {
-        match id.get_hitbox() {
+    /// The box a block of `id` is drawn as in its cell: its collision, or its outline if it has
+    /// none, the whole cell without either.
+    fn drawn_box(id: BlockId) -> Aabb3d {
+        let collision = match id.get_hitbox() {
+            BlockHitbox::None => id.get_ray_hitbox(),
+            hitbox => hitbox,
+        };
+        match collision {
             BlockHitbox::Aabb(hitbox) => hitbox,
             BlockHitbox::FullBlock | BlockHitbox::None => Aabb3d {
                 min: Vec3::ZERO.to_vec3a(),
@@ -1977,6 +1982,21 @@ mod tests {
             assert_eq!(face.biome_tint, BiomeTint::Grass);
             assert_eq!(face.color, grass_face.color);
             assert_eq!(face.sway, grass_face.sway);
+        }
+    }
+
+    #[test]
+    fn a_block_drawn_as_a_box_stays_within_what_is_aimed_at() {
+        for id in BlockId::all().filter(|id| id.look().shape == Shape::Box) {
+            let BlockHitbox::Aabb(aimed) = id.get_ray_hitbox() else {
+                continue;
+            };
+            for vertex in shape_of(id).faces.iter().flat_map(|face| &face.vertices) {
+                let inside = (0..3).all(|axis| {
+                    (aimed.min[axis] - 1e-4..=aimed.max[axis] + 1e-4).contains(&vertex[axis])
+                });
+                assert!(inside, "{id:?}: {vertex:?} out of {aimed:?}");
+            }
         }
     }
 

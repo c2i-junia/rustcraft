@@ -682,6 +682,18 @@ engine_blocks! {
     LarchSapling,
     LarchTable,
     LarchChair,
+    // The grounds and the plants of its biomes that the engine names
+    Podzol,
+    Mycelium,
+    CoarseDirt,
+    Peat,
+    RedSand,
+    PackedIce,
+    BlueIce,
+    LargeFern,
+    DeadBush,
+    Lavender,
+    LeafLitter,
 }
 
 impl BlockId {
@@ -1099,6 +1111,21 @@ impl BlockId {
     #[inline]
     pub fn soil(&self) -> Option<&'static [BlockId]> {
         self.props().soil.as_deref()
+    }
+
+    /// Whether the trees and the plants of the wild root on it: what a sapling is planted on
+    /// (its `soil`), but the tilled soil, which is a field's.
+    pub fn roots_plants(&self) -> bool {
+        *self != Self::TilledSoil
+            && Self::OakSapling
+                .soil()
+                .is_some_and(|soils| soils.contains(self))
+    }
+
+    /// Whether it is the ground of a wild land where plants grow: what roots them
+    /// (`roots_plants`), but the bare dirt, which only a digger lays open.
+    pub fn is_wild_ground(&self) -> bool {
+        *self != Self::Dirt && self.roots_plants()
     }
 
     /// The other blocks a fence, a low wall or a pane reaches out to: the whole blocks, and

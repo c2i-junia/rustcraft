@@ -580,16 +580,18 @@ mod tests {
     fn a_view_lists_the_crafting_then_the_smelting_then_the_burning() {
         let cards = |item, tab| cards_of(view(item, tab));
         let smelting = |input, output| BrowserCard::Smelting { input, output };
-        // One smelting per log, in the order of the items (the game's, then the packs')
-        let logs: Vec<BrowserCard> = shared::world::furnace::smelting_inputs(ItemId::Charcoal)
-            .map(|log| smelting(log, ItemId::Charcoal))
-            .collect();
-        assert!(logs.contains(&smelting(ItemId::OakLog, ItemId::Charcoal)));
-        assert_eq!(cards(ItemId::Charcoal, RecipeTab::Recipes), logs);
-        assert_eq!(
-            cards(ItemId::Glass, RecipeTab::Recipes),
-            [smelting(ItemId::Sand, ItemId::Glass)]
-        );
+        // One smelting per log, and per sand, in the order of the items (the game's, then the
+        // packs')
+        for (input, output) in [
+            (ItemId::OakLog, ItemId::Charcoal),
+            (ItemId::Sand, ItemId::Glass),
+        ] {
+            let smeltings: Vec<BrowserCard> = shared::world::furnace::smelting_inputs(output)
+                .map(|input| smelting(input, output))
+                .collect();
+            assert!(smeltings.contains(&smelting(input, output)));
+            assert_eq!(cards(output, RecipeTab::Recipes), smeltings);
+        }
         // An iron ingot comes out of its block, then of the furnace
         let ingot = cards(ItemId::IronIngot, RecipeTab::Recipes);
         assert!(

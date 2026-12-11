@@ -15,6 +15,19 @@
         "bedrock": (drops: []),
         "cobblestone": (hardness: 2.0, blast: 6.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
         "snow": (hardness: 0.2, tools: [Shovel], drops: [(1, "snowball", 4)]),
+        // the grounds of the biomes of the Great Atlas (docs/rfcs/biome-atlas.md): what grows on
+        // the earths among them is said by the `soil` of each plant (nature.ron)
+        "podzol": (hardness: 0.5, tools: [Shovel], drops: [(1, "dirt", 1)], faces: (top: "PodzolTop", bottom: "Dirt")),
+        "mycelium": (hardness: 0.6, tools: [Shovel], drops: [(1, "dirt", 1)], faces: (top: "MyceliumTop", bottom: "Dirt")),
+        "coarse_dirt": (like: "dirt"),
+        "peat": (like: "dirt"),
+        "red_sand": (like: "sand"),
+        "sandstone": (hardness: 0.8, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), faces: (top: "SandstoneTop", bottom: "SandstoneBottom")),
+        "red_sandstone": (like: "sandstone", faces: (all: "RedSandstone", top: "RedSandstoneTop", bottom: "RedSandstoneBottom")),
+        "calcite": (hardness: 0.75, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
+        // ice that a bloom of life does not melt, as it does the ice
+        "packed_ice": (like: "ice"),
+        "blue_ice": (like: "ice", hardness: 2.8),
         // heard as a waterfall where it falls (level 8) only. The Abyss's cascade was a decorative
         // stand-in for falling water: what worlds saved of it is read as falling water, which
         // drains where nothing feeds it
@@ -157,6 +170,14 @@
         "hanging_black_lantern": (look: Decoration, light: 15, hardness: 3.5, tools: [Pickaxe], drops: [(1, "black_lantern", 1)], collision: Aabb((min: (0.3125, 0.375, 0.3125), max: (0.6875, 1, 0.6875)))),
     },
     items: {
+        // the items of the grounds the engine names (`BlockId`) and of which it names no item
+        "podzol": (),
+        "mycelium": (),
+        "coarse_dirt": (),
+        "peat": (),
+        "red_sand": (),
+        "packed_ice": (),
+        "blue_ice": (),
         "painting": (places: "dawn_painting"),
         "wide_painting": (places: "valley_painting"),
         "white_banner": (stack: 1),

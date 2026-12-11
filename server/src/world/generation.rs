@@ -589,7 +589,7 @@ fn layered_block(y: i32, column: &Column) -> Option<BlockId> {
 /// block placed first; columns are visited in world coordinate order, so that choice is the
 /// same in every chunk. The logs and the leaves the shapes of trees of the content name rank as
 /// those of oak (`the_woods_of_the_tree_shapes_rank_as_logs_and_leaves`): a new wood adds its
-/// blocks here.
+/// blocks here, and so does a new plant.
 fn precedence(block: BlockId) -> u8 {
     match block {
         BlockId::Dandelion
@@ -597,8 +597,11 @@ fn precedence(block: BlockId) -> u8 {
         | BlockId::Heather
         | BlockId::Mushroom
         | BlockId::Reed
+        | BlockId::DeadBush
+        | BlockId::Lavender
+        | BlockId::LeafLitter
         | BlockId::RipeBerryBush => 1,
-        BlockId::TallGrass | BlockId::Fern | BlockId::Vine => 2,
+        BlockId::TallGrass | BlockId::Fern | BlockId::LargeFern | BlockId::Vine => 2,
         BlockId::OakLeaves
         | BlockId::JungleLeaves
         | BlockId::WillowLeaves
@@ -686,7 +689,7 @@ fn column_decorations(column: &Column, random: &ColumnRandom) -> Vec<Decoration>
     }
     let flora = &column.def().flora;
     match column.surface {
-        BlockId::Sand => {
+        BlockId::Sand | BlockId::RedSand => {
             if random.unit(SALT_CACTUS_ROLL) < flora.cacti {
                 decorations.push(Decoration::Cactus);
             } else if column.height <= SEA_LEVEL + REED_REACH
@@ -704,7 +707,7 @@ fn column_decorations(column: &Column, random: &ColumnRandom) -> Vec<Decoration>
             return decorations;
         }
         // nothing else grows on stone or ice
-        BlockId::Grass => {}
+        ground if ground.roots_plants() => {}
         _ => return decorations,
     }
 
@@ -4004,6 +4007,24 @@ mod tests {
             depth_in_biome: 1.0,
         };
         Column::new(7, x, z, shape, biomes, drop, 0.0, None)
+    }
+
+    /// A ground left out of `column_decorations` is a bare land whose biome asks for a forest.
+    #[test]
+    fn a_tree_roots_on_every_ground_a_sapling_is_planted_on_in_the_wild() {
+        let grounds: Vec<BlockId> = BlockId::all().filter(BlockId::roots_plants).collect();
+        assert!(grounds.contains(&BlockId::Grass) && !grounds.contains(&BlockId::Sand));
+        for ground in grounds {
+            let mut def = BiomeDef::new("test:forest", "Forest");
+            def.climate = vec![ClimateBox::default()];
+            def.ground = shared::world::Ground::of(ground, BlockId::Dirt);
+            def.flora.trees = vec![(Tree::Oak, Chance::flat(1.0))];
+            let biomes = Arc::new(Biomes::from_defs(vec![def]).unwrap());
+            let column = column_of(&biomes, 5, 9, SEA_LEVEL + 10, 0);
+            assert_eq!(column.surface, ground);
+            let decorations = column_decorations(&column, &random_of(7, &column));
+            assert!(decorations.contains(&Decoration::Tree), "{ground:?}");
+        }
     }
 
     /// The blocks of the column `column` from `from` to its surface, from the top down.

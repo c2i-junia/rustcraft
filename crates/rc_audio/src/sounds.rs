@@ -78,10 +78,18 @@ impl SoundMaterial {
             | BlockId::Kelp
             | BlockId::Seagrass
             | BlockId::Moss
+            | BlockId::LargeFern
+            | BlockId::DeadBush
+            | BlockId::Lavender
             | BlockId::CaveVine => Self::Grass,
-            BlockId::Dirt | BlockId::Clay | BlockId::RammedEarth | BlockId::TilledSoil => {
-                Self::Dirt
-            }
+            BlockId::Dirt
+            | BlockId::Clay
+            | BlockId::RammedEarth
+            | BlockId::TilledSoil
+            | BlockId::Podzol
+            | BlockId::Mycelium
+            | BlockId::CoarseDirt
+            | BlockId::Peat => Self::Dirt,
             BlockId::HewnStoneStairs
             | BlockId::BrickStairs
             | BlockId::HangingLantern
@@ -172,11 +180,14 @@ impl SoundMaterial {
             | BlockId::DarkOakLeaves
             | BlockId::MapleLeaves
             | BlockId::LarchLeaves
+            | BlockId::LeafLitter
             | BlockId::AppleLeaves => Self::Leaves,
-            BlockId::Sand | BlockId::Gravel => Self::Sand,
+            BlockId::Sand | BlockId::RedSand | BlockId::Gravel => Self::Sand,
             BlockId::Snow => Self::Snow,
             BlockId::Glass
             | BlockId::Ice
+            | BlockId::PackedIce
+            | BlockId::BlueIce
             | BlockId::GlassPane
             | BlockId::Glowcrystal
             | BlockId::CrystalCluster => Self::Glass,

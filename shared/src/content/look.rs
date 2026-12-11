@@ -37,7 +37,7 @@ pub enum Shape {
     WallTorch,
     /// A cocoa pod.
     Pod,
-    /// The box of the collision of the block.
+    /// The box of the collision of the block, or of its outline if it has none: fallen leaves.
     Box,
     /// A post with arms toward the blocks around it.
     Fence,

@@ -56,8 +56,9 @@ pub fn may_return_at(
             < ZONE_CAP
 }
 
-/// The cell of the grass, or snow, under the open sky that an animal would stand on at
-/// `(x, z)`, scanning from `top` down: none where the first block met is anything else.
+/// The cell of the wild ground (`BlockId::is_wild_ground`), or snow, under the open sky that an
+/// animal would stand on at `(x, z)`, scanning from `top` down: none where the first block met is
+/// anything else.
 fn ground(chunks: &ChunkMap, x: i32, top: i32, z: i32) -> Option<IVec3> {
     for y in (top - 2 * GROUND_SCAN..=top).rev() {
         let cell = IVec3::new(x, y, z);
@@ -67,7 +68,7 @@ fn ground(chunks: &ChunkMap, x: i32, top: i32, z: i32) -> Option<IVec3> {
         let free = |up: i32| chunks.get_block(cell + IVec3::Y * up).is_none();
         // never on a sky islet, whose gravity a herd would not keep, nor up in the vault, whose
         // lighter weight it would not keep either
-        return (matches!(block.id, BlockId::Grass | BlockId::Snow)
+        return ((block.id.is_wild_ground() || block.id == BlockId::Snow)
             && free(1)
             && free(2)
             && sees_sky(chunks, cell + IVec3::Y)

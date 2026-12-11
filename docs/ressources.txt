@@ -65,6 +65,13 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    blocks/Larch*.png) are the pack's oak and spruce (blocks/OakLog.png, SpruceLog.png, ...)
    recoloured along ramps of their own colours by tools/assetgen/generate_woods.py; their doors
    and trapdoors the oak's, recoloured by tools/assetgen/generate_palette.py.
+-> The textures of the grounds of the biomes (blocks/Podzol.png, PodzolTop.png, Mycelium.png,
+   MyceliumTop.png, CoarseDirt.png, RedSand.png, Sandstone.png, SandstoneTop.png,
+   SandstoneBottom.png, RedSandstone.png, RedSandstoneTop.png, RedSandstoneBottom.png,
+   PackedIce.png, BlueIce.png, Calcite.png) and of the dead bush (blocks/DeadBush.png), the pack's
+   block/podzol_side, podzol_top, mycelium_side, mycelium_top and the others by their names, as
+   they are. blocks/Peat.png, LargeFern.png, Lavender.png and LeafLitter.png are drawn for
+   Rustcraft by tools/assetgen/generate_biome_blocks.py.
 -> The texture of the fern (blocks/Fern.png).
 -> The crossbow and its loading (items/Crossbow.png, items/Crossbow_Draw{1,2,3}.png), the pack's
    item/crossbow_standby, crossbow_pulling_0, crossbow_pulling_2 and crossbow_arrow; the bucket

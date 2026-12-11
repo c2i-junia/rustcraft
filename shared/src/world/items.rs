@@ -804,6 +804,10 @@ MapleChair,
 LarchSapling,
 LarchTable,
 LarchChair,
+// The plants of its biomes that a flower pot holds
+LargeFern,
+DeadBush,
+Lavender,
 }
 
 impl ItemId {

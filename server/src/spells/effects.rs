@@ -676,7 +676,7 @@ fn bloom(
         for spot in spots {
             let ground = ground_near(map, spot).floor().as_ivec3();
             let soil = map.chunks.get_block(ground - IVec3::Y).map(|b| b.id);
-            if !matches!(soil, Some(BlockId::Grass | BlockId::Dirt)) {
+            if !soil.is_some_and(|soil| soil.roots_plants()) {
                 continue;
             }
             if map

@@ -365,6 +365,15 @@ outputs = [
     "assets/sounds/mob/snatchling/*.ogg",
 ]
 
+[targets.biome_blocks]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/LargeFern.png",
+    "assets/graphics/base_textures/blocks/Lavender.png",
+    "assets/graphics/base_textures/blocks/LeafLitter.png",
+    "assets/graphics/base_textures/blocks/Peat.png",
+]
+
 [targets.boat]
 kind = "model"
 runner = "blender"

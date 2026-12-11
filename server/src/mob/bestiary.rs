@@ -106,7 +106,7 @@ fn on_sand(chunks: &ChunkMap, mob: &ServerMob) -> bool {
     let floor = feet_cell(mob.position, mob.height) - IVec3::Y;
     chunks
         .get_block(floor)
-        .is_some_and(|block| block.id == BlockId::Sand)
+        .is_some_and(|block| matches!(block.id, BlockId::Sand | BlockId::RedSand))
 }
 
 /// The first stack of food of the inventory of `player`, in slot order: up to `STOLEN_ITEMS` of
@@ -284,9 +284,12 @@ pub fn diggable(block: BlockId) -> bool {
         BlockId::Stone
             | BlockId::Gloomrock
             | BlockId::Dirt
+            | BlockId::CoarseDirt
+            | BlockId::Peat
             | BlockId::Gravel
             | BlockId::Clay
             | BlockId::Sand
+            | BlockId::RedSand
             | BlockId::Limestone
             | BlockId::Slate
             | BlockId::Basalt

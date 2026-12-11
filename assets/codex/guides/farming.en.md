@@ -10,7 +10,7 @@ Break tall grass. It is the only wild source of rye, carrots and potatoes; villa
 
 ## Tilling and planting
 
-1. Use a hoe on [[Dirt]] or [[Grass]] with nothing on top of it. It turns into tilled soil, and the hoe wears by 1. Any hoe does it: wood, stone, bronze, iron, gold or diamond.
+1. Use a hoe on [[Dirt]], [[Grass]], [[Podzol]] or [[Peat]] with nothing on top of it. It turns into tilled soil, and the hoe wears by 1. Any hoe does it: wood, stone, bronze, iron, gold or diamond.
 2. Use rye, a carrot or a potato on the tilled soil to plant it. Carrots and potatoes are planted rather than eaten when you aim at tilled soil.
 
 {{recipe WoodenHoe}}
@@ -57,7 +57,7 @@ Use [[Compost]] on a plant. One compost:
 
 ## Berry bushes
 
-Wild [[BerryBush|Berry Bushes]] grow in forests that are not hot. Break one to take it, and plant it on dirt, grass or tilled soil. It ripens on its own in about 4.3 minutes on average (or at once with compost). Use a ripe bush to pick 2 [[Berries]]; it then starts over. Breaking a bush gives the bush, not its berries.
+Wild [[BerryBush|Berry Bushes]] grow in forests that are not hot. Break one to take it, and plant it on any earth (dirt, grass, podzol, mycelium, coarse dirt, peat) or on tilled soil. It ripens on its own in about 4.3 minutes on average (or at once with compost). Use a ripe bush to pick 2 [[Berries]]; it then starts over. Breaking a bush gives the bush, not its berries.
 
 ## Saplings and trees
 
@@ -65,7 +65,7 @@ Wild [[BerryBush|Berry Bushes]] grow in forests that are not hot. Break one to t
 - [[OakLeaves]] also give an [[AppleSapling]] 1 time in 60.
 - [[AppleLeaves]] give an [[Apple]] 1 time in 4 when broken. Now and then an apple also falls by itself from apple leaves with air under them.
 
-Plant a sapling on dirt, grass or tilled soil. If it has room, it grows into a tree in about 5 minutes on average, or at once half of the time with compost.
+Plant a sapling on any earth (dirt, grass, podzol, mycelium, coarse dirt, peat) or on tilled soil. If it has room, it grows into a tree in about 5 minutes on average, or at once half of the time with compost.
 
 | Sapling | Grows into |
 |---|---|

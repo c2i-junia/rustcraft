@@ -116,7 +116,7 @@ A field left out takes its default:
 | `like: "block"` | Takes every field it leaves out from that block (itself completed first), but `name` and `aliases` | none |
 | `aliases: [..]` | Former names, see Renaming | none |
 | `look` | `Solid`, `Transparent`, `Liquid`, `Decoration` | `Solid` |
-| `shape` | `Cube`, `Flora`, `Plate`, `Torch`, `WallTorch`, `Pod`, `Box`, `Fence`, `Sign`, `Campfire`: each is drawn by its own code, a new one is a Rust change | `Cube` |
+| `shape` | `Cube`, `Flora`, `Plate`, `Torch`, `WallTorch`, `Pod`, `Box`, `Fence`, `Sign`, `Campfire`: each is drawn by its own code, a new one is a Rust change. A `Box` is drawn as its `collision`, or as its `outline` without one, as the leaf litter lying flat | `Cube` |
 | `faces: (all, sides, top, bottom, front, back, left, right)` | Texture of each face, `all` then `sides` then the face | the texture of the block's name on every face |
 | `overlay: "Tex"` | Texture drawn over the sides (grass) | none |
 | `tint` | `None`, `Grass`, `Foliage`, `Green`, `Water` | `None` |
@@ -436,7 +436,8 @@ its default:
             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],  // (height, biome)
             sub_biomes: [("desert", 0.1)],   // (biome, share): patches deep inside it
             border: (biome: "savanna", width: 0.05),   // none; a biome along its border with another
-            ground: (                        // grass over dirt, none of the options
+            ground: (                        // grass over dirt, none of the options; trees and plants
+                // root on the blocks a sapling is planted on (its `soil`: grass, podzol, mycelium...)
                 surface: "sand",
                 sub_surface: "sand",
                 frozen: false,               // its water freezes, its shores stay as they are

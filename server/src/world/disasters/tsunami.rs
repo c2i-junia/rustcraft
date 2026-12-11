@@ -450,7 +450,7 @@ impl TsunamiState {
                     let Some(block) = world.get_block(ground) else {
                         continue;
                     };
-                    if matches!(block.id, BlockId::Grass | BlockId::Dirt) {
+                    if block.id.roots_plants() {
                         edits.push(ground, Edit::put(BlockId::Sand).only_if(Some(block.id)));
                         // what grew on it goes with the grass
                         let over = ground + IVec3::Y;

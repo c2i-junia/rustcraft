@@ -258,16 +258,16 @@ pub const OWL_HEIGHT: i32 = 110;
 /// Above this height, the mountains: the Rollers' home.
 pub const MOUNTAIN_HEIGHT: i32 = 100;
 
-/// The kind of hostile a dark `place` gets, if any: on the peaks at night under the sky Gust
-/// Owls (1 in 2); on grass at night Stumplings, or in the
-/// woods Brambles and Stumplings half each; Rollers in the mountains, Gnawers (3 in 4) or
-/// Rollers in the caves, and in the deep caves Cinderlings (1 in 3); Drowners in water `DROWNER_DEPTH` deep, at `DROWNER_ODDS` by day and
-/// twice that at night. Under a roof, on the basalt of the galleries Slagcrawlers (2 in 3), on
-/// the stone of the crystal caverns Shardlings (2 in 3). At night under the sky, on snow
-/// Rimebacks (2 in 3), on sand Dunelurkers (2 in 3), on the grass of a jungle Snatchlings (1 in
-/// 2); in the open sea, `BRINEFANG_DEPTH` deep, packs of Brinefangs (1 in 3); under a roof on
-/// the gloomrock below height 0, Gloomborers and Hushstalkers (1 in 5 each). Each later kind
-/// adds its place here.
+/// The kind of hostile a dark `place` gets, if any: on the peaks at night under the sky Gust Owls
+/// (1 in 2); on grass and the other wild grounds (`BlockId::is_wild_ground`) at night Stumplings,
+/// or in the woods Brambles and Stumplings half each; Rollers in the mountains, Gnawers (3 in 4) or
+/// Rollers in the caves, and in the deep caves Cinderlings (1 in 3); Drowners in water
+/// `DROWNER_DEPTH` deep, at `DROWNER_ODDS` by day and twice that at night. Under a roof, on the
+/// basalt of the galleries Slagcrawlers (2 in 3), on the stone of the crystal caverns Shardlings (2
+/// in 3). At night under the sky, on snow Rimebacks (2 in 3), on sand Dunelurkers (2 in 3), on the
+/// grass of a jungle Snatchlings (1 in 2); in the open sea, `BRINEFANG_DEPTH` deep, packs of
+/// Brinefangs (1 in 3); under a roof on the gloomrock below height 0, Gloomborers and Hushstalkers
+/// (1 in 5 each). Each later kind adds its place here.
 pub fn spawn_kind(place: &SpawnPlace, rng: &mut impl Rng) -> Option<MobKind> {
     if place.water_depth >= BRINEFANG_DEPTH && rng.gen_ratio(1, 3) {
         Some(MobKind::Brinefang)
@@ -280,9 +280,13 @@ pub fn spawn_kind(place: &SpawnPlace, rng: &mut impl Rng) -> Option<MobKind> {
         Some(MobKind::GustOwl)
     } else if place.night && !place.covered && place.floor == BlockId::Snow && rng.gen_ratio(2, 3) {
         Some(MobKind::Rimeback)
-    } else if place.night && !place.covered && place.floor == BlockId::Sand && rng.gen_ratio(2, 3) {
+    } else if place.night
+        && !place.covered
+        && matches!(place.floor, BlockId::Sand | BlockId::RedSand)
+        && rng.gen_ratio(2, 3)
+    {
         Some(MobKind::Dunelurker)
-    } else if place.night && place.floor == BlockId::Grass {
+    } else if place.night && place.floor.is_wild_ground() {
         Some(if place.jungle && rng.gen_bool(0.5) {
             MobKind::Snatchling
         } else if place.wooded && rng.gen_bool(0.5) {

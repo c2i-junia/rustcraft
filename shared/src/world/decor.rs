@@ -782,6 +782,9 @@ impl ItemId {
                 | Self::MapleSapling
                 | Self::LarchSapling
                 | Self::AppleSapling
+                | Self::LargeFern
+                | Self::DeadBush
+                | Self::Lavender
         )
     }
 

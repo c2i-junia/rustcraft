@@ -68,7 +68,11 @@ pub fn flammability(block: BlockId) -> Option<Flammability> {
         | BlockId::Fern
         | BlockId::Dandelion
         | BlockId::Poppy
-        | BlockId::Heather => (60, 100),
+        | BlockId::Heather
+        | BlockId::LargeFern
+        | BlockId::DeadBush
+        | BlockId::Lavender
+        | BlockId::LeafLitter => (60, 100),
         BlockId::Vine => (15, 100),
         // the blocks of the palette burn as what they are made of: wood and wool
         _ => return flammability(block.palette()?.base),

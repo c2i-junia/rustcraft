@@ -1361,7 +1361,7 @@ fn use_block(
             become_block(world_map, pos, BlockId::BerryBush);
             give(player, ItemId::Berries, 2);
         }
-        (BlockId::Dirt | BlockId::Grass, Some(item))
+        (BlockId::Dirt | BlockId::Grass | BlockId::Podzol | BlockId::Peat, Some(item))
             if item.tool().is_some_and(|tool| tool.kind == ToolKind::Hoe)
                 && world_map.get_block(pos + IVec3::Y).is_none() =>
         {

@@ -108,6 +108,8 @@
         (out: "item_frame", pattern: ["SSS", "SWS", "SSS"], key: {'S': "stick", 'W': "#wool"}),
         (out: "painting", pattern: ["SSS", "SPS", "SSS"], key: {'S': "stick", 'P': "paper"}),
         (out: "wide_painting", pattern: ["PP"], key: {'P': "painting"}),
+        (out: "sandstone", pattern: ["SS", "SS"], key: {'S': "sand"}),
+        (out: "red_sandstone", pattern: ["SS", "SS"], key: {'S': "red_sand"}),
         // Alchemy: the alembic and the glass vials
         (out: "alembic", pattern: [" G ", "CGC", "OOO"], key: {'G': "glass", 'C': "copper_ingot", 'O': "#cobble"}),
         (out: "glass_vial", count: 3, pattern: ["G G", " G "], key: {'G': "glass"}),
@@ -117,6 +119,7 @@
     ],
     smelting: [
         ("sand", "glass"),
+        ("red_sand", "glass"),
         ("cactus", "green_dye"),
         ("cobblestone", "stone"),
         ("iron_ore", "iron_ingot"),
@@ -146,6 +149,8 @@
     fuel: {
         "#planks": 300,
         "stick": 100,
+        // a little over the planks, well under the coal it would have become
+        "peat": 400,
         "crafting_table": 300,
         "chest": 300,
         "wooden_pickaxe": 200,

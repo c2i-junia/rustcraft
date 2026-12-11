@@ -787,6 +787,19 @@ mod tests {
         }
     }
 
+    /// A biome of trees on a ground where nothing roots is a bare land.
+    #[test]
+    fn a_biome_of_trees_has_a_ground_that_roots_them() {
+        for def in &crate::content::content().biomes {
+            let grows = !def.flora.trees.is_empty();
+            let patches = def.ground.patches.iter().map(|patch| patch.surface);
+            let roots = patches
+                .chain([def.ground.surface])
+                .any(|block| block.roots_plants());
+            assert!(!grows || roots, "{}", def.key);
+        }
+    }
+
     #[test]
     fn a_bad_biome_is_refused_with_its_file_and_its_entry() {
         let cases = [
