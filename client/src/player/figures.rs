@@ -19,8 +19,19 @@ use crate::ui::menus::profile::{game_name, record_text};
 use crate::ui::theme;
 
 /// The statues the server last sent.
-#[derive(Resource, Default, Debug)]
+#[derive(Resource, Default, Debug, PartialEq)]
 pub struct Figures(pub Vec<FigureView>);
+
+/// Takes the statues the server sent: the same as those standing leave them standing, as the
+/// server sends them again and again, and `stand_figures` builds every statue anew.
+pub fn take_figures(figures: Vec<FigureView>) -> impl Command {
+    move |world: &mut World| match world.get_resource_mut::<Figures>() {
+        Some(mut standing) => {
+            standing.set_if_neq(Figures(figures));
+        }
+        None => world.insert_resource(Figures(figures)),
+    }
+}
 
 /// A statue standing, and the label over it.
 #[derive(Component)]
@@ -172,6 +183,33 @@ mod tests {
     use shared::messages::RecordView;
 
     use super::*;
+
+    #[test]
+    fn the_same_statues_sent_again_are_not_stood_again() {
+        #[derive(Resource, Default)]
+        struct Stood(usize);
+        let mut app = App::new();
+        app.init_resource::<Figures>()
+            .init_resource::<Stood>()
+            .add_systems(
+                Update,
+                (|mut stood: ResMut<Stood>| stood.0 += 1).run_if(resource_changed::<Figures>),
+            );
+        app.update();
+        let send = |app: &mut App, name: &str| {
+            let figure = FigureView {
+                name: name.into(),
+                ..default()
+            };
+            app.world_mut().commands().queue(take_figures(vec![figure]));
+            app.update();
+            app.world().resource::<Stood>().0
+        };
+        let first = send(&mut app, "Ada");
+        assert_eq!(send(&mut app, "Ada"), first);
+        assert_eq!(send(&mut app, "Ada"), first);
+        assert!(send(&mut app, "Grace") > first);
+    }
 
     #[test]
     fn a_statue_says_the_game_and_its_record_or_its_crown() {

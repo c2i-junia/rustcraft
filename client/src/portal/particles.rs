@@ -1,7 +1,7 @@
 //! The sparks a shot bursts into: small particles thrown out, which slow down and shrink to
 //! nothing.
 
-use bevy::prelude::*;
+use bevy::{light::NotShadowCaster, prelude::*};
 
 use crate::state::GameState;
 
@@ -59,6 +59,8 @@ pub(crate) fn spawn_turned_particle<M: Material>(
             Mesh3d(mesh),
             MeshMaterial3d(material),
             transform.with_scale(Vec3::splat(size)),
+            // Too small and short-lived for a shadow worth drawing into every cascade
+            NotShadowCaster,
             // Frozen once the game is left, as nothing moves it then
             DespawnOnExit(GameState::Game),
         ));

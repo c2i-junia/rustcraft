@@ -278,34 +278,37 @@ pub fn draw_label(title: &str, subtitle: Option<&str>, colour: u32) -> LabelImag
 pub fn mip_chain(width: usize, height: usize, rgba: &[u8]) -> (Vec<u8>, u32) {
     let mut levels = rgba.to_vec();
     let (mut w, mut h) = (width, height);
-    let mut last = rgba.to_vec();
+    // where the last level starts in `levels`
+    let mut last = 0;
     let mut count = 1;
     while w > 1 || h > 1 {
         let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
         let mut next = vec![0u8; nw * nh * 4];
+        let source = &levels[last..];
         for y in 0..nh {
             for x in 0..nw {
-                let mut sum = [0.0f32; 4];
+                // the colours weighed by their alpha, in integers: the sums of four texels fit
+                let mut sum = [0u32; 4];
                 for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
                     let at = (sy * w + sx) * 4;
-                    let alpha = last[at + 3] as f32 / 255.0;
+                    let alpha = u32::from(source[at + 3]);
                     for c in 0..3 {
-                        sum[c] += last[at + c] as f32 * alpha;
+                        sum[c] += u32::from(source[at + c]) * alpha;
                     }
                     sum[3] += alpha;
                 }
                 let at = (y * nw + x) * 4;
-                if sum[3] > 0.0 {
+                if let Some(weight) = std::num::NonZeroU32::new(sum[3]) {
                     for c in 0..3 {
-                        next[at + c] = (sum[c] / sum[3]).round() as u8;
+                        next[at + c] = ((sum[c] + sum[3] / 2) / weight) as u8;
                     }
                 }
-                next[at + 3] = (sum[3] / 4.0 * 255.0).round() as u8;
+                next[at + 3] = ((sum[3] + 2) / 4) as u8;
             }
         }
+        last = levels.len();
         levels.extend_from_slice(&next);
-        last = next;
         (w, h) = (nw, nh);
         count += 1;
     }
@@ -313,7 +316,7 @@ pub fn mip_chain(width: usize, height: usize, rgba: &[u8]) -> (Vec<u8>, u32) {
 }
 
 /// The image of `label` for the GPU: sharp up close, smooth far away.
-fn label_image(label: &LabelImage) -> Image {
+fn label_image(label: LabelImage) -> Image {
     let (data, levels) = mip_chain(label.width, label.height, &label.rgba);
     let mut image = Image::new(
         Extent3d {
@@ -322,7 +325,7 @@ fn label_image(label: &LabelImage) -> Image {
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        label.rgba.clone(),
+        label.rgba,
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     );
@@ -362,8 +365,25 @@ pub fn plugin(app: &mut App) {
     );
 }
 
+/// How many labels are drawn anew in a frame at most: a world full of them, or a change of
+/// language, draws them over a few frames, not in one long one. A label drawn before, with the
+/// same texts and colour, costs nothing (`LabelImages`).
+pub(super) const LABELS_DRAWN_PER_FRAME: usize = 4;
+/// How many images of labels no label shows are kept, for when they are shown again.
+const LABEL_IMAGES_KEPT: usize = 64;
+
+/// What the image of a label is drawn from: its texts and its colour.
+type LabelKey = ((String, Option<String>), u32);
+
+/// The images of the labels drawn, with their sizes in texels, kept from a session to the next.
+/// The handle keeps the texture on the GPU, as the image leaves `Assets<Image>` once sent there.
+#[derive(Default)]
+pub struct LabelImages(std::collections::HashMap<LabelKey, (Handle<Image>, UVec2)>);
+
 /// Draws the labels of the scenery: a new one, one changed or one whose texts changed in the
-/// language of the game, and takes away those gone.
+/// language of the game, and takes away those gone. A label changed stays as it was until it is
+/// drawn again.
+#[allow(clippy::too_many_arguments)]
 pub fn sync_labels(
     mut commands: Commands,
     scenery: Res<Scenery>,
@@ -371,43 +391,72 @@ pub fn sync_labels(
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut told: Local<Option<Language>>,
+    (mut told, mut pending, mut drawn_images): (
+        Local<Option<Language>>,
+        Local<bool>,
+        Local<LabelImages>,
+    ),
 ) {
     let language_changed = *told != Some(language());
-    if !scenery.is_changed() && !language_changed {
+    if !scenery.is_changed() && !language_changed && !*pending {
         return;
     }
     *told = Some(language());
+    *pending = false;
+    // the labels shown as they are, and those to draw again, with the sprite they replace
     let mut seen = std::collections::HashSet::new();
+    let mut stale = std::collections::HashMap::new();
     for (entity, mut sprite, mut transform) in &mut sprites {
         let Some(label) = scenery.labels.get(&sprite.id) else {
             commands.entity(entity).despawn();
             continue;
         };
-        seen.insert(sprite.id.clone());
+        if transform.translation != label.pos {
+            transform.translation = label.pos;
+        }
+        if sprite.max_distance != label.max_distance {
+            sprite.max_distance = label.max_distance;
+        }
         let texts = texts_of(label);
         if texts != sprite.texts || label.color != sprite.colour || label.size != sprite.size {
-            commands.entity(entity).despawn();
-            seen.remove(&sprite.id);
-            continue;
+            stale.insert(sprite.id.clone(), entity);
+        } else {
+            seen.insert(sprite.id.clone());
         }
-        transform.translation = label.pos;
-        sprite.max_distance = label.max_distance;
     }
+    let mut budget = LABELS_DRAWN_PER_FRAME;
     for (id, label) in &scenery.labels {
         if seen.contains(id) {
             continue;
         }
         let texts = texts_of(label);
-        let drawn = draw_label(&texts.0, texts.1.as_deref(), label.color);
+        let key = (texts, label.color);
+        let (image, size) = match drawn_images.0.get(&key) {
+            Some(drawn) => drawn.clone(),
+            None if budget > 0 => {
+                budget -= 1;
+                let drawn = draw_label(&key.0 .0, key.0 .1.as_deref(), label.color);
+                let size = UVec2::new(drawn.width as u32, drawn.height as u32);
+                let image = images.add(label_image(drawn));
+                drawn_images.0.insert(key.clone(), (image.clone(), size));
+                (image, size)
+            }
+            None => {
+                *pending = true;
+                continue;
+            }
+        };
+        if let Some(entity) = stale.remove(id) {
+            commands.entity(entity).despawn();
+        }
         let texel = label.size / LabelImage::LINE_TEXELS;
-        let (w, h) = (drawn.width as f32 * texel, drawn.height as f32 * texel);
+        let (w, h) = (size.x as f32 * texel, size.y as f32 * texel);
         // the title's line is centred on the label's position
         let title_centre = (LabelImage::TITLE_HEIGHT as f32 / 2.0) * texel;
         let mesh = Mesh::from(Rectangle::new(w, h))
             .translated_by(Vec3::Y * (title_centre - h / 2.0) * -1.0);
         let material = StandardMaterial {
-            base_color_texture: Some(images.add(label_image(&drawn))),
+            base_color_texture: Some(image),
             unlit: true,
             alpha_mode: AlphaMode::Blend,
             fog_enabled: false,
@@ -418,7 +467,7 @@ pub fn sync_labels(
         commands.spawn((
             LabelSprite {
                 id: id.clone(),
-                texts,
+                texts: key.0,
                 colour: label.color,
                 size: label.size,
                 max_distance: label.max_distance,
@@ -430,6 +479,14 @@ pub fn sync_labels(
             NotShadowCaster,
             DespawnOnExit(GameState::Game),
         ));
+    }
+    if drawn_images.0.len() > scenery.labels.len() + LABEL_IMAGES_KEPT {
+        let shown: std::collections::HashSet<LabelKey> = scenery
+            .labels
+            .values()
+            .map(|label| (texts_of(label), label.color))
+            .collect();
+        drawn_images.0.retain(|key, _| shown.contains(key));
     }
 }
 
@@ -455,6 +512,10 @@ pub fn near_fade(distance: f32, size: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// How far apart, in each component of their quaternions, the turn of a label and the camera's
+/// are taken for the same.
+const ROTATION_EPSILON: f32 = 1e-5;
+
 /// Turns each label to the camera, and fades it out with its distance, far or near.
 pub(crate) fn face_labels(
     camera: Query<&GlobalTransform, With<CameraController>>,
@@ -471,7 +532,10 @@ pub(crate) fn face_labels(
     };
     let (eye, turn) = (camera.translation(), camera.rotation());
     for (mut sprite, mut transform, mut visibility, material) in &mut sprites {
-        transform.rotation = turn;
+        // Written only when it changed, so that a still camera leaves every label unchanged
+        if !transform.rotation.abs_diff_eq(turn, ROTATION_EPSILON) {
+            transform.rotation = turn;
+        }
         let distance = eye.distance(transform.translation);
         let alpha = fade(distance, sprite.max_distance) * near_fade(distance, sprite.size);
         visibility.set_if_neq(if alpha > 0.0 {

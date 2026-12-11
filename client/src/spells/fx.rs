@@ -108,7 +108,7 @@ impl FxLooks {
             .clone()
     }
 
-    /// A dull material, as smoke or dust, `alpha` opaque.
+    /// A dull material, as smoke or dust, as opaque as the alpha of `colour`.
     fn dull(
         &mut self,
         name: &'static str,
@@ -120,7 +120,13 @@ impl FxLooks {
             .or_insert_with(|| {
                 materials.add(StandardMaterial {
                     base_color: colour,
-                    alpha_mode: AlphaMode::Blend,
+                    // blended only when it lets something through: an opaque one is drawn
+                    // with the opaque, sorted by nothing and depth-tested early
+                    alpha_mode: if colour.alpha() < 1.0 {
+                        AlphaMode::Blend
+                    } else {
+                        AlphaMode::Opaque
+                    },
                     ..default()
                 })
             })
@@ -130,6 +136,22 @@ impl FxLooks {
 
 fn scale(colour: LinearRgba, k: f32) -> LinearRgba {
     LinearRgba::rgb(colour.red * k, colour.green * k, colour.blue * k)
+}
+
+/// The frame rate the trails were made at: so many particles a frame at this rate.
+const TRAIL_FRAME_RATE: f32 = 60.0;
+/// The longest frame whose particles a trail makes up for: a longer one, a hitch, makes no
+/// more, so that it is never followed by a burst.
+const LONGEST_TRAIL_FRAME: f32 = 0.1;
+
+/// How many particles a trail of `per_frame` particles a frame at `TRAIL_FRAME_RATE` makes in a
+/// frame of `seconds`, the fraction left over carried in `carry` to the next: as many a second
+/// at any frame rate.
+fn trail_count(carry: &mut f32, per_frame: f32, seconds: f32) -> usize {
+    let due = *carry + per_frame * TRAIL_FRAME_RATE * seconds.clamp(0.0, LONGEST_TRAIL_FRAME);
+    let count = due.floor();
+    *carry = due - count;
+    count as usize
 }
 
 /// How far from the caster's eyes a bolt shows and trails, in blocks: nearer, it would fill
@@ -154,6 +176,8 @@ struct Bolt {
     age: f32,
     flight: f32,
     grand: bool,
+    /// The fraction of a particle of its trail left over (`trail_count`).
+    carry: f32,
 }
 
 /// A meteor falling from `sky` to `at`, in `fall` s.
@@ -164,6 +188,8 @@ struct Meteor {
     age: f32,
     fall: f32,
     power: f32,
+    /// The fraction of a particle of its trail left over (`trail_count`).
+    carry: f32,
 }
 
 /// A light that fades out in `lasts` s from `intensity`.
@@ -189,6 +215,8 @@ struct Crackle {
     age: f32,
     lasts: f32,
     grand: bool,
+    /// The fraction of a burst of sparks left over (`trail_count`).
+    carry: f32,
 }
 
 /// A wave spreading from `centre` to `radius` at `speed` blocks/s: the rime, the bloom.
@@ -199,6 +227,8 @@ struct Wave {
     speed: f32,
     age: f32,
     frost: bool,
+    /// The fraction of a particle of its edge left over (`trail_count`).
+    carry: f32,
 }
 
 /// What is to be shown later, in s from now.
@@ -280,6 +310,7 @@ fn show_casts(
             age: 0.0,
             flight: flight.max(0.05),
             grand,
+            carry: 0.0,
         };
         // the bolt shows a little before the eyes (`fly_bolts` keeps it hidden nearer)
         let start = from + (to - from).normalize_or_zero() * NEAR_FACE.min(distance);
@@ -426,6 +457,7 @@ fn show_casts(
                         age: 0.0,
                         lasts,
                         grand,
+                        carry: 0.0,
                     },
                     Transform::from_translation(to),
                     DespawnOnExit(GameState::Game),
@@ -1041,6 +1073,7 @@ fn spawn_wave(commands: &mut Commands, centre: Vec3, radius: f32, speed: f32, fr
             speed,
             age: 0.0,
             frost,
+            carry: 0.0,
         },
         Transform::from_translation(centre),
         DespawnOnExit(GameState::Game),
@@ -1086,6 +1119,7 @@ fn run_later(
                         age: 0.0,
                         fall,
                         power,
+                        carry: 0.0,
                     },
                     Mesh3d(mesh),
                     MeshMaterial3d(material),
@@ -1140,14 +1174,15 @@ fn fly_bolts(
         if at.distance(bolt.from) < NEAR_FACE {
             continue;
         }
-        let (count, materials_of) = match bolt.kind {
-            BoltKind::Spark => (2, ["spark", "spark"]),
-            BoltKind::Fire => (6, ["fire", "smoke"]),
-            BoltKind::Frost => (4, ["frost", "snow"]),
-            BoltKind::Bloom => (3, ["bloom", "petal"]),
+        let (per_frame, materials_of) = match bolt.kind {
+            BoltKind::Spark => (2.0, ["spark", "spark"]),
+            BoltKind::Fire => (6.0, ["fire", "smoke"]),
+            BoltKind::Frost => (4.0, ["frost", "snow"]),
+            BoltKind::Bloom => (3.0, ["bloom", "petal"]),
         };
-        for i in 0..count {
-            let name = materials_of[i % 2];
+        for _ in 0..trail_count(&mut bolt.carry, per_frame, seconds) {
+            // half of each, as few are made in a frame at a high frame rate
+            let name = materials_of[usize::from(rng.gen_bool(0.5))];
             let material = match name {
                 "spark" => looks.glow("spark", &mut materials, glyph_colour(None), 6.0, false),
                 "fire" => looks.glow(
@@ -1235,8 +1270,9 @@ fn fall_meteors(
         transform.translation = at;
         transform.rotate_local_y(seconds * 3.0);
         let back = (meteor.sky - meteor.at).normalize_or(Vec3::Y);
-        for i in 0..14 {
-            let material = if i % 3 == 0 {
+        for _ in 0..trail_count(&mut meteor.carry, 14.0, seconds) {
+            // a third of smoke
+            let material = if rng.gen_bool(1.0 / 3.0) {
                 smoke.clone()
             } else {
                 fire.clone()
@@ -1282,46 +1318,63 @@ fn crackle(
     let cloud = looks.dull("cloud", &mut materials, Color::srgba(0.2, 0.2, 0.28, 0.6));
     for (entity, mut crackle) in &mut crackles {
         crackle.age += seconds;
-        let spread = if crackle.grand { 8.0 } else { 2.0 };
-        let count = if crackle.grand { 8 } else { 4 };
-        for _ in 0..count {
-            let foot = crackle.at
-                + Vec3::new(
-                    rng.gen_range(-spread..spread),
-                    0.1,
-                    rng.gen_range(-spread..spread),
-                );
-            commands.queue(spawn_particle(
-                cube.clone(),
-                storm.clone(),
-                foot,
-                rng.gen_range(0.15..0.4),
-                rng.gen_range(0.04..0.1),
-                Vec3::new(
-                    rng.gen_range(-1.0..1.0),
-                    rng.gen_range(4.0..10.0),
-                    rng.gen_range(-1.0..1.0),
-                ),
-            ));
+        // a burst of sparks and a puff of cloud, as many a second at any frame rate
+        for _ in 0..trail_count(&mut crackle.carry, 1.0, seconds) {
+            spark_burst(&mut commands, &mut rng, &crackle, (&cube, &storm, &cloud));
         }
-        // a dark cloud gathers overhead
-        let over = crackle.at + Vec3::Y * if crackle.grand { 22.0 } else { 14.0 };
-        commands.queue(spawn_particle(
-            cube.clone(),
-            cloud.clone(),
-            over + Vec3::new(
-                rng.gen_range(-spread..spread) * 1.5,
-                rng.gen_range(-1.0..1.0),
-                rng.gen_range(-spread..spread) * 1.5,
-            ),
-            rng.gen_range(0.8..1.6),
-            rng.gen_range(1.5..3.5),
-            Vec3::ZERO,
-        ));
         if crackle.age >= crackle.lasts {
             commands.entity(entity).despawn();
         }
     }
+}
+
+/// A burst of sparks of a crackle around it, and a puff of its cloud overhead.
+fn spark_burst(
+    commands: &mut Commands,
+    rng: &mut impl Rng,
+    crackle: &Crackle,
+    (cube, storm, cloud): (
+        &Handle<Mesh>,
+        &Handle<StandardMaterial>,
+        &Handle<StandardMaterial>,
+    ),
+) {
+    let spread = if crackle.grand { 8.0 } else { 2.0 };
+    let count = if crackle.grand { 8 } else { 4 };
+    for _ in 0..count {
+        let foot = crackle.at
+            + Vec3::new(
+                rng.gen_range(-spread..spread),
+                0.1,
+                rng.gen_range(-spread..spread),
+            );
+        commands.queue(spawn_particle(
+            cube.clone(),
+            storm.clone(),
+            foot,
+            rng.gen_range(0.15..0.4),
+            rng.gen_range(0.04..0.1),
+            Vec3::new(
+                rng.gen_range(-1.0..1.0),
+                rng.gen_range(4.0..10.0),
+                rng.gen_range(-1.0..1.0),
+            ),
+        ));
+    }
+    // a dark cloud gathers overhead
+    let over = crackle.at + Vec3::Y * if crackle.grand { 22.0 } else { 14.0 };
+    commands.queue(spawn_particle(
+        cube.clone(),
+        cloud.clone(),
+        over + Vec3::new(
+            rng.gen_range(-spread..spread) * 1.5,
+            rng.gen_range(-1.0..1.0),
+            rng.gen_range(-spread..spread) * 1.5,
+        ),
+        rng.gen_range(0.8..1.6),
+        rng.gen_range(1.5..3.5),
+        Vec3::ZERO,
+    ));
 }
 
 /// Spreads each wave of rime or bloom on the ground, frost or petals along its edge.
@@ -1371,13 +1424,17 @@ fn spread_waves(
                 ),
             )
         };
-        let count = (radius * 3.0) as usize + 4;
-        for i in 0..count {
+        let per_frame = ((radius * 3.0) as usize + 4) as f32;
+        for _ in 0..trail_count(&mut wave.carry, per_frame, seconds) {
             let angle = rng.gen_range(0.0..std::f32::consts::TAU);
             let out = Vec3::new(angle.cos(), 0.0, angle.sin());
             commands.queue(spawn_particle(
                 cube.clone(),
-                if i % 2 == 0 { a.clone() } else { b.clone() },
+                if rng.gen_bool(0.5) {
+                    a.clone()
+                } else {
+                    b.clone()
+                },
                 wave.centre + out * radius + Vec3::Y * rng.gen_range(0.0..0.5),
                 rng.gen_range(0.3..0.7),
                 rng.gen_range(0.06..0.16),
@@ -1470,5 +1527,42 @@ fn show_tracers(
                 Vec3::Y * 0.3,
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The particles of a trail over a second, made in frames of `seconds`.
+    fn made_in_a_second(per_frame: f32, seconds: f32) -> usize {
+        let mut carry = 0.0;
+        let frames = (1.0 / seconds).round() as usize;
+        (0..frames)
+            .map(|_| trail_count(&mut carry, per_frame, seconds))
+            .sum()
+    }
+
+    #[test]
+    fn a_trail_makes_as_many_particles_a_second_at_any_frame_rate() {
+        for per_frame in [1.0, 2.0, 14.0] {
+            let at_60 = made_in_a_second(per_frame, 1.0 / 60.0);
+            for rate in [30.0, 144.0, 240.0] {
+                let made = made_in_a_second(per_frame, 1.0 / rate);
+                assert!(
+                    made.abs_diff(at_60) <= 1,
+                    "{per_frame} at {rate} Hz: {made} against {at_60}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_hitch_makes_no_burst_of_particles() {
+        let mut carry = 0.0;
+        let after_a_hitch = trail_count(&mut carry, 14.0, 2.0);
+        let mut carry = 0.0;
+        let in_a_tenth = trail_count(&mut carry, 14.0, LONGEST_TRAIL_FRAME);
+        assert!(after_a_hitch <= in_a_tenth);
     }
 }

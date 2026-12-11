@@ -210,11 +210,13 @@ fn portal_systems(app: &mut App) {
         .init_resource::<PortalsSeen>()
         .init_resource::<ShownPortals>()
         .add_message::<ShotFired>()
+        // Not gated on the portals: mobs, spells, food and explosions throw particles in every
+        // world, and nothing else moves them or makes them go
         .add_systems(
             Update,
             particles::simulate_particles
                 .run_if(in_state(GameState::Game))
-                .run_if(feature_enabled(ids::PORTALS)),
+                .run_if(any_with_component::<particles::Particle>),
         )
         .add_systems(
             PostUpdate,
@@ -1694,5 +1696,38 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(shells(&app), None);
+    }
+    #[test]
+    fn particles_move_and_go_in_a_world_without_portals() {
+        let mut app = unstarted_app();
+        let mut features = shared::ActiveFeatures::all_default();
+        features.enabled_modules.remove(ids::PORTALS);
+        app.insert_resource(features);
+        app.update();
+        let from = Vec3::new(0.0, 10.0, 0.0);
+        let lifetime = 0.2;
+        app.world_mut().commands().queue(particles::spawn_particle(
+            Handle::<Mesh>::default(),
+            Handle::<StandardMaterial>::default(),
+            from,
+            lifetime,
+            0.1,
+            Vec3::X,
+        ));
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let moved = world
+            .query_filtered::<&Transform, With<particles::Particle>>()
+            .single(world)
+            .unwrap()
+            .translation;
+        assert!(moved.x > from.x, "the particle stayed at {moved}");
+        let frames = (lifetime / FRAME.as_secs_f32()).ceil() as usize + 2;
+        for _ in 0..frames {
+            app.update();
+        }
+        let world = app.world_mut();
+        assert_eq!(world.query::<&particles::Particle>().iter(world).count(), 0);
     }
 }

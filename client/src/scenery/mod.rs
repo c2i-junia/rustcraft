@@ -80,7 +80,7 @@ pub fn scenery_plugin(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::films::{sync_films, FilmMaterial, FilmSheet};
-    use super::labels::{sync_labels, LabelSprite};
+    use super::labels::{face_labels, sync_labels, LabelSprite, LABELS_DRAWN_PER_FRAME};
     use super::marks::{hint_text, show_hint, sync_cues, AimHint, AimedMark, MarkCue, MarkTarget};
     use super::*;
     use shared::messages::{FilmStyle, LangText};
@@ -161,6 +161,113 @@ mod tests {
         );
         set(&mut app, None);
         assert!(sprites(&mut app).is_empty());
+    }
+
+    #[test]
+    fn many_labels_are_drawn_over_a_few_frames_and_none_is_lost() {
+        let mut app = app();
+        let count = LABELS_DRAWN_PER_FRAME * 3;
+        app.world_mut().resource_mut::<Scenery>().apply(
+            (0..count)
+                .map(|i| SceneryChange::Label {
+                    id: format!("lobby/{i}"),
+                    label: Some(label(&format!("Pad {i}"))),
+                })
+                .collect(),
+        );
+        app.update();
+        let first = sprites(&mut app).len();
+        assert!(first > 0 && first <= LABELS_DRAWN_PER_FRAME, "{first}");
+        for _ in 0..count {
+            app.update();
+        }
+        let mut drawn: Vec<_> = sprites(&mut app).into_iter().map(|(id, _)| id).collect();
+        drawn.sort();
+        drawn.dedup();
+        assert_eq!(drawn.len(), count);
+    }
+
+    #[test]
+    fn a_label_shown_again_reuses_its_image() {
+        let mut app = app();
+        let set = |app: &mut App, label: Option<SceneryLabel>| {
+            let id = "lobby/replica".to_string();
+            app.world_mut()
+                .resource_mut::<Scenery>()
+                .apply(vec![SceneryChange::Label { id, label }]);
+            app.update();
+        };
+        set(&mut app, Some(label("Replica")));
+        let images = |app: &App| app.world().resource::<Assets<Image>>().len();
+        let drawn = images(&app);
+        set(&mut app, None);
+        set(&mut app, Some(label("Replica")));
+        assert_eq!(sprites(&mut app).len(), 1);
+        assert_eq!(images(&app), drawn);
+        // another text is drawn
+        set(&mut app, Some(label("The Wall")));
+        assert!(images(&app) > drawn);
+    }
+
+    #[test]
+    fn a_still_camera_leaves_the_labels_unchanged() {
+        #[derive(Resource, Default)]
+        struct Turned(bool);
+        let mut app = app();
+        app.init_resource::<Turned>().add_systems(
+            Update,
+            (
+                face_labels,
+                |labels: Query<Ref<Transform>, With<LabelSprite>>, mut turned: ResMut<Turned>| {
+                    turned.0 = labels.iter().any(|transform| transform.is_changed());
+                },
+            )
+                .chain()
+                .after(sync_labels),
+        );
+        let look = |from: Vec3| {
+            GlobalTransform::from(
+                Transform::from_translation(from).looking_at(Vec3::new(0.0, 80.0, 0.0), Vec3::Y),
+            )
+        };
+        let camera = app
+            .world_mut()
+            .spawn((
+                crate::camera::CameraController::default(),
+                look(Vec3::new(20.0, 80.0, 0.0)),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<Scenery>()
+            .apply(vec![SceneryChange::Label {
+                id: "lobby/replica".into(),
+                label: Some(label("Replica")),
+            }]);
+        app.update();
+        // the visibility the rendering plugins would require
+        let sprites: Vec<Entity> = app
+            .world_mut()
+            .query_filtered::<Entity, With<LabelSprite>>()
+            .iter(app.world())
+            .collect();
+        for sprite in sprites {
+            app.world_mut()
+                .entity_mut(sprite)
+                .insert(Visibility::default());
+        }
+        // turned to the camera, then left as it is
+        app.update();
+        assert!(app.world().resource::<Turned>().0, "turned to the camera");
+        app.update();
+        assert!(
+            !app.world().resource::<Turned>().0,
+            "turned by a still camera"
+        );
+        // the camera turns: the label with it
+        *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
+            look(Vec3::new(0.0, 80.0, 20.0));
+        app.update();
+        assert!(app.world().resource::<Turned>().0);
     }
 
     #[test]

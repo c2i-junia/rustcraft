@@ -3,7 +3,7 @@ use std::sync::Arc;
 use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
+use bevy::tasks::{block_on, futures_lite::future};
 use bevy_renet::RenetClient;
 use shared::features::FeatureCodec;
 use shared::messages::{
@@ -15,6 +15,7 @@ use shared::world::block_order::BlockOrder;
 
 use crate::audio::PlayNamedSound;
 use crate::camera::{frame_look, CameraController};
+use crate::frame_work::{self, Work};
 use crate::i18n::tr_lang;
 use crate::mob::ClientMobs;
 use crate::player::ghost::GhostUpdate;
@@ -80,7 +81,7 @@ enum Pending {
     /// Decoded; none if it could not be.
     Decoded(Option<Box<ServerToClientMessage>>),
     /// Being decoded on a task, with the chunks said unchanged it could not read back.
-    Decoding(Task<(Option<ServerToClientMessage>, Vec<IVec3>)>),
+    Decoding(Work<(Option<ServerToClientMessage>, Vec<IVec3>)>),
 }
 
 /// The messages of the chunk channel not applied yet, in the order they came: they are applied
@@ -162,13 +163,16 @@ impl DecodingChunkMessages {
     /// on the IO task pool, whose threads are idle in a game, rather than on the compute pool,
     /// which runs the systems of each frame. Even the small ones: hundreds of messages of
     /// chunks of air come in a frame of a dive, and decoding them here took up to 9 ms of it.
+    /// In a page, which has one thread, in the queue of the work beside the frames, ahead of the
+    /// meshing that waits for them (`frame_work::spawn_first`), for a slice of each frame.
     fn receive(&mut self, client: &mut RenetClient) {
         while let Some(payload) = client.receive_message(STC_CHUNK_DATA_CHANNEL) {
             self.received_bytes += payload.len() as u64;
             let kept = self.kept.clone();
-            self.pending.push_back(Pending::Decoding(
-                IoTaskPool::get().spawn(async move { decode(&payload, kept.as_deref()) }),
-            ));
+            self.pending
+                .push_back(Pending::Decoding(frame_work::spawn_first(async move {
+                    decode(&payload, kept.as_deref())
+                })));
         }
     }
 
@@ -686,7 +690,7 @@ pub fn update_world_from_network(
                 commands.insert_resource(crate::ui::menus::workshop::Workshop(Some(workshop)));
             }
             ServerToClientMessage::Figures(figures) => {
-                commands.insert_resource(crate::player::figures::Figures(figures));
+                commands.queue(crate::player::figures::take_figures(figures));
             }
             ServerToClientMessage::ModTitle { title, subtitle } => {
                 commands.insert_resource(ModTitle(Some((title, subtitle))));

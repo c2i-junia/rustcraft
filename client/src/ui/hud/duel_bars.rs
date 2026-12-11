@@ -304,12 +304,19 @@ pub fn show_duel_bars(
         spawn_duel_bars(&mut commands, &assets.load(FONT_PATH), ids, &views, top);
         return;
     }
+    // Written only when they change, so that a still fight lays nothing out again
     for (fill, mut node) in &mut fills.p0() {
-        node.width = percent(100.0 * views[fill.0].health.clamp(0.0, 1.0));
+        let width = percent(100.0 * views[fill.0].health.clamp(0.0, 1.0));
+        if node.width != width {
+            node.width = width;
+        }
     }
     for (fill, mut node, mut colour) in &mut fills.p1() {
         let posture = views[fill.0].posture.unwrap_or(1.0).clamp(0.0, 1.0);
-        node.width = percent(100.0 * posture);
+        let width = percent(100.0 * posture);
+        if node.width != width {
+            node.width = width;
+        }
         colour.set_if_neq(BackgroundColor(posture_colour(posture)));
     }
     for (chain, mut text) in &mut fills.p2() {

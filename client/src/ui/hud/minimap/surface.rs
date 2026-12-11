@@ -20,8 +20,10 @@ struct ColumnTile {
     /// The heights of the chunks of the column that are loaded.
     chunks: BTreeSet<i32>,
     /// Indexed by `x * CHUNK_SIZE + z`, in local coordinates. `None` for a column with no
-    /// visible block, or not scanned yet.
-    cells: [Option<Surface>; TILE_CELLS],
+    /// visible block, or not scanned yet. Boxed: the map of tiles moves each of them as it
+    /// grows, and kilobytes held inline made every growth at a large render distance move tens
+    /// of megabytes in one frame.
+    cells: Box<[Option<Surface>; TILE_CELLS]>,
 }
 
 /// The surface of every column of chunks the client holds.
@@ -80,14 +82,14 @@ impl MinimapSurface {
 
     /// The cells of the column of chunks `column`, indexed by `x * CHUNK_SIZE + z`.
     pub fn tile(&self, column: IVec2) -> Option<&[Option<Surface>; TILE_CELLS]> {
-        self.tiles.get(&column).map(|tile| &tile.cells)
+        self.tiles.get(&column).map(|tile| &*tile.cells)
     }
 
     /// Every column of chunks held, with its cells.
     pub fn tiles(&self) -> impl Iterator<Item = (IVec2, &[Option<Surface>; TILE_CELLS])> {
         self.tiles
             .iter()
-            .map(|(column, tile)| (*column, &tile.cells))
+            .map(|(column, tile)| (*column, &*tile.cells))
     }
 
     /// The first and the last columns of chunks held, along x and z, or `None` when none is.
@@ -106,7 +108,7 @@ impl MinimapSurface {
             .entry(column)
             .or_insert_with(|| ColumnTile {
                 chunks: BTreeSet::new(),
-                cells: [None; TILE_CELLS],
+                cells: Box::new([None; TILE_CELLS]),
             })
             .chunks
             .insert(chunk.y);
@@ -418,5 +420,55 @@ mod tests {
         let near_revision = surface.near_revision;
         surface.chunk_unloaded(IVec3::new(1, 0, 0), IVec2::ZERO, 2);
         assert!(surface.near_revision > near_revision);
+    }
+    /// The columns of a render distance of 64 coming in, then the player walking across the
+    /// world, the far edge coming in and the back edge going: the worst call and the total time
+    /// of `chunk_loaded` and `chunk_unloaded`. Run it in release:
+    ///
+    /// ```sh
+    /// cargo test -p client --release --lib bench_minimap_churn -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "benchmark"]
+    fn bench_minimap_churn() {
+        use std::hint::black_box;
+        use web_time::{Duration, Instant};
+
+        const RADIUS: i32 = 64;
+        const STEPS: i32 = 128;
+        const ROUNDS: usize = 5;
+        let mut worst = Duration::ZERO;
+        let mut total = Duration::ZERO;
+        let mut timed = |f: &mut dyn FnMut()| {
+            let start = Instant::now();
+            f();
+            let spent = start.elapsed();
+            worst = worst.max(spent);
+            total += spent;
+        };
+        for _ in 0..ROUNDS {
+            let mut surface = MinimapSurface::default();
+            for x in -RADIUS..=RADIUS {
+                for z in -RADIUS..=RADIUS {
+                    timed(&mut || surface.chunk_loaded(IVec3::new(x, 0, z)));
+                }
+            }
+            for step in 0..STEPS {
+                for z in -RADIUS..=RADIUS {
+                    timed(&mut || surface.chunk_loaded(IVec3::new(step + RADIUS + 1, 0, z)));
+                    timed(&mut || {
+                        surface.chunk_unloaded(IVec3::new(step - RADIUS, 0, z), IVec2::ZERO, 0)
+                    });
+                }
+            }
+            black_box(&surface);
+        }
+        let side = (2 * RADIUS + 1) as usize;
+        println!(
+            "bench_minimap_churn: {} columns, {ROUNDS} rounds: worst call {:.3} ms, total {:.1} ms",
+            side * side,
+            worst.as_secs_f64() * 1e3,
+            total.as_secs_f64() * 1e3,
+        );
     }
 }

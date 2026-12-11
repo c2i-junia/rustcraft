@@ -1592,10 +1592,13 @@ pub enum ShadowRole {
 /// that the player's own view does not change with a portal
 /// (`keep_twin_shadows_to_portal_cameras`). The sky light shadows `PORTAL_CHUNKS_LAYER` too, for
 /// the groups around a far twin: a group past the player's own reach, on that layer, never casts
-/// in every view, as it would into the player's cascades from beyond its fog.
+/// in every view, as it would into the player's cascades from beyond its fog. Nor does a group
+/// beyond the vertical render distance, reached only as part of a body of the sky (a sky islet
+/// overhead, `BODY_VERTICAL_REACH`), which would cast into every cascade.
 fn shadow_role(group: IVec3, player_chunk: IVec3, twins: &[IVec3], distance: i32) -> ShadowRole {
     let casts_around = |centre: IVec3| {
         casts_shadow(group, &[centre])
+            && within_vertical_reach(group, centre, distance)
             && drawn_by_player(
                 group,
                 &ChunkReach::new(centre, distance, &Default::default()),
@@ -1608,6 +1611,15 @@ fn shadow_role(group: IVec3, player_chunk: IVec3, twins: &[IVec3], distance: i32
     } else {
         ShadowRole::None
     }
+}
+
+/// Whether some chunk of the group `group` is within the vertical render distance of the chunk
+/// `centre` at the render distance `distance`, the margin included.
+fn within_vertical_reach(group: IVec3, centre: IVec3, distance: i32) -> bool {
+    let first = group.y * GROUP_WIDTH;
+    let last = first + GROUP_WIDTH - 1;
+    let apart = (first - centre.y).max(centre.y - last).max(0);
+    apart <= vertical_render_distance(distance) + UNLOAD_MARGIN
 }
 
 /// Marks a group that casts shadows for the twins only (`ShadowRole::ForTwinsOnly`). Bevy lists
@@ -2820,6 +2832,45 @@ mod tests {
         assert_eq!(
             shadow_role(group_of(twin), player, &[], distance),
             ShadowRole::None
+        );
+    }
+
+    /// A sky islet is reached far above the vertical render distance (`BODY_VERTICAL_REACH`):
+    /// its groups there cast no shadow into every cascade, while the ground under the player
+    /// and the groups within the vertical reach still cast.
+    #[test]
+    fn a_group_far_overhead_casts_no_shadow() {
+        let distance = 12;
+        let player = IVec3::new(0, 4, 0);
+        let at_height = |y: i32| group_of(player + IVec3::new(2, y, 0));
+        assert_eq!(
+            shadow_role(at_height(0), player, &[], distance),
+            ShadowRole::Own
+        );
+        let reach = vertical_render_distance(distance);
+        assert_eq!(
+            shadow_role(at_height(reach), player, &[], distance),
+            ShadowRole::Own
+        );
+        assert_eq!(
+            shadow_role(
+                at_height(shared::world::BODY_VERTICAL_REACH),
+                player,
+                &[],
+                distance
+            ),
+            ShadowRole::None
+        );
+        // Nor around a twin, for its portal cameras
+        let twin = IVec3::new(400, 4, 0);
+        let over_twin = group_of(twin + IVec3::Y * shared::world::BODY_VERTICAL_REACH);
+        assert_eq!(
+            shadow_role(over_twin, player, &[twin], distance),
+            ShadowRole::None
+        );
+        assert_eq!(
+            shadow_role(group_of(twin), player, &[twin], distance),
+            ShadowRole::ForTwinsOnly
         );
     }
 

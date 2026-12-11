@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bevy::audio::{AudioSinkPlayback, GlobalVolume, PlaybackMode, Volume};
 use bevy::prelude::*;
+use bevy::tasks::AsyncComputeTaskPool;
 use bevy::transform::TransformSystems;
 
 use super::decoded::DecodedSound;
@@ -132,7 +133,10 @@ fn placement(ears: Option<(Vec3, Vec3)>, at: Vec3) -> Placement {
     })
 }
 
-/// Starts the voices whose sound is loaded.
+/// Starts the voices whose sound is loaded. A voice whose samples are not decoded yet plays from
+/// its file, which is opened on the async compute pool: reading its container and readying its
+/// codec took up to 17 ms of a frame on the main thread. Its sink is there at once, and what is
+/// set on it holds once it plays.
 #[allow(clippy::type_complexity)]
 pub fn start_voices(
     mut commands: Commands,
@@ -154,9 +158,9 @@ pub fn start_voices(
             .decoded
             .as_ref()
             .and_then(|handle| decoded.get(handle));
-        let (feed, source): (Box<dyn Feed>, _) = match (decoded, files.get(&voice.file)) {
-            (Some(decoded), _) => (Box::new(decoded.clone()), decoded.open()),
-            (None, Some(file)) => (Box::new(file.clone()), file.open()),
+        let (feed, from_file): (Box<dyn Feed>, _) = match (decoded, files.get(&voice.file)) {
+            (Some(decoded), _) => (Box::new(decoded.clone()), false),
+            (None, Some(file)) => (Box::new(file.clone()), true),
             (None, None) => continue,
         };
         let volume = if settings.muted {
@@ -169,13 +173,26 @@ pub fn start_voices(
             let at = transform.map_or(Vec3::ZERO, GlobalTransform::translation);
             control.place(placement(ears, at));
         }
-        mixer.play(VoiceStart {
-            feed,
-            source,
-            bus: voice.bus,
-            looped: matches!(settings.mode, PlaybackMode::Loop),
-            control: control.clone(),
-        });
+        let bus = voice.bus;
+        let looped = matches!(settings.mode, PlaybackMode::Loop);
+        let start = {
+            let control = control.clone();
+            move || VoiceStart {
+                source: feed.open(),
+                feed,
+                bus,
+                looped,
+                control,
+            }
+        };
+        if from_file {
+            let mixer = Mixer::clone(&mixer);
+            AsyncComputeTaskPool::get()
+                .spawn(async move { mixer.play(start()) })
+                .detach();
+        } else {
+            mixer.play(start());
+        }
         commands.entity(entity).insert(VoiceSink { control });
     }
 }
@@ -320,6 +337,8 @@ fn drive_buses(time: Res<Time<Real>>, mut ducking: ResMut<Ducking>, mixer: Res<M
 
 #[cfg(test)]
 mod tests {
+    use bevy::audio::{Decodable, Sample};
+
     use super::*;
 
     #[test]
@@ -403,6 +422,30 @@ mod tests {
 
         app.world_mut().despawn(voice);
         assert!(control.is_stopped());
+    }
+
+    #[test]
+    fn a_voice_opened_from_its_file_off_the_main_thread_is_heard() {
+        let (mut app, voice) = app();
+        app.update();
+        assert!(app.world().get::<VoiceSink>(voice).is_some(), "started");
+        let mut masters = app
+            .world_mut()
+            .query_filtered::<&AudioPlayer<MixBus>, With<MixMaster>>();
+        let mix = masters.single(app.world()).unwrap().0.clone();
+        let mut output = app
+            .world()
+            .resource::<Assets<MixBus>>()
+            .get(&mix)
+            .unwrap()
+            .decoder();
+        // The file is opened on a thread of the pool: the mix plays silence until it is
+        let heard = (0..10_000).any(|_| {
+            let block: Vec<Sample> = output.by_ref().take(1024).collect();
+            std::thread::yield_now();
+            block.iter().any(|sample| *sample != 0.0)
+        });
+        assert!(heard);
     }
 
     #[test]

@@ -210,6 +210,10 @@ pub fn update_jetpack_fuel_gauge(
         && !player.is_dead()
         && player.air == MAX_AIR
         && gate.shown(HudGauge::JetpackFuel);
+    // Hidden, and hidden already: nothing to write, nor the key to look up
+    if !visible && seen.as_ref().is_some_and(|seen| seen.0 == gauge && !seen.1) {
+        return;
+    }
     let off = player.footwork.dampeners_off;
     let key = bound_key(key_map.as_deref(), GameAction::ToggleDampeners);
     let rocket = rocket
@@ -223,28 +227,36 @@ pub fn update_jetpack_fuel_gauge(
     if seen.as_ref() == Some(&state) {
         return;
     }
-    *visibility = if visible {
+    visibility.set_if_neq(if visible {
         Visibility::Inherited
     } else {
         Visibility::Hidden
-    };
-    node.right = px(right);
+    });
+    if node.right != px(right) {
+        node.right = px(right);
+    }
+    let dampeners = dampeners_text(off, &state.4);
     commands.entity(gauge).insert(AccessibleLabel::new(format!(
         "{}, {}",
         fuel_label(percent),
-        dampeners_text(off, &state.4)
+        dampeners
     )));
+    // Each part written only when it changes: the fuel moves without the word, and the other way
     for (mut text, mut colour) in &mut word {
-        text.0 = dampeners_text(off, &state.4);
-        colour.0 = if off { theme::muted() } else { theme::ok() };
+        if text.0 != dampeners {
+            text.0.clone_from(&dampeners);
+        }
+        colour.set_if_neq(TextColor(if off { theme::muted() } else { theme::ok() }));
     }
     for (mut node, mut colour) in &mut fill {
-        node.height = Val::Percent(percent as f32);
-        colour.0 = if (percent as f32) < LOW * 100.0 {
+        if node.height != Val::Percent(percent as f32) {
+            node.height = Val::Percent(percent as f32);
+        }
+        colour.set_if_neq(BackgroundColor(if (percent as f32) < LOW * 100.0 {
             theme::danger()
         } else {
             FUEL
-        };
+        }));
     }
     *seen = Some(state);
 }

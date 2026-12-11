@@ -13,13 +13,14 @@ use std::sync::Arc;
 
 use bevy::{
     prelude::*,
-    tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, Task},
+    tasks::{block_on, futures_lite::future},
 };
 use shared::world::ChunkMap;
 use shared::CHUNK_SIZE;
 
 use super::mesh::{ItemLook, ItemLooks};
 use super::DroppedItemRoot;
+use crate::frame_work::{self, Work};
 use crate::world::graphics::GraphicsSettings;
 use crate::world::lighting::{chunks_lighting, Light, LightVolume, TerrainPrior, WorldSurfaces};
 use crate::world::{ClientWorldMap, MaterialResource, WorldRenderRequestUpdateEvent};
@@ -36,7 +37,7 @@ pub(super) struct ItemCopy;
 #[derive(Resource, Default)]
 pub(super) struct ChunkLights {
     volumes: HashMap<IVec3, Arc<LightVolume>>,
-    tasks: HashMap<IVec3, Task<LightVolume>>,
+    tasks: HashMap<IVec3, Work<LightVolume>>,
     /// The chunks being lit whose blocks changed since: lit again once done.
     stale: HashSet<IVec3>,
 }
@@ -122,20 +123,21 @@ pub(super) fn light_dropped_items(
         .retain(|chunk_pos, _| occupied.contains(chunk_pos));
 }
 
-/// Works out the light of the chunk at `chunk_pos` on the async compute pool, from a copy of
-/// the chunks of `blocks` it depends on, as the meshing does.
+/// Works out the light of the chunk at `chunk_pos` beside the frames (`frame_work`: on the async
+/// compute pool, or in a page's queue), from a copy of the chunks of `blocks` it depends on, as
+/// the meshing does.
 pub(crate) fn light_chunk(
     blocks: &ChunkMap,
     chunk_pos: IVec3,
     surfaces: Option<Arc<crate::world::lighting::TerrainSurfaces>>,
-) -> Task<LightVolume> {
+) -> Work<LightVolume> {
     let mut nearby = ChunkMap::default();
     for read in chunks_lighting(blocks, &[chunk_pos]) {
         if let Some(chunk) = blocks.chunk(read) {
             nearby.insert_chunk(read, chunk.clone());
         }
     }
-    AsyncComputeTaskPool::get().spawn(async move {
+    frame_work::spawn(async move {
         LightVolume::of_chunks(&nearby, &[chunk_pos], &mut TerrainPrior::new(surfaces))
     })
 }

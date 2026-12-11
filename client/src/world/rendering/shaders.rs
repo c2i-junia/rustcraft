@@ -264,9 +264,15 @@ impl ShaderFeatures {
 /// that the frames TAA blends sample the whole ray, not the same few points.
 const GOD_RAY_JITTER: f32 = 1.;
 
-/// Whether the GPU is integrated, as the adapter says (false while it is not known).
-fn integrated_gpu(adapter: Option<&RenderAdapterInfo>) -> bool {
-    adapter.is_some_and(|adapter| adapter.device_type == DeviceType::IntegratedGpu)
+/// Whether the GPU is integrated, as the adapter says (false while it is not known). A browser
+/// tells no type (`DeviceType::Other`): in a page it counts as integrated, as the page shares
+/// the GPU with the browser, and most of the GPUs of the players of the web game are.
+pub(super) fn integrated_gpu(adapter: Option<&RenderAdapterInfo>) -> bool {
+    adapter.is_some_and(|adapter| match adapter.device_type {
+        DeviceType::IntegratedGpu => true,
+        DeviceType::Other => cfg!(target_arch = "wasm32"),
+        _ => false,
+    })
 }
 
 /// The exposure of the camera without the shaders, `Exposure::BLENDER`, for which the lights of

@@ -707,8 +707,7 @@ fn ladder_context(
     limit: Option<&ServerRenderDistanceLimit>,
 ) -> LadderContext {
     LadderContext {
-        integrated: adapter
-            .is_some_and(|adapter| adapter.device_type == wgpu::DeviceType::IntegratedGpu),
+        integrated: super::shaders::integrated_gpu(adapter),
         server_limit: limit.map(|limit| limit.0),
     }
 }
