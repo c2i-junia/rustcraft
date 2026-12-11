@@ -3,7 +3,7 @@
 The reference of the content files: every key, its type and what it does. To add a block step
 by step, see [Add a block](../how-to/add-a-block.md).
 
-The blocks, items, recipes, smelting, fuel, tags, families and mobs of the base game are
+The blocks, items, recipes, smelting, fuel, tags, families, mobs and biomes of the base game are
 data, in `assets/content/rustcraft/*.ron`. Adding a block, a recipe or a wood is an edit to those
 files plus its textures: no Rust, no protocol bump, no rebuild.
 
@@ -14,7 +14,7 @@ just check-content        # validates the files: no game, no world (see Checking
 
 The fields below are those of the structs of `shared/src/content/` (`BlockDef` and `ItemDef` in
 `files.rs`, `RecipeDef` and `FuelDef` in `recipes.rs`, `FamilyDef` in `families.rs`, `MobDef` in
-`mobs.rs`). Every example of this page that is fenced as `ron` is loaded by a test
+`mobs.rs`, `BiomeFileDef` in `biomes.rs`). Every example of this page that is fenced as `ron` is loaded by a test
 (`docs_examples_validate` in `shared/src/content/mod.rs`), each added to a copy of the game's
 files; the manifests fenced as `toml pack` are read by the same test.
 
@@ -28,7 +28,7 @@ only (two files that define it are an error naming both). A new file, `amber.ron
 a new feature. A pack may also carry mods, Rust compiled to WebAssembly, which give its blocks
 and its mobs their behaviour: `docs/MODS.md`.
 Each file is one `( ... )` with any of these keys, all optional: `blocks`, `items`, `tags`,
-`recipes`, `smelting`, `fuel`, `families`, `mobs`. `//` comments are fine. The names are
+`recipes`, `smelting`, `fuel`, `families`, `mobs`, `biomes`. `//` comments are fine. The names are
 snake_case, as the commands name them (`oak_log`); the texture of a block or an item is named
 in PascalCase (`OakLog`), in `assets/graphics/base_textures/blocks/` and `.../items/`.
 
@@ -407,6 +407,59 @@ item of its pack: the mob hatched remembers where it was put (`mobs::hatched`), 
 keeps it there, out of the pack's populations (`mobs::count` leaves it out). It has no page in
 the Codex; its death line is a generic one that names it.
 
+## Biomes
+
+`biomes.ron` holds the biomes of the new worlds, the Atlas set (`docs/rfcs/biome-atlas.md`). A
+world saved before the biome sets keeps the Classic set, frozen in Rust
+(`shared/src/world/biome/vanilla.rs`), whatever these files say; a world keeps the biomes it was
+created with while it runs, so a reload changes those of the worlds created after it.
+
+A biome is named by its key: bare for one of the base game (`desert` is `rustcraft:desert`), after
+its namespace for one of a pack (`abyss:rim`), and so are the biomes it links to. Each field, with
+its default:
+
+```ron
+(
+    biomes: {
+        "badlands": (
+            name: "Badlands",                // required: the name shown when no language has `biome.badlands`
+            // where it stands: boxes of the climate parameters, each (min, max) within (-1.0, 1.0),
+            // the whole range when left out (temperature, humidity, continentalness, erosion,
+            // weirdness, depth); none: it is only reached from another biome
+            climate: [(temperature: (0.2, 1.0), humidity: (-0.7, -0.5), continentalness: (-0.4, 1.0))],
+            offset: 0.0,                     // added to its distance to a climate outside every box
+            priority: 2,                     // 0; the boxes of the highest priority holding a climate win it
+            weight: 1.0,                     // its share of a climate it shares at its priority, above 0
+            dither: true,                    // its borders with other dithering biomes are scattered
+            tags: ["hot", "dry"],            // none; see `tags` in `shared/src/world/biome.rs`
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],  // (height, biome)
+            sub_biomes: [("desert", 0.1)],   // (biome, share): patches deep inside it
+            border: (biome: "savanna", width: 0.05),   // none; a biome along its border with another
+            ground: (surface: "sand", sub_surface: "sand", frozen: false),   // grass over dirt
+            flora: (
+                flowers: 0.0,                // chances per column, within 0 and 1
+                tall_grass: 0.05,            // a number, or (edge, heart): growing from its border inward
+                ferns: (0.0, 0.02),
+                cacti: 0.01,
+                ice_spikes: 0.0,
+                trees: [(Acacia, 0.004)],    // Oak, BigOak, Jungle, Bush, Acacia, BounceMushroom; each after the previous on the same roll
+                giant_trees: false,          // giant jungle trees deep inside it
+            ),
+            herds: [(mob: "goat", chance: 0.02, size: (2, 3))],   // per column of chunks; size (fewest, most)
+            look: (colormap: (1.0, 0.0), precipitation: None, map_colour: (200, 90, 40)),   // (0.5, 0.5), Rain, grey
+            village: Desert,                 // none; Plains, Savanna, Desert or Snowy
+        ),
+    },
+)
+```
+
+A biome is defined once in the files of a folder. A pack that defines a biome of the base game
+(or of a pack read before it) replaces its whole definition, in its place: write it out from
+`biomes.ron`, then change it. The biomes of the base game keep the order of its files and the
+others follow by key: the order of their ids, which breaks the ties between biomes. The check
+refuses a block, a mob or a linked biome that does not exist, a number out of its range and
+altitude variants that lead back to their biome, naming the file and the biome.
+
 ## Checking, and how a reload works
 
 `just check-content [DIR]` (the server's `--check-content [DIR] [--verbose]`) loads the files
@@ -419,7 +472,7 @@ again for the next one. A syntax or unknown-field error names the file and the k
 position of a syntax error.
 
 DIR is the folder of the `*.ron` files, which must hold the complete base set (every block and
-item of the engine, every mob): a partial folder fails the engine check, and the error is
+item of the engine, every mob, the biomes): a partial folder fails the engine check, and the error is
 named after the folder, not a file. DIR is checked alone, without the packs. No DIR means the
 files the server reads: those of the base game, then those of every pack beside it; the built
 mods of the packs are then loaded too, and their `init` run (`docs/MODS.md`).

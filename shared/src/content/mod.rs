@@ -7,6 +7,7 @@
 //! valid for the whole process. A reader that reads several properties in a loop takes
 //! `content()` once, so that it never reads some from one install and some from the next.
 
+mod biomes;
 mod blocks;
 pub mod experiences;
 mod families;
@@ -92,6 +93,10 @@ pub struct Content {
     /// The manifests of the packs read: the base game's first, then those of the packs beside
     /// it, in the order of their folders' names.
     pub pack_manifests: Vec<PackManifest>,
+    /// The biomes of the Atlas set (`BiomeSet::Atlas`), by id: those of the base game in the
+    /// order of its files, then those of the packs by key (`biomes`). What `Biomes::atlas`
+    /// builds.
+    pub biomes: Vec<crate::world::BiomeDef>,
 }
 
 /// How many blocks, items, kinds of mobs and recipes a module or a pack brings
@@ -476,7 +481,8 @@ fn told_check(
         ));
     }
     lines.push(format!(
-        "content of {} is valid: {} blocks, {} items, {} recipes, {} smelting, {} fuels, {} mobs",
+        "content of {} is valid: {} blocks, {} items, {} recipes, {} smelting, {} fuels, {} mobs, \
+         {} biomes",
         folder.display(),
         loaded.blocks.len(),
         loaded.items.len(),
@@ -484,6 +490,7 @@ fn told_check(
         loaded.crafting.smelting.len(),
         loaded.crafting.fuels.len(),
         loaded.mobs.len(),
+        loaded.biomes.len(),
     ));
     Ok(lines)
 }

@@ -1,0 +1,612 @@
+//! The biomes of the Atlas set (`BiomeSet::Atlas`), as the content files define them, by key
+//! (`docs/reference/content-format.md`, Biomes):
+//!
+//! ```ron
+//! (
+//!     biomes: {
+//!         "desert": (
+//!             name: "Desert",
+//!             climate: [(temperature: (0.2, 1.0), humidity: (-1.0, -0.5), continentalness: (-0.4, 1.0))],
+//!             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+//!             tags: ["hot", "dry"],
+//!             ground: (surface: "sand", sub_surface: "sand"),
+//!             flora: (cacti: 0.01),
+//!             herds: [(mob: "goat", chance: 0.02, size: (2, 3))],
+//!             look: (colormap: (1.0, 0.0), precipitation: None, map_colour: (230, 210, 140)),
+//!             village: Desert,
+//!         ),
+//!     },
+//! )
+//! ```
+//!
+//! A key is written bare for a biome of the base game (`desert` is `rustcraft:desert`) and after
+//! its namespace for one of a pack (`abyss:rim`); so are the biomes a biome links to. Blocks and
+//! mobs are named as everywhere in the files. A biome is defined once in the files of a folder;
+//! a pack that defines a biome of a folder read before it (the base game's, another pack's)
+//! replaces that whole definition, in its place.
+//!
+//! The biomes of the base game keep the order of its files, the others follow by key: the order
+//! of their ids, which breaks the ties of `Biomes::pick`.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use super::files::{content_name_flaw, present, Kind, Named, Names};
+use super::ContentError;
+use crate::world::{
+    BiomeDef, BiomeLook, Biomes, BorderRule, Chance, ClimateBox, Flora, Ground, Herd,
+    Precipitation, Span, Tree, VillageStyle, BASE_NAMESPACE,
+};
+
+/// A biome in a file. What it leaves out is `BiomeDef::new`'s: a biome of grass over dirt,
+/// where nothing grows and nothing lives, that stands nowhere.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BiomeFileDef {
+    /// The name shown when no language names it (`biome.<key>`).
+    pub name: String,
+    #[serde(default)]
+    pub climate: Vec<ClimateDef>,
+    #[serde(default)]
+    pub offset: f64,
+    #[serde(default)]
+    pub priority: i16,
+    #[serde(default = "one")]
+    pub weight: f64,
+    #[serde(default = "yes")]
+    pub dither: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// `(height, biome)`.
+    #[serde(default)]
+    pub altitude_variants: Vec<(i32, String)>,
+    /// `(biome, share)`.
+    #[serde(default)]
+    pub sub_biomes: Vec<(String, f64)>,
+    #[serde(default, deserialize_with = "present")]
+    pub border: Option<BorderDef>,
+    #[serde(default)]
+    pub ground: GroundDef,
+    #[serde(default)]
+    pub flora: FloraDef,
+    #[serde(default)]
+    pub herds: Vec<HerdDef>,
+    #[serde(default)]
+    pub look: LookDef,
+    #[serde(default, deserialize_with = "present")]
+    pub village: Option<VillageStyle>,
+}
+
+impl Kind for BiomeFileDef {
+    const KIND: &'static str = "biome";
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A `ClimateBox`, each parameter `(min, max)`, the whole range when left out.
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ClimateDef {
+    #[serde(default, deserialize_with = "present")]
+    pub temperature: Option<(f64, f64)>,
+    #[serde(default, deserialize_with = "present")]
+    pub humidity: Option<(f64, f64)>,
+    #[serde(default, deserialize_with = "present")]
+    pub continentalness: Option<(f64, f64)>,
+    #[serde(default, deserialize_with = "present")]
+    pub erosion: Option<(f64, f64)>,
+    #[serde(default, deserialize_with = "present")]
+    pub weirdness: Option<(f64, f64)>,
+    #[serde(default, deserialize_with = "present")]
+    pub depth: Option<(f64, f64)>,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BorderDef {
+    pub biome: String,
+    pub width: f64,
+}
+
+/// A `Ground`: grass over dirt, not frozen, by default.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct GroundDef {
+    pub surface: String,
+    pub sub_surface: String,
+    pub frozen: bool,
+}
+
+impl Default for GroundDef {
+    fn default() -> Self {
+        Self {
+            surface: "grass".to_string(),
+            sub_surface: "dirt".to_string(),
+            frozen: false,
+        }
+    }
+}
+
+/// A `Chance`: one number for the same chance everywhere in the biome, or `(edge, heart)`.
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(untagged)]
+pub(super) enum ChanceDef {
+    Flat(f32),
+    Grows(f32, f32),
+}
+
+impl Default for ChanceDef {
+    fn default() -> Self {
+        ChanceDef::Flat(0.0)
+    }
+}
+
+impl ChanceDef {
+    fn chance(self) -> Chance {
+        match self {
+            ChanceDef::Flat(chance) => Chance::flat(chance),
+            ChanceDef::Grows(edge, heart) => Chance::new(edge, heart),
+        }
+    }
+}
+
+/// A `Flora`: nothing grows by default.
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct FloraDef {
+    pub flowers: f32,
+    pub tall_grass: ChanceDef,
+    pub ferns: ChanceDef,
+    pub cacti: f32,
+    pub ice_spikes: f32,
+    pub trees: Vec<(Tree, ChanceDef)>,
+    pub giant_trees: bool,
+}
+
+/// A `Herd`: the kind of mob by its name, its chance, its size `(fewest, most)`.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HerdDef {
+    pub mob: String,
+    pub chance: f32,
+    pub size: (u64, u64),
+}
+
+/// A `BiomeLook`, `BiomeLook::default()`'s by default.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct LookDef {
+    pub colormap: (f64, f64),
+    pub precipitation: Precipitation,
+    pub map_colour: (u8, u8, u8),
+}
+
+impl Default for LookDef {
+    fn default() -> Self {
+        let look = BiomeLook::default();
+        Self {
+            colormap: (look.colormap[0], look.colormap[1]),
+            precipitation: look.precipitation,
+            map_colour: (look.map_colour[0], look.map_colour[1], look.map_colour[2]),
+        }
+    }
+}
+
+/// The key of the biome a file names `name`: `rustcraft:plains` for `plains`.
+fn key_of(name: &str) -> String {
+    if name.contains(':') {
+        name.to_string()
+    } else {
+        format!("{BASE_NAMESPACE}{name}")
+    }
+}
+
+/// `(min, max)` as a span, within `[-1, 1]`, `min` not above `max`.
+fn span(field: &str, (min, max): (f64, f64)) -> Result<Span, String> {
+    if !(-1.0..=1.0).contains(&min) || !(-1.0..=1.0).contains(&max) || min > max {
+        return Err(format!(
+            "{field}: ({min}, {max}) is not a range within (-1.0, 1.0)"
+        ));
+    }
+    Ok(Span::new(min, max))
+}
+
+/// A chance, within `[0, 1]`.
+fn chance(field: &str, chance: f32) -> Result<f32, String> {
+    if !(0.0..=1.0).contains(&chance) {
+        return Err(format!("{field}: {chance} is not a chance within 0 and 1"));
+    }
+    Ok(chance)
+}
+
+fn grows(field: &str, def: ChanceDef) -> Result<Chance, String> {
+    let built = def.chance();
+    chance(field, built.edge)?;
+    chance(field, built.heart)?;
+    Ok(built)
+}
+
+impl BiomeFileDef {
+    /// The biome `key` this defines, its blocks and its mobs found in `names`.
+    fn build(self, key: String, names: &Names) -> Result<BiomeDef, String> {
+        let climate = self
+            .climate
+            .into_iter()
+            .map(|def| {
+                let range = |field, value: Option<(f64, f64)>| {
+                    value.map_or(Ok(Span::ALL), |value| span(field, value))
+                };
+                Ok(ClimateBox {
+                    temperature: range("temperature", def.temperature)?,
+                    humidity: range("humidity", def.humidity)?,
+                    continentalness: range("continentalness", def.continentalness)?,
+                    erosion: range("erosion", def.erosion)?,
+                    weirdness: range("weirdness", def.weirdness)?,
+                    depth: range("depth", def.depth)?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if !self.offset.is_finite() {
+            return Err(format!("offset: {} is not a number", self.offset));
+        }
+        if !(self.weight.is_finite() && self.weight > 0.0) {
+            return Err(format!("weight: {} is not above 0", self.weight));
+        }
+        let sub_biomes = self
+            .sub_biomes
+            .into_iter()
+            .map(|(name, share)| {
+                if !(share > 0.0 && share <= 1.0) {
+                    return Err(format!(
+                        "sub_biomes: \"{name}\": {share} is not a share within 0 and 1"
+                    ));
+                }
+                Ok((key_of(&name), share))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let border = self
+            .border
+            .map(|BorderDef { biome, width }| {
+                if !(width.is_finite() && width > 0.0) {
+                    return Err(format!("border: width {width} is not above 0"));
+                }
+                Ok(BorderRule {
+                    biome: key_of(&biome),
+                    width,
+                })
+            })
+            .transpose()?;
+        let ground = Ground {
+            surface: names.block("ground: surface", &self.ground.surface)?,
+            sub_surface: names.block("ground: sub_surface", &self.ground.sub_surface)?,
+            frozen: self.ground.frozen,
+        };
+        let flora = Flora {
+            flowers: chance("flora: flowers", self.flora.flowers)?,
+            tall_grass: grows("flora: tall_grass", self.flora.tall_grass)?,
+            ferns: grows("flora: ferns", self.flora.ferns)?,
+            cacti: chance("flora: cacti", self.flora.cacti)?,
+            ice_spikes: chance("flora: ice_spikes", self.flora.ice_spikes)?,
+            trees: self
+                .flora
+                .trees
+                .into_iter()
+                .map(|(tree, def)| Ok((tree, grows(&format!("flora: trees: {tree:?}"), def)?)))
+                .collect::<Result<Vec<_>, String>>()?,
+            giant_trees: self.flora.giant_trees,
+        };
+        let herds = self
+            .herds
+            .into_iter()
+            .map(
+                |HerdDef {
+                     mob,
+                     chance: odds,
+                     size: (fewest, most),
+                 }| {
+                    let field = format!("herds: \"{mob}\"");
+                    if fewest == 0 || fewest > most {
+                        return Err(format!(
+                            "{field}: size ({fewest}, {most}) is not 1 or more, fewest first"
+                        ));
+                    }
+                    Ok(Herd {
+                        kind: names.mob("herds", &mob)?,
+                        chance: chance(&field, odds)?,
+                        fewest,
+                        most,
+                    })
+                },
+            )
+            .collect::<Result<Vec<_>, String>>()?;
+        let (temperature, downfall) = self.look.colormap;
+        for value in [temperature, downfall] {
+            if !(0.0..=1.0).contains(&value) {
+                return Err(format!(
+                    "look: colormap: ({temperature}, {downfall}) is not within (0.0, 1.0)"
+                ));
+            }
+        }
+        let (r, g, b) = self.look.map_colour;
+        Ok(BiomeDef {
+            climate,
+            offset: self.offset,
+            priority: self.priority,
+            weight: self.weight,
+            dither: self.dither,
+            tags: self.tags,
+            altitude_variants: self
+                .altitude_variants
+                .into_iter()
+                .map(|(height, name)| (height, key_of(&name)))
+                .collect(),
+            sub_biomes,
+            border,
+            ground,
+            flora,
+            herds,
+            look: BiomeLook {
+                colormap: [temperature, downfall],
+                precipitation: self.look.precipitation,
+                map_colour: [r, g, b],
+            },
+            village: self.village,
+            ..BiomeDef::new(&key, &self.name)
+        })
+    }
+}
+
+/// The biomes of `files`, the definitions of each file by its path, read in this order, the
+/// files of `folder` being the base game's (`folder` names the errors no file is at fault for).
+/// Each biome is checked as `Biomes::from_defs` checks them, every key it links to among them.
+pub(super) fn build(
+    files: Vec<(&Path, Named<BiomeFileDef>)>,
+    folder: &Path,
+    names: &Names,
+) -> Result<Vec<BiomeDef>, ContentError> {
+    let fail = |file: &Path, reason: String| ContentError {
+        file: file.to_path_buf(),
+        reason,
+    };
+    // each biome, with its file, in the order it was first defined
+    let mut biomes: Vec<(BiomeDef, PathBuf, bool)> = Vec::new();
+    for (file, defs) in files {
+        for (name, def) in defs.0 {
+            if let Some(flaw) = content_name_flaw("biome", &name) {
+                return Err(fail(file, flaw));
+            }
+            let key = key_of(&name);
+            let def = def
+                .build(key.clone(), names)
+                .map_err(|reason| fail(file, format!("biome \"{name}\": {reason}")))?;
+            match biomes.iter_mut().find(|(other, ..)| other.key == key) {
+                Some((_, other, _)) if other.parent() == file.parent() => {
+                    return Err(fail(
+                        file,
+                        format!("biome \"{name}\" is also defined in {}", other.display()),
+                    ));
+                }
+                // a pack changes a biome of a folder read before it
+                Some(found) => *found = (def, file.to_path_buf(), found.2),
+                None => biomes.push((def, file.to_path_buf(), file.parent() == Some(folder))),
+            }
+        }
+    }
+    if biomes.is_empty() {
+        return Err(fail(folder, "no file defines a biome".to_string()));
+    }
+    // the base game's in their order, then the others by key
+    biomes.sort_by(|(a, _, base_a), (b, _, base_b)| match (base_a, base_b) {
+        (true, true) => std::cmp::Ordering::Equal,
+        _ => base_b.cmp(base_a).then_with(|| a.key.cmp(&b.key)),
+    });
+    for (def, file, _) in &biomes {
+        let links = def
+            .altitude_variants
+            .iter()
+            .map(|(_, key)| ("altitude_variants", key));
+        let links = links
+            .chain(def.sub_biomes.iter().map(|(key, _)| ("sub_biomes", key)))
+            .chain(def.border.iter().map(|rule| ("border", &rule.biome)));
+        for (field, key) in links {
+            if *key == def.key || !biomes.iter().any(|(other, ..)| other.key == *key) {
+                let name = def.key.strip_prefix(BASE_NAMESPACE).unwrap_or(&def.key);
+                return Err(fail(
+                    file,
+                    format!("biome \"{name}\": {field}: no other biome is named \"{key}\""),
+                ));
+            }
+        }
+    }
+    let defs: Vec<BiomeDef> = biomes.into_iter().map(|(def, ..)| def).collect();
+    // what is left to check is of the biomes together: altitude variants that loop
+    Biomes::from_defs(defs.clone()).map_err(|reason| fail(folder, reason))?;
+    Ok(defs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::files::tests::{content_with_packs, game_folder, game_folder_with};
+    use super::super::Content;
+    use crate::world::{tags, BiomeId, ClimatePoint};
+
+    /// A biome of a file, `fields` added to its name.
+    fn biome(key: &str, fields: &str) -> String {
+        format!(r#"(biomes: {{"{key}": (name: "Test", {fields})}})"#)
+    }
+
+    #[test]
+    fn the_biomes_of_the_files_build_and_name_what_the_content_defines() {
+        let content = Content::load(&game_folder()).unwrap();
+        let biomes = crate::world::Biomes::from_defs(content.biomes.clone()).unwrap();
+        for def in biomes.defs() {
+            for block in [def.ground.surface, def.ground.sub_surface] {
+                assert!(
+                    !content.block_origin(block).is_empty(),
+                    "{}: {block:?}",
+                    def.key
+                );
+            }
+            for herd in &def.herds {
+                assert!(herd.kind.index() < content.mobs.len(), "{}", def.key);
+                assert!(herd.fewest >= 1 && herd.fewest <= herd.most, "{}", def.key);
+            }
+        }
+        // every land climate finds a biome that is not under the sea
+        for temperature in [-0.9, -0.3, 0.1, 0.6, 0.95] {
+            for humidity in [-0.9, -0.3, 0.1, 0.6, 0.95] {
+                let point = ClimatePoint {
+                    temperature,
+                    humidity,
+                    continentalness: 0.5,
+                    ..ClimatePoint::default()
+                };
+                let found = biomes.get(biomes.pick(&point, 0.5).biome);
+                assert!(!found.has_tag(tags::OCEAN), "{point:?}: {}", found.key);
+            }
+        }
+    }
+
+    #[test]
+    fn a_bad_biome_is_refused_with_its_file_and_its_entry() {
+        let cases = [
+            (
+                biome("badlands", r#"ground: (surface: "gras")"#),
+                r#"biome "badlands": ground: surface: no block is named "gras""#,
+            ),
+            (
+                biome(
+                    "badlands",
+                    r#"herds: [(mob: "dragon", chance: 0.1, size: (1, 2))]"#,
+                ),
+                r#"biome "badlands": herds: no mob is named "dragon""#,
+            ),
+            (
+                biome(
+                    "badlands",
+                    r#"herds: [(mob: "sheep", chance: 0.1, size: (3, 2))]"#,
+                ),
+                r#"biome "badlands": herds: "sheep": size (3, 2)"#,
+            ),
+            (
+                biome("badlands", r#"sub_biomes: [("nowhere", 0.5)]"#),
+                r#"biome "badlands": sub_biomes: no other biome is named "rustcraft:nowhere""#,
+            ),
+            (
+                biome("badlands", r#"border: (biome: "badlands", width: 0.1)"#),
+                r#"biome "badlands": border: no other biome is named "rustcraft:badlands""#,
+            ),
+            (
+                biome("badlands", "weight: 0.0"),
+                r#"biome "badlands": weight: 0"#,
+            ),
+            (
+                biome("badlands", "climate: [(temperature: (0.5, -0.5))]"),
+                r#"biome "badlands": temperature: (0.5, -0.5) is not a range"#,
+            ),
+            (
+                biome("badlands", "flora: (tall_grass: (0.1, 1.5))"),
+                r#"biome "badlands": flora: tall_grass: 1.5 is not a chance"#,
+            ),
+            (biome("badlands", "colour: 3"), r#"biome "badlands""#),
+            (biome("plains", ""), r#"biome "plains" is also defined in"#),
+            (
+                biome("rustcraft:badlands", ""),
+                r#"biome "rustcraft:badlands": a name of the base game is written bare"#,
+            ),
+        ];
+        for (file, reason) in cases {
+            let folder = game_folder_with(&file);
+            let error = Content::load(folder.path()).unwrap_err();
+            assert_eq!(error.file.file_name().unwrap(), "extra.ron", "{error}");
+            assert!(error.reason.contains(reason), "{error}\nexpected: {reason}");
+        }
+    }
+
+    #[test]
+    fn altitude_variants_that_loop_are_refused() {
+        let file = r#"(biomes: {
+            "test_a": (name: "A", altitude_variants: [(90, "test_b")]),
+            "test_b": (name: "B", altitude_variants: [(120, "test_a")]),
+        })"#;
+        let folder = game_folder_with(file);
+        let error = Content::load(folder.path()).unwrap_err();
+        assert!(error.reason.contains("lead back"), "{error}");
+    }
+
+    #[test]
+    fn a_chance_is_one_number_or_grows_from_the_edge_to_the_heart() {
+        let file = biome(
+            "test_meadow",
+            "flora: (tall_grass: 0.2, ferns: (0.0, 0.1), trees: [(Oak, (0.01, 0.05))])",
+        );
+        let folder = game_folder_with(&file);
+        let content = Content::load(folder.path()).unwrap();
+        let meadow = content
+            .biomes
+            .iter()
+            .find(|def| def.key == "rustcraft:test_meadow")
+            .unwrap();
+        assert_eq!(meadow.flora.tall_grass.edge, meadow.flora.tall_grass.heart);
+        assert!(meadow.flora.ferns.edge < meadow.flora.ferns.heart);
+        assert!(meadow.flora.trees[0].1.edge < meadow.flora.trees[0].1.heart);
+    }
+
+    #[test]
+    fn a_pack_adds_biomes_after_the_base_game_and_changes_one_in_its_place() {
+        let game = Content::load(&game_folder()).unwrap();
+        let first = &game.biomes[0];
+        let changed = first.key.strip_prefix("rustcraft:").unwrap();
+        let file = format!(
+            r#"(biomes: {{
+                "mypack:zeta": (name: "Zeta", climate: [()], priority: 9),
+                "mypack:alpha": (name: "Alpha", sub_biomes: [("{changed}", 0.5)]),
+                "{changed}": (name: "Changed", climate: [(humidity: (0.9, 1.0))]),
+            }})"#
+        );
+        let (_content, base) = content_with_packs(&[("mypack", "biomes.ron", &file)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        let base_count = game.biomes.len();
+        // the base game's first, in their order, the one changed in its place
+        assert_eq!(content.biomes[0].key, first.key);
+        assert_eq!(content.biomes[0].name, "Changed");
+        for (ours, theirs) in content.biomes[1..base_count].iter().zip(&game.biomes[1..]) {
+            assert_eq!(ours, theirs);
+        }
+        // the pack's after, by key
+        let added: Vec<&str> = content.biomes[base_count..]
+            .iter()
+            .map(|def| def.key.as_str())
+            .collect();
+        assert_eq!(added, ["mypack:alpha", "mypack:zeta"]);
+        let biomes = crate::world::Biomes::from_defs(content.biomes.clone()).unwrap();
+        let zeta = biomes.id("mypack:zeta").unwrap();
+        assert_eq!(zeta, BiomeId(base_count as u16 + 1));
+        assert_eq!(biomes.pick(&ClimatePoint::default(), 0.5).biome, zeta);
+    }
+
+    #[test]
+    fn a_pack_biome_is_refused_with_the_pack_file() {
+        let file = biome("mypack:zeta", r#"ground: (sub_surface: "stoen")"#);
+        let (_content, base) = content_with_packs(&[("mypack", "biomes.ron", &file)]);
+        let error = Content::load_packs(&base, None).unwrap_err();
+        assert!(error.file.ends_with("mypack/biomes.ron"), "{error}");
+        assert!(error.reason.contains("mypack:zeta"), "{error}");
+    }
+
+    #[test]
+    fn the_biomes_go_over_the_wire_with_the_content() {
+        let content = Content::load(&game_folder()).unwrap();
+        let sent = bincode::serialize(&content).unwrap();
+        let received: Content = bincode::deserialize(&sent).unwrap();
+        assert_eq!(received.biomes, content.biomes);
+        assert!(received.same_properties(&content));
+    }
+}

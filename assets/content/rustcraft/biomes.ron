@@ -1,0 +1,268 @@
+// The biomes of the new worlds (the Atlas set, `BiomeSet::Atlas`), by key: `plains` is
+// `rustcraft:plains`. A world saved before the biome sets keeps the Classic set, frozen in
+// `shared/src/world/biome/vanilla.rs`; these may change without touching it. The fields are
+// those of `BiomeFileDef` in `shared/src/content/biomes.rs`, documented in
+// `docs/reference/content-format.md` (Biomes).
+//
+// Where a biome stands is a list of `climate` boxes, each a range `(min, max)` of the climate
+// parameters (temperature, humidity, continentalness, erosion, weirdness, depth), all in
+// [-1, 1], the whole range when left out. The coast lies at continentalness -0.4; the land is
+// cold below a temperature of -0.45 and hot above 0.2. The biomes of the base game keep the order
+// of this file: their ids, which break the ties of the picking.
+(
+    biomes: {
+        "plains": (
+            name: "Plains",
+            climate: [
+                (temperature: (-1.0, -0.45), humidity: (-1.0, -0.3), continentalness: (-0.4, 1.0)),
+                (temperature: (-0.45, 0.2), humidity: (-1.0, -0.1), continentalness: (-0.4, 1.0)),
+            ],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            sub_biomes: [("grove", 0.12)],
+            flora: (flowers: 0.02, tall_grass: 0.1),
+            herds: [
+                (mob: "sheep", chance: 0.06, size: (2, 4)),
+                (mob: "cow", chance: 0.05, size: (2, 4)),
+                (mob: "pig", chance: 0.04, size: (2, 4)),
+                (mob: "chicken", chance: 0.04, size: (2, 4)),
+                (mob: "horse", chance: 0.025, size: (2, 4)),
+                (mob: "rabbit", chance: 0.02, size: (1, 3)),
+                (mob: "donkey", chance: 0.02, size: (1, 3)),
+            ],
+            look: (colormap: (0.8, 0.4), map_colour: (140, 190, 90)),
+            village: Plains,
+        ),
+        "forest": (
+            name: "Forest",
+            climate: [
+                (temperature: (-0.45, 0.2), humidity: (-0.1, 1.0), continentalness: (-0.4, 1.0)),
+                (temperature: (0.2, 1.0), humidity: (-0.1, 0.2), continentalness: (-0.4, 1.0)),
+                (temperature: (0.2, 1.0), humidity: (0.2, 1.0), continentalness: (0.3, 1.0)),
+            ],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            sub_biomes: [("forest_clearing", 0.12)],
+            tags: ["forest"],
+            flora: (flowers: 0.02, tall_grass: 0.1, trees: [(BigOak, 0.01), (Oak, 0.05)]),
+            herds: [
+                (mob: "fox", chance: 0.05, size: (1, 2)),
+                (mob: "wolf", chance: 0.03, size: (2, 4)),
+                (mob: "sheep", chance: 0.02, size: (2, 3)),
+                (mob: "pig", chance: 0.03, size: (2, 3)),
+                (mob: "chicken", chance: 0.02, size: (2, 3)),
+                (mob: "cat", chance: 0.015, size: (1, 2)),
+            ],
+            look: (colormap: (0.7, 0.8), map_colour: (40, 120, 50)),
+            village: Plains,
+        ),
+        "medium_mountain": (
+            name: "MediumMountain",
+            altitude_variants: [(100, "high_mountain_grass")],
+            tags: ["mountain"],
+            flora: (flowers: 0.02, tall_grass: 0.1, trees: [(Oak, 0.02)]),
+            herds: [
+                (mob: "sheep", chance: 0.04, size: (2, 4)),
+                (mob: "goat", chance: 0.05, size: (2, 4)),
+            ],
+            // As the windswept hills
+            look: (colormap: (0.2, 0.3), map_colour: (150, 140, 120)),
+        ),
+        "high_mountain_grass": (
+            name: "HighMountainGrass",
+            tags: ["mountain"],
+            herds: [
+                (mob: "sheep", chance: 0.01, size: (2, 3)),
+                (mob: "goat", chance: 0.05, size: (2, 3)),
+            ],
+            // As the snowy slopes
+            look: (colormap: (0.0, 0.3), map_colour: (200, 200, 200)),
+        ),
+        "desert": (
+            name: "Desert",
+            climate: [(temperature: (0.2, 1.0), humidity: (-1.0, -0.5), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["hot", "dry"],
+            ground: (surface: "sand", sub_surface: "sand"),
+            flora: (cacti: 0.01),
+            look: (colormap: (1.0, 0.0), precipitation: None, map_colour: (230, 210, 140)),
+            village: Desert,
+        ),
+        "ice_plain": (
+            name: "IcePlain",
+            climate: [(temperature: (-1.0, -0.45), humidity: (-0.3, 1.0), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["snowy"],
+            ground: (surface: "snow", sub_surface: "ice", frozen: true),
+            flora: (tall_grass: 0.1),
+            herds: [
+                (mob: "fox", chance: 0.04, size: (1, 2)),
+                (mob: "wolf", chance: 0.03, size: (2, 4)),
+                (mob: "rabbit", chance: 0.04, size: (1, 3)),
+            ],
+            look: (colormap: (0.0, 0.5), precipitation: Snow, map_colour: (200, 230, 250)),
+            village: Snowy,
+        ),
+        "flower_plains": (
+            name: "FlowerPlains",
+            // Shares the temperate plains, in patches
+            climate: [(temperature: (-0.45, 0.2), humidity: (-1.0, -0.1), continentalness: (-0.4, 1.0))],
+            weight: 0.35,
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            flora: (flowers: 0.1, tall_grass: 0.1, trees: [(Oak, 0.02)]),
+            herds: [
+                (mob: "sheep", chance: 0.06, size: (2, 4)),
+                (mob: "cow", chance: 0.05, size: (2, 4)),
+                (mob: "pig", chance: 0.04, size: (2, 4)),
+                (mob: "chicken", chance: 0.04, size: (2, 4)),
+                (mob: "horse", chance: 0.02, size: (2, 4)),
+                (mob: "rabbit", chance: 0.03, size: (1, 3)),
+            ],
+            look: (colormap: (0.7, 0.8), map_colour: (200, 180, 90)),
+            village: Plains,
+        ),
+        "shallow_ocean": (
+            name: "ShallowOcean",
+            climate: [(continentalness: (-0.6, -0.4))],
+            dither: false,
+            tags: ["ocean"],
+            ground: (surface: "sand", sub_surface: "sand"),
+            look: (colormap: (0.5, 0.5), map_colour: (90, 160, 220)),
+        ),
+        "ocean": (
+            name: "Ocean",
+            climate: [(continentalness: (-0.8, -0.6))],
+            dither: false,
+            tags: ["ocean"],
+            ground: (surface: "sand", sub_surface: "sand"),
+            look: (colormap: (0.5, 0.5), map_colour: (50, 100, 200)),
+        ),
+        "deep_ocean": (
+            name: "DeepOcean",
+            climate: [(continentalness: (-1.0, -0.8))],
+            dither: false,
+            tags: ["ocean"],
+            ground: (surface: "sand", sub_surface: "sand"),
+            look: (colormap: (0.5, 0.5), map_colour: (20, 50, 140)),
+        ),
+        // Hot, drier than a forest and wetter than a desert: grass with a few trees
+        "savanna": (
+            name: "Savanna",
+            climate: [(temperature: (0.2, 1.0), humidity: (-0.5, -0.1), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["hot", "dry"],
+            flora: (tall_grass: 0.25, trees: [(Oak, 0.001), (Acacia, 0.004)]),
+            herds: [
+                (mob: "cow", chance: 0.05, size: (2, 4)),
+                (mob: "horse", chance: 0.04, size: (2, 4)),
+                (mob: "goat", chance: 0.02, size: (2, 3)),
+            ],
+            look: (colormap: (1.0, 0.0), precipitation: None, map_colour: (210, 140, 60)),
+            village: Savanna,
+        ),
+        // Hot and wet, along the warm coasts
+        "jungle": (
+            name: "Jungle",
+            climate: [(temperature: (0.2, 1.0), humidity: (0.2, 1.0), continentalness: (-0.4, 0.3))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            border: (biome: "jungle_edge", width: 0.05),
+            tags: ["hot", "forest"],
+            // the jungle grows denser from its border to its heart; the bounce mushroom comes
+            // after the others on the roll, so that no tree or bush grows any less
+            flora: (
+                tall_grass: (0.1, 0.22),
+                ferns: (0.04, 0.12),
+                giant_trees: true,
+                trees: [(Jungle, (0.0, 0.03)), (Bush, (0.01, 0.06)), (BounceMushroom, 0.0015)],
+            ),
+            look: (colormap: (0.95, 0.9), map_colour: (150, 200, 0)),
+        ),
+        // The fringe of the jungle where it meets another land biome: sparse jungle trees among
+        // oaks
+        "jungle_edge": (
+            name: "JungleEdge",
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["hot", "forest"],
+            flora: (
+                tall_grass: 0.12,
+                ferns: 0.04,
+                trees: [(Jungle, 0.008), (Oak, 0.02), (Bush, 0.02)],
+            ),
+            look: (colormap: (0.85, 0.85), map_colour: (120, 170, 30)),
+        ),
+        // A rare variant: it shares the temperate forest, with a small weight
+        "flower_forest": (
+            name: "FlowerForest",
+            climate: [(temperature: (-0.45, 0.2), humidity: (-0.1, 1.0), continentalness: (-0.4, 1.0))],
+            weight: 0.08,
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["forest"],
+            flora: (flowers: 0.15, tall_grass: 0.08, trees: [(BigOak, 0.005), (Oak, 0.03)]),
+            herds: [
+                (mob: "fox", chance: 0.05, size: (1, 2)),
+                (mob: "wolf", chance: 0.03, size: (2, 4)),
+                (mob: "sheep", chance: 0.02, size: (2, 3)),
+                (mob: "pig", chance: 0.03, size: (2, 3)),
+                (mob: "chicken", chance: 0.02, size: (2, 3)),
+                (mob: "cat", chance: 0.015, size: (1, 2)),
+                (mob: "rabbit", chance: 0.03, size: (1, 3)),
+            ],
+            look: (colormap: (0.7, 0.8), map_colour: (230, 110, 170)),
+            village: Plains,
+        ),
+        // Open patches of grass and flowers inside a forest
+        "forest_clearing": (
+            name: "ForestClearing",
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            flora: (flowers: 0.06, tall_grass: 0.2),
+            herds: [
+                (mob: "sheep", chance: 0.06, size: (2, 4)),
+                (mob: "cow", chance: 0.05, size: (2, 4)),
+                (mob: "pig", chance: 0.04, size: (2, 4)),
+                (mob: "chicken", chance: 0.04, size: (2, 4)),
+                (mob: "rabbit", chance: 0.03, size: (1, 3)),
+                (mob: "cat", chance: 0.02, size: (1, 2)),
+            ],
+            look: (colormap: (0.7, 0.8), map_colour: (110, 170, 80)),
+            village: Plains,
+        ),
+        // Clumps of trees inside the plains
+        "grove": (
+            name: "Grove",
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["forest"],
+            flora: (flowers: 0.02, tall_grass: 0.1, trees: [(BigOak, 0.01), (Oak, 0.06)]),
+            herds: [
+                (mob: "fox", chance: 0.04, size: (1, 2)),
+                (mob: "wolf", chance: 0.02, size: (2, 3)),
+                (mob: "sheep", chance: 0.04, size: (2, 3)),
+                (mob: "cow", chance: 0.03, size: (2, 3)),
+                (mob: "cat", chance: 0.02, size: (1, 2)),
+            ],
+            look: (colormap: (0.75, 0.7), map_colour: (70, 140, 60)),
+            village: Plains,
+        ),
+        // A rare cold biome where spikes of ice rise from the snow: at the far end of the
+        // weirdness, in the cold, it wins over the ice plains
+        "ice_spikes": (
+            name: "IceSpikes",
+            climate: [(
+                temperature: (-1.0, -0.55),
+                humidity: (-0.2, 1.0),
+                continentalness: (-0.4, 1.0),
+                weirdness: (0.82, 1.0),
+            )],
+            priority: 1,
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["snowy"],
+            ground: (surface: "snow", sub_surface: "ice", frozen: true),
+            flora: (ice_spikes: 0.012),
+            look: (colormap: (0.0, 0.5), precipitation: Snow, map_colour: (170, 220, 255)),
+        ),
+        // The water of the rivers that cross the land
+        "river": (
+            name: "River",
+            dither: false,
+            tags: ["river"],
+            look: (colormap: (0.5, 0.5), map_colour: (60, 120, 230)),
+        ),
+    },
+)

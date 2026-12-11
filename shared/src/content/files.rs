@@ -32,6 +32,7 @@ use bevy::math::Vec3A;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
+use super::biomes::BiomeFileDef;
 use super::families::{FamilyDef, Replaced, Texts};
 use super::manifest::{is_manifest_file, manifest_path, PackManifest};
 use super::mobs::MobDef;
@@ -280,6 +281,7 @@ impl Content {
         let (paths, files): (Vec<PathBuf>, Vec<ContentFile>) = files.into_iter().unzip();
         let mut crafting_defs = Vec::with_capacity(files.len());
         let mut mob_defs = Vec::with_capacity(files.len());
+        let mut biome_defs = Vec::with_capacity(files.len());
         let mut blocks: Vec<Option<(BlockProps, &Path)>> = vec![None; block_names.len()];
         let mut items: Vec<Option<(ItemProps, &Path)>> = vec![None; item_names.len()];
         // the names to show, by item; that of a block serves its item
@@ -301,6 +303,7 @@ impl Content {
                 },
             ));
             mob_defs.push((file.as_path(), defs.mobs));
+            biome_defs.push((file.as_path(), defs.biomes));
             for (name, mut def) in defs.blocks.0 {
                 let id = names.block("name", &name).map_err(&fail)?;
                 if let Some(display) = def.name.take() {
@@ -389,6 +392,7 @@ impl Content {
         let crafting = Crafting::build(crafting_defs, folder, &names, &item_props)?;
         let (mob_names, mobs) =
             super::mobs::build(mob_defs, kind_names, folder, &names, &item_props, previous)?;
+        let biomes = super::biomes::build(biome_defs, folder, &names)?;
         let debug = blocks[BlockId::Debug.index()]
             .as_ref()
             .map(|(props, _)| BlockProps::placeholder(props))
@@ -423,6 +427,7 @@ impl Content {
             mob_origins,
             recipe_origins,
             pack_manifests: manifests,
+            biomes,
         };
         Ok((content, new_names, replaced))
     }
@@ -444,6 +449,7 @@ impl Content {
             && self.mob_origins == other.mob_origins
             && self.recipe_origins == other.recipe_origins
             && self.pack_manifests == other.pack_manifests
+            && self.biomes == other.biomes
     }
 
     /// Whether the chunks are drawn alike with `other`: no block changes the properties the
@@ -621,7 +627,7 @@ pub(super) fn is_content_name(name: &str) -> bool {
 
 /// What is wrong with `name` as the name of a new `kind`, `None` when it may be one: written
 /// as `is_content_name` says, and bare rather than in the base game's namespace.
-fn content_name_flaw(kind: &str, name: &str) -> Option<String> {
+pub(super) fn content_name_flaw(kind: &str, name: &str) -> Option<String> {
     if !is_content_name(name) {
         return Some(format!(
             "{kind} \"{name}\": a name is words in lowercase joined by _, as oak_log, \
@@ -676,14 +682,14 @@ impl Names {
         self
     }
 
-    fn mob(&self, field: &str, name: &str) -> Result<MobKind, String> {
+    pub fn mob(&self, field: &str, name: &str) -> Result<MobKind, String> {
         self.mobs
             .get(canonical_name(name))
             .copied()
             .ok_or_else(|| format!("{field}: no mob is named \"{name}\""))
     }
 
-    fn block(&self, field: &str, name: &str) -> Result<BlockId, String> {
+    pub fn block(&self, field: &str, name: &str) -> Result<BlockId, String> {
         self.blocks
             .get(canonical_name(name))
             .copied()
@@ -883,6 +889,9 @@ pub(super) struct ContentFile {
     /// The kinds of mobs, by name (`mobs`).
     #[serde(default)]
     pub mobs: Named<MobDef>,
+    /// The biomes of the Atlas set, by key (`biomes`).
+    #[serde(default)]
+    pub biomes: Named<BiomeFileDef>,
 }
 
 /// What a block of the palette is (`Palette`), its base and its item named as in the files.
