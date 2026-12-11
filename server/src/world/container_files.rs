@@ -221,6 +221,10 @@ pub fn insert_with_contents(
 
 /// The local positions of the blocks of `chunk` that hold a `T`.
 fn held_in<T: Stored>(chunk: &Chunk) -> Vec<IVec3> {
+    // most chunks hold none: their palette says so without a walk of their cells
+    if !chunk.may_hold(|block| block.is_some_and(|b| T::held_by(b.id))) {
+        return Vec::new();
+    }
     chunk
         .iter()
         .filter(|(_, block)| T::held_by(block.id))

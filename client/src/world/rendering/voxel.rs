@@ -1778,6 +1778,22 @@ mod tests {
         assert_eq!(unique, all, "{sides:?}");
         // and the knot reaches to none
         assert!(VoxelShape::arm_side(BlockId::PowerCable, 0).is_none());
+        // each arm lies on the side it is tied to, so that the mesher hides the right ones
+        let shape = shape_of(BlockId::PowerCable);
+        for (index, face) in shape.faces.iter().enumerate() {
+            let Some(side) = VoxelShape::arm_side(BlockId::PowerCable, index) else {
+                continue;
+            };
+            let centre = face
+                .vertices
+                .iter()
+                .fold(Vec3::ZERO, |sum, vertex| sum + Vec3::from(*vertex))
+                / face.vertices.len() as f32;
+            assert!(
+                (centre - Vec3::splat(0.5)).dot(side.as_vec3()) > 0.0,
+                "face {index} of the arm toward {side} lies at {centre}"
+            );
+        }
     }
 
     #[test]
