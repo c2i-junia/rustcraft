@@ -22,7 +22,7 @@ use crate::{
         liquid::{is_source, Liquid, LAVA, WATER},
         palette::{double_door_partner, hinged_right_when_placed},
         pearl::PearlThrow,
-        power::PowerCell,
+        power::{PowerCell, PowerKind},
         rails, raycast,
         signal::{self, state},
         zipline::{self, LinkRefusal},
@@ -1595,6 +1595,7 @@ fn place_block(
             toward
         }
         id if id.decor_kind().is_some_and(DecorKind::faces_placer) => facing(&action.camera),
+        id if id.power().is_some_and(PowerKind::faces_placer) => facing(&action.camera),
         // A lever or a button on a wall is turned toward it
         _ if on_wall => match BlockDirection::toward(-face) {
             Some(toward) => toward,
@@ -2966,6 +2967,36 @@ mod tests {
                 Some(BlockData::new(BlockId::Chest, toward_the_player)),
                 "{side}"
             );
+        }
+    }
+
+    #[test]
+    fn an_electrical_block_with_a_front_faces_the_player_who_placed_it_as_a_furnace_does() {
+        let stone = IVec3::new(0, 0, -3);
+        let block_of = |item: ItemId| match item.get_default_type() {
+            ItemType::Block(id) => Some(id),
+            _ => None,
+        };
+        let fronted: Vec<ItemId> = ItemId::all()
+            .filter(|&item| {
+                block_of(item)
+                    .and_then(BlockId::power)
+                    .is_some_and(PowerKind::faces_placer)
+            })
+            .collect();
+        assert!(!fronted.is_empty());
+        for side in [IVec3::Z, IVec3::NEG_Z, IVec3::X, IVec3::NEG_X] {
+            let (world, _) = place_against(ItemId::Furnace, stone, side);
+            let toward_the_player = world.get_block(stone + side).unwrap().direction;
+            for &item in &fronted {
+                let (world, _) = place_against(item, stone, side);
+                let placed = world.get_block(stone + side).copied();
+                assert_eq!(
+                    placed.map(|b| (b.id, b.direction)),
+                    Some((block_of(item).unwrap(), toward_the_player)),
+                    "{item:?} placed from {side}"
+                );
+            }
         }
     }
 

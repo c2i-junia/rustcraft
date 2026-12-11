@@ -58,6 +58,20 @@ impl PowerKind {
         matches!(self, Self::Solar | Self::Wind | Self::WaterWheel)
     }
 
+    /// Whether a block of it is turned toward the player who places it, as a furnace: it has a
+    /// front (bars, a fire, a lever), or a rotor or a wheel that must face the wind or the water.
+    pub fn faces_placer(self) -> bool {
+        matches!(
+            self,
+            Self::Breaker
+                | Self::Generator
+                | Self::Battery
+                | Self::Induction
+                | Self::Wind
+                | Self::WaterWheel
+        )
+    }
+
     /// Whether it keeps a state of its own, a `PowerCell`: stored energy, work done, a timer.
     pub fn holds_cell(self) -> bool {
         matches!(
