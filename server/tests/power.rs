@@ -2,8 +2,9 @@
 //! burning coal charges a battery through cables, a starved induction furnace smelts slower than
 //! a fed one, the signal stops a generator, a gauge reads a battery, a funnel feeds a generator
 //! from a side only, a network whose chunk goes keeps balancing what is left, a multimeter
-//! within reach is answered, a solar panel works by day only, and a lightning rod takes the
-//! strikes near it into its batteries.
+//! within reach is answered, a solar panel works by day only, a lightning rod takes the
+//! strikes near it into its batteries, and a drill digs into its chest, stops where it may not
+//! dig and takes its pipe away when broken.
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Mut, Transform};
@@ -536,4 +537,177 @@ fn a_probe_within_reach_is_answered_and_one_out_of_reach_is_not() {
     probe(&mut app, near + IVec3::Y);
     ticks(&mut app, 1);
     assert_eq!(readings(&mut app, &mut client), Vec::new());
+}
+
+const DRILL: IVec3 = IVec3::new(0, 1, 6);
+
+/// A drill at `DRILL` on the floor of stone, a full battery east of it, and a chest above it.
+fn drill_world() -> ServerWorldMap {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    put(chunks, DRILL, BlockId::Drill);
+    let battery = DRILL + IVec3::X;
+    put(chunks, battery, BlockId::Battery);
+    chunks.power_cell_mut(battery).unwrap().energy = BlockId::Battery.power_props().capacity;
+    put(chunks, DRILL + IVec3::Y, BlockId::Chest);
+    world_map
+}
+
+fn status(app: &App, pos: IVec3) -> Option<shared::world::power::PowerStatus> {
+    app.world().resource::<Power>().sim.status(pos)
+}
+
+/// The items in the chest at `pos`.
+fn chest_items(app: &App, pos: IVec3) -> Vec<ItemStack> {
+    map(app).chunks.container(pos).map_or(Vec::new(), |chest| {
+        chest.slots.iter().flatten().copied().collect()
+    })
+}
+
+#[test]
+fn a_drill_digs_into_the_chest_above_it() {
+    let mut app = tick_app(drill_world(), 1);
+    let chest = DRILL + IVec3::Y;
+    assert!(until(&mut app, 400, |app| !chest_items(app, chest).is_empty()));
+    let drops: Vec<ItemId> = BlockId::Stone
+        .get_drop_table()
+        .into_iter()
+        .map(|(_, item, _)| item)
+        .collect();
+    let items = chest_items(&app, chest);
+    assert!(
+        items.iter().all(|stack| drops.contains(&stack.item_id)),
+        "{items:?}"
+    );
+    // the first cell of its first layer is dug, and nothing fell
+    let first = DRILL - IVec3::Y + shared::world::power::drill::RING[0];
+    assert_eq!(block_at(&app, first), None);
+    assert!(map(&app).dropped_items.ids().is_empty());
+}
+
+#[test]
+fn a_drill_with_its_chest_full_stops() {
+    let mut world_map = drill_world();
+    let chest = DRILL + IVec3::Y;
+    let other = stack(ItemId::Coal, 1);
+    for slot in world_map
+        .chunks
+        .container_mut(chest)
+        .unwrap()
+        .slots
+        .iter_mut()
+    {
+        *slot = Some(other);
+    }
+    let battery = DRILL + IVec3::X;
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, 200);
+    assert_eq!(
+        status(&app, DRILL),
+        Some(shared::world::power::PowerStatus::Full)
+    );
+    let layer = DRILL - IVec3::Y;
+    assert_eq!(
+        block_at(&app, layer + IVec3::NEG_Z).unwrap().id,
+        BlockId::Stone
+    );
+    assert_eq!(
+        energy(&app, battery),
+        BlockId::Battery.power_props().capacity
+    );
+    assert!(map(&app).dropped_items.ids().is_empty());
+
+    // room again: it digs again
+    chunks_mut(&mut app).container_mut(chest).unwrap().slots[0] = None;
+    assert!(until(&mut app, 400, |app| !chest_items(app, chest)
+        .iter()
+        .all(|stack| stack.item_id == ItemId::Coal)));
+}
+
+#[test]
+fn a_drill_stops_at_a_liquid() {
+    let mut world_map = drill_world();
+    let water = DRILL - IVec3::Y + IVec3::X;
+    world_map
+        .chunks
+        .set_block(water, BlockData::new(BlockId::Water, BlockDirection::Front));
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, 100);
+    assert_eq!(
+        status(&app, DRILL),
+        Some(shared::world::power::PowerStatus::Flooded)
+    );
+    // nothing of its layer is dug
+    let layer = DRILL - IVec3::Y;
+    assert_eq!(
+        block_at(&app, layer + IVec3::NEG_Z).unwrap().id,
+        BlockId::Stone
+    );
+    assert!(chest_items(&app, DRILL + IVec3::Y).is_empty());
+}
+
+#[test]
+fn a_drill_digs_nothing_in_a_mods_blast_shield_nor_while_blasts_break_nothing() {
+    use shared::world::WorldRules;
+    let layer = DRILL - IVec3::Y;
+    // a shield over a corner of its layer
+    let mut world_map = drill_world();
+    world_map.tnt.shields = vec![(layer + IVec3::new(1, 0, 1), layer + IVec3::new(4, 0, 4))];
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, 100);
+    assert_eq!(
+        status(&app, DRILL),
+        Some(shared::world::power::PowerStatus::Shielded)
+    );
+    assert_eq!(
+        block_at(&app, layer + IVec3::NEG_Z).unwrap().id,
+        BlockId::Stone
+    );
+
+    let mut app = tick_app(drill_world(), 1);
+    app.insert_resource(WorldRules {
+        blast_breaking: false,
+        ..Default::default()
+    });
+    ticks(&mut app, 100);
+    assert_eq!(
+        status(&app, DRILL),
+        Some(shared::world::power::PowerStatus::Shielded)
+    );
+    assert_eq!(
+        block_at(&app, layer + IVec3::NEG_Z).unwrap().id,
+        BlockId::Stone
+    );
+}
+
+#[test]
+fn a_broken_drill_takes_its_pipe_away() {
+    let mut world_map = drill_world();
+    // a shaft already dug: the drill lays its pipe down it
+    let layer = DRILL - IVec3::Y;
+    for x in -1..=1 {
+        for down in 0..4 {
+            for z in -1..=1 {
+                world_map
+                    .chunks
+                    .remove_block(layer + IVec3::new(x, -down, z));
+            }
+        }
+    }
+    let mut app = tick_app(world_map, 1);
+    let pipe = |app: &App, y: i32| {
+        block_at(app, IVec3::new(DRILL.x, y, DRILL.z)).map(|block| block.id)
+            == Some(BlockId::DrillPipe)
+    };
+    assert!(until(&mut app, 400, |app| (0..3)
+        .all(|down| pipe(app, layer.y - down))));
+
+    chunks_mut(&mut app).remove_block(DRILL);
+    ticks(&mut app, 2);
+    assert!((0..4).all(|down| !pipe(&app, layer.y - down)));
+    // the rest of the shaft is as it was
+    assert_eq!(
+        block_at(&app, layer - IVec3::Y * 4).unwrap().id,
+        BlockId::Stone
+    );
 }

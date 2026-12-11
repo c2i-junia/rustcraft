@@ -3,9 +3,11 @@
 //! the generators and before the TNT. It feeds the sim the chunks loaded and the blocks changed,
 //! and wakes the gauges beside the batteries whose fullness changed. What the sim changes (a
 //! generator lit, a cable live, a battery's bars, a furnace's items) reaches the clients as block
-//! updates and with the open furnace, and is saved with its chunk. At the end of the tick it
+//! updates and with the open furnace, and is saved with its chunk. What the drills dig goes into
+//! their containers, and a drill broken takes its pipe away (`drill`). At the end of the tick it
 //! answers the multimeters that aimed at a block (`PowerMsg::Probe`) with what they read.
 
+pub mod drill;
 pub mod strikes;
 
 use bevy::prelude::*;
@@ -15,6 +17,7 @@ use shared::messages::{FeatureMessage, ServerToClientMessage};
 use shared::players::blocks::INTERACTION_DISTANCE;
 use shared::world::power::{PowerContext, PowerMsg, PowerSim};
 use shared::world::signal::daylight;
+use shared::world::WorldRules;
 use shared::TICKS_PER_SECOND;
 
 use super::data::ServerWorldMap;
@@ -96,6 +99,7 @@ pub fn power_system(
     time: Res<ServerTime>,
     weather: Res<ServerWeather>,
     signal: Option<ResMut<Signal>>,
+    rules: Option<Res<WorldRules>>,
     mut server: ResMut<RenetServer>,
 ) {
     shared::perf_scope!("server.power");
@@ -124,17 +128,30 @@ pub fn power_system(
     }
     sim.rebuild(chunks);
     let day = map.day_frozen_at.unwrap_or(time.0);
+    // a drill digs no more than a blast breaks: nothing while blasts break nothing
+    let shields = if rules.is_none_or(|rules| rules.blast_breaking) {
+        map.tnt.shields.clone()
+    } else {
+        vec![(IVec3::MIN, IVec3::MAX)]
+    };
     let context = PowerContext {
         tick: time.0,
         day,
         daylight: daylight(day),
         weather: weather.kind,
+        shields,
     };
     let effects = sim.step(chunks, &context);
     if let Some(mut signal) = signal {
-        for pos in effects.gauges {
+        for &pos in &effects.gauges {
             signal.sim.notify_container(chunks, pos);
         }
+    }
+    for dug in &effects.dug {
+        drill::deliver(map, dug);
+    }
+    for &gone in &effects.drills_gone {
+        drill::pull_pipe(map, gone);
     }
     answer_probes(&mut power, map, &mut server);
 }

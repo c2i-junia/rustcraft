@@ -98,6 +98,23 @@ fn room_in(slots: &[Option<ItemStack>], stack: &ItemStack) -> u32 {
         .sum()
 }
 
+/// How many of `stack` the container at `pos` has room for, in both halves of a large chest:
+/// what `insert` would put into it.
+pub fn room(world: &ChunkMap, pos: IVec3, stack: &ItemStack) -> u32 {
+    let one = |pos: IVec3| {
+        let Some(block) = world.get_block(pos).filter(|block| block.id.is_container()) else {
+            return 0;
+        };
+        world.container(pos).map_or(0, |held| {
+            room_in(&held.slots[..container_slots(block.id)], stack)
+        })
+    };
+    match super::large_chest(world, pos) {
+        Some((first, second)) => one(first).saturating_add(one(second)),
+        None => one(pos),
+    }
+}
+
 /// Puts what of `stack` fits into the container at `pos`, in its slots: onto what is already
 /// there first, then into the empty slots. Returns what is left.
 fn into_container(world: &mut ChunkMap, pos: IVec3, stack: ItemStack) -> Option<ItemStack> {

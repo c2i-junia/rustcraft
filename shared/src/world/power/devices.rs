@@ -11,6 +11,13 @@
 //!   0 to `MAX_BARS` bars, with a margin so that a battery at a boundary does not flicker.
 //! - The cables of a network are live while it moves energy, by the rule of `LIVE_OFF_TICKS` and
 //!   `LIVE_HOLD_TICKS`.
+//! - A drill wants its rated power while it has a cell to dig (`drill::next_cell`) and room for
+//!   what it digs; a cell is dug once its cost is spent (`drill::cost`), the energy spent on it
+//!   kept in `PowerCell::work`, and reported (`PowerEffects::dug`) for the server to deliver what
+//!   it drops. It shows that it works by the rule of the cables.
+//! - A Tesla coil charges its buffer up to its capacity at its rate; full, and its countdown
+//!   (`PowerCell::timer`) out, it is ready (`PowerEffects::tesla_ready`): the server looks for
+//!   what it strikes, and sets the countdown again.
 //! - A solar panel offers its rate in the sun, a wind turbine in the wind, a water wheel for each
 //!   point of the water around it (`super::world`). What each reads of the blocks around it (its
 //!   sky, its rotor's disk, its water) is read again at its cadence only (`Surroundings`).
@@ -23,6 +30,7 @@ use std::collections::{HashMap, VecDeque};
 use bevy::math::IVec3;
 
 use super::balance::{balance, Supply};
+use super::drill::{self, Dug};
 use super::net::{push_window, Live, Net, NetTick};
 use super::specs::{FUEL_MJ_PER_TICK, INDUCTION_COOK_TICKS};
 use super::world::{
@@ -49,7 +57,7 @@ pub const MAX_BARS: u8 = 4;
 /// (`burn_total`).
 pub const SATISFACTION_SCALE: u16 = 100;
 
-/// What the world is like this tick, for the producers.
+/// What the world is like this tick, for the devices.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PowerContext {
     /// The world tick: the clock of the cables' and the readings' timers.
@@ -60,6 +68,9 @@ pub struct PowerContext {
     /// The power of the daylight, 0 to 15 (`signal::daylight`).
     pub daylight: u8,
     pub weather: WeatherKind,
+    /// The boxes no blast breaks a block in, `(min, max)` with both corners in: no drill digs
+    /// there either.
+    pub shields: Vec<(IVec3, IVec3)>,
 }
 
 /// What a device of a network did in its last steps. Never saved.
@@ -71,6 +82,8 @@ pub(super) struct DeviceState {
     pub(super) rates: VecDeque<i64>,
     /// What a free producer last read of the blocks around it, and the tick it reads them again.
     pub(super) seen: Option<(Surroundings, u64)>,
+    /// Whether a drill shows that it works (`state::WORKING`), by the rule of the cables.
+    pub(super) live: Option<Live>,
 }
 
 impl DeviceState {
@@ -79,6 +92,7 @@ impl DeviceState {
             status,
             rates: VecDeque::new(),
             seen: None,
+            live: None,
         }
     }
 }
@@ -192,6 +206,12 @@ fn free_status(around: Surroundings, ctx: &PowerContext, offer: u64, used: u64) 
 pub struct PowerEffects {
     /// The batteries whose fullness (0 to 15) changed: the gauges beside them read it again.
     pub gauges: Vec<IVec3>,
+    /// The blocks the drills dug: what they drop goes into the drills' containers.
+    pub dug: Vec<Dug>,
+    /// The drills broken since the last step: their pipe goes with them.
+    pub drills_gone: Vec<IVec3>,
+    /// The Tesla coils charged whose countdown is out: each looks for what it strikes.
+    pub tesla_ready: Vec<IVec3>,
 }
 
 /// How full the battery at `pos` is, as a power: 0 when empty, 1 to 15 else, as a gauge reads
@@ -349,32 +369,10 @@ fn update_live(world: &mut ChunkMap, net: &mut Net, tick: u64, moved: bool) {
                         block.id == BlockId::PowerCable && block.level & state::LIVE != 0
                     })
                 });
-            net.live = Some(Live {
-                on,
-                last_flow: tick,
-                since: on.then_some(tick),
-            });
+            net.live = Some(Live::start(on, tick));
             true
         }
-        Some(live) => {
-            if moved {
-                live.last_flow = tick;
-            }
-            let held = live
-                .since
-                .is_some_and(|since| tick.saturating_sub(since) < LIVE_HOLD_TICKS);
-            // a flow that comes back lights them at once
-            let flip = if live.on {
-                tick.saturating_sub(live.last_flow) >= LIVE_OFF_TICKS && !held
-            } else {
-                moved
-            };
-            if flip {
-                live.on = !live.on;
-                live.since = Some(tick);
-            }
-            flip
-        }
+        Some(live) => live.step(tick, moved),
     };
     if changed {
         let on = net.live.is_some_and(|live| live.on);
@@ -382,15 +380,64 @@ fn update_live(world: &mut ChunkMap, net: &mut Net, tick: u64, moved: bool) {
     }
 }
 
-/// A network too big moves nothing: its cables and its induction furnaces go out, once.
+impl Live {
+    /// Lit as `on` at `tick`, as if it had just gone so.
+    fn start(on: bool, tick: u64) -> Self {
+        Self {
+            on,
+            last_flow: tick,
+            since: on.then_some(tick),
+        }
+    }
+
+    /// After a tick that `moved` energy or not: lit as soon as it moves, out after
+    /// `LIVE_OFF_TICKS` without, but never sooner than `LIVE_HOLD_TICKS` after it last went lit
+    /// or out. Whether it changed.
+    fn step(&mut self, tick: u64, moved: bool) -> bool {
+        if moved {
+            self.last_flow = tick;
+        }
+        let held = self
+            .since
+            .is_some_and(|since| tick.saturating_sub(since) < LIVE_HOLD_TICKS);
+        // a flow that comes back lights it at once
+        let flip = if self.on {
+            tick.saturating_sub(self.last_flow) >= LIVE_OFF_TICKS && !held
+        } else {
+            moved
+        };
+        if flip {
+            self.on = !self.on;
+            self.since = Some(tick);
+        }
+        flip
+    }
+}
+
+/// Sets the bit `bit` of the block of the device at `pos` to `on`, if it is not already.
+fn set_state(world: &mut ChunkMap, pos: IVec3, block: BlockData, bit: u8, on: bool) {
+    let level = if on {
+        block.level | bit
+    } else {
+        block.level & !bit
+    };
+    if level != block.level {
+        world.set_block(pos, BlockData { level, ..block });
+    }
+}
+
+/// A network too big moves nothing: its cables, its induction furnaces and its drills go out,
+/// once.
 pub(super) fn settle_too_big(world: &mut ChunkMap, net: &mut Net, tick: u64) {
     if net.live.is_none() {
         for &pos in &net.consumers {
             let Some(block) = device(world, pos) else {
                 continue;
             };
-            if block.id.power() == Some(PowerKind::Induction) {
-                induce(world, pos, block, 0, 0);
+            match block.id.power() {
+                Some(PowerKind::Induction) => induce(world, pos, block, 0, 0),
+                Some(PowerKind::Drill) => set_state(world, pos, block, state::WORKING, false),
+                _ => {}
             }
         }
         net.live = Some(Live {
@@ -464,12 +511,19 @@ pub(super) fn step_net(
             continue;
         };
         let stopped = stopped(world, pos);
+        let mut job = None;
         let want = match block.id.power() {
             Some(PowerKind::Induction) => induction_want(world, pos, &block, stopped),
-            // the drill and the Tesla coil want from lot 4
+            Some(PowerKind::Drill) => {
+                let found = drill_job(world, pos, &block, ctx);
+                let want = drill_want(world, pos, &block, &found, stopped);
+                job = Some(found);
+                want
+            }
+            Some(PowerKind::Tesla) => tesla_want(world, pos, &block, stopped),
             _ => 0,
         };
-        consumers.push((pos, block, stopped));
+        consumers.push((pos, block, stopped, job));
         supply.wants.push(want);
     }
     let mut batteries = Vec::new();
@@ -536,19 +590,36 @@ pub(super) fn step_net(
         record(devices, pos, status, mj(offer));
     }
 
-    for (k, &(pos, block, stopped)) in consumers.iter().enumerate() {
+    for (k, (pos, block, stopped, job)) in consumers.into_iter().enumerate() {
         let (want, got) = (supply.wants[k], flow.got[k]);
-        if block.id.power() == Some(PowerKind::Induction) {
-            induce(world, pos, block, want, got);
+        match block.id.power() {
+            Some(PowerKind::Induction) => induce(world, pos, block, want, got),
+            Some(PowerKind::Drill) => {
+                let device = devices
+                    .entry(pos)
+                    .or_insert_with(|| DeviceState::new(PowerStatus::Idle));
+                dig(
+                    world,
+                    pos,
+                    block,
+                    job,
+                    got,
+                    ctx.tick,
+                    &mut device.live,
+                    effects,
+                );
+            }
+            Some(PowerKind::Tesla) => charge_coil(world, pos, block, got, stopped, effects),
+            _ => {}
         }
-        let status = if stopped {
-            PowerStatus::StoppedBySignal
-        } else if want == 0 {
-            PowerStatus::Idle
-        } else if got < want {
-            PowerStatus::Starved
-        } else {
-            PowerStatus::Working
+        let status = match job {
+            _ if stopped => PowerStatus::StoppedBySignal,
+            Some(Err(why)) => why,
+            // a drill whose work is done digs without asking
+            Some(Ok(_)) if want == 0 => PowerStatus::Working,
+            _ if want == 0 => PowerStatus::Idle,
+            _ if got < want => PowerStatus::Starved,
+            _ => PowerStatus::Working,
         };
         record(devices, pos, status, -mj(got));
     }
@@ -658,6 +729,153 @@ fn induce(world: &mut ChunkMap, pos: IVec3, block: BlockData, want: u64, got: u6
     swap(world, pos, block, id);
 }
 
+/// What a drill does this tick: the cell it digs and what that costs, or why it digs none.
+type DrillJob = Result<(IVec3, u64), PowerStatus>;
+
+/// The cell the drill `block` at `pos` digs this tick and its cost, or why it digs none: its
+/// layer found from its pipe (walked down once a second, else from where it was last), its next
+/// cell there, and room for what that drops.
+fn drill_job(world: &ChunkMap, pos: IVec3, block: &BlockData, ctx: &PowerContext) -> DrillJob {
+    let depth = world.power_cell(pos).map_or(0, |cell| cell.depth);
+    // a pipe broken above where the drill digs is found again within a second
+    let walk = ctx.tick % crate::TICKS_PER_SECOND == first_wait(pos, crate::TICKS_PER_SECOND) - 1;
+    let y = if walk {
+        drill::layer(world, pos)
+    } else {
+        drill::layer_from(world, pos, depth)
+    };
+    let at = drill::next_cell_in(world, pos, y, &ctx.shields)?;
+    let props = block.id.power_props();
+    let cost = match world.get_block(at) {
+        Some(target) if drill::outputs_full(world, pos, target) => {
+            return Err(PowerStatus::Full);
+        }
+        Some(target) => drill::cost(props, target),
+        // the pipe laid where nothing is
+        None => props.cost,
+    };
+    // a cell of no cost would be dug each tick for nothing
+    if cost == 0 {
+        return Err(PowerStatus::Idle);
+    }
+    Ok((at, cost))
+}
+
+/// What the drill at `pos` wants for `job`: the rest of its cost, at most its rate.
+fn drill_want(
+    world: &ChunkMap,
+    pos: IVec3,
+    block: &BlockData,
+    job: &DrillJob,
+    stopped: bool,
+) -> u64 {
+    let Ok((_, cost)) = *job else {
+        return 0;
+    };
+    if stopped {
+        return 0;
+    }
+    let work = world.power_cell(pos).map_or(0, |cell| cell.work);
+    block.id.power_props().rate.min(cost.saturating_sub(work))
+}
+
+/// The drill at `pos`, given `got` for `job`: its work goes on, and the cell is dug once its cost
+/// is spent, the centre of a layer turned into pipe; then where its layer is. It shows that it
+/// works by the rule of the cables, `live`.
+#[allow(clippy::too_many_arguments)]
+fn dig(
+    world: &mut ChunkMap,
+    pos: IVec3,
+    block: BlockData,
+    job: Option<DrillJob>,
+    got: u64,
+    tick: u64,
+    live: &mut Option<Live>,
+    effects: &mut PowerEffects,
+) {
+    let Some(before) = world.power_cell(pos).copied() else {
+        return;
+    };
+    let mut cell = before;
+    if let Some(Ok((at, cost))) = job {
+        cell.work = cell.work.saturating_add(got);
+        if cell.work >= cost {
+            cell.work = 0;
+            let found = world.get_block(at).copied();
+            if at.x == pos.x && at.z == pos.z {
+                let pipe = BlockData::new(BlockId::DrillPipe, crate::world::BlockDirection::Front);
+                world.set_block(at, pipe);
+            } else {
+                world.remove_block(at);
+            }
+            if let Some(found) = found {
+                effects.dug.push(Dug {
+                    drill: pos,
+                    at,
+                    block: found,
+                });
+            }
+        }
+    }
+    cell.depth = drill::depth_of(pos, drill::layer_from(world, pos, cell.depth));
+    if cell != before {
+        if let Some(stored) = world.power_cell_mut(pos) {
+            *stored = cell;
+        }
+    }
+    let lit = block.level & state::WORKING != 0;
+    let on = match live {
+        Some(live) => {
+            live.step(tick, got > 0);
+            live.on
+        }
+        None => {
+            let on = got > 0 || lit;
+            *live = Some(Live::start(on, tick));
+            on
+        }
+    };
+    set_state(world, pos, block, state::WORKING, on);
+}
+
+/// What the Tesla coil at `pos` wants: what its buffer lacks, at most its rate; nothing when
+/// it is stopped.
+fn tesla_want(world: &ChunkMap, pos: IVec3, block: &BlockData, stopped: bool) -> u64 {
+    if stopped {
+        return 0;
+    }
+    let props = block.id.power_props();
+    let energy = world.power_cell(pos).map_or(0, |cell| cell.energy);
+    props.rate.min(props.capacity.saturating_sub(energy))
+}
+
+/// The Tesla coil at `pos` given `got`: its buffer charges, its countdown runs; ready once both
+/// are done, unless the signal stops it.
+fn charge_coil(
+    world: &mut ChunkMap,
+    pos: IVec3,
+    block: BlockData,
+    got: u64,
+    stopped: bool,
+    effects: &mut PowerEffects,
+) {
+    let Some(before) = world.power_cell(pos).copied() else {
+        return;
+    };
+    let capacity = block.id.power_props().capacity;
+    let mut cell = before;
+    cell.energy = cell.energy.saturating_add(got).min(capacity);
+    cell.timer = cell.timer.saturating_sub(1);
+    if cell != before {
+        if let Some(stored) = world.power_cell_mut(pos) {
+            *stored = cell;
+        }
+    }
+    if !stopped && capacity > 0 && cell.energy >= capacity && cell.timer == 0 {
+        effects.tesla_ready.push(pos);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -751,9 +969,13 @@ mod tests {
                     day: self.tick,
                     daylight: self.daylight,
                     weather: self.weather,
+                    shields: Vec::new(),
                 };
                 let effects = self.sim.step(&mut self.world, &ctx);
                 self.effects.gauges.extend(effects.gauges);
+                self.effects.dug.extend(effects.dug);
+                self.effects.drills_gone.extend(effects.drills_gone);
+                self.effects.tesla_ready.extend(effects.tesla_ready);
             }
         }
     }
@@ -1005,6 +1227,138 @@ mod tests {
         run.ticks(10);
         assert!(energy(&run.world, BATTERY) > 0);
         assert_eq!(run.sim.status(IVec3::ZERO), Some(PowerStatus::Working));
+    }
+
+    const DRILL_AT: IVec3 = IVec3::new(0, 8, 0);
+
+    /// A drill at `DRILL_AT` beside a full battery, over `layers` layers of dirt 3 by 3.
+    fn drill_world(layers: i32) -> ChunkMap {
+        let mut world = world();
+        put(&mut world, DRILL_AT, BlockId::Drill);
+        let battery = DRILL_AT + IVec3::X;
+        put(&mut world, battery, BlockId::Battery);
+        set_energy(&mut world, battery, props(BlockId::Battery).capacity);
+        let below = DRILL_AT - IVec3::Y;
+        world.fill_box(
+            below - IVec3::new(1, layers - 1, 1),
+            below + IVec3::new(1, 0, 1),
+            BlockId::Dirt,
+        );
+        world
+    }
+
+    /// Runs `run` until `done`, at most `most` ticks: whether it came.
+    fn run_until(run: &mut Run, most: u64, done: impl Fn(&Run) -> bool) -> bool {
+        for _ in 0..most {
+            if done(run) {
+                return true;
+            }
+            run.ticks(1);
+        }
+        done(run)
+    }
+
+    #[test]
+    fn a_drill_digs_its_layer_before_going_down_and_lays_its_pipe_in_the_middle() {
+        use super::super::drill::RING;
+        let mut run = Run::new(drill_world(2));
+        let layer_cells = RING.len() + 1;
+        assert!(run_until(&mut run, 2000, |run| run.effects.dug.len() > layer_cells));
+        let first = DRILL_AT - IVec3::Y;
+        let at: Vec<IVec3> = run.effects.dug.iter().map(|dug| dug.at).collect();
+        // the whole first layer, its centre last, then the next one down
+        assert!(at[..layer_cells].iter().all(|at| at.y == first.y), "{at:?}");
+        assert_eq!(at[layer_cells - 1], first);
+        assert_eq!(at[layer_cells].y, first.y - 1);
+        let mut unique = at[..layer_cells].to_vec();
+        unique.sort_by_key(|at| (at.x, at.z));
+        unique.dedup();
+        assert_eq!(unique.len(), layer_cells, "each cell once");
+        // what was there, for the server to deliver
+        assert!(run
+            .effects
+            .dug
+            .iter()
+            .all(|dug| dug.drill == DRILL_AT && dug.block.id == BlockId::Dirt));
+        // the pipe in the middle, the rest of the layer empty
+        assert_eq!(run.world.get_block(first).unwrap().id, BlockId::DrillPipe);
+        for step in RING {
+            assert!(run.world.get_block(first + step).is_none());
+        }
+        // working, and showing it
+        assert_eq!(run.sim.status(DRILL_AT), Some(PowerStatus::Working));
+        let drill = run.world.get_block(DRILL_AT).unwrap();
+        assert_ne!(drill.level & state::WORKING, 0);
+    }
+
+    /// Every block a drill digs is paid for, at its cost, with what it took: none is dug for
+    /// nothing, even after a pause.
+    #[test]
+    fn a_drill_digs_no_more_than_the_energy_it_took_pays_for_even_after_a_pause() {
+        use super::super::drill;
+        let lever = DRILL_AT - IVec3::Z;
+        let lever_at = |level| BlockData {
+            level,
+            ..BlockData::new(BlockId::Lever, BlockDirection::Front)
+        };
+        let battery = DRILL_AT + IVec3::X;
+        let full = props(BlockId::Battery).capacity;
+        let mut run = Run::new(drill_world(3));
+        let paid = |run: &Run| {
+            let dug: u64 = run
+                .effects
+                .dug
+                .iter()
+                .map(|dug| drill::cost(props(BlockId::Drill), &dug.block))
+                .sum();
+            dug + run.world.power_cell(DRILL_AT).unwrap().work
+        };
+        assert!(run_until(&mut run, 2000, |run| run.effects.dug.len() >= 3));
+        assert_eq!(full - energy(&run.world, battery), paid(&run));
+
+        // stopped a long time, then let go
+        run.world.set_block(lever, lever_at(signal_state::ON));
+        run.ticks(5);
+        assert_eq!(run.sim.status(DRILL_AT), Some(PowerStatus::StoppedBySignal));
+        let (dug, left) = (run.effects.dug.len(), energy(&run.world, battery));
+        run.ticks(500);
+        assert_eq!(run.effects.dug.len(), dug);
+        assert_eq!(energy(&run.world, battery), left);
+        run.world.set_block(lever, lever_at(0));
+        let rate = props(BlockId::Drill).rate;
+        let dirt = BlockData::new(BlockId::Dirt, BlockDirection::Front);
+        run.ticks(drill::cost(props(BlockId::Drill), &dirt) / rate);
+        assert!(run.effects.dug.len() <= dug + 1, "no burst after the pause");
+        assert_eq!(full - energy(&run.world, battery), paid(&run));
+    }
+
+    #[test]
+    fn a_drill_that_stops_says_why_and_takes_nothing() {
+        use super::super::drill::RING;
+        let mut world = drill_world(1);
+        let water = DRILL_AT - IVec3::Y + RING[5];
+        world.set_block(water, BlockData::new(BlockId::Water, BlockDirection::Front));
+        let battery = DRILL_AT + IVec3::X;
+        let mut run = Run::new(world);
+        run.ticks(100);
+        assert!(run.effects.dug.is_empty(), "not a cell of the layer");
+        assert_eq!(run.sim.status(DRILL_AT), Some(PowerStatus::Flooded));
+        assert_eq!(
+            energy(&run.world, battery),
+            props(BlockId::Battery).capacity
+        );
+        let drill = run.world.get_block(DRILL_AT).unwrap();
+        assert_eq!(drill.level & state::WORKING, 0);
+    }
+
+    #[test]
+    fn a_broken_drill_is_reported_gone() {
+        let mut run = Run::new(drill_world(1));
+        run.ticks(2);
+        assert!(run.effects.drills_gone.is_empty());
+        run.world.remove_block(DRILL_AT);
+        run.ticks(1);
+        assert_eq!(run.effects.drills_gone, [DRILL_AT]);
     }
 
     fn live(world: &ChunkMap, pos: IVec3) -> bool {
@@ -1605,7 +1959,8 @@ mod tests {
             let next = until(&devices, at);
             assert!((tick + 1..=tick + ROTOR_CHECK_TICKS).contains(&next));
         }
-        let first: std::collections::HashSet<u64> = farm.iter().map(|&at| until(&devices, at)).collect();
+        let first: std::collections::HashSet<u64> =
+            farm.iter().map(|&at| until(&devices, at)).collect();
         assert!(first.len() > 1, "they all look again on one tick");
         for &at in &farm {
             let block = *world.get_block(at).unwrap();
@@ -1665,11 +2020,20 @@ mod tests {
             }),
             zones: Vec::new(),
         };
-        assert!(crate::world::under_a_veil(std::slice::from_ref(&well), veiled));
+        assert!(crate::world::under_a_veil(
+            std::slice::from_ref(&well),
+            veiled
+        ));
         let at = veiled + IVec3::new(2, 0, 2);
         let reach = 64.0;
-        assert_eq!(run.sim.nearest_rod(&run.world, at, reach, &[]), Some(veiled));
-        assert_eq!(run.sim.nearest_rod(&run.world, at, reach, &[well]), Some(open));
+        assert_eq!(
+            run.sim.nearest_rod(&run.world, at, reach, &[]),
+            Some(veiled)
+        );
+        assert_eq!(
+            run.sim.nearest_rod(&run.world, at, reach, &[well]),
+            Some(open)
+        );
     }
 
     #[test]

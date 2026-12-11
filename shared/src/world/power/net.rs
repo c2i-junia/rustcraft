@@ -210,6 +210,8 @@ pub struct PowerSim {
     hot: BTreeSet<[i32; 3]>,
     /// The batteries a strike filled since the last step: the gauges beside them read them again.
     struck: Vec<IVec3>,
+    /// The drills broken since the last step.
+    drills_gone: Vec<IVec3>,
 }
 
 impl Default for PowerSim {
@@ -225,6 +227,7 @@ impl Default for PowerSim {
             rods: BTreeSet::new(),
             hot: BTreeSet::new(),
             struck: Vec::new(),
+            drills_gone: Vec::new(),
         }
     }
 }
@@ -250,11 +253,15 @@ impl PowerSim {
 
     /// The block at `pos` changed: its networks and those around it are flooded again, if it
     /// became or stopped being a node, or changed kind. A change of its look only (a cable live,
-    /// a battery's bars, a generator lit) rebuilds nothing.
+    /// a battery's bars, a generator lit) rebuilds nothing. A drill that is no more is reported
+    /// by the next step (`PowerEffects::drills_gone`).
     pub fn notify(&mut self, world: &ChunkMap, pos: IVec3) {
         let before = self.index.get(&pos).map(|&(_, kind)| kind);
         if node_kind(world, pos) == before {
             return;
+        }
+        if before == Some(PowerKind::Drill) {
+            self.drills_gone.push(pos);
         }
         self.disturb(pos);
     }
@@ -388,6 +395,8 @@ impl PowerSim {
     pub fn step(&mut self, world: &mut ChunkMap, ctx: &PowerContext) -> PowerEffects {
         let mut effects = PowerEffects {
             gauges: std::mem::take(&mut self.struck),
+            drills_gone: std::mem::take(&mut self.drills_gone),
+            ..PowerEffects::default()
         };
         for net in self.nets.values_mut() {
             if net.too_big {
@@ -838,6 +847,7 @@ mod tests {
             let ctx = PowerContext {
                 tick,
                 day: tick,
+                shields: Vec::new(),
                 daylight: 15,
                 weather: WeatherKind::Clear,
             };
