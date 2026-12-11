@@ -311,8 +311,9 @@ pub struct Player {
     /// of the `MovementState`. Not saved.
     #[serde(skip)]
     pub in_storm: bool,
-    /// The zipline post a cable in the hand was first used on, which the next post it is used
-    /// on is strung to (`players::blocks`). Not saved.
+    /// The zipline post a zipline cable in the hand was first used on, or the power pole a wire
+    /// spool was, which the next post or pole it is used on is strung to (`players::blocks`). Not
+    /// saved.
     #[serde(skip)]
     pub cable_from: Option<IVec3>,
     /// Blocks fallen since the player last stood on the ground, swam or flew.

@@ -22,7 +22,10 @@ use crate::{
         liquid::{is_source, Liquid, LAVA, WATER},
         palette::{double_door_partner, hinged_right_when_placed},
         pearl::PearlThrow,
-        power::{PowerCell, PowerKind},
+        power::{
+            lines::{self, LineRefusal},
+            PowerCell, PowerKind,
+        },
         rails, raycast,
         signal::{self, state},
         zipline::{self, LinkRefusal},
@@ -111,6 +114,10 @@ enum Refusal {
     NotAPost,
     /// The cable cannot be strung between the two posts (`zipline::may_link`).
     Zipline(LinkRefusal),
+    /// A wire spool is used on a power pole only.
+    NotAPole,
+    /// The line cannot be strung between the two poles (`power::lines::may_link`).
+    Line(LineRefusal),
     /// No free accessory slot takes the accessory held (`Inventory::free_accessory_slot`).
     NoFreeSlot,
     /// A game lent the player its accessories, which locks their slots
@@ -494,6 +501,17 @@ pub fn simulate_player_block_interactions(
                     }
                     ("string a zipline", strung)
                 }
+                // As a zipline cable, the press spent whatever comes of it
+                Some(ItemId::WireSpool) => {
+                    player.place_wait_ms = UNTIL_RELEASED_MS;
+                    let strung = string_line(player, world_map, action, &mut dropped);
+                    if strung.is_err() {
+                        if let CallerType::Server = caller_type {
+                            world_map.power_lines_mut().touch();
+                        }
+                    }
+                    ("string a power line", strung)
+                }
                 _ => {
                     let slot = placing_slot(player, action);
                     hand = Hand::of_slot(slot);
@@ -684,6 +702,57 @@ fn string_cable(
     player
         .inventory
         .remove_item_from_stack(action.hotbar_slot, 1);
+    Ok(())
+}
+
+/// Uses the wire spool in the hand on the power pole aimed at, as a zipline cable on a post
+/// (`string_cable`): the first pole it is used on is kept (`Player::cable_from`), and the next
+/// one is strung to it (`power::lines::may_link`), which takes a spool from the hand. Used on two
+/// poles already linked, it takes their line down and gives the spool back, to `dropped` if the
+/// inventory has no room. A refusal keeps the pole aimed at as the first of the next line.
+fn string_line(
+    player: &mut Player,
+    world_map: &mut ChunkMap,
+    action: &PlayerFrameInput,
+    dropped: &mut Vec<ItemStack>,
+) -> Result<(), Refused> {
+    let target = aimed_block(player, world_map, action, INTERACTION_DISTANCE, |target| {
+        target.position
+    })?;
+    let pole = target.position;
+    let refused = |reason| Refused {
+        reason,
+        predicted_at: None,
+    };
+    let is_pole = |cell| world_map.get_block(cell).map(|b| b.id) == Some(BlockId::PowerPole);
+    if !is_pole(pole) {
+        return Err(refused(Refusal::NotAPole));
+    }
+    if !player.may_build_at(pole) {
+        return Err(refused(Refusal::OutsideBuildZones));
+    }
+    let from = match player.cable_from.replace(pole) {
+        Some(from) if from != pole && is_pole(from) => from,
+        _ => return Ok(()),
+    };
+    let line = lines::may_link(world_map, from, pole)
+        .map_err(|refusal| refused(Refusal::Line(refusal)))?;
+    player.cable_from = None;
+    if world_map.power_lines_mut().insert(line) {
+        player
+            .inventory
+            .remove_item_from_stack(action.hotbar_slot, 1);
+        return Ok(());
+    }
+    world_map.power_lines_mut().remove(&line);
+    let spool = ItemStack {
+        item_id: ItemId::WireSpool,
+        item_type: ItemId::WireSpool.get_default_type(),
+        nb: 1,
+    };
+    if player.inventory.add_item_to_inventory(spool) > 0 {
+        dropped.push(spool);
+    }
     Ok(())
 }
 
@@ -5084,5 +5153,152 @@ mod use_tests {
         assert!(world.get_block(centre + IVec3::Y).is_some());
         assert!(world.get_block(centre + IVec3::new(1, 0, 1)).is_none());
         assert!(reap_around(&mut world, centre, 0).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod spool_tests {
+    use super::*;
+    use crate::world::power::{PowerLine, LINE_REACH};
+
+    /// Stone ground under y = 0 over x in -8..64 and z in -8..=8, with a power pole at each of
+    /// `poles`.
+    fn world_with_poles(poles: &[IVec3]) -> ChunkMap {
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-16, -16, -16), IVec3::new(79, 15, 15));
+        world.fill_box(
+            IVec3::new(-8, -1, -8),
+            IVec3::new(63, -1, 8),
+            BlockId::Stone,
+        );
+        for &pole in poles {
+            world.set_block(
+                pole,
+                BlockData::new(BlockId::PowerPole, BlockDirection::Front),
+            );
+        }
+        world
+    }
+
+    /// A player with `spools` wire spools in its first hotbar slot.
+    fn spooler(spools: u32) -> Player {
+        let mut player = Player::new(1, "tester".into(), Vec3::splat(0.5), Transform::default());
+        let stack = ItemStack {
+            item_id: ItemId::WireSpool,
+            item_type: ItemId::WireSpool.get_default_type(),
+            nb: spools,
+        };
+        player.inventory.inner.insert(0, stack);
+        player
+    }
+
+    fn spools(player: &Player) -> u32 {
+        player
+            .inventory
+            .inner
+            .values()
+            .filter(|stack| stack.item_id == ItemId::WireSpool)
+            .map(|stack| stack.nb)
+            .sum()
+    }
+
+    /// The player steps beside `pole`, looks at it, and uses what it holds on it with a press of
+    /// the right button of its own.
+    fn use_on(player: &mut Player, world: &mut ChunkMap, pole: IVec3) -> BlockInteractions {
+        let centre = pole.as_vec3() + HALF_BLOCK;
+        let eye = centre + Vec3::new(0.0, 0.0, 2.5);
+        player.position = eye;
+        player.camera_transform = Transform::from_translation(eye).looking_at(centre, Vec3::Y);
+        let input = |inputs| PlayerFrameInput {
+            delta_ms: 100,
+            inputs,
+            camera: player.camera_transform,
+            ..Default::default()
+        };
+        let (released, pressed) = (
+            input(Default::default()),
+            input([NetworkAction::RightClick].into()),
+        );
+        simulate_player_block_interactions(player, world, &released, CallerType::Server);
+        simulate_player_block_interactions(player, world, &pressed, CallerType::Server)
+    }
+
+    fn lines(world: &ChunkMap) -> Vec<PowerLine> {
+        world.power_lines().iter().copied().collect()
+    }
+
+    #[test]
+    fn a_spool_strings_a_line_between_two_poles_in_reach_and_sight() {
+        let a = IVec3::ZERO;
+        let b = IVec3::new(LINE_REACH.floor() as i32 / 2, 0, 0);
+        let mut world = world_with_poles(&[a, b]);
+        let mut player = spooler(2);
+
+        use_on(&mut player, &mut world, a);
+        assert!(lines(&world).is_empty(), "one pole is half a line");
+        // a line to itself is none
+        use_on(&mut player, &mut world, a);
+        assert!(lines(&world).is_empty());
+        assert_eq!(spools(&player), 2);
+
+        use_on(&mut player, &mut world, b);
+        assert_eq!(lines(&world), vec![PowerLine::new(a, b)]);
+        assert_eq!(spools(&player), 1, "a line takes a spool");
+        assert_eq!(player.cable_from, None);
+    }
+
+    #[test]
+    fn a_spool_used_on_two_linked_poles_takes_their_line_down_and_comes_back() {
+        let a = IVec3::ZERO;
+        let b = IVec3::new(LINE_REACH.floor() as i32 / 2, 0, 0);
+        let mut world = world_with_poles(&[a, b]);
+        let mut player = spooler(2);
+        use_on(&mut player, &mut world, a);
+        use_on(&mut player, &mut world, b);
+        let version = world.power_lines().version();
+
+        // the other way round: the same line
+        use_on(&mut player, &mut world, b);
+        let used = use_on(&mut player, &mut world, a);
+        assert!(lines(&world).is_empty(), "never twice between two poles");
+        assert!(world.power_lines().version() > version);
+        assert_eq!(spools(&player), 2);
+        assert!(used.dropped.is_empty());
+
+        // with no room in the inventory, the spool is handed to the server to drop
+        use_on(&mut player, &mut world, a);
+        use_on(&mut player, &mut world, b);
+        let full = |item_id: ItemId| ItemStack {
+            item_id,
+            item_type: item_id.get_default_type(),
+            nb: item_id.get_max_stack(),
+        };
+        player.inventory.inner.insert(0, full(ItemId::WireSpool));
+        for slot in 1..MAX_INVENTORY_SLOTS {
+            player.inventory.inner.insert(slot, full(ItemId::Dirt));
+        }
+        let held = spools(&player);
+        use_on(&mut player, &mut world, a);
+        let used = use_on(&mut player, &mut world, b);
+        assert!(lines(&world).is_empty());
+        assert_eq!(spools(&player), held);
+        let dropped: Vec<ItemId> = used.dropped.iter().map(|stack| stack.item_id).collect();
+        assert_eq!(dropped, vec![ItemId::WireSpool]);
+    }
+
+    #[test]
+    fn a_spool_used_on_what_is_no_pole_strings_nothing_and_keeps_its_first_pole() {
+        let a = IVec3::ZERO;
+        let b = IVec3::new(LINE_REACH.floor() as i32 / 2, 0, 0);
+        let mut world = world_with_poles(&[a, b]);
+        // off the line between the poles
+        let stone = IVec3::new(4, 0, -3);
+        world.set_block(stone, BlockData::new(BlockId::Stone, BlockDirection::Front));
+        let mut player = spooler(1);
+        use_on(&mut player, &mut world, a);
+        use_on(&mut player, &mut world, stone);
+        assert_eq!(player.cable_from, Some(a));
+        use_on(&mut player, &mut world, b);
+        assert_eq!(lines(&world), vec![PowerLine::new(a, b)]);
     }
 }

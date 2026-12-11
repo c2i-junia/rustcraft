@@ -5,7 +5,7 @@
 use bevy::math::{IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
-use super::{PowerKind, PowerStatus};
+use super::{PowerKind, PowerLine, PowerStatus};
 use crate::features::{ids, FeatureCodec};
 
 /// The id of the messages of electricity: the module's.
@@ -27,13 +27,6 @@ pub enum PowerMsg {
 
 impl FeatureCodec for PowerMsg {
     const FEATURE: &'static str = POWER_FEATURE;
-}
-
-/// An overhead line between the power poles `a` and `b`.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PowerLine {
-    pub a: IVec3,
-    pub b: IVec3,
 }
 
 /// What the multimeter reads of the electrical block at `at`: the device, and its network if it

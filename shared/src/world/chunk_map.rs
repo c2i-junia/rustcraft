@@ -5,7 +5,7 @@ use bevy::math::{bounding::Aabb3d, IVec3, Vec3, Vec3A};
 use crate::world::blocks::FENCE;
 use crate::world::crystals::Crystal;
 use crate::world::depths::Underground;
-use crate::world::power::PowerCell;
+use crate::world::power::{PowerCell, PowerLines};
 use crate::world::{
     global_block_to_chunk_pos, to_global_pos, to_local_pos, BlockData, BlockHitbox, BlockId,
     BlockTransparency, Chunk, Container, Furnace, Portals, WellColumns, Ziplines,
@@ -22,7 +22,8 @@ use crate::world::{
 /// furnaces are held the same way, where a furnace, lit or out, stands, and the states of the
 /// electrical devices (`power::PowerCell`), where a block that keeps one stands.
 ///
-/// And it holds the portals of the world, whose chunks need not be loaded, and its ziplines.
+/// And it holds the portals of the world, whose chunks need not be loaded, its ziplines and its
+/// overhead power lines.
 ///
 /// And it indexes the gravity crystals of the loaded chunks, lit or out, so that the gravity of
 /// a body looks at the few near it rather than at the blocks (`crystals::select_gravity`).
@@ -48,6 +49,9 @@ pub struct ChunkMap {
     bodies: crate::world::Bodies,
     /// The cables strung between zipline posts, whose chunks need not be loaded.
     ziplines: Ziplines,
+    /// The overhead lines strung between power poles (`power::lines`), whose chunks need not be
+    /// loaded.
+    power_lines: PowerLines,
     /// The rising columns of the ether runes (`world::ether`), whose chunks need not be loaded.
     pub(crate) ether_columns: crate::world::ether::EtherColumns,
     /// The movers of the world (`movers`), blocks off the grid on paths known in advance.
@@ -327,6 +331,14 @@ impl ChunkMap {
 
     pub fn ziplines_mut(&mut self) -> &mut Ziplines {
         &mut self.ziplines
+    }
+
+    pub fn power_lines(&self) -> &PowerLines {
+        &self.power_lines
+    }
+
+    pub fn power_lines_mut(&mut self) -> &mut PowerLines {
+        &mut self.power_lines
     }
 
     pub fn vehicles(&self) -> &crate::vehicles::Vehicles {
