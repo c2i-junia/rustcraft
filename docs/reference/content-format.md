@@ -442,7 +442,7 @@ its default:
                 ferns: (0.0, 0.02),
                 cacti: 0.01,
                 ice_spikes: 0.0,
-                trees: [(Acacia, 0.004)],    // Oak, BigOak, Jungle, Bush, Acacia, BounceMushroom; each after the previous on the same roll
+                trees: [(Acacia, 0.004), (Shape("spruce"), 0.02)],   // Oak, BigOak, Jungle, Bush, Acacia, BounceMushroom, or Shape("key") of Trees; each after the previous on the same roll
                 giant_trees: false,          // giant jungle trees deep inside it
             ),
             herds: [(mob: "goat", chance: 0.02, size: (2, 3))],   // per column of chunks; size (fewest, most)
@@ -457,8 +457,51 @@ A biome is defined once in the files of a folder. A pack that defines a biome of
 (or of a pack read before it) replaces its whole definition, in its place: write it out from
 `biomes.ron`, then change it. The biomes of the base game keep the order of its files and the
 others follow by key: the order of their ids, which breaks the ties between biomes. The check
-refuses a block, a mob or a linked biome that does not exist, a number out of its range and
-altitude variants that lead back to their biome, naming the file and the biome.
+refuses a block, a mob, a linked biome or a shape of tree that does not exist, a number out of
+its range and altitude variants that lead back to their biome, naming the file and the biome.
+
+## Trees
+
+`trees.ron` holds the shapes of trees the Atlas biomes grow, beside the Classic trees the code
+draws (`Oak`, `BigOak`...): a biome names one in its flora as `Shape("spruce")`. A shape is named
+by its key, as a biome is (`spruce` is `rustcraft:spruce`). Positions count from the root, the
+block above the ground, and a crown's layers from the top log of the trunk. Each field, with its
+default:
+
+```ron
+(
+    trees: {
+        "pine": (
+            log: "spruce_log",               // required: the blocks of the trunk and the branches
+            leaves: "spruce_leaves",         // required: the blocks of the crown and the tips
+            trunk: (6, 9),                   // required: (fewest, most) logs, from 1
+            wide: false,                     // a trunk of 2 × 2 logs, rooted on its -x -z corner
+            lean: 0,                         // how far the top of the trunk may lean, bending
+            branches: (                      // none by default
+                count: (0, 2),               // (fewest, most)
+                length: (1, 2),              // logs, rising one block every two
+                height: (3, 6),              // the layers above the root they leave the trunk at
+                tip: 1,                      // the radius of the blob of leaves at each tip; 0 none
+            ),
+            crown: Layers(radius: 2, height: 6),   // required, one of:
+            //   Blob(radius, height)          round, `height` layers from one above the top log down
+            //   Layers(radius, height)        conifer: rings from a tip down, every other narrower
+            //   Flat(radius, height)          umbrella: layers from the top log up, narrowing
+            //   Drooping(radius, height, hang)   round, with strands up to `hang` long hanging
+            //                                 from the edge of its lowest layer
+            //   Palm(fronds, length)          1 to 8 fronds out of the top, bending down
+            //   Column(radius, height)        narrow and tall, from a tip down
+        ),
+    },
+)
+```
+
+The largest tree of a shape must stay within 3 columns of its root along x and z, its lean,
+branches and crown counted, and within 27 blocks above the ground: the generation reads the
+structures of a chunk within these bounds, and the check refuses a shape that could grow out of
+them, naming the file and the shape. A pack that defines a shape of the base game replaces it,
+and every biome naming it grows the new one. The leaves of a tree never take the cell of one of
+its logs; the ground, and the logs of other trees, outrank its leaves.
 
 ## Checking, and how a reload works
 

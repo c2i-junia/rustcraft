@@ -46,6 +46,7 @@ fn may_stand_on(column: &Column, seed: u32) -> bool {
                         | Decoration::Bush
                         | Decoration::Cactus
                         | Decoration::IceSpike
+                        | Decoration::Shape { .. }
                 )
             })
 }

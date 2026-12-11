@@ -1,0 +1,1 @@
+Trees as data: `Tree` gains a last variant, `Tree::Shape(Box<TreeShape>)` (a `TreeShape`: key, log and leaves `BlockId`s, trunk range, width, lean, `Branches`, `Crown`), carried in `BiomeDef::flora`, and `Content::trees` carries the shapes of trees of the content files (`Vec<TreeShape>`).

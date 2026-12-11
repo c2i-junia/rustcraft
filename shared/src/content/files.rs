@@ -37,6 +37,7 @@ use super::families::{FamilyDef, Replaced, Texts};
 use super::manifest::{is_manifest_file, manifest_path, PackManifest};
 use super::mobs::MobDef;
 use super::recipes::{CraftingDefs, DistillingDef, FuelDef, RecipeDef, TagDef};
+use super::trees::TreeFileDef;
 use super::{
     tool_bit, Behaviour, BlockFlags, BlockProps, Content, Crafting, DisplayName, ItemProps, Look,
     Shape, Sway, Tint,
@@ -282,6 +283,7 @@ impl Content {
         let mut crafting_defs = Vec::with_capacity(files.len());
         let mut mob_defs = Vec::with_capacity(files.len());
         let mut biome_defs = Vec::with_capacity(files.len());
+        let mut tree_defs = Vec::with_capacity(files.len());
         let mut blocks: Vec<Option<(BlockProps, &Path)>> = vec![None; block_names.len()];
         let mut items: Vec<Option<(ItemProps, &Path)>> = vec![None; item_names.len()];
         // the names to show, by item; that of a block serves its item
@@ -304,6 +306,7 @@ impl Content {
             ));
             mob_defs.push((file.as_path(), defs.mobs));
             biome_defs.push((file.as_path(), defs.biomes));
+            tree_defs.push((file.as_path(), defs.trees));
             for (name, mut def) in defs.blocks.0 {
                 let id = names.block("name", &name).map_err(&fail)?;
                 if let Some(display) = def.name.take() {
@@ -392,7 +395,8 @@ impl Content {
         let crafting = Crafting::build(crafting_defs, folder, &names, &item_props)?;
         let (mob_names, mobs) =
             super::mobs::build(mob_defs, kind_names, folder, &names, &item_props, previous)?;
-        let biomes = super::biomes::build(biome_defs, folder, &names)?;
+        let trees = super::trees::build(tree_defs, folder, &names)?;
+        let biomes = super::biomes::build(biome_defs, folder, &names, &trees)?;
         let debug = blocks[BlockId::Debug.index()]
             .as_ref()
             .map(|(props, _)| BlockProps::placeholder(props))
@@ -428,6 +432,7 @@ impl Content {
             recipe_origins,
             pack_manifests: manifests,
             biomes,
+            trees,
         };
         Ok((content, new_names, replaced))
     }
@@ -450,6 +455,7 @@ impl Content {
             && self.recipe_origins == other.recipe_origins
             && self.pack_manifests == other.pack_manifests
             && self.biomes == other.biomes
+            && self.trees == other.trees
     }
 
     /// Whether the chunks are drawn alike with `other`: no block changes the properties the
@@ -892,6 +898,9 @@ pub(super) struct ContentFile {
     /// The biomes of the Atlas set, by key (`biomes`).
     #[serde(default)]
     pub biomes: Named<BiomeFileDef>,
+    /// The shapes of trees the biomes of the Atlas set grow, by key (`trees`).
+    #[serde(default)]
+    pub trees: Named<TreeFileDef>,
 }
 
 /// What a block of the palette is (`Palette`), its base and its item named as in the files.

@@ -1,0 +1,39 @@
+// The shapes of trees the biomes of the new worlds grow (`biomes.ron`, `flora: (trees:
+// [(Shape("spruce"), 0.02)])`), by key: `spruce` is `rustcraft:spruce`. The Classic trees (Oak,
+// BigOak, Jungle, Bush, Acacia, BounceMushroom) are not here: they keep their shapes in the code.
+// The fields are those of `TreeFileDef` in `shared/src/content/trees.rs`, documented in
+// `docs/reference/content-format.md` (Trees). The largest tree of a shape must stay within 3
+// columns of its root and 27 blocks above the ground: the check refuses one that does not.
+//
+// No biome grows these yet: the waves of the Atlas give them their woods and their biomes.
+(
+    trees: {
+        "spruce": (
+            log: "spruce_log",
+            leaves: "spruce_leaves",
+            trunk: (6, 9),
+            crown: Layers(radius: 2, height: 6),
+        ),
+        "big_spruce": (
+            log: "spruce_log",
+            leaves: "spruce_leaves",
+            trunk: (12, 18),
+            wide: true,
+            crown: Layers(radius: 2, height: 11),
+        ),
+        // of oak until the birch wood exists
+        "birch": (
+            log: "oak_log",
+            leaves: "oak_leaves",
+            trunk: (5, 7),
+            crown: Blob(radius: 2, height: 4),
+        ),
+        "willow": (
+            log: "willow_log",
+            leaves: "willow_leaves",
+            trunk: (4, 6),
+            lean: 1,
+            crown: Drooping(radius: 2, height: 3, hang: 4),
+        ),
+    },
+)

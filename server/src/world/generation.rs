@@ -17,6 +17,7 @@ mod jungle;
 pub mod ocean;
 mod ores;
 mod structure;
+mod trees;
 pub mod village;
 
 use dungeon::{DungeonKind, DungeonPlan, Lair};
@@ -32,6 +33,12 @@ const STRUCTURE_MARGIN: i32 = 3;
 /// Highest block of any structure above the surface of its column: the crown of a giant tree
 /// (see `Decoration::height`). Only the chunks generated before their columns are known use it.
 const STRUCTURE_HEIGHT: i32 = jungle::GIANT_HEIGHT;
+
+// the shapes of trees of the content are checked against these bounds as they are read
+const _: () = assert!(
+    STRUCTURE_MARGIN >= shared::world::tree::TREE_REACH
+        && STRUCTURE_HEIGHT >= shared::world::tree::TREE_HEIGHT
+);
 
 // Salts: each random decision of a column hashes `(seed, x, z, salt)` with its own salt.
 const SALT_FLOWER_ROLL: u64 = 1;
@@ -129,6 +136,13 @@ enum Decoration {
     Willow,
     Acacia,
     Reed,
+    /// A tree of a shape of the content: the `tree`th of the flora of its column's biome, as
+    /// high as its shape's tallest (`TreeShape::height`), its trunk 2 wide if `wide`.
+    Shape {
+        tree: u8,
+        height: i32,
+        wide: bool,
+    },
 }
 
 impl Decoration {
@@ -153,6 +167,17 @@ impl Decoration {
             Decoration::GiantTree => jungle::GIANT_HEIGHT,
             // a column of ice (see `ice_spike_blocks`)
             Decoration::IceSpike => ICE_SPIKE_HEIGHT,
+            Decoration::Shape { height, .. } => *height,
+        }
+    }
+
+    /// How far under the block above the surface of its column the decoration may reach: a
+    /// sunk trunk.
+    fn sunk(&self) -> i32 {
+        match self {
+            Decoration::GiantTree => GIANT_SINK,
+            Decoration::Shape { wide: true, .. } => shared::world::tree::WIDE_TRUNK_SINK,
+            _ => 0,
         }
     }
 }
@@ -288,7 +313,7 @@ const VILLAGE_ROOF: i32 = 6;
 /// The highest cell of `column` caves may carve: they stay `CAVE_ROOF` under the ground of the
 /// column and of its neighbours where either holds water, so that no water touches a cave,
 /// and they leave the ground under anything growing, under the foot of a giant's trunk on its
-/// columns. Elsewhere they may open at the surface.
+/// columns and of a sunk trunk on its root. Elsewhere they may open at the surface.
 fn cave_ceiling(column: &Column, drop: i32, random: &ColumnRandom) -> i32 {
     let lowest = column.height - drop.max(0);
     if lowest < SEA_LEVEL {
@@ -296,10 +321,13 @@ fn cave_ceiling(column: &Column, drop: i32, random: &ColumnRandom) -> i32 {
     } else if column.giant.is_some() {
         // the foot lies `GIANT_SINK - 1` under the root's surface, within `GIANT_STEP` of this one
         column.height - (GIANT_SINK - 1) - GIANT_STEP - 1
-    } else if !column_decorations(column, random).is_empty() {
-        column.height - 1
     } else {
-        column.height
+        let decorations = column_decorations(column, random);
+        match decorations.iter().map(Decoration::sunk).max() {
+            // under a sunk trunk too
+            Some(sunk) => column.height - 1 - sunk,
+            None => column.height,
+        }
     }
 }
 
@@ -422,7 +450,9 @@ fn terrain_block(y: i32, column: &Column, seed: u32, underground: Underground) -
 /// block not listed) beats every decoration, a trunk or a cactus beats a pod of cocoa or a bounce
 /// mushroom, which beat leaves, leaves beat tall grass and tall grass beats flowers. Equal ranks keep the
 /// block placed first; columns are visited in world coordinate order, so that choice is the
-/// same in every chunk.
+/// same in every chunk. The logs and the leaves the shapes of trees of the content name rank as
+/// those of oak (`the_woods_of_the_tree_shapes_rank_as_logs_and_leaves`): a new wood adds its
+/// blocks here.
 fn precedence(block: BlockId) -> u8 {
     match block {
         BlockId::Dandelion
@@ -435,12 +465,14 @@ fn precedence(block: BlockId) -> u8 {
         BlockId::OakLeaves
         | BlockId::JungleLeaves
         | BlockId::WillowLeaves
-        | BlockId::AcaciaLeaves => 3,
+        | BlockId::AcaciaLeaves
+        | BlockId::SpruceLeaves => 3,
         BlockId::Cocoa | BlockId::BounceMushroomCap | BlockId::BounceMushroomStem => 4,
         BlockId::OakLog
         | BlockId::JungleLog
         | BlockId::WillowLog
         | BlockId::AcaciaLog
+        | BlockId::SpruceLog
         | BlockId::Cactus => 5,
         _ => 6,
     }
@@ -576,7 +608,7 @@ fn column_decorations(column: &Column, random: &ColumnRandom) -> Vec<Decoration>
     };
     // below it, a candidate for a giant (see `jungle::giant_roots`) that none roots on
     if tree_roll >= chance {
-        for (tree, tree_chance) in &flora.trees {
+        for (index, (tree, tree_chance)) in flora.trees.iter().enumerate() {
             chance += tree_chance.at(depth);
             if tree_roll < chance {
                 decorations.push(match tree {
@@ -586,6 +618,11 @@ fn column_decorations(column: &Column, random: &ColumnRandom) -> Vec<Decoration>
                     Tree::Bush => Decoration::Bush,
                     Tree::Acacia => Decoration::Acacia,
                     Tree::BounceMushroom => Decoration::BounceMushroom,
+                    Tree::Shape(shape) => Decoration::Shape {
+                        tree: u8::try_from(index).expect("a flora of at most 256 trees"),
+                        height: shape.height(),
+                        wide: shape.wide,
+                    },
                 });
                 return decorations;
             }
@@ -800,14 +837,16 @@ fn column_blocks(seed: u32, column: &Column) -> Blocks {
     let root = IVec3::new(column.x, column.height + 1, column.z);
     let mut blocks = Vec::new();
     for decoration in column_decorations(column, &random) {
-        decoration_blocks(decoration, root, &random, &mut blocks);
+        decoration_blocks(decoration, column.def(), root, &random, &mut blocks);
     }
     blocks
 }
 
-/// Every block of `decoration`, rooted at `root`, the block above the surface of its column.
+/// Every block of `decoration`, rooted at `root`, the block above the surface of its column,
+/// whose biome is `biome`.
 fn decoration_blocks(
     decoration: Decoration,
+    biome: &BiomeDef,
     root: IVec3,
     random: &ColumnRandom,
     blocks: &mut Blocks,
@@ -842,6 +881,10 @@ fn decoration_blocks(
         Decoration::BounceMushroom => jungle::bounce_mushroom_blocks(root, random, blocks),
         Decoration::GiantTree => jungle::giant_tree_blocks(root, random, blocks),
         Decoration::IceSpike => ice_spike_blocks(root, random, blocks),
+        Decoration::Shape { tree, .. } => match &biome.flora.trees[usize::from(tree)].0 {
+            Tree::Shape(shape) => trees::shape_blocks(shape, root, random, blocks),
+            other => unreachable!("{other:?} is no shape"),
+        },
     }
 }
 
@@ -1787,11 +1830,7 @@ impl WorldGenerator {
                 // decorations only grow upwards from the surface, but a giant's sunk trunk, and
                 // no higher than their height
                 let decorations = columns.decorations_at(dx, dz);
-                let sunk = if column.giant == Some(GiantTrunk::Root) {
-                    GIANT_SINK
-                } else {
-                    0
-                };
+                let sunk = decorations.iter().map(Decoration::sunk).max().unwrap_or(0);
                 if !decorations.is_empty()
                     && column.height + 1 - sunk < chunk_origin.y + CHUNK_SIZE
                     && column.height + tallest(decorations) >= chunk_origin.y
@@ -1800,7 +1839,7 @@ impl WorldGenerator {
                     let root = IVec3::new(column.x, column.height + 1, column.z);
                     let mut blocks = Vec::new();
                     for &decoration in decorations {
-                        decoration_blocks(decoration, root, &random, &mut blocks);
+                        decoration_blocks(decoration, column.def(), root, &random, &mut blocks);
                     }
                     let cells = chunk.cells_mut();
                     for block in blocks {
@@ -2208,7 +2247,7 @@ mod tests {
                 for decoration in column_decorations(&column, &random) {
                     assert!(decoration.height() <= STRUCTURE_HEIGHT, "{decoration:?}");
                     let mut blocks = Vec::new();
-                    decoration_blocks(decoration, root, &random, &mut blocks);
+                    decoration_blocks(decoration, column.def(), root, &random, &mut blocks);
                     for (pos, ..) in blocks {
                         assert!(
                             pos.y - column.height <= decoration.height(),
@@ -2991,7 +3030,7 @@ mod tests {
                         let root = IVec3::new(x, column.height + 1, z);
                         for decoration in column_decorations(&column, &random) {
                             let mut blocks = Vec::new();
-                            decoration_blocks(decoration, root, &random, &mut blocks);
+                            decoration_blocks(decoration, column.def(), root, &random, &mut blocks);
                             let kind = match decoration {
                                 Decoration::JungleTree => "jungle tree",
                                 Decoration::Bush => "bush",

@@ -10,6 +10,7 @@
 //! The server sends the frozen definitions to each client that joins (`Biomes::defs`), which
 //! builds the same `Biomes` from them: both find the same biome for every column.
 
+pub mod tree;
 pub mod vanilla;
 
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::world::{BlockId, MobKind};
+pub use tree::{Branches, Crown, TreeShape};
 
 /// The start of the keys of the biomes of the base game, which a bare name stands for.
 pub const BASE_NAMESPACE: &str = "rustcraft:";
@@ -197,8 +199,9 @@ impl Chance {
     }
 }
 
-/// The trees the generation knows how to grow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The trees the generation knows how to grow: the shapes of the Classic set, by name, and the
+/// shapes the content describes (`TreeShape`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tree {
     Oak,
     BigOak,
@@ -207,6 +210,9 @@ pub enum Tree {
     Acacia,
     /// A giant bounce mushroom (`BlockId::BounceMushroomCap`), of the jungle.
     BounceMushroom,
+    /// A shape of the content (`trees.ron`), named in the files by its key and carried whole, so
+    /// that a biome's definition is all a client or a generator needs.
+    Shape(Box<TreeShape>),
 }
 
 /// What grows on a biome. The chances are per column.

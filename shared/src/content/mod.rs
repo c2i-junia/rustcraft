@@ -17,6 +17,7 @@ mod look;
 pub mod manifest;
 mod mobs;
 mod recipes;
+mod trees;
 
 pub(crate) use blocks::tool_bit;
 pub use blocks::BlockProps;
@@ -97,6 +98,9 @@ pub struct Content {
     /// order of its files, then those of the packs by key (`biomes`). What `Biomes::atlas`
     /// builds.
     pub biomes: Vec<crate::world::BiomeDef>,
+    /// The shapes of trees of the content (`TreeShape`): those of the base game in the order of
+    /// its files, then those of the packs by key (`trees`). The biomes carry those they grow.
+    pub trees: Vec<crate::world::TreeShape>,
 }
 
 /// How many blocks, items, kinds of mobs and recipes a module or a pack brings
@@ -482,7 +486,7 @@ fn told_check(
     }
     lines.push(format!(
         "content of {} is valid: {} blocks, {} items, {} recipes, {} smelting, {} fuels, {} mobs, \
-         {} biomes",
+         {} biomes, {} trees",
         folder.display(),
         loaded.blocks.len(),
         loaded.items.len(),
@@ -491,6 +495,7 @@ fn told_check(
         loaded.crafting.fuels.len(),
         loaded.mobs.len(),
         loaded.biomes.len(),
+        loaded.trees.len(),
     ));
     Ok(lines)
 }

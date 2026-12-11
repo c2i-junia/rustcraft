@@ -33,10 +33,11 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::files::{content_name_flaw, present, Kind, Named, Names};
+use super::trees::key_of;
 use super::ContentError;
 use crate::world::{
     BiomeDef, BiomeLook, Biomes, BorderRule, Chance, ClimateBox, Flora, Ground, Herd,
-    Precipitation, Span, Tree, VillageStyle, BASE_NAMESPACE,
+    Precipitation, Span, Tree, TreeShape, VillageStyle, BASE_NAMESPACE,
 };
 
 /// A biome in a file. What it leaves out is `BiomeDef::new`'s: a biome of grass over dirt,
@@ -166,8 +167,42 @@ pub(super) struct FloraDef {
     pub ferns: ChanceDef,
     pub cacti: f32,
     pub ice_spikes: f32,
-    pub trees: Vec<(Tree, ChanceDef)>,
+    pub trees: Vec<(TreeDef, ChanceDef)>,
     pub giant_trees: bool,
+}
+
+/// A `Tree`: a shape of the Classic set by its name, or one of the content by its key
+/// (`Shape("spruce")`).
+#[derive(Deserialize, Debug, Clone)]
+pub(super) enum TreeDef {
+    Oak,
+    BigOak,
+    Jungle,
+    Bush,
+    Acacia,
+    BounceMushroom,
+    Shape(String),
+}
+
+impl TreeDef {
+    /// The tree, its shape found among `trees`.
+    fn tree(self, trees: &[TreeShape]) -> Result<Tree, String> {
+        Ok(match self {
+            TreeDef::Oak => Tree::Oak,
+            TreeDef::BigOak => Tree::BigOak,
+            TreeDef::Jungle => Tree::Jungle,
+            TreeDef::Bush => Tree::Bush,
+            TreeDef::Acacia => Tree::Acacia,
+            TreeDef::BounceMushroom => Tree::BounceMushroom,
+            TreeDef::Shape(name) => {
+                let key = key_of(&name);
+                let shape = trees.iter().find(|shape| shape.key == key);
+                Tree::Shape(Box::new(shape.cloned().ok_or_else(|| {
+                    format!("flora: trees: no tree is named \"{key}\"")
+                })?))
+            }
+        })
+    }
 }
 
 /// A `Herd`: the kind of mob by its name, its chance, its size `(fewest, most)`.
@@ -199,15 +234,6 @@ impl Default for LookDef {
     }
 }
 
-/// The key of the biome a file names `name`: `rustcraft:plains` for `plains`.
-fn key_of(name: &str) -> String {
-    if name.contains(':') {
-        name.to_string()
-    } else {
-        format!("{BASE_NAMESPACE}{name}")
-    }
-}
-
 /// `(min, max)` as a span, within `[-1, 1]`, `min` not above `max`.
 fn span(field: &str, (min, max): (f64, f64)) -> Result<Span, String> {
     if !(-1.0..=1.0).contains(&min) || !(-1.0..=1.0).contains(&max) || min > max {
@@ -234,8 +260,9 @@ fn grows(field: &str, def: ChanceDef) -> Result<Chance, String> {
 }
 
 impl BiomeFileDef {
-    /// The biome `key` this defines, its blocks and its mobs found in `names`.
-    fn build(self, key: String, names: &Names) -> Result<BiomeDef, String> {
+    /// The biome `key` this defines, its blocks and its mobs found in `names`, the shapes of its
+    /// trees in `trees`.
+    fn build(self, key: String, names: &Names, trees: &[TreeShape]) -> Result<BiomeDef, String> {
         let climate = self
             .climate
             .into_iter()
@@ -298,7 +325,10 @@ impl BiomeFileDef {
                 .flora
                 .trees
                 .into_iter()
-                .map(|(tree, def)| Ok((tree, grows(&format!("flora: trees: {tree:?}"), def)?)))
+                .map(|(tree, def)| {
+                    let chance = grows(&format!("flora: trees: {tree:?}"), def)?;
+                    Ok((tree.tree(trees)?, chance))
+                })
                 .collect::<Result<Vec<_>, String>>()?,
             giant_trees: self.flora.giant_trees,
         };
@@ -364,12 +394,14 @@ impl BiomeFileDef {
 }
 
 /// The biomes of `files`, the definitions of each file by its path, read in this order, the
-/// files of `folder` being the base game's (`folder` names the errors no file is at fault for).
-/// Each biome is checked as `Biomes::from_defs` checks them, every key it links to among them.
+/// files of `folder` being the base game's (`folder` names the errors no file is at fault for),
+/// the shapes of their trees among `trees`. Each biome is checked as `Biomes::from_defs` checks
+/// them, every key it links to among them.
 pub(super) fn build(
     files: Vec<(&Path, Named<BiomeFileDef>)>,
     folder: &Path,
     names: &Names,
+    trees: &[TreeShape],
 ) -> Result<Vec<BiomeDef>, ContentError> {
     let fail = |file: &Path, reason: String| ContentError {
         file: file.to_path_buf(),
@@ -384,7 +416,7 @@ pub(super) fn build(
             }
             let key = key_of(&name);
             let def = def
-                .build(key.clone(), names)
+                .build(key.clone(), names, trees)
                 .map_err(|reason| fail(file, format!("biome \"{name}\": {reason}")))?;
             match biomes.iter_mut().find(|(other, ..)| other.key == key) {
                 Some((_, other, _)) if other.parent() == file.parent() => {
