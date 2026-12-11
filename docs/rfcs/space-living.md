@@ -1,6 +1,6 @@
 # Space, wave 3: Living
 
-Status: design, 2026-12-11, on feat/space-living.
+Status: built (tracks S, R and lot 5), 2026-12-11, on feat/space-living; not merged.
 
 The third wave of the space extension studied in "Franchir la Voûte" (French artifact:
 https://claude.ai/artifact/YbJtJqqEpBXv3RQgZ1MBxG), after wave 1, Floating
@@ -422,7 +422,7 @@ Commits `46f510b06` (R1) and `0809d4dd0` (R2), on `feat/space-rockets`.
 - A ship unanchored by hand on its gear, at rest, is held again after half a second.
 - The client does not predict the vehicles: the nozzle plume and roar follow the server's
   controls and ergol.
-- The French weight shows a decimal point (`0.4 g`).
+- The French weight showed a decimal point (`0.4 g`): fixed in lot 5.
 
 ### Tests run
 
@@ -435,3 +435,40 @@ red before this track: the disasters' `charred_log`); `-p client --lib` on vehic
 mount, interactions, i18n, materials (green but two item browser tests red before this track:
 `charred_log` and the count of cobblestone's uses). `just check-content`, `cargo fmt`, clippy
 on shared, server and client with `-D warnings`, `just prepush`, and the `play` build.
+
+## As built — lot 5
+
+### Built
+
+- The sealed cockpit: a pilot seated in a `VehicleCockpit` breathes `Breath::Air` wherever the
+  ship is (`shared::vehicles::aboard::in_sealed_cockpit`, read by the server's simulation before
+  the rooms), so its bottle fills there as in a room.
+- The Codex guide "Living in space" (`assets/codex/guides/living-in-space.{en,fr}.md`, module
+  `space`): the air, the suit, sealed rooms, the airlock with its pump and lever, crops and the
+  beacon, rocket parts, the Sparrow from the bottom up. Registered after "space" in the guides and
+  the wiki's menu; the "space" guide now points to it.
+- The changelog fragment `changelog.d/2026-12-11-space-living.md`.
+- The French flight display writes `0,4 g`.
+- Review pictures: `client/src/e2e/space_living.rs`, three ignored scenes (a suited player and
+  the Sparrow in the Void, the Sparrow on the ground and under its parachutes, a room on the Pâle
+  with its generator), with `places::enter_as` to enter a place in a given mode. Run them with
+  `UI_SNAPSHOTS=1 cargo test --release -p client --lib -- --ignored e2e::space_living`.
+
+### Known limits
+
+- A block holding a furnace (furnace, air generator, still...) placed by `/fill` or `/setblock`
+  gets no storage and never lights; placed by hand it does. Older than this wave.
+- The parachute is a flat striped canopy, with no cords.
+- The pictures showed a lit generator going out before its 20 s once; not reproduced.
+
+### Tests run
+
+Targeted only; the full suite (`just check`, `just test-fast`) did not run. `-p server --lib`
+on vehicles, rooms, furnaces, simulation, ticks, home, modules, dispatcher, rules, commands,
+load_from_file, player_states (237); `-p server --test it` space_pack, weightless_pack,
+mods_worldgen; `-p shared --lib` whole (green but four tests red on origin/main d2ce18129 too);
+`-p codex`; `-p client --lib` on furnace, interactions, vehicles, bottle, armour, settings,
+audio, hud::air, survival, mount, codex, i18n (green but
+`e2e::codex::the_journal_opens_on_the_codex_whose_links_lead_from_page_to_page`, red on
+origin/main too). `just check-content`, `just xtask changelog`, `cargo fmt`, clippy on shared,
+server, client and codex with `-D warnings`, `just build-mods`, `just prepush`, the `play` build.
