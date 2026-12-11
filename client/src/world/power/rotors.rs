@@ -19,7 +19,7 @@ use shared::world::power::world::{
     rotor_blocked, water_score, wind_factor, MAX_WATER_SCORE, ROTOR_RADIUS,
 };
 use shared::world::power::PowerKind;
-use shared::world::{global_block_to_chunk_pos, BlockData, ChunkMap, WeatherKind};
+use shared::world::{global_block_to_chunk_pos, signal, BlockData, ChunkMap, WeatherKind};
 use shared::CHUNK_SIZE;
 
 use crate::camera::CameraController;
@@ -77,11 +77,13 @@ pub struct Rotor {
     pub at: IVec3,
     pub facing: IVec3,
     pub kind: RotorKind,
+    /// Whether its block receives the signal, which stops it on the server: it stands still.
+    pub stopped: bool,
 }
 
 impl Rotor {
     /// The rotor of `block` at `at`, if it is a turbine or a wheel, with what it reads around it
-    /// in `world`.
+    /// in `world` and whether the signal stops it.
     pub fn read(world: &ChunkMap, at: IVec3, block: &BlockData) -> Option<Self> {
         let facing = block.direction.offset();
         let kind = match block.id.power()? {
@@ -93,11 +95,17 @@ impl Rotor {
             },
             _ => return None,
         };
-        Some(Self { at, facing, kind })
+        Some(Self {
+            at,
+            facing,
+            kind,
+            stopped: signal::power_at(world, at) > 0,
+        })
     }
 
     /// Whether a block changed at `pos` may change what it reads: one in the room of its blades
-    /// or of another turbine's next to them, or around its wheel.
+    /// or of another turbine's next to them, or around its wheel, the blocks that give it the
+    /// signal among them.
     fn reaches(&self, pos: IVec3) -> bool {
         let (centre, reach) = match self.kind {
             RotorKind::Blades { .. } => (self.at + self.facing, 2 * ROTOR_RADIUS + 2),
@@ -125,8 +133,12 @@ impl Rotor {
 }
 
 /// How fast `rotor` turns in `weather` at the world tick `tick`, in radians a second: blades with
-/// the wind at their height (`wind_factor`), not at all when blocked; paddles with the water.
+/// the wind at their height (`wind_factor`), not at all when blocked; paddles with the water;
+/// neither while the signal stops it.
 pub fn rotor_speed(rotor: &Rotor, weather: WeatherKind, tick: u64) -> f32 {
+    if rotor.stopped {
+        return 0.0;
+    }
     match rotor.kind {
         RotorKind::Blades { blocked: true } => 0.0,
         RotorKind::Blades { blocked: false } => BLADES_SPEED * wind_factor(rotor.at, weather, tick),
@@ -491,6 +503,7 @@ mod tests {
             at,
             facing: IVec3::NEG_Z,
             kind: RotorKind::Blades { blocked: false },
+            stopped: false,
         };
         let blocked = Rotor {
             kind: RotorKind::Blades { blocked: true },
@@ -512,6 +525,44 @@ mod tests {
             rotor_speed(&wheel(MAX_WATER_SCORE), WeatherKind::Clear, 0)
                 > rotor_speed(&wheel(1), WeatherKind::Clear, 0)
         );
+    }
+
+    /// The server stops a turbine or a wheel that receives the signal: its rotor stands still.
+    #[test]
+    fn a_rotor_given_the_signal_stands_still() {
+        use shared::world::liquid::MAX_FLOW_LEVEL;
+        use shared::world::signal::state::ON;
+        let high = SEA_LEVEL + WIND_FULL_HEIGHT;
+        let mut world = ChunkMap::with_loaded_region(
+            IVec3::new(-16, high - 16, -16),
+            IVec3::new(15, high + 15, 15),
+        );
+        let north = BlockDirection::Front;
+        let turbine = IVec3::new(0, high, 0);
+        let wheel = IVec3::new(8, high, 0);
+        world.set_block(turbine, BlockData::new(BlockId::WindTurbine, north));
+        world.set_block(wheel, BlockData::new(BlockId::WaterWheel, north));
+        let flowing = BlockData {
+            level: MAX_FLOW_LEVEL / 2,
+            ..BlockData::new(BlockId::Water, north)
+        };
+        world.set_block(wheel + IVec3::Y, flowing);
+        let speed = |world: &ChunkMap, at: IVec3| {
+            let rotor = Rotor::read(world, at, world.get_block(at).unwrap()).unwrap();
+            rotor_speed(&rotor, WeatherKind::Clear, 0)
+        };
+        assert!(speed(&world, turbine) > 0.0);
+        assert!(speed(&world, wheel) > 0.0);
+        // a lever on, behind each
+        let lever = BlockData {
+            level: ON,
+            ..BlockData::new(BlockId::Lever, north)
+        };
+        for at in [turbine, wheel] {
+            world.set_block(at - north.offset(), lever);
+        }
+        assert_eq!(speed(&world, turbine), 0.0);
+        assert_eq!(speed(&world, wheel), 0.0);
     }
 
     #[test]
