@@ -140,6 +140,7 @@ pub(super) fn meter_plugin(app: &mut App) {
             Update,
             (
                 aim_meter,
+                forget_readings_off_aim,
                 show_meter_card,
                 spawn_history_bars,
                 write_meter_card,
@@ -167,6 +168,15 @@ pub fn card_shown(held: Option<ItemId>, aimed: Option<BlockId>, mode: UIMode) ->
 fn forget_readings(mut readings: ResMut<MeterReadings>, mut aim: ResMut<MeterAim>) {
     *readings = MeterReadings::default();
     *aim = MeterAim::default();
+}
+
+/// Forgets the readings once the multimeter's aim leaves their block, or the card hides: looking
+/// back at it starts afresh, with no old value shown and no history squeezed by the time away.
+fn forget_readings_off_aim(aim: Res<MeterAim>, mut readings: ResMut<MeterReadings>) {
+    // `aim_meter` changes it only when it aims at another block, or at none
+    if aim.is_changed() && (readings.last.is_some() || !readings.history.is_empty()) {
+        *readings = MeterReadings::default();
+    }
 }
 
 /// Finds what the multimeter aims at, and asks the server what it reads there: at once on a new
@@ -856,5 +866,34 @@ mod tests {
             };
             assert_eq!(placed, Some(kind), "{kind:?} is shown as {item:?}");
         }
+    }
+
+    #[test]
+    fn looking_away_and_back_starts_the_readings_afresh() {
+        let mut app = App::new();
+        app.init_resource::<MeterReadings>()
+            .add_systems(Update, forget_readings_off_aim);
+        let at = IVec3::new(2, 0, 0);
+        let aimed = MeterAim(Some((at, PowerKind::Battery)));
+        app.insert_resource(aimed);
+        app.update();
+        let step = f64::from(PROBE_PERIOD_SECS);
+        let count = 3;
+        for k in 0..count {
+            app.world_mut()
+                .resource_mut::<MeterReadings>()
+                .record(reading(at, 1), f64::from(k) * step);
+        }
+        app.update();
+        let kept = app.world().resource::<MeterReadings>().history.len();
+        assert_eq!(kept, count as usize, "kept while it aims at the block");
+
+        app.insert_resource(MeterAim(None));
+        app.update();
+        app.insert_resource(MeterAim(Some((at, PowerKind::Battery))));
+        app.update();
+        let readings = app.world().resource::<MeterReadings>();
+        assert!(readings.history.is_empty());
+        assert!(readings.last.is_none());
     }
 }
