@@ -90,11 +90,11 @@ impl Sun {
     pub(super) fn on(world: &ChunkMap, pos: IVec3, aboard: Option<&Aboard>) -> Self {
         match aboard {
             None => Self {
-                void: in_the_void(world, pos.y as f32 + 0.5),
+                void: in_the_void(world, pos.as_vec3() + 0.5),
                 up: 1.0,
             },
             Some(aboard) => Self {
-                void: in_the_void(aboard.world, aboard.centre(pos).y),
+                void: in_the_void(aboard.world, aboard.centre(pos)),
                 up: aboard.pose.dir_to_world(Vec3::Y).y.max(0.0),
             },
         }

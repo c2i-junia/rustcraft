@@ -1160,6 +1160,7 @@ mod tests {
             rules: Default::default(),
             vault: None,
             bodies: vec![],
+            solar: None,
         };
         let chat = FullChatMessage {
             content: String::new(),

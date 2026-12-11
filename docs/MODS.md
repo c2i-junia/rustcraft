@@ -526,7 +526,7 @@ interface `scenery`, `client.set-waiting-room-options` and `set-round-series`,
 `ghosts.play-replay`, then `client.set-shop` and `players.enchant`, then the levels of the
 liquids a worldgen's `generate` gives, then `players.accessories`, `set-accessory`,
 `lock-accessories` and `unlock-accessories`, then `mobs.pin`, then the interface `bots`, then `players.off-hand` and `content.item-light`, then `network.set-phase-max`, then `bots.set-style`, `style-of-skill`,
-the orders `slide`, `use-item`, `use-accessory`, `slot` and `facing`, `bots.say`, `registry.on-chat` with the export `chat`, and `bots.spawn-habitant`, then `players.set-glyphs`, `players.set-ether` and `mobs.touched-by`, then `world.set-chest-team` and `players.clear-ender-chest`, then `players.portals` and `clear-portals`, then the worldgen's `zone-gravity.weightless` and its `zones` asked without a well, then the interface `movers`, then `players.air-moves`, then the worldgen's `vault` and `bodies`) add to it without
+the orders `slide`, `use-item`, `use-accessory`, `slot` and `facing`, `bots.say`, `registry.on-chat` with the export `chat`, and `bots.spawn-habitant`, then `players.set-glyphs`, `players.set-ether` and `mobs.touched-by`, then `world.set-chest-team` and `players.clear-ender-chest`, then `players.portals` and `clear-portals`, then the worldgen's `zone-gravity.weightless` and its `zones` asked without a well, then the interface `movers`, then `players.air-moves`, then the worldgen's `vault` and `bodies`, then its `solar`) add to it without
 changing the version, while nothing of
 it is released. An import is a function of an interface (or a new interface, imported by the
 world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` (its trait generated from the WIT in
@@ -671,6 +671,18 @@ The rules:
   order of their names, and sends them to each player who joins. A body of a half size not
   over 0 or over 1024, of a strength out of `0.0..=1.0`, of a look of no block or centred
   farther than 2²⁴ blocks along an axis is told to the operators and left.
+- **Solar system.** `solar()` declares the space over the world (`docs/rfcs/solar-system.md`):
+  the Earth as a ball (`earth`, its radius), left over the height `ceiling` for the open space,
+  a ball of the map of radius `edge` around `centre`, over the height `space_floor`; and the
+  `planets`, balls with a gravity of their own (as a body's, but round), each with the cell of
+  its `home`, where `generate` makes its blocks and where they stay, and its `orbit` around the
+  Earth, where one sees it and flies to it: the server takes who comes near it in the open space
+  to its home, and back. `air` is the density of the air on its ground, `ground`, `patches`,
+  `poles` and `terrain` how it is painted from afar, `planet.<id>` its name in the languages.
+  `generate` makes blocks in the open space in the `belt` only, if there is one: ships do not
+  wait for the chunks elsewhere. The server asks it once at load, after `bodies`, and keeps the
+  first pack's that has one; a system that does not hold together (homes that meet, an orbit
+  through the Earth, out of `edge` or under `space_floor`) is told to the operators and left.
 - **Floor.** The world's floor is the lowest `min.y` of the worldgens' regions, or the world's
   bedrock (the engine's bottom: -64 in a deep world, 0 in a shallow one) when that is lower: a
   player falls out of the world 50 blocks under it, an item 64. The world remembers the lowest

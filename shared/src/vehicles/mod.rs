@@ -206,6 +206,9 @@ pub struct Vehicle {
     /// (Ticks, 3): what its physics drives and pushes with until the next. Sorted by cell
     /// (`power_share`); not saved, not sent.
     pub power_fed: Vec<(IVec3, f32)>,
+    /// The square of the land its Earth is wrapped from (`Player::sky_anchor`). Only the server
+    /// knows it; saved.
+    pub sky_anchor: bevy::math::IVec2,
     /// The ergol in its tanks (`ergol`), which weighs: `set_ergol`.
     ergol: f32,
     mass: MassReport,
@@ -242,6 +245,7 @@ impl Vehicle {
             drive_asked: 0.0,
             power_asked: Vec::new(),
             power_fed: Vec::new(),
+            sky_anchor: Default::default(),
             ergol: 0.0,
             mass: MassReport::default(),
             mass_revision: 0,
@@ -882,6 +886,7 @@ mod tests {
             centre: IVec3::new(0, 3000, 0),
             half: 40.0,
             strength: 0.4,
+            round: false,
         };
         vaulted.set_bodies(crate::world::Bodies::new(vec![body]));
         // beside its east face, in the Void

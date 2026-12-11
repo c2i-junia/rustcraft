@@ -424,6 +424,7 @@ mod tests {
             centre: IVec3::new(0, 56, 0),
             half: 6.0,
             strength: crate::world::bodies::STRENGTH,
+            round: false,
         };
         let mut world =
             ChunkMap::with_loaded_region(IVec3::new(-16, 32, -16), IVec3::new(15, 79, 15));

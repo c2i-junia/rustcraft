@@ -478,6 +478,7 @@ fn islet_under_a_slab(gap: i32) -> (ChunkMap, f32) {
         centre: IVec3::new(0, 100, 0),
         half: 8.0,
         strength: crate::world::bodies::STRENGTH,
+        round: false,
     };
     let mut world = ChunkMap::with_loaded_region(IVec3::new(-32, 64, -32), IVec3::new(31, 143, 31));
     let (low, high) = body.cell_bounds();

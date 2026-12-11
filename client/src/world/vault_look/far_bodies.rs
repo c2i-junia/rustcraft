@@ -373,6 +373,7 @@ mod tests {
                 centre,
                 half: 192.,
                 strength: 0.4,
+                round: false,
             },
             look: BlockId::Stone,
         }

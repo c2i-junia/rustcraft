@@ -1310,6 +1310,7 @@ mod tests {
             centre: IVec3::new(8, 220, 8),
             half: 18.0,
             strength: 0.5,
+            round: false,
         }])
     }
 
@@ -1355,6 +1356,7 @@ mod tests {
             centre: IVec3::new(8, 4200, 8),
             half: 192.0,
             strength: 0.4,
+            round: false,
         };
         let bodies =
             crate::world::Bodies::default().with_declared(vec![crate::world::DeclaredBody {

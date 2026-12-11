@@ -88,6 +88,10 @@ pub struct AuthRegisterResponse {
     /// the client adds to the sky islets it draws from the seed.
     #[serde(default)]
     pub bodies: Vec<DeclaredBody>,
+    /// The solar system over the world, as the worldgen mods of the server declare it (the first
+    /// that has one).
+    #[serde(default)]
+    pub solar: Option<crate::world::Solar>,
 }
 
 impl From<AuthRegisterResponse> for ServerToClientMessage {

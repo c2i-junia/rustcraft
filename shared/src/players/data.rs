@@ -598,6 +598,11 @@ pub struct Player {
     /// once, and that no blow is judged across. Not saved.
     #[serde(skip)]
     pub teleport_epoch: u16,
+    /// The square of the land its Earth is wrapped from, once it left it for the open space
+    /// (`world::solar`, `Solar::anchor_of`): part of the `MovementState`, so that the client
+    /// draws the sky turned as the server crosses it.
+    #[serde(default)]
+    pub sky_anchor: bevy::math::IVec2,
     /// Whether the blows of the other players do nothing to the player (a game's spawn shield):
     /// each one is told `Shielded` (`StruckKind`), with no damage, no push and no hitstun; nor
     /// do the blows of the mobs. Only the server sets it. Not saved.
@@ -668,6 +673,8 @@ pub struct MovementState {
     pub spellbook: super::spells::Spellbook,
     /// `Player::teleport_epoch`.
     pub teleport_epoch: u16,
+    /// `Player::sky_anchor`.
+    pub sky_anchor: bevy::math::IVec2,
 }
 
 /// How far apart a continuous value of two movement states may be for them to be the same
@@ -824,6 +831,7 @@ impl Player {
             deck: self.deck,
             spellbook: self.spellbook,
             teleport_epoch: self.teleport_epoch,
+            sky_anchor: self.sky_anchor,
         }
     }
 
@@ -859,6 +867,7 @@ impl Player {
         self.deck = state.deck;
         self.spellbook = state.spellbook;
         self.teleport_epoch = state.teleport_epoch;
+        self.sky_anchor = state.sky_anchor;
     }
 
     /// Moves the player by a teleport (`MovementState::teleported`).
@@ -1178,6 +1187,7 @@ impl Player {
             build_zones: None,
             scripted_items: Vec::new(),
             teleport_epoch: 0,
+            sky_anchor: Default::default(),
             damage_immune: false,
             mod_data: BTreeMap::new(),
         }

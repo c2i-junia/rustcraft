@@ -50,6 +50,7 @@ pub mod rooms;
 pub mod rules;
 pub mod signal;
 pub mod sky_wells;
+pub mod solar;
 pub mod structure_loot;
 pub mod terrain;
 // Fixtures for the tests, compiled in every build: a feature turned on only by the
@@ -95,6 +96,7 @@ pub use signal::{SignalBlock, SignalKind};
 pub use sky_wells::{
     under_a_veil, well_surface, SkyWell, Veil, WellColumns, SKY_WELL_STEP, WELL_WALL_COLUMNS,
 };
+pub use solar::{Solar, View};
 pub use terrain::*;
 pub use trade::{TradeView, Villager};
 pub use utils::*;

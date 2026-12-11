@@ -23,7 +23,7 @@ use bevy_platform::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::gravity::{Gravity, Pull};
-use crate::world::{splitmix64, BlockId, TerrainNoises, SEA_LEVEL};
+use crate::world::{splitmix64, BlockId, Solar, TerrainNoises, SEA_LEVEL};
 use crate::CHUNK_SIZE;
 
 /// How far a body's field reaches, in its norm, for its half size.
@@ -42,6 +42,10 @@ pub struct Body {
     pub half: f32,
     /// The share of the world's gravity it pulls with at full weight.
     pub strength: f32,
+    /// Whether it is a ball, `|x|² + |y|² + |z|² < h²` (a planet, `world::solar`), and not a
+    /// rounded cube: its norm is then the distance.
+    #[serde(default)]
+    pub round: bool,
 }
 
 /// A body a worldgen pack declares (the mod API's `body`), with its look: the block whose map
@@ -76,17 +80,30 @@ impl Body {
 
     /// How far `point` lies from its middle, in its norm: `h` on its surface.
     pub fn norm(&self, point: Vec3) -> f32 {
-        norm4(point - self.middle()).sqrt().sqrt()
+        let from = point - self.middle();
+        if self.round {
+            return from.length();
+        }
+        norm4(from).sqrt().sqrt()
+    }
+
+    /// Whether a point at `from` from its middle lies nearer than `radius`, in its norm.
+    fn within(&self, from: Vec3, radius: f32) -> bool {
+        if self.round {
+            from.length_squared() < radius * radius
+        } else {
+            norm4(from) < fourth(radius)
+        }
     }
 
     /// Whether the cell `cell` is in it: its centre nearer than `half`.
     pub fn holds_cell(&self, cell: IVec3) -> bool {
-        norm4((cell - self.centre).as_vec3()) < fourth(self.half)
+        self.within((cell - self.centre).as_vec3(), self.half)
     }
 
     /// Whether its field holds `point`.
     pub fn reaches(&self, point: Vec3) -> bool {
-        norm4(point - self.middle()) < fourth(self.reach())
+        self.within(point - self.middle(), self.reach())
     }
 
     /// The weight of a body whose centre is at `point`, if its field holds it: its strength up
@@ -141,11 +158,11 @@ impl Body {
     /// of its rounded cube, in a free direction (`docs/rfcs/space-living.md`, 5.1), the length
     /// its weight there (`weight_at`). The direction is against the gradient of
     /// `|x|⁴ + |y|⁴ + |z|⁴`: straight at a face's middle, between two faces over an edge, so
-    /// that a ship turns smoothly over it. None at the very middle.
+    /// that a ship turns smoothly over it; toward the middle of a ball. None at the very middle.
     pub fn free_pull_at(&self, point: Vec3) -> Option<Vec3> {
         let weight = self.weight_at(point)?;
         let from = point - self.middle();
-        let gradient = from * from * from;
+        let gradient = if self.round { from } else { from * from * from };
         let toward = -gradient.try_normalize()?;
         Some(toward * weight)
     }
@@ -153,6 +170,11 @@ impl Body {
     /// The lowest cell of it in the column `(x, z)`, if it has some there.
     pub fn lowest_cell(&self, x: i32, z: i32) -> Option<i32> {
         let (dx, dz) = ((x - self.centre.x) as f32, (z - self.centre.z) as f32);
+        if self.round {
+            let left = self.half * self.half - dx * dx - dz * dz;
+            // the largest k with k² < left
+            return (left > 0.0).then(|| self.centre.y - (left.sqrt().ceil() as i32 - 1));
+        }
         let left = fourth(self.half) - fourth(dx) - fourth(dz);
         if left <= 0.0 {
             return None;
@@ -179,6 +201,8 @@ impl Body {
 pub struct Bodies {
     given: Arc<[Body]>,
     declared: Arc<[DeclaredBody]>,
+    /// The solar system, whose planets are bodies too, at their homes (`world::solar`).
+    solar: Option<Arc<Solar>>,
     islets: Option<Arc<SkyIslets>>,
 }
 
@@ -219,6 +243,18 @@ impl Bodies {
         }
     }
 
+    /// These bodies, with the planets of `solar` in place of those there were.
+    pub fn with_solar(self, solar: Option<Solar>) -> Self {
+        Self {
+            solar: solar.map(Arc::new),
+            ..self
+        }
+    }
+
+    pub fn solar(&self) -> Option<&Arc<Solar>> {
+        self.solar.as_ref()
+    }
+
     pub fn islets(&self) -> Option<&Arc<SkyIslets>> {
         self.islets.as_ref()
     }
@@ -228,11 +264,16 @@ impl Bodies {
         &self.declared
     }
 
-    /// The bodies given and declared, in that order: those not drawn from the seed.
+    /// The bodies given, declared and the planets, in that order: those not drawn from the seed.
     fn listed(&self) -> impl Iterator<Item = &Body> {
         self.given
             .iter()
             .chain(self.declared.iter().map(|declared| &declared.body))
+            .chain(
+                self.solar
+                    .iter()
+                    .flat_map(|solar| solar.planets.iter().map(|planet| &planet.body)),
+            )
     }
 
     /// Whether some body's field may hold `point`: false for most points at once, the
@@ -479,6 +520,7 @@ impl SkyIslets {
                 centre: IVec3::new(column.x, y, column.y),
                 half: half as f32,
                 strength: STRENGTH,
+                round: false,
             },
             key,
         })
@@ -495,6 +537,7 @@ mod tests {
             centre: IVec3::new(10, 200, -30),
             half: 12.0,
             strength: STRENGTH,
+            round: false,
         }
     }
 
@@ -701,6 +744,7 @@ mod tests {
                 centre: IVec3::new(0, lowest_centre(half), 0),
                 half: half as f32,
                 strength: STRENGTH,
+                round: false,
             };
             let low = body.lowest_cell(0, 0).unwrap();
             assert!(low - ISLET_BELOW > CLOUDS_TOP, "{half}: its vines too");
@@ -722,6 +766,7 @@ mod tests {
             centre: IVec3::new(800, 4200, -300),
             half: 192.0,
             strength: 0.4,
+            round: false,
         };
         let declared = |body| DeclaredBody {
             body,

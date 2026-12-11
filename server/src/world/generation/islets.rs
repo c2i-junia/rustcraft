@@ -289,6 +289,7 @@ mod tests {
                 centre: IVec3::new(500, 220, -700),
                 half: 14.0,
                 strength: 0.5,
+                round: false,
             },
             key: 99,
         }

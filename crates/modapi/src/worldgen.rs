@@ -158,6 +158,15 @@ pub trait Worldgen: Sized + 'static {
     fn bodies(&self) -> Vec<Body> {
         Vec::new()
     }
+
+    /// The solar system over the world (see [`Solar`]): the Earth as a ball, and the planets on
+    /// their orbits, whose blocks `generate` makes at their homes. The server asks it once at
+    /// load, after `bodies`, sends it to the clients, and keeps the first pack's that has one;
+    /// one that does not hold together (homes that meet, an orbit through the Earth) is told to
+    /// the operators and left. None, by default.
+    fn solar(&self) -> Option<Solar> {
+        None
+    }
 }
 
 /// The value of the mod of a [`worldgen!`](crate::worldgen!), set by `init`.
@@ -221,6 +230,11 @@ pub fn bodies<M: Worldgen>(slot: &'static Slot<M>) -> Vec<Body> {
     slot.with_borrow(|value| value.as_ref().expect("init ran first").bodies())
 }
 
+/// The export `solar`.
+pub fn solar<M: Worldgen>(slot: &'static Slot<M>) -> Option<Solar> {
+    slot.with_borrow(|value| value.as_ref().expect("init ran first").solar())
+}
+
 /// Exports the [`Worldgen`] `$mod` as the pack's worldgen component.
 #[macro_export]
 #[rustfmt::skip] // rustfmt would move the `export` line out of its block.
@@ -264,6 +278,10 @@ macro_rules! worldgen {
 
                 fn bodies() -> ::std::vec::Vec<$crate::Body> {
                     $crate::__private::worldgen_bodies(&MOD)
+                }
+
+                fn solar() -> ::core::option::Option<$crate::Solar> {
+                    $crate::__private::worldgen_solar(&MOD)
                 }
             }
 

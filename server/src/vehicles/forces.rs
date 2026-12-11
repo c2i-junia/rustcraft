@@ -527,7 +527,7 @@ pub fn apply(
             continue;
         }
         let (share, _) = submerged(world, at);
-        let k = AIR_FACE_DRAG * world.air_at(at.y) * (1.0 - share) + WATER_FACE_DRAG * share;
+        let k = AIR_FACE_DRAG * world.air_at(at) * (1.0 - share) + WATER_FACE_DRAG * share;
         push.at(-normal * (k * into * into), at, centre);
     }
 
@@ -547,7 +547,7 @@ pub fn apply(
         let normal = dir(normal);
         let velocity = state.velocity_at(at);
         let (share, _) = submerged(world, at);
-        let k = PLATE_AIR * world.air_at(at.y) * (1.0 - share) + PLATE_WATER * share;
+        let k = PLATE_AIR * world.air_at(at) * (1.0 - share) + PLATE_WATER * share;
         let across = velocity.dot(normal);
         let force = -normal * (k * across * velocity.length());
         push.at(clamp_length(force, 50.0 * standard_gravity()), at, centre);
@@ -605,7 +605,7 @@ pub fn apply(
     // water harder
     let gain_at = |at: Vec3| {
         let (share, _) = submerged(world, at);
-        world.air_at(at.y) * (1.0 - share) + WATER_GAIN * share
+        world.air_at(at) * (1.0 - share) + WATER_GAIN * share
     };
     // the handbrake holds the wheels: they ask nothing of the engines
     let braking = grid.rise_brakes && controls.rise > 0.0;
@@ -661,7 +661,7 @@ pub fn apply(
                 let toward = -part.facing.as_vec3();
                 let throttle = jet_throttle(part, grid, controls);
                 // an air-breathing jet: it pushes and burns as thick as the air is there
-                let air = world.air_at(at.y);
+                let air = world.air_at(at);
                 if throttle > 0.0 && running.fueled && air > 0.0 {
                     let throttle = throttle.min(1.0) * air;
                     push.at(dir(toward) * (throttle * THRUSTER_THRUST), at, centre);
@@ -691,7 +691,7 @@ pub fn apply(
             PartKind::Parachute if running.chute_open => {
                 // an open canopy holds back the motion through the air, as thick as it is
                 let velocity = state.velocity_at(at);
-                let drag = -velocity * (CHUTE_DRAG * world.air_at(at.y) * velocity.length());
+                let drag = -velocity * (CHUTE_DRAG * world.air_at(at) * velocity.length());
                 // never more than half of what stops the vehicle in a step
                 let most = state.mass * velocity.length() / super::physics::STEP * 0.5;
                 push.at(clamp_length(drag, most), at, centre);
@@ -757,7 +757,7 @@ pub fn apply(
             .iter()
             .map(|balloon| {
                 let at = to_world(balloon.centre());
-                (at, world.air_at(at.y))
+                (at, world.air_at(at))
             })
             .collect();
         let air: f32 = carried.iter().map(|(_, air)| air).sum();
@@ -1233,7 +1233,8 @@ mod tests {
         let world = vaulted();
         let vault = vault();
         let thin = (vault.fade_bottom + vault.void_bottom) as f32 / 2.0;
-        assert!(world.air_at(thin) > 0.0 && world.air_at(thin) < 1.0);
+        let air = world.air_at(Vec3::Y * thin);
+        assert!(air > 0.0 && air < 1.0);
         let fed = [(engine, 1.0)];
         let running = Running { fed: &fed, ..FULL };
         let low_and_high = |id: BlockId, propellers: i32| {

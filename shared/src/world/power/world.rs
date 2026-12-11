@@ -8,7 +8,7 @@
 
 use std::f32::consts::TAU;
 
-use bevy::math::IVec3;
+use bevy::math::{IVec3, Vec3};
 
 use super::PowerKind;
 use crate::world::liquid::{FALLING_LEVEL, MAX_FLOW_LEVEL};
@@ -57,10 +57,10 @@ pub fn sun_factor(daylight: u8, weather: WeatherKind, sees_sky: bool) -> f32 {
 /// twice the noon sun of the ground.
 pub const VOID_SUN_FACTOR: f32 = 2.0;
 
-/// Whether the height `y` of `world` is in the Void: at or above its vault's `void_bottom`,
-/// where it has no air left (`ChunkMap::air_at`). Never in a world without a vault.
-pub fn in_the_void(world: &ChunkMap, y: f32) -> bool {
-    world.air_at(y) <= 0.0
+/// Whether `at` is in the Void of `world`: at or above its vault's `void_bottom`, where it has no
+/// air left (`ChunkMap::air_at`), but on a planet with air. Never in a world without a vault.
+pub fn in_the_void(world: &ChunkMap, at: Vec3) -> bool {
+    world.air_at(at) <= 0.0
 }
 
 /// What the wind gives a turbine at `pos` in `weather` at the world tick `tick`, about 0 to 1.4:

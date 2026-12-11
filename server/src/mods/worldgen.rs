@@ -17,6 +17,7 @@ use shared::content::content;
 use shared::gravity::Gravity;
 use shared::world::crystals::Crystal;
 use shared::world::liquid::{Liquid, FALLING_LEVEL};
+use shared::world::solar::{self, Belt, Orbit, Planet, Solar};
 use shared::world::{
     BlockData, BlockDirection, BlockId, Body, Chunk, DeclaredBody, SkyWell, TerrainNoises, Vault,
     Veil, Zone, ZoneGravity, ZoneLook, SKY_WELL_STEP,
@@ -31,7 +32,7 @@ use wasmtime_wasi::{
 
 use super::host::{Spent, AIR};
 use super::runtime::rustcraft::modapi::log::Level;
-use super::runtime::rustcraft::modapi::types::BlockPos;
+use super::runtime::rustcraft::modapi::types::{BlockPos, Vec3};
 use super::runtime::{
     over_budget, reason_of, source_hash, watch, Runtime, SharedImports, Terrain, Ticker,
     STILL_RUNNING_EPOCHS,
@@ -40,8 +41,9 @@ use super::{ModLimits, Notice};
 
 // The bindings of the world `worldgen`, generated once in their own crate
 use rc_modhost::worldgen::{
-    Body as WorldgenBody, CellFacing, LiquidLevel, Vault as WorldgenVault, Way, Worldgen,
-    WorldgenPre, ZoneGravity as WorldgenZoneGravity,
+    Body as WorldgenBody, CellFacing, LiquidLevel, Orbit as WorldgenOrbit, Solar as WorldgenSolar,
+    TerrainLook, Vault as WorldgenVault, Way, Worldgen, WorldgenPre,
+    ZoneGravity as WorldgenZoneGravity,
 };
 
 /// The last id given to a component of a worldgen mod: each is unique in the process, so that
@@ -140,6 +142,8 @@ struct WorldgenPack {
     vault: Option<Vault>,
     /// The bodies it declares (`bodies`), the sound ones, in its order.
     bodies: Vec<DeclaredBody>,
+    /// The solar system it declares (`solar`), if a sound one.
+    solar: Option<Solar>,
     /// Set by a trap: it changes no chunk any more.
     disabled: AtomicBool,
     /// Whether the operators were told a `generate` went over `ModLimits::generate_ms`.
@@ -453,6 +457,12 @@ impl WorldgenMods {
             .collect()
     }
 
+    /// The solar system of the first pack that declares one, in the order of their names.
+    pub fn solar(&self) -> Option<Solar> {
+        let packs = self.packs.read().expect("the worldgen mods");
+        packs.iter().find_map(|pack| pack.solar.clone())
+    }
+
     /// The surface of the column `(x, z)` the packs lowered (`well_surface`), or none where it
     /// is the engine's.
     pub fn surface_at(&self, x: i32, z: i32) -> Option<i32> {
@@ -507,6 +517,7 @@ impl WorldgenMods {
             well: None,
             vault: None,
             bodies: Vec::new(),
+            solar: None,
             disabled: AtomicBool::new(false),
             told_slow: AtomicBool::new(false),
             told_unknown: AtomicBool::new(false),
@@ -576,6 +587,15 @@ impl WorldgenMods {
                 Err(why) => self.tell(format!("Mod {}: its body {index} left: {why}", pack.name)),
             }
         }
+        store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
+        pack.solar = match ask_solar(worldgen, store)?.map(solar_of) {
+            Some(Ok(solar)) => Some(solar),
+            Some(Err(why)) => {
+                self.tell(format!("Mod {}: its solar system left: {why}", pack.name));
+                None
+            }
+            None => None,
+        };
         instances.truncate(crate::world::pool::generation_threads());
         pack.spares = Mutex::new(instances);
         let took = start.elapsed();
@@ -807,6 +827,17 @@ fn ask_bodies(
     })
 }
 
+/// The solar system a worldgen declares, if any.
+fn ask_solar(
+    worldgen: &Worldgen,
+    store: &mut Store<WorldgenState>,
+) -> Result<Option<WorldgenSolar>, String> {
+    worldgen.call_solar(&mut *store).map_err(|err| {
+        let reason = reason_of(&err, store.data_mut().last_error.take());
+        format!("its worldgen solar failed: {reason}")
+    })
+}
+
 /// The engine's vault of the mod API's `vault`, or why it is nonsense: its void not above its
 /// fade.
 fn vault_of(vault: WorldgenVault) -> Result<Vault, String> {
@@ -846,9 +877,83 @@ fn declared_of(body: WorldgenBody) -> Result<DeclaredBody, String> {
             centre,
             half: body.half,
             strength: body.strength,
+            round: false,
         },
         look: BlockId::from_index(body.look),
     })
+}
+
+/// The engine's solar system of the mod API's `solar`, or why it is nonsense: a planet that is
+/// no sound body (`declared_of`), or a system that does not hold together (`Solar::check`).
+fn solar_of(solar: WorldgenSolar) -> Result<Solar, String> {
+    let vec3 = |v: Vec3| bevy::math::Vec3::new(v.x, v.y, v.z);
+    let axis = |v: Vec3| {
+        vec3(v)
+            .try_normalize()
+            .ok_or_else(|| "an axis has no length".to_string())
+    };
+    let orbit = |orbit: WorldgenOrbit| {
+        Ok::<_, String>(Orbit {
+            radius: orbit.radius,
+            axis: axis(orbit.axis)?,
+            period: orbit.period,
+            phase: orbit.phase,
+        })
+    };
+    let mut planets = Vec::new();
+    for planet in solar.planets {
+        let told = |why: String| format!("its planet {}: {why}", planet.id);
+        let ball = declared_of(WorldgenBody {
+            centre: planet.home,
+            half: planet.radius,
+            strength: planet.strength,
+            look: planet.ground,
+        })
+        .map_err(told)?;
+        for look in [planet.patches, planet.poles] {
+            if usize::from(look) >= content().blocks.len() {
+                return Err(told(format!("its look {look} is no block")));
+            }
+        }
+        planets.push(Planet {
+            body: Body {
+                round: true,
+                ..ball.body
+            },
+            orbit: orbit(planet.orbit).map_err(told)?,
+            air: planet.air,
+            ground: ball.look,
+            patches: BlockId::from_index(planet.patches),
+            poles: BlockId::from_index(planet.poles),
+            terrain: match planet.terrain {
+                TerrainLook::Craters => solar::Terrain::Craters,
+                TerrainLook::Dunes => solar::Terrain::Dunes,
+                TerrainLook::Cracks => solar::Terrain::Cracks,
+            },
+            id: planet.id,
+        });
+    }
+    let belt = match solar.belt {
+        Some(belt) => Some(Belt {
+            inner: belt.inner,
+            outer: belt.outer,
+            half_width: belt.half_width,
+            axis: axis(belt.axis)?,
+        }),
+        None => None,
+    };
+    let system = Solar {
+        earth: solar.earth,
+        sky: solar.sky,
+        ceiling: solar.ceiling,
+        centre: vec3(solar.centre),
+        edge: solar.edge,
+        floor: solar.space_floor,
+        planets,
+        belt,
+    };
+    system.check()?;
+    Ok(system)
 }
 
 /// The engine's gravity of a zone of the mod API.

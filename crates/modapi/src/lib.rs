@@ -31,7 +31,9 @@ pub use types::{
     BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
 };
 pub use worldgen::{cell_index, Cells, Worldgen, CHUNK_CELLS, FALLING_LEVEL};
-pub use worldgen_bindings::{Body, Vault, Veil, Way, Zone, ZoneGravity, ZoneLook};
+pub use worldgen_bindings::{
+    Belt, Body, Orbit, Planet, Solar, TerrainLook, Vault, Veil, Way, Zone, ZoneGravity, ZoneLook,
+};
 
 /// The number of air: what `world::get_block` reads where there is no block, and what
 /// `world::set_block` puts to remove one.
@@ -82,8 +84,8 @@ pub mod __private {
     };
     pub use crate::worldgen::{
         bodies as worldgen_bodies, generate as worldgen_generate, init as worldgen_init,
-        surface as worldgen_surface, vault as worldgen_vault, veil as worldgen_veil,
-        zones as worldgen_zones,
+        solar as worldgen_solar, surface as worldgen_surface, vault as worldgen_vault,
+        veil as worldgen_veil, zones as worldgen_zones,
     };
     pub use crate::worldgen_bindings::Guest as WorldgenGuest;
 }
@@ -399,10 +401,10 @@ pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
         cell_index, client, ghosts, log, maps, mobs, movers, network, players, rules, scenery,
-        state, terrain, world, BlockEvent, BlockId, BlockPos, Body, Cells, GameMode, Gameplay,
-        Intent, ItemId, ItemUseEvent, LangText, MobId, MobKind, MobUseEvent, MobView, PlayerId,
-        Region, Registry, TickEvent, UseEvent, Vault, Vec3, Veil, Way, Worldgen, Zone, ZoneGravity,
-        ZoneLook, AIR, CHUNK_CELLS,
+        state, terrain, world, Belt, BlockEvent, BlockId, BlockPos, Body, Cells, GameMode,
+        Gameplay, Intent, ItemId, ItemUseEvent, LangText, MobId, MobKind, MobUseEvent, MobView,
+        Orbit, Planet, PlayerId, Region, Registry, Solar, TerrainLook, TickEvent, UseEvent, Vault,
+        Vec3, Veil, Way, Worldgen, Zone, ZoneGravity, ZoneLook, AIR, CHUNK_CELLS,
     };
     pub use serde::{Deserialize, Serialize};
 }

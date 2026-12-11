@@ -8210,6 +8210,7 @@ mod tests {
             centre: IVec3::new(0, 100, 0),
             half: 8.0,
             strength: crate::world::bodies::STRENGTH,
+            round: false,
         };
         let mut world =
             ChunkMap::with_loaded_region(IVec3::new(-32, 80, -32), IVec3::new(31, 127, 31));
@@ -8456,6 +8457,7 @@ mod tests {
             centre: IVec3::new(0, 100, 0),
             half: 8.0,
             strength: 0.4,
+            round: false,
         };
         let world = declared_world(
             body,
@@ -8484,6 +8486,7 @@ mod tests {
             centre: IVec3::new(0, 4200, 0),
             half: 192.0,
             strength: 0.4,
+            round: false,
         };
         let middle = body.centre;
         let world = declared_world(

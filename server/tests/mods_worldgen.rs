@@ -367,6 +367,30 @@ fn the_first_vault_of_the_worldgens_is_kept_and_the_bodies_of_all() {
     assert_eq!(both.bodies(), [bodies.clone(), bodies].concat());
 }
 
+/// The probe's worldgen declares a solar system of a planet.
+#[test]
+fn the_solar_system_of_a_worldgen_is_given_to_the_world() {
+    let _content = content();
+    let runtime = Runtime::new().unwrap();
+    let generator = WorldGenerator::new(SEED);
+    let sound = probe_mods(&runtime, &generator, "worldgen.wasm", &ModLimits::default());
+    let solar = sound.solar().expect("the probe's solar system");
+    let [planet] = &solar.planets[..] else {
+        panic!("one planet: {:?}", solar.planets);
+    };
+    assert!(planet.body.round, "a ball");
+    assert!((planet.orbit.axis.length() - 1.0).abs() < 1e-5, "a unit");
+    let chunks = {
+        let mut chunks = shared::world::ChunkMap::default();
+        chunks.set_vault(sound.vault());
+        chunks.set_bodies(shared::world::Bodies::default().with_solar(sound.solar()));
+        chunks
+    };
+    let ground = planet.body.middle() + bevy::math::Vec3::Y * planet.body.half;
+    assert!(chunks.air_at(ground) > 0.0, "it has its own air");
+    assert!(chunks.bodies().reaching(ground).is_some(), "it pulls");
+}
+
 #[test]
 fn a_worldgen_whose_load_is_over_its_budget_is_loaded_and_told() {
     let _content = content();

@@ -816,7 +816,8 @@ pub fn establish_authenticated_connection_to_server(
                     message
                         .generation
                         .bodies(message.seed, noises.clone())
-                        .with_declared(message.bodies),
+                        .with_declared(message.bodies)
+                        .with_solar(message.solar),
                 );
                 world_map.blocks.set_vault(message.vault);
                 let lair = {

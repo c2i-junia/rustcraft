@@ -1562,7 +1562,7 @@ world worldgen {
   import content;
   import terrain;
 
-  use types.{block-pos, block-id, region};
+  use types.{block-pos, block-id, region, vec3};
 
   /// A band of clouds the pack lays in its well, heights in blocks: the clients draw a sea of
   /// clouds from `bottom` up to about `top` over the cells of the well whose surface is under
@@ -1630,6 +1630,38 @@ world worldgen {
   /// blocks: the pack's `generate` does.
   record body { centre: block-pos, half: f32, strength: f32, look: block-id }
 
+  /// A circle around the middle of the Earth: its `radius` in blocks, the `axis` it turns around
+  /// (the right-hand way), the world's ticks of one turn, and the share of a turn made at tick
+  /// 0. At the share 0, one is toward `+z` turned as `+x` is onto `axis`.
+  record orbit { radius: f32, axis: vec3, period: s64, phase: f32 }
+
+  /// How the ground of a planet is painted from afar: bowls, dunes, or cracked plates.
+  enum terrain-look { craters, dunes, cracks }
+
+  /// A planet: its `id` (named `planet.<id>` in the languages), the cell at the middle of its
+  /// home, where the pack's `generate` makes its blocks, its `radius` and the `strength` of its
+  /// gravity as those of a `body` (a ball, and not a rounded cube), its `orbit`, the density of
+  /// the `air` on its ground (1 the world's), and the blocks whose map colours paint it from
+  /// afar: its `ground`, its `patches` and its `poles`.
+  record planet {
+    id: string, home: block-pos, radius: f32, strength: f32, orbit: orbit, air: f32,
+    ground: block-id, patches: block-id, poles: block-id, terrain: terrain-look,
+  }
+
+  /// A ring of asteroids around the Earth: between `inner` and `outer` blocks from its middle,
+  /// within `half-width` of the plane across `axis`. The pack's `generate` makes its blocks, and
+  /// none elsewhere in the open space.
+  record belt { inner: f32, outer: f32, half-width: f32, axis: vec3 }
+
+  /// The solar system over the world: the Earth is a ball of radius `earth`, left over the
+  /// height `ceiling` for the open space, whose map lies over the height `space-floor`, in the
+  /// ball of radius `edge` around `centre`, the middle of the Earth. From the height `sky` up
+  /// to the ceiling the sky turns from the one seen from the ground to the one over that land.
+  record solar {
+    earth: f32, sky: s32, ceiling: s32, centre: vec3, edge: f32, space-floor: s32,
+    planets: list<planet>, belt: option<belt>,
+  }
+
   /// The 4096 cells of the chunk at `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z` as the
   /// engine's, as it generated them: returns them changed, or none to leave the chunk.
   export generate: func(chunk: block-pos, cells: list<block-id>) -> option<generated>;
@@ -1647,4 +1679,7 @@ world worldgen {
   /// The bodies the pack declares, asked once at load after `vault`; those of every pack are
   /// kept.
   export bodies: func() -> list<body>;
+  /// The solar system over the world, asked once at load after `bodies`; none for none. Of
+  /// several packs, the first that has one gives it.
+  export solar: func() -> option<solar>;
 }

@@ -1374,7 +1374,52 @@ impl<const VERSION: u32> Worldgen for Diagonal<VERSION> {
             look: names::block("stone").unwrap_or(AIR),
         }]
     }
+
+    fn solar(&self) -> Option<Solar> {
+        let stone = names::block("stone").unwrap_or(AIR);
+        Some(Solar {
+            earth: 1600.0,
+            sky: 400,
+            ceiling: 1600,
+            centre: Vec3 {
+                x: 0.0,
+                y: 10_000.0,
+                z: 0.0,
+            },
+            edge: 8000.0,
+            space_floor: 4500,
+            planets: vec![Planet {
+                id: "probe".into(),
+                home: SOLAR_HOME,
+                radius: 64.0,
+                strength: 0.5,
+                orbit: Orbit {
+                    radius: 5000.0,
+                    axis: Vec3 {
+                        x: 0.0,
+                        y: 2.0,
+                        z: 0.0,
+                    },
+                    period: 24_000,
+                    phase: 0.25,
+                },
+                air: 0.5,
+                ground: stone,
+                patches: stone,
+                poles: stone,
+                terrain: TerrainLook::Craters,
+            }],
+            belt: None,
+        })
+    }
 }
+
+/// The home of the planet of the probe's solar system.
+pub const SOLAR_HOME: BlockPos = BlockPos {
+    x: 900,
+    y: 3000,
+    z: 40,
+};
 
 /// The vault the probe's worldgen declares, and its second build.
 pub const VAULT: Vault = Vault {

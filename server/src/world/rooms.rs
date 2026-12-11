@@ -296,7 +296,7 @@ impl Rooms {
 /// Whether the air at `at` can be breathed: anywhere with the rule `vacuum` off, else where the
 /// open air can be (`ChunkMap::breathable_air_at`) or in a pressurised room of `rooms`.
 pub fn breathable_at(chunks: &ChunkMap, vacuum: bool, rooms: Option<&Rooms>, at: Vec3) -> bool {
-    !vacuum || chunks.breathable_air_at(at.y) || rooms.is_some_and(|rooms| rooms.pressurised_at(at))
+    !vacuum || chunks.breathable_air_at(at) || rooms.is_some_and(|rooms| rooms.pressurised_at(at))
 }
 
 /// Whether the block at `pos` is an air regenerator.
@@ -404,7 +404,7 @@ pub fn tick_rooms(rooms: &mut Rooms, world_map: &mut ServerWorldMap, check_unloa
         .players
         .values()
         .map(|player| player.eye_position())
-        .filter(|eyes| !chunks.breathable_air_at(eyes.y))
+        .filter(|eyes| !chunks.breathable_air_at(*eyes))
         .map(|eyes| eyes.floor().as_ivec3())
         .collect();
     eyes.sort_by_key(|cell| cell.to_array());
@@ -426,7 +426,7 @@ pub fn tick_rooms(rooms: &mut Rooms, world_map: &mut ServerWorldMap, check_unloa
         let cell = generator_cell(chunks, pos);
         // under the open air that is breathed, a generator has no room to fill
         let id = cell
-            .filter(|cell| !chunks.breathable_air_at(cell.y as f32 + 0.5))
+            .filter(|cell| !chunks.breathable_air_at(cell.as_vec3() + 0.5))
             .and_then(|cell| rooms.ensure(chunks, cell, &mut budget));
         anchored.extend(id);
         burn(rooms, chunks, pos, cell, id);
@@ -447,7 +447,7 @@ pub fn tick_rooms(rooms: &mut Rooms, world_map: &mut ServerWorldMap, check_unloa
     regenerators.sort_by_key(|pos| pos.to_array());
     for pos in regenerators {
         let vent_room = generator_cell(chunks, pos)
-            .filter(|cell| !chunks.breathable_air_at(cell.y as f32 + 0.5))
+            .filter(|cell| !chunks.breathable_air_at(cell.as_vec3() + 0.5))
             .and_then(|vent| Some((vent, rooms.ensure(chunks, vent, &mut budget)?)));
         anchored.extend(vent_room.map(|(_, id)| id));
         regenerate(rooms, chunks, pos, vent_room);
@@ -508,7 +508,7 @@ fn burn(
         return;
     };
     let before = furnace.clone();
-    let open_air = cell.is_none_or(|cell| chunks.breathable_air_at(cell.y as f32 + 0.5));
+    let open_air = cell.is_none_or(|cell| chunks.breathable_air_at(cell.as_vec3() + 0.5));
     let room = id
         .and_then(|id| rooms.rooms.get_mut(&id))
         .filter(|room| room.known());

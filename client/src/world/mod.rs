@@ -27,6 +27,7 @@ pub mod precipitation;
 pub mod prediction;
 pub mod rendering;
 pub mod sign_text;
+pub mod solar;
 pub mod time;
 pub mod tnt;
 pub mod under_veil;
@@ -114,6 +115,7 @@ pub fn world_plugin(app: &mut App) {
             disasters::disasters_plugin,
             power::power_plugin,
             vault_look::vault_look_plugin,
+            solar::solar_plugin,
         ))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()

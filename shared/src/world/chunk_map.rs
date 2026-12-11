@@ -355,15 +355,31 @@ impl ChunkMap {
         }
     }
 
-    /// The density of the open air at the height `y`: 1 without a vault, else as thin as the
-    /// vault makes it there (`Vault::air_at`). Sealed rooms are not counted here.
-    pub fn air_at(&self, y: f32) -> f32 {
-        self.vault.map_or(1.0, |vault| vault.air_at(y))
+    /// The solar system over the world, if a pack declares one (`world::solar`).
+    pub fn solar(&self) -> Option<&std::sync::Arc<crate::world::Solar>> {
+        self.bodies.solar()
     }
 
-    /// Whether the open air at the height `y` can be breathed (`vault::BREATHABLE_AIR`).
-    pub fn breathable_air_at(&self, y: f32) -> bool {
-        self.air_at(y) >= crate::world::vault::BREATHABLE_AIR
+    /// The density of the open air at `at`: a planet's near its home (`Planet::air_at`), else 1
+    /// without a vault, or as thin as the vault makes it at that height (`Vault::air_at`).
+    /// Sealed rooms are not counted here.
+    pub fn air_at(&self, at: Vec3) -> f32 {
+        let Some(vault) = self.vault else {
+            return 1.0;
+        };
+        // the planets hang over the vault
+        let air = vault.air_at(at.y);
+        if air > 0.0 {
+            return air;
+        }
+        self.solar()
+            .and_then(|solar| solar.planet_air(at))
+            .unwrap_or(0.0)
+    }
+
+    /// Whether the open air at `at` can be breathed (`vault::BREATHABLE_AIR`).
+    pub fn breathable_air_at(&self, at: Vec3) -> bool {
+        self.air_at(at) >= crate::world::vault::BREATHABLE_AIR
     }
 
     pub fn ziplines(&self) -> &Ziplines {

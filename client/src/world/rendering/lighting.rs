@@ -883,6 +883,7 @@ mod tests {
                 centre,
                 half: 6.0,
                 strength: 0.5,
+                round: false,
             };
             let mut blocks = floor();
             let (low, high) = body.cell_bounds();

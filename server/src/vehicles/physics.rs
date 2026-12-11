@@ -338,7 +338,7 @@ fn open_chutes(physics: &VehiclePhysics, chunks: &mut ChunkMap) {
         });
         let air = chutes
             .iter()
-            .map(|at| chunks.air_at(at.y))
+            .map(|&at| chunks.air_at(at))
             .fold(0.0_f32, f32::max);
         let down =
             shared::vehicles::gravity_at(chunks, vehicle.centre_of_mass()).normalize_or_zero();
@@ -1699,6 +1699,7 @@ mod tests {
             centre: IVec3::new(0, 40, 0),
             half: 8.0,
             strength: 1.0,
+            round: false,
         };
         let mut chunks =
             ChunkMap::with_loaded_region(IVec3::new(-16, 16, -16), IVec3::new(31, 63, 15));

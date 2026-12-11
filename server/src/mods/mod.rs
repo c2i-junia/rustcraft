@@ -209,6 +209,7 @@ pub struct Mods {
     /// Their vault and the bodies they declare, kept and sent as the sky wells.
     vault: Option<shared::world::Vault>,
     bodies: Vec<shared::world::DeclaredBody>,
+    solar: Option<shared::world::Solar>,
     /// The rules of the world as the server last had them (`sync_rules`), which a new instance
     /// reads.
     rules: WorldRules,
@@ -360,6 +361,7 @@ impl Mods {
             sky_wells: Vec::new(),
             vault: None,
             bodies: Vec::new(),
+            solar: None,
             rules: WorldRules::default(),
             dead: Default::default(),
             sidebars: HashMap::new(),
@@ -485,6 +487,7 @@ impl Mods {
         self.sky_wells = Vec::new();
         self.vault = None;
         self.bodies = Vec::new();
+        self.solar = None;
         if self.packs_dir.is_none() && self.network.is_empty() {
             return None;
         }
@@ -515,6 +518,7 @@ impl Mods {
         self.sky_wells = worldgen.sky_wells();
         self.vault = worldgen.vault();
         self.bodies = worldgen.bodies();
+        self.solar = worldgen.solar();
         self.worldgen = Some(worldgen.clone());
         Some(worldgen)
     }
@@ -543,14 +547,26 @@ impl Mods {
         self.bodies.clone()
     }
 
+    /// The solar system of the worldgen mods (`WorldgenMods::solar`), as they were loaded or
+    /// last reloaded: none before `worldgen`.
+    pub fn solar(&self) -> Option<shared::world::Solar> {
+        self.solar.clone()
+    }
+
     /// Gives `chunks` what the worldgen mods declare, as they were loaded or last reloaded: the
-    /// columns of their sky wells, their zones, their vault, and their bodies beside the sky
-    /// islets `chunks` has.
+    /// columns of their sky wells, their zones, their vault, and their bodies and planets beside
+    /// the sky islets `chunks` has.
     pub fn set_worldgen_on(&self, chunks: &mut shared::world::ChunkMap) {
         chunks.set_wells(shared::world::WellColumns::of(&self.sky_wells));
         chunks.set_zones(shared::world::sky_wells::zones_of(&self.sky_wells));
         chunks.set_vault(self.vault);
-        chunks.set_bodies(chunks.bodies().clone().with_declared(self.bodies.clone()));
+        chunks.set_bodies(
+            chunks
+                .bodies()
+                .clone()
+                .with_declared(self.bodies.clone())
+                .with_solar(self.solar.clone()),
+        );
     }
 
     /// The `worldgen.wasm` of each pack of the folder of packs that has one, by pack. On a

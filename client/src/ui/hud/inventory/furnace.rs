@@ -359,7 +359,7 @@ pub fn room_line(chunks: &ChunkMap, at: IVec3, furnace: &Furnace) -> String {
     let Some(cell) = generator_cell(chunks, at) else {
         return tr("air_generator.walled").to_string();
     };
-    if chunks.breathable_air_at(cell.y as f32 + 0.5) {
+    if chunks.breathable_air_at(cell.as_vec3() + 0.5) {
         return tr("air_generator.open_air").to_string();
     }
     let room = fill(chunks, cell);
