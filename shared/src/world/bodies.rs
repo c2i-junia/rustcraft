@@ -12,10 +12,10 @@
 //! not turn to and fro along an edge. Only arithmetic and square roots: the client and the server
 //! compute it bit for bit alike.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bevy::math::{IVec2, IVec3, Vec3, Vec3Swizzles};
+use bevy_platform::collections::HashMap;
 
 use crate::gravity::{Gravity, Pull};
 use crate::world::{splitmix64, TerrainNoises, SEA_LEVEL};

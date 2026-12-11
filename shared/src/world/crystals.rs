@@ -18,6 +18,8 @@ pub const FIELD_RADIUS: i32 = 4;
 /// How many layers of cells a field holds, from its crystal's own away from the block holding
 /// it.
 pub const FIELD_DEPTH: i32 = 4;
+// `ChunkMap::may_have_crystals_near` looks for crystals less than a chunk away
+const _: () = assert!(FIELD_RADIUS < crate::CHUNK_SIZE && FIELD_DEPTH < crate::CHUNK_SIZE);
 /// How far a body is nudged at most to find room for itself when its gravity turns.
 pub const NUDGE: f32 = 0.6;
 /// In how many steps, each tried along the new up then both ways along the two other axes.
@@ -86,10 +88,15 @@ pub fn in_field(cell: IVec3, pull: Gravity, point: Vec3) -> bool {
 pub fn crystals_near(map: &ChunkMap, point: Vec3) -> impl Iterator<Item = Crystal> + '_ {
     let cell = point.floor().as_ivec3();
     let (low, high) = (cell - FIELD_RADIUS, cell + FIELD_RADIUS);
-    let (first, last) = (
-        global_block_to_chunk_pos(&low),
-        global_block_to_chunk_pos(&high),
-    );
+    // no chunk to look up far from every crystal: an empty range
+    let (first, last) = if map.may_have_crystals_near(cell) {
+        (
+            global_block_to_chunk_pos(&low),
+            global_block_to_chunk_pos(&high),
+        )
+    } else {
+        (IVec3::ONE, IVec3::ZERO)
+    };
     (first.x..=last.x)
         .flat_map(move |x| {
             (first.y..=last.y)
@@ -154,7 +161,10 @@ fn crystal_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Option<Grav
 /// down), else of its zone outside every field (`Zones::pull`), else the world's; and the
 /// world's in a liquid, which flows to the world's down as for a player.
 pub fn body_pull(map: &ChunkMap, centre: Vec3, half_size: Vec3) -> Pull {
-    if !map.has_crystals() && map.zones().is_empty() && !map.bodies().may_reach(centre) {
+    if !map.may_have_crystals_near(centre.floor().as_ivec3())
+        && map.zones().is_empty()
+        && !map.bodies().may_reach(centre)
+    {
         return Pull::WORLD;
     }
     let pull = select_pull(map, centre, Gravity::Down);
@@ -525,6 +535,87 @@ mod tests {
         assert_eq!(
             reanchor(&map, at, Gravity::Down, Gravity::Down, WIDTH, HEIGHT),
             Some(at)
+        );
+    }
+
+    #[test]
+    fn a_crystal_is_found_wherever_it_is_after_others_came_and_went() {
+        let mut map = empty();
+        let near = |map: &ChunkMap, cell: IVec3| {
+            crystals_near(map, centre(cell))
+                .map(|crystal| crystal.cell)
+                .collect::<Vec<_>>()
+        };
+        let (a, b) = (IVec3::new(-10, -10, -10), IVec3::new(25, 25, 25));
+        assert!(near(&map, a).is_empty());
+        put(&mut map, a, Gravity::Down, true);
+        put(&mut map, b, Gravity::Down, true);
+        assert_eq!(near(&map, a), vec![a]);
+        assert_eq!(near(&map, b), vec![b]);
+        // far from both, between them
+        assert!(near(&map, IVec3::splat(8)).is_empty());
+        // the one that stays, and one beyond where the others were, as blocks change
+        map.remove_block(a);
+        assert!(near(&map, a).is_empty());
+        assert_eq!(near(&map, b), vec![b]);
+        let c = IVec3::new(-14, 28, 3);
+        put(&mut map, c, Gravity::Up, false);
+        assert_eq!(near(&map, c), vec![c]);
+        // across a chunk's border
+        let d = IVec3::new(16, 0, 0);
+        put(&mut map, d, Gravity::Down, true);
+        assert_eq!(near(&map, d - IVec3::X * FIELD_RADIUS), vec![d]);
+        // as chunks come and go
+        let chunk_pos = global_block_to_chunk_pos(&b);
+        let chunk = map.remove_chunk(chunk_pos).unwrap();
+        assert!(near(&map, b).is_empty());
+        assert_eq!(near(&map, c), vec![c]);
+        map.insert_chunk(chunk_pos, chunk);
+        assert_eq!(near(&map, b), vec![b]);
+        // and so does the shortcut of the bodies far from every crystal
+        let held = centre(b + IVec3::Y);
+        assert_eq!(
+            body_pull(&map, held, Vec3::splat(0.3)),
+            Pull::full(Gravity::Down)
+        );
+        map.remove_block(b);
+        map.remove_block(c);
+        assert_eq!(body_pull(&map, held, Vec3::splat(0.3)), Pull::WORLD);
+    }
+
+    #[test]
+    #[ignore = "benchmark: run it in release with --ignored"]
+    fn bench_body_pull() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        // a loaded islet's crystal in one corner, the bodies in the far one
+        let mut map = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(47));
+        put(&mut map, IVec3::splat(-8), Gravity::Down, true);
+        let points: Vec<Vec3> = (0..10_000)
+            .map(|i| {
+                Vec3::new(
+                    16.5 + (i % 30) as f32,
+                    16.3 + (i / 30 % 30) as f32,
+                    16.7 + (i / 900) as f32 * 2.5,
+                )
+            })
+            .collect();
+        let half = Vec3::new(0.3, 0.9, 0.3);
+        let run = || {
+            for &point in &points {
+                black_box(body_pull(&map, black_box(point), half));
+            }
+        };
+        run();
+        let rounds = 50;
+        let start = Instant::now();
+        for _ in 0..rounds {
+            run();
+        }
+        let each = start.elapsed().as_secs_f64() * 1e3 / rounds as f64;
+        println!(
+            "body_pull, {} bodies far from a crystal: {each:.3} ms",
+            points.len()
         );
     }
 }

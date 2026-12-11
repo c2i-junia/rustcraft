@@ -6,9 +6,10 @@
 //! of it the blast sees through the blocks between them (`exposure`).
 
 use bevy::math::{IVec3, Vec3};
+use bevy_platform::collections::HashSet;
 use rand::Rng;
 
-use super::{BlockData, BlockHitbox, BlockId, ChunkMap};
+use super::{BlockData, BlockHitbox, BlockId, Chunk, ChunkMap};
 
 /// The power of a TNT's blast: the cells it breaks lie within about this many blocks of it, and
 /// it reaches the bodies within twice as far.
@@ -32,6 +33,15 @@ pub const BLAST_THROW: f32 = 20.0;
 /// (`server::world::explosion`): it reaches the clients as any other block, which still draw it.
 pub const LIT_TNT: u8 = 1;
 
+/// The cell a ray of `blast_cells` is in: its block and that block's blast resistance (`None`
+/// for air), and whether `may_break` allows it, once asked.
+#[derive(Clone, Copy)]
+struct Here<'a> {
+    cell: IVec3,
+    held: Option<(&'a BlockData, f32)>,
+    breaks: Option<bool>,
+}
+
 /// The cells a blast of `power` at `centre` breaks, each once, nearest rays first: those its
 /// rays reach with strength left, holding a block that `may_break` allows. A cell `may_break`
 /// refuses still weakens the rays through it. A ray stops at a block with no blast resistance
@@ -45,7 +55,7 @@ pub fn blast_cells(
     stops: impl Fn(&BlockData) -> bool,
 ) -> Vec<IVec3> {
     let mut cells = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen: HashSet<IVec3> = HashSet::default();
     if power.is_nan() || power <= 0.0 || !centre.is_finite() {
         return cells;
     }
@@ -61,22 +71,52 @@ pub fn blast_cells(
                 let direction = toward.normalize();
                 let mut strength = power * rng.gen_range(0.7..1.3);
                 let mut at = centre;
+                // A ray takes about 3 steps a cell and crosses few chunks: it looks its chunk
+                // up as it enters it, and the block of its cell as it enters that cell.
+                let mut chunk: Option<(IVec3, &Chunk)> = None;
+                let mut here: Option<Here> = None;
                 while strength > 0.0 {
                     let cell = at.floor().as_ivec3();
-                    if !world.is_chunk_loaded(super::global_block_to_chunk_pos(&cell)) {
-                        break;
-                    }
-                    if let Some(block) = world.get_block(cell) {
-                        let Some(resistance) =
-                            block.id.blast_resistance().filter(|_| !stops(block))
-                        else {
-                            break;
-                        };
+                    let mut current = match here {
+                        Some(here) if here.cell == cell => here,
+                        _ => {
+                            let chunk_pos = super::global_block_to_chunk_pos(&cell);
+                            let loaded = match chunk {
+                                Some((pos, loaded)) if pos == chunk_pos => loaded,
+                                _ => match world.chunk(chunk_pos) {
+                                    Some(loaded) => {
+                                        chunk = Some((chunk_pos, loaded));
+                                        loaded
+                                    }
+                                    None => break,
+                                },
+                            };
+                            let held = match loaded.get(super::to_local_pos(&cell)) {
+                                Some(block) => {
+                                    match block.id.blast_resistance().filter(|_| !stops(block)) {
+                                        Some(resistance) => Some((block, resistance)),
+                                        None => break,
+                                    }
+                                }
+                                None => None,
+                            };
+                            Here {
+                                cell,
+                                held,
+                                breaks: None,
+                            }
+                        }
+                    };
+                    if let Some((block, resistance)) = current.held {
                         strength -= (resistance + RAY_STEP) * RAY_STEP;
-                        if strength > 0.0 && may_break(cell, block) && seen.insert(cell) {
+                        if strength > 0.0
+                            && *current.breaks.get_or_insert_with(|| may_break(cell, block))
+                            && seen.insert(cell)
+                        {
                             cells.push(cell);
                         }
                     }
+                    here = Some(current);
                     at += direction * RAY_STEP;
                     strength -= RAY_DECAY;
                 }
@@ -398,5 +438,163 @@ mod tests {
         let broken = cells(&world, TNT_POWER, 2);
         assert_eq!(broken, vec![tnt]);
         assert!(is_tnt(world.get_block(tnt).unwrap()));
+    }
+
+    /// A world of every kind of cell a ray meets: air, soft and hard blocks, blast-proof ones,
+    /// liquids, TNT, and chunks not loaded, drawn from `seed`.
+    fn mixed_terrain(seed: u64) -> ChunkMap {
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(47));
+        let mut rng = StdRng::seed_from_u64(seed);
+        let kinds = [
+            None,
+            None,
+            None,
+            Some(BlockId::Dirt),
+            Some(BlockId::Dirt),
+            Some(BlockId::Stone),
+            Some(BlockId::Glass),
+            Some(BlockId::Water),
+            Some(BlockId::Obsidian),
+            Some(BlockId::Tnt),
+        ];
+        for x in -16..48 {
+            for y in -16..48 {
+                for z in -16..48 {
+                    if let Some(id) = kinds[rng.gen_range(0..kinds.len())] {
+                        world.set_block(
+                            IVec3::new(x, y, z),
+                            BlockData::new(id, BlockDirection::Front),
+                        );
+                    }
+                }
+            }
+        }
+        world.remove_chunk(IVec3::new(1, 0, 1));
+        world.remove_chunk(IVec3::new(0, 1, 0));
+        world
+    }
+
+    /// `blast_cells` as first written: a map lookup at each step of each ray.
+    fn blast_cells_stepwise(
+        world: &ChunkMap,
+        centre: Vec3,
+        power: f32,
+        rng: &mut impl Rng,
+        may_break: impl Fn(IVec3, &BlockData) -> bool,
+        stops: impl Fn(&BlockData) -> bool,
+    ) -> Vec<IVec3> {
+        let mut cells = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        if power.is_nan() || power <= 0.0 || !centre.is_finite() {
+            return cells;
+        }
+        let last = RAYS_PER_SIDE - 1;
+        for x in 0..RAYS_PER_SIDE {
+            for y in 0..RAYS_PER_SIDE {
+                for z in 0..RAYS_PER_SIDE {
+                    if ![x, y, z].iter().any(|&v| v == 0 || v == last) {
+                        continue;
+                    }
+                    let toward = IVec3::new(x, y, z).as_vec3() / last as f32 * 2.0 - Vec3::ONE;
+                    let direction = toward.normalize();
+                    let mut strength = power * rng.gen_range(0.7..1.3);
+                    let mut at = centre;
+                    while strength > 0.0 {
+                        let cell = at.floor().as_ivec3();
+                        if !world.is_chunk_loaded(crate::world::global_block_to_chunk_pos(&cell)) {
+                            break;
+                        }
+                        if let Some(block) = world.get_block(cell) {
+                            let Some(resistance) =
+                                block.id.blast_resistance().filter(|_| !stops(block))
+                            else {
+                                break;
+                            };
+                            strength -= (resistance + RAY_STEP) * RAY_STEP;
+                            if strength > 0.0 && may_break(cell, block) && seen.insert(cell) {
+                                cells.push(cell);
+                            }
+                        }
+                        at += direction * RAY_STEP;
+                        strength -= RAY_DECAY;
+                    }
+                }
+            }
+        }
+        cells
+    }
+
+    #[test]
+    fn a_blast_breaks_the_same_cells_in_the_same_order_as_a_lookup_at_each_step() {
+        // some stone refused, the glass stopping the rays
+        let may_break = |cell: IVec3, block: &BlockData| {
+            block.id != BlockId::Stone || (cell.x + cell.y + cell.z) % 3 != 0
+        };
+        let stops = |block: &BlockData| block.id == BlockId::Glass;
+        let mut broken = 0;
+        for seed in 0..4 {
+            let world = mixed_terrain(seed);
+            let mut place = StdRng::seed_from_u64(seed + 100);
+            for _ in 0..12 {
+                // anywhere, chunk borders and the chunks not loaded included
+                let centre = Vec3::new(
+                    place.gen_range(-12.0..44.0),
+                    place.gen_range(-12.0..44.0),
+                    place.gen_range(-12.0..44.0),
+                );
+                for power in [1.0, TNT_POWER, 7.5] {
+                    let mut a = StdRng::seed_from_u64(seed);
+                    let mut b = StdRng::seed_from_u64(seed);
+                    let cells = blast_cells(&world, centre, power, &mut a, may_break, stops);
+                    assert_eq!(
+                        cells,
+                        blast_cells_stepwise(&world, centre, power, &mut b, may_break, stops),
+                        "seed {seed}, centre {centre}, power {power}"
+                    );
+                    // the same draws, so that what follows the blast stays the same
+                    assert_eq!(a.gen::<u64>(), b.gen::<u64>());
+                    broken += cells.len();
+                }
+            }
+        }
+        assert!(broken > 0);
+    }
+
+    #[test]
+    #[ignore = "benchmark: run it in release with --ignored"]
+    fn bench_blast_cells() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let world = mixed_terrain(7);
+        let centres: Vec<Vec3> = (0..64)
+            .map(|i| {
+                Vec3::new(
+                    8.5 + (i % 4) as f32 * 4.0,
+                    8.5 + (i / 4 % 4) as f32 * 4.0,
+                    8.5 + (i / 16) as f32 * 4.0,
+                )
+            })
+            .collect();
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut run = || {
+            for &centre in &centres {
+                black_box(blast_cells(
+                    &world,
+                    centre,
+                    TNT_POWER,
+                    &mut rng,
+                    |_, _| true,
+                    |_| false,
+                ));
+            }
+        };
+        run();
+        let rounds = 20;
+        let start = Instant::now();
+        for _ in 0..rounds {
+            run();
+        }
+        let each = start.elapsed().as_secs_f64() * 1e6 / (rounds * centres.len()) as f64;
+        println!("blast_cells, power {TNT_POWER} in mixed terrain: {each:.1} µs a blast");
     }
 }

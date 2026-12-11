@@ -535,7 +535,7 @@ impl ChunkReach {
 
 /// How many lists of `well_offsets` are kept: one per player near a well, as it comes into
 /// another chunk.
-const WELL_OFFSETS_KEPT: usize = 8;
+const WELL_OFFSETS_KEPT: usize = 64;
 
 /// The offsets of `reach` (`ChunkReach::offsets`) near the sky wells and the bodies: `plain`,
 /// those of its render distance and heading, with those of the well columns and of the boxes of

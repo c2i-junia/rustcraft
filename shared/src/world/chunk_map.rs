@@ -53,6 +53,9 @@ pub struct ChunkMap {
     pub(crate) ether_slabs: Vec<crate::world::ether::EtherSlab>,
     /// The gravity crystals of each loaded chunk that holds any, by chunk, ordered by cell.
     crystals: HashMap<IVec3, Vec<Crystal>>,
+    /// The chunks of `crystals` and their neighbours: those whose cells may lie less than a
+    /// chunk away from a crystal (`may_have_crystals_near`).
+    crystal_reach: HashSet<IVec3>,
     /// How deep the world goes, which sets its depth tiers (`depths::DepthTier::of`).
     underground: Underground,
     /// The wind rivers of its sky (`wind`), by the seed of the world: none in a void world, nor
@@ -220,7 +223,7 @@ impl ChunkMap {
         if let Some(loaded) = &mut self.loaded {
             loaded.push(chunk_pos);
         }
-        self.crystals.remove(&chunk_pos);
+        let mut bound = self.crystals.remove(&chunk_pos).is_some();
         if chunk.may_hold(|block| block.is_some_and(|b| b.id.is_gravity_crystal())) {
             let mut crystals: Vec<Crystal> = chunk
                 .iter()
@@ -231,7 +234,11 @@ impl ChunkMap {
             crystals.sort_by_key(|crystal| crystal.cell.to_array());
             if !crystals.is_empty() {
                 self.crystals.insert(chunk_pos, crystals);
+                bound = true;
             }
+        }
+        if bound {
+            self.reach_crystals();
         }
         self.chunks.insert(chunk_pos, chunk);
     }
@@ -247,7 +254,9 @@ impl ChunkMap {
         }
         self.containers.remove_chunk(chunk_pos);
         self.furnaces.remove_chunk(chunk_pos);
-        self.crystals.remove(&chunk_pos);
+        if self.crystals.remove(&chunk_pos).is_some() {
+            self.reach_crystals();
+        }
         self.cracks.remove_chunk(chunk_pos);
         Some(chunk)
     }
@@ -319,15 +328,37 @@ impl ChunkMap {
         self.crystals.get(&chunk_pos).map_or(&[], Vec::as_slice)
     }
 
-    /// Whether any loaded chunk holds a gravity crystal, lit or out.
-    pub fn has_crystals(&self) -> bool {
-        !self.crystals.is_empty()
+    /// Whether a gravity crystal of the loaded chunks, lit or out, may lie less than a chunk
+    /// away from `pos` on every axis: never false for one that does. One lookup, none while no
+    /// chunk holds a crystal, so that the many bodies far from every crystal look up no chunk
+    /// of them (`crystals::crystals_near`).
+    pub fn may_have_crystals_near(&self, pos: IVec3) -> bool {
+        !self.crystal_reach.is_empty()
+            && self
+                .crystal_reach
+                .contains(&global_block_to_chunk_pos(&pos))
+    }
+
+    /// Sets `crystal_reach` from the chunks of `crystals`: few, and that change only as a chunk
+    /// with a crystal comes or goes, or its first crystal is placed or its last broken.
+    fn reach_crystals(&mut self) {
+        self.crystal_reach.clear();
+        for chunk_pos in self.crystals.keys() {
+            for x in -1..=1 {
+                for y in -1..=1 {
+                    for z in -1..=1 {
+                        self.crystal_reach.insert(*chunk_pos + IVec3::new(x, y, z));
+                    }
+                }
+            }
+        }
     }
 
     /// Indexes the crystal `block` is at `pos`, or that none is there any more.
     fn index_crystal(&mut self, pos: IVec3, block: Option<&BlockData>) {
         let chunk_pos = global_block_to_chunk_pos(&pos);
         let crystal = block.and_then(|block| Crystal::of_block(pos, block));
+        let had = self.crystals.contains_key(&chunk_pos);
         let crystals = self.crystals.entry(chunk_pos).or_default();
         let at = crystals.binary_search_by_key(&pos.to_array(), |c| c.cell.to_array());
         match (at, crystal) {
@@ -340,6 +371,9 @@ impl ChunkMap {
         }
         if crystals.is_empty() {
             self.crystals.remove(&chunk_pos);
+        }
+        if had != self.crystals.contains_key(&chunk_pos) {
+            self.reach_crystals();
         }
     }
 
