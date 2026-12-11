@@ -112,6 +112,8 @@ impl PowerKind {
             Self::Drill => (2000, 0, 1),
             Self::Tesla => (2000, 2, 0),
             Self::Regenerator => (1000, 0, 0),
+            Self::Motor => (1000, 0, 0),
+            Self::IonThruster => (3000, 0, 0),
         };
         PowerProps {
             rate: watts * MJ_PER_TICK_PER_WATT,

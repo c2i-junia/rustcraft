@@ -30,6 +30,11 @@
         // Turns power into the air of the sealed room its vent faces (the rooms of the module
         // `rustcraft:space_living`): it asks nothing where no room is
         "air_regenerator": (hardness: 3.5, tools: [Pickaxe], power: (watts: 1000), faces: (sides: "AirRegenerator", top: "AirRegeneratorTop", bottom: "InductionFurnaceTop", front: "AirRegeneratorFront")),
+        // The parts of a vehicle run on its networks (`docs/rfcs/electricity-aboard.md`, A9, A10):
+        // they weigh as the engine and the thruster they echo (`density`, vehicles.ron), and ask
+        // their rate times what the drive or the throttle asks of them, nothing in the world
+        "electric_motor": (hardness: 3.0, tools: [Pickaxe], density: 3.0, power: (watts: 1000), faces: (all: "ElectricMotor", front: "ElectricMotorFront", top: "ElectricMotorTop", bottom: "ElectricMotorTop")),
+        "ion_thruster": (look: Decoration, hardness: 3.0, tools: [Pickaxe], density: 2.0, power: (watts: 3000), faces: (all: "IonThruster", front: "IonThrusterNozzle")),
     },
     items: {
         "power_cable": (category: Stations),
@@ -45,6 +50,8 @@
         "drill": (category: Stations),
         "tesla_coil": (category: Stations),
         "air_regenerator": (category: Stations),
+        "electric_motor": (category: Stations),
+        "ion_thruster": (category: Stations),
         "multimeter": (stack: 1, category: Tools),
         "wire_spool": (stack: 16, category: Tools),
         "copper_coil": (category: Materials),
@@ -66,6 +73,10 @@
         (out: "tesla_coil", pattern: [" I ", " K ", "SKS"], key: {'I': "iron_ingot", 'K': "copper_coil", 'S': "#cobble"}),
         // a fan of iron behind glass, turned by two coils
         (out: "air_regenerator", pattern: ["IGI", "KIK", "IGI"], key: {'I': "iron_ingot", 'G': "glass", 'K': "copper_coil"}),
+        // an engine whose fire gave way to two coils
+        (out: "electric_motor", pattern: [" K ", "IEI", " K "], key: {'K': "copper_coil", 'I': "iron_ingot", 'E': "vehicle_engine"}),
+        // a thruster whose flame gave way to coils and crystal, which ionise and throw
+        (out: "ion_thruster", pattern: ["IKI", "STS", "IKI"], key: {'I': "iron_ingot", 'K': "copper_coil", 'S': "crystal_shard", 'T': "vehicle_thruster"}),
         (out: "multimeter", pattern: [" G ", "IWI", " I "], key: {'G': "glass", 'W': "copper_wire", 'I': "iron_ingot"}),
     ],
 )

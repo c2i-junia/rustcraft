@@ -644,6 +644,11 @@ engine_blocks! {
     // Electricity in space (`docs/rfcs/electricity-aboard.md`, A12)
     /// Turns power into the air of the sealed room it breathes into (`power::regen`).
     AirRegenerator,
+    // Electricity aboard: propulsion (`docs/rfcs/electricity-aboard.md`, A9, A10)
+    /// Gives the propellers and wheels of its vehicle an engine's power, from its network.
+    ElectricMotor,
+    /// Pushes its vehicle away from its nozzle on power alone, in any air and in the Void.
+    IonThruster,
 }
 
 impl BlockId {

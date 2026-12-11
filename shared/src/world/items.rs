@@ -783,6 +783,10 @@ RespawnBeacon,
 Ergol,
 /// Places its block, `BlockId::AirRegenerator`.
 AirRegenerator,
+/// Places its block, `BlockId::ElectricMotor`.
+ElectricMotor,
+/// Places its block, `BlockId::IonThruster`.
+IonThruster,
 }
 
 impl ItemId {

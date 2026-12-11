@@ -35,6 +35,12 @@ pub enum PartKind {
     /// The magnetic landing gear: anchors its vehicle where it touches a block, at rest.
     Gear,
     Parachute,
+    /// An electric motor: an engine run by its vehicle's power networks, which burns nothing
+    /// (`docs/rfcs/electricity-aboard.md`, A9).
+    Motor,
+    /// An ion thruster: a thruster run by its vehicle's power networks, in any air and in the
+    /// Void, burning nothing (`docs/rfcs/electricity-aboard.md`, A10).
+    IonThruster,
 }
 
 impl PartKind {
@@ -56,6 +62,8 @@ impl PartKind {
             BlockId::ErgolTank => Self::Tank,
             BlockId::LandingGear => Self::Gear,
             BlockId::VehicleParachute => Self::Parachute,
+            BlockId::ElectricMotor => Self::Motor,
+            BlockId::IonThruster => Self::IonThruster,
             _ => return None,
         })
     }
@@ -72,6 +80,7 @@ impl PartKind {
                 | Self::Nozzle
                 | Self::Gear
                 | Self::Parachute
+                | Self::IonThruster
         )
     }
 

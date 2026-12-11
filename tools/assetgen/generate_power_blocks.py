@@ -12,7 +12,9 @@ each with its `_emit.png` mask (white where it shines) when it has one.
 - What the concept lacks is drawn here: the pole and its insulators, the breaker's sides and
   open front, the generator's sides, the turbine's front, the lightning rod cold and hot, the
   drill's bottom, the Tesla coil's base and top, the air regenerator (docs/rfcs/
-  electricity-aboard.md: a fan behind a grille lit cyan, louvred sides, an intake on top), and
+  electricity-aboard.md: a fan behind a grille lit cyan, louvred sides, an intake on top), the
+  electric motor (an engine's case with its windings behind a window, an end bell ringed cyan,
+  fins) and the ion thruster (a barrel between two coils, the grid of its optics lit cyan), and
   the item icons.
 
 Cyan (`#7FE8FF` core, `#2FB8FF` halo) is electricity's colour, never the signal's copper red.
@@ -449,6 +451,88 @@ def regenerator_top():
     return t
 
 
+# --- Electric motor --------------------------------------------------------
+def motor_side():
+    """The engine's steel case with fins along it, a window on its copper windings and a cyan
+    lamp: an engine whose fire gave way to coils."""
+    t = steel_case()
+    coil = Tex.source("CoilV")
+    for y in (2, 13):  # the fins, top and bottom
+        for x in range(1, 15):
+            t.set(x, y, IRON[0] if x % 2 else IRON[5])
+    t.bevel(3, 4, 12, 11, 2, IRON)
+    for y in range(5, 11):
+        for x in range(4, 12):
+            t.set(x, y, coil.get(x, y) if x % 3 else IRON[0])
+    t.set(13, 6, CYAN[1])
+    t.set(13, 7, CYAN[0])
+    return t
+
+
+def motor_front():
+    """The end bell: a ring of bolts round the bearing, its shaft of copper, a cyan ring at the
+    rim of the bell."""
+    t = steel_case()
+    for y in range(16):
+        for x in range(16):
+            dx, dy = x - 7.5, y - 7.5
+            d = math.hypot(dx, dy)
+            if d > 6.6:
+                continue
+            if d > 5.6:
+                t.set(x, y, CYAN[1] if dx + dy < 0 else CYAN[0])
+            elif d > 2.4:
+                t.set(x, y, IRON[4] if dx + dy < 0 else IRON[3])
+            elif d > 1.5:
+                t.set(x, y, IRON[0])
+            else:
+                t.set(x, y, COPPER[3] if dx + dy < 0 else COPPER[1])
+    for x, y in ((7, 4), (11, 8), (8, 11), (4, 7)):  # the bolts of the bell
+        t.set(x, y, IRON[6])
+    return t
+
+
+def motor_top():
+    """Cooling fins across the top, a cyan lamp at a corner."""
+    t = steel_case()
+    for y in range(2, 14):
+        for x in range(2, 14):
+            t.set(x, y, IRON[0] if y % 2 else IRON[4] if x < 13 else IRON[3])
+    t.set(14, 1, CYAN[1])
+    return t
+
+
+# --- Ion thruster ----------------------------------------------------------
+def ion_side():
+    """A steel barrel ringed by two coils, a cyan band between them where the ions run."""
+    t = steel_case()
+    for y in (3, 4, 11, 12):  # the coils, wound across
+        for x in range(1, 15):
+            t.set(x, y, COPPER[2] if (x + y) % 2 else COPPER[1])
+    for x in range(1, 15):
+        t.set(x, 7, CYAN[0])
+        t.set(x, 8, CYAN[1] if x % 4 else CYAN[2])
+    return t
+
+
+def ion_nozzle():
+    """The grid of the ion optics in a steel ring: its holes lit cyan."""
+    t = steel_case()
+    for y in range(16):
+        for x in range(16):
+            dx, dy = x - 7.5, y - 7.5
+            d = math.hypot(dx, dy)
+            if d > 6.8:
+                continue
+            if d > 5.6:
+                t.set(x, y, IRON[5] if dx + dy < 0 else IRON[2])
+            elif (x + y) % 2 == 0 and x % 2 == 1:
+                t.set(x, y, CYAN[2] if d < 2.5 else CYAN[1] if d < 4.2 else CYAN[0])
+            else:
+                t.set(x, y, IRON[0])
+    return t
+
+
 # --- Items -----------------------------------------------------------------
 def item_wire_spool():
     """Black wire wound on an oak reel, its end trailing."""
@@ -597,6 +681,11 @@ BLOCK_TEXTURES = {
     "AirRegenerator": regenerator_side,
     "AirRegeneratorFront": regenerator_front,
     "AirRegeneratorTop": regenerator_top,
+    "ElectricMotor": motor_side,
+    "ElectricMotorFront": motor_front,
+    "ElectricMotorTop": motor_top,
+    "IonThruster": ion_side,
+    "IonThrusterNozzle": ion_nozzle,
     **{name: (lambda tile=tile: Tex.source(tile)) for name, tile in AS_IS.items()},
 }
 

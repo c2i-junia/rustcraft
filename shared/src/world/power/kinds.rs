@@ -27,6 +27,12 @@ pub enum PowerKind {
     Tesla,
     /// The air regenerator (`super::regen`).
     Regenerator,
+    /// The electric motor of a vehicle (`vehicles::parts::PartKind::Motor`): it asks what its
+    /// vehicle's drive asked of it (`super::aboard`), nothing in the world.
+    Motor,
+    /// The ion thruster of a vehicle (`vehicles::parts::PartKind::IonThruster`): it asks what its
+    /// throttle asked of it (`super::aboard`), nothing in the world.
+    IonThruster,
 }
 
 /// What a block does in its network's balance.
@@ -50,7 +56,12 @@ impl PowerKind {
                 Role::Producer
             }
             Self::Battery => Role::Storage,
-            Self::Induction | Self::Drill | Self::Tesla | Self::Regenerator => Role::Consumer,
+            Self::Induction
+            | Self::Drill
+            | Self::Tesla
+            | Self::Regenerator
+            | Self::Motor
+            | Self::IonThruster => Role::Consumer,
         }
     }
 
@@ -126,6 +137,8 @@ impl BlockId {
             Self::Drill => K::Drill,
             Self::TeslaCoil => K::Tesla,
             Self::AirRegenerator => K::Regenerator,
+            Self::ElectricMotor => K::Motor,
+            Self::IonThruster => K::IonThruster,
             _ => return None,
         })
     }

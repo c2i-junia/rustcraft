@@ -756,6 +756,8 @@ fn item_of(kind: PowerKind) -> ItemId {
         PowerKind::Drill => ItemId::Drill,
         PowerKind::Tesla => ItemId::TeslaCoil,
         PowerKind::Regenerator => ItemId::AirRegenerator,
+        PowerKind::Motor => ItemId::ElectricMotor,
+        PowerKind::IonThruster => ItemId::IonThruster,
     }
 }
 
