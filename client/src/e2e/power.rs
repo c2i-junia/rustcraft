@@ -96,7 +96,9 @@ fn coal_put_in_a_generator_makes_its_cables_live_and_fills_its_battery() {
         .with_items("Plant", "Tester", &[(9, ItemId::Coal, 8)])
         .with_probe();
     let mut h = enter_world(folder, "Plant");
-    h.wait_until("the coal", SERVER, |w| slot(w, 9) == Some((ItemId::Coal, 8)));
+    h.wait_until("the coal", SERVER, |w| {
+        slot(w, 9) == Some((ItemId::Coal, 8))
+    });
     h.wait_until("the player on the ground", SERVER, |w| {
         let mut players = w
             .try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
@@ -115,7 +117,9 @@ fn coal_put_in_a_generator_makes_its_cables_live_and_fills_its_battery() {
             && id(battery) == Some(BlockId::Battery)
     });
     let level = |w: &World, at: IVec3| block_at(w, at).map_or(0, |block| block.level);
-    assert!(cables.iter().all(|&at| level(h.world(), at) & state::LIVE == 0));
+    assert!(cables
+        .iter()
+        .all(|&at| level(h.world(), at) & state::LIVE == 0));
     assert_eq!(level(h.world(), battery) & state::BARS, 0);
 
     // The coal shift-clicked from the generator's dialog goes to its fuel: it burns
