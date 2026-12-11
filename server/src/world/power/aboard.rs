@@ -106,6 +106,11 @@ mod tests {
     /// The buggy of `/vehicle spawn buggy` at `at`, whose engine is an electric motor under a
     /// battery holding `energy`, its tank full.
     fn electric_buggy(energy: u64, at: Vec3) -> Vehicle {
+        electric_buggy_with(energy, at, &[])
+    }
+
+    /// `electric_buggy`, with the blocks of `more` too.
+    fn electric_buggy_with(energy: u64, at: Vec3, more: &[(IVec3, BlockId)]) -> Vehicle {
         let (_, text) = crate::vehicles::command::PREFABS
             .iter()
             .find(|(name, _)| *name == "buggy")
@@ -123,6 +128,10 @@ mod tests {
             BATTERY,
             BlockData::new(BlockId::Battery, BlockDirection::Front),
         ));
+        blocks.extend(
+            more.iter()
+                .map(|&(cell, id)| (cell, BlockData::new(id, BlockDirection::Front))),
+        );
         let mut vehicle = Vehicle::from_blocks(blocks, VehiclePose::at(at));
         vehicle.grid.insert_power_cell(
             BATTERY,
@@ -223,6 +232,57 @@ mod tests {
         for id in [charged, empty] {
             assert_eq!(run.vehicle(id).fuel, MAX_FUEL, "a motor burns no fuel");
         }
+    }
+
+    /// What the motors of `vehicle` got at the last world tick together, in motors at full
+    /// power.
+    fn motors_fed(vehicle: &Vehicle) -> f32 {
+        vehicle
+            .power_fed
+            .iter()
+            .filter(|(cell, _)| vehicle.block(*cell).unwrap().id == BlockId::ElectricMotor)
+            .map(|(_, share)| share)
+            .sum()
+    }
+
+    /// The bug caught: the drive shared equally by the motors whatever each could give, so that
+    /// a dead motor, on a network with no battery, halved what a live one beside it gave, though
+    /// the live one alone could cover the drive.
+    #[test]
+    fn a_dead_motor_beside_a_live_one_takes_nothing_of_the_drive() {
+        let full = BlockId::Battery.power_props().capacity;
+        let (one, two) = (VehicleId(1), VehicleId(2));
+        // on the planks of its front row, apart from the battery and the live motor
+        let dead = IVec3::new(-1, 1, -2);
+        let mut chunks = ground();
+        let cars = [
+            (one, electric_buggy(full, Vec3::new(-12.0, 1.5, 0.0))),
+            (
+                two,
+                electric_buggy_with(
+                    full,
+                    Vec3::new(12.0, 1.5, 0.0),
+                    &[(dead, BlockId::ElectricMotor)],
+                ),
+            ),
+        ];
+        for (id, mut car) in cars {
+            // half the throttle: within what one motor gives
+            car.controls = Controls {
+                forward: 0.5,
+                ..Controls::IDLE
+            };
+            chunks.vehicles_mut().insert(id, car);
+        }
+        let mut run = Run::new(chunks);
+        run.steps(120);
+        let (alone, beside) = (motors_fed(run.vehicle(one)), motors_fed(run.vehicle(two)));
+        assert!(alone > 0.0, "{alone}");
+        assert!(
+            (beside - alone).abs() < 0.02 * alone,
+            "beside a dead motor, the live one gives the drive: {beside} of {alone}"
+        );
+        assert!(run.vehicle(two).powered);
     }
 
     /// The bug caught: a ship far from every player, over chunks not loaded, charged from its

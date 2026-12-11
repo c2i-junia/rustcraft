@@ -192,10 +192,14 @@ pub struct Vehicle {
     /// last world tick (`docs/rfcs/electricity-aboard.md`, A8): false while it has none. Set by
     /// the server, and sent; not saved.
     pub powered: bool,
-    /// What each of its electric motors and ion thrusters asked of its networks since the last
-    /// world tick, by grid cell, as a share of its rated power (0 to 1): the most its physics
-    /// asked over its steps (`ask_power`, `docs/rfcs/electricity-aboard.md`, Ticks, 1). Taken by
-    /// the server's networks aboard at each world tick; not saved, not sent.
+    /// What its drive asked of its electric motors together since the last world tick, in
+    /// motors at full power: the most its physics asked over its steps (`ask_drive`,
+    /// `docs/rfcs/electricity-aboard.md`, A9 and Ticks, 1). Taken by the server's networks
+    /// aboard at each world tick, which serve it with the motors that can; not saved, not sent.
+    pub drive_asked: f32,
+    /// What each of its ion thrusters asked of its networks since the last world tick, by grid
+    /// cell, as a share of its rated power (0 to 1): the most its physics asked over its steps
+    /// (`ask_power`, Ticks, 1). Taken as `drive_asked` is; not saved, not sent.
     pub power_asked: Vec<(IVec3, f32)>,
     /// What each of them got at the last world tick, by grid cell, as a share of its rated power
     /// (Ticks, 3): what its physics drives and pushes with until the next. Not saved, not sent.
@@ -233,6 +237,7 @@ impl Vehicle {
             chute_open: false,
             charge: None,
             powered: false,
+            drive_asked: 0.0,
             power_asked: Vec::new(),
             power_fed: Vec::new(),
             ergol: 0.0,
@@ -511,8 +516,14 @@ impl Vehicle {
         self.free_fuel || self.fuel > 0.0
     }
 
-    /// Records that its electric motor or ion thruster at `cell` asks `share` of its rated power
-    /// (`power_asked`): the most asked since the last world tick is kept.
+    /// Records that its drive asks `motors` of its electric motors together, in motors at full
+    /// power (`drive_asked`): the most asked since the last world tick is kept.
+    pub fn ask_drive(&mut self, motors: f32) {
+        self.drive_asked = self.drive_asked.max(motors);
+    }
+
+    /// Records that its ion thruster at `cell` asks `share` of its rated power (`power_asked`):
+    /// the most asked since the last world tick is kept.
     pub fn ask_power(&mut self, cell: IVec3, share: f32) {
         match self.power_asked.iter_mut().find(|(at, _)| *at == cell) {
             Some((_, asked)) => *asked = asked.max(share),

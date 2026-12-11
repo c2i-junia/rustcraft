@@ -239,13 +239,14 @@ fn burn_fuel(chunks: &mut ChunkMap, burnt: &[(VehicleId, forces::Push)]) {
 }
 
 /// Records on each vehicle what its electric motors and ion thrusters were asked in a step
-/// (`forces::Push::asked`), for its power networks at the next world tick
-/// (`docs/rfcs/electricity-aboard.md`, Ticks, 1): the most asked since the last one.
+/// (`forces::Push::drive`, `forces::Push::asked`), for its power networks at the next world
+/// tick (`docs/rfcs/electricity-aboard.md`, Ticks, 1): the most asked since the last one.
 fn ask_power(chunks: &mut ChunkMap, pushes: &[(VehicleId, forces::Push)]) {
     for (id, push) in pushes {
         let Some(vehicle) = chunks.vehicles_mut().get_mut(*id) else {
             continue;
         };
+        vehicle.ask_drive(push.drive);
         for &(cell, share) in &push.asked {
             vehicle.ask_power(cell, share);
         }

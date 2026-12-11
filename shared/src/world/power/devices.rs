@@ -270,7 +270,11 @@ pub struct PowerEffects {
     /// What each electric motor and ion thruster aboard got, by its cell, as a share of its
     /// rated power (`Vehicle::power_fed`).
     pub fed: Vec<(IVec3, f32)>,
-    /// What they asked and got together, in mJ (`Vehicle::powered`).
+    /// What the motors aboard got together, in motors at full power: the drive left for the
+    /// networks stepped after is what they did not (`Aboard::drive`).
+    pub motors_got: f32,
+    /// What the ion thrusters asked, and what they and the motors got, together, in mJ
+    /// (`Vehicle::powered`).
     pub drive_asked: u64,
     pub drive_got: u64,
     /// What each shore socket plugged into a ship was delivered, by its position, in mJ: for
@@ -644,6 +648,27 @@ pub(super) fn step_net(
         }
     }
     supply.fuel.extend(plug_offers);
+    // the drive the networks stepped before left to the motors, shared by the running ones of
+    // this one (A9): a motor a lever holds, or one on a network that cannot feed it, leaves it
+    // to the others
+    let drive_share = aboard.map_or(0.0, |aboard| {
+        let running = net
+            .consumers
+            .iter()
+            .filter(|&&pos| {
+                world
+                    .get_block(pos)
+                    .is_some_and(|block| block.id.power() == Some(PowerKind::Motor))
+                    && !stopped(world, pos)
+            })
+            .count();
+        let left = (aboard.drive - effects.motors_got).max(0.0);
+        if running == 0 {
+            0.0
+        } else {
+            (left / running as f32).min(1.0)
+        }
+    });
     let mut consumers = Vec::new();
     for &pos in &net.consumers {
         let Some(block) = device(world, pos) else {
@@ -698,9 +723,12 @@ pub(super) fn step_net(
                     }
                 }
             },
-            // what its vehicle's drive or throttle asked of it (`Aboard::asked`): nothing in the
-            // world
-            Some(PowerKind::Motor | PowerKind::IonThruster) => match aboard {
+            // its share of what its vehicle's drive asked: nothing in the world
+            Some(PowerKind::Motor) if !stopped => {
+                (block.id.power_props().rate as f64 * f64::from(drive_share)).round() as u64
+            }
+            // what its vehicle's throttle asked of it (`Aboard::asked`): nothing in the world
+            Some(PowerKind::IonThruster) => match aboard {
                 Some(aboard) if !stopped => aboard.asked(pos, block.id.power_props().rate),
                 _ => 0,
             },
@@ -853,7 +881,12 @@ pub(super) fn step_net(
                     0.0
                 };
                 effects.fed.push((pos, share));
-                effects.drive_asked += want;
+                // the motors' drive is counted asked whole, by the vehicle (`step_vehicle`)
+                if block.id.power() == Some(PowerKind::Motor) {
+                    effects.motors_got += share;
+                } else {
+                    effects.drive_asked += want;
+                }
                 effects.drive_got += got;
             }
             _ => {}

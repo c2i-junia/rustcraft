@@ -393,13 +393,13 @@ fn powers(messages: &[ServerToClientMessage]) -> Vec<bool> {
     told
 }
 
-/// `n` world ticks of `app`, `SHIP`'s physics asking its motor at `motor` all it gives before
-/// each, as a driver flat out between two world ticks does (`Vehicle::ask_power`).
-fn ticks_driven(app: &mut App, motor: IVec3, n: u64) {
+/// `n` world ticks of `app`, `SHIP`'s physics asking a motor's full power of its motors before
+/// each, as a driver flat out between two world ticks does (`Vehicle::ask_drive`).
+fn ticks_driven(app: &mut App, n: u64) {
     for _ in 0..n {
         let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
         let vehicle = world_map.chunks.vehicles_mut().get_mut(SHIP).unwrap();
-        vehicle.ask_power(motor, 1.0);
+        vehicle.ask_drive(1.0);
         app.update();
     }
 }
@@ -421,14 +421,14 @@ fn a_motor_short_of_power_reaches_the_clients_with_the_ships_motion() {
     received(&mut app, &mut client);
 
     // its battery empty
-    ticks_driven(&mut app, motor, 3);
+    ticks_driven(&mut app, 3);
     let told = powers(&received(&mut app, &mut client));
     assert_eq!(told.last(), Some(&false), "{told:?}");
 
     let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
     let vehicle = world_map.chunks.vehicles_mut().get_mut(SHIP).unwrap();
     vehicle.grid.power_cell_mut(battery).unwrap().energy = BlockId::Battery.power_props().capacity;
-    ticks_driven(&mut app, motor, 3);
+    ticks_driven(&mut app, 3);
     let told = powers(&received(&mut app, &mut client));
     assert_eq!(told.last(), Some(&true), "{told:?}");
 }

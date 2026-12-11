@@ -401,8 +401,11 @@ pub struct Push {
     pub burn: f32,
     /// What the rocket nozzles burnt for it, in ergol a second.
     pub ergol: f32,
-    /// What it asked of each electric motor and ion thruster, by grid cell, as a share of its
-    /// rated power (`Vehicle::ask_power`).
+    /// What it asked of the electric motors together, in motors at full power
+    /// (`Vehicle::ask_drive`).
+    pub drive: f32,
+    /// What it asked of each ion thruster, by grid cell, as a share of its rated power
+    /// (`Vehicle::ask_power`).
     pub asked: Vec<(IVec3, f32)>,
 }
 
@@ -604,8 +607,9 @@ pub fn apply(
         .map(|(throttle, _)| throttle.abs() * PROPELLER_DEMAND)
         .sum::<f32>()
         + wheels.len() as f32 * controls.forward.abs() * WHEEL_DEMAND;
-    // the fuel engines give first, the electric motors the rest (A9): each motor is asked its
-    // share of what the fuel engines leave, and gives what it got of what it was asked
+    // the fuel engines give first, the electric motors the rest (A9): the motors are asked
+    // together what the fuel engines leave, which the networks aboard serve with those that can,
+    // and give what they got of it
     let fuel_engines = if running.fueled { grid.engines } else { 0.0 };
     let motors: f32 = grid.motors.iter().map(|&cell| running.fed(cell)).sum();
     let power = if demand > 0.0 {
@@ -614,13 +618,7 @@ pub fn apply(
         0.0
     };
     push.burn += (demand * power).min(fuel_engines);
-    if !grid.motors.is_empty() {
-        let share = ((demand - fuel_engines) / grid.motors.len() as f32).clamp(0.0, 1.0);
-        if share > 0.0 {
-            push.asked
-                .extend(grid.motors.iter().map(|&cell| (cell, share)));
-        }
-    }
+    push.drive = (demand - fuel_engines).clamp(0.0, grid.motors.len() as f32);
 
     for part in parts {
         let at = to_world(part.centre());
@@ -1029,7 +1027,7 @@ mod tests {
         -push.force.z
     }
 
-    /// What `push` asks of the motor or ion thruster at `cell`, as a share of its rated power.
+    /// What `push` asks of the ion thruster at `cell`, as a share of its rated power.
     fn asked(push: &Push, cell: IVec3) -> f32 {
         shared::vehicles::power_share(&push.asked, cell)
     }
@@ -1080,7 +1078,8 @@ mod tests {
         );
         for push in [&fed, &starved, &unfed] {
             assert_eq!(push.burn, 0.0, "a motor burns no fuel");
-            assert_eq!(asked(push, motor), 1.0, "the drive asks it all");
+            assert!(push.drive > 0.0, "the drive asks it");
+            assert_eq!(push.drive, fed.drive, "whatever it got");
         }
         assert!(engine.burn > 0.0);
     }
@@ -1106,7 +1105,7 @@ mod tests {
             Controls::IDLE,
             running,
         );
-        assert_eq!(asked(&push, motor), 0.0);
+        assert_eq!(push.drive, 0.0);
         assert!(ahead(&push).abs() < 1e-4);
     }
 
@@ -1116,8 +1115,9 @@ mod tests {
     #[test]
     fn fuel_engines_drive_first_and_motors_for_the_rest() {
         let motor = IVec3::new(1, 0, 0);
-        // two propellers ask two engines at full throttle: an engine and a motor give them
-        let blocks = vec![
+        // enough propellers to ask two engines at full throttle: an engine and a motor give them
+        let propellers = (2.0 / PROPELLER_DEMAND).ceil().max(2.0) as i32;
+        let mut blocks = vec![
             (
                 IVec3::ZERO,
                 BlockData::new(BlockId::VehicleEngine, BlockDirection::Front),
@@ -1126,26 +1126,31 @@ mod tests {
                 motor,
                 BlockData::new(BlockId::ElectricMotor, BlockDirection::Front),
             ),
-            part(BlockId::VehiclePropeller, IVec3::new(0, 0, 1), IVec3::Z),
-            part(BlockId::VehiclePropeller, IVec3::new(1, 0, 1), IVec3::Z),
         ];
+        blocks.extend(
+            (0..propellers).map(|x| part(BlockId::VehiclePropeller, IVec3::new(x, 0, 1), IVec3::Z)),
+        );
         let world = ChunkMap::default();
         let fed = [(motor, 1.0)];
         let drive = |controls: Controls, running: Running| {
             push_with(&world, blocks.clone(), 10.0, Vec3::ZERO, controls, running)
         };
-        let half = Controls {
-            forward: 0.5,
+        // the throttle that asks one engine: the engine alone, the motor asked nothing
+        let one_engine = Controls {
+            forward: 1.0 / (propellers as f32 * PROPELLER_DEMAND),
             ..AHEAD
         };
-        // half the throttle: the engine alone, the motor asked nothing
-        let slow = drive(half, Running { fed: &fed, ..FULL });
-        assert_eq!(asked(&slow, motor), 0.0, "the engine is enough");
+        let slow = drive(one_engine, Running { fed: &fed, ..FULL });
+        assert!(
+            slow.drive.abs() < 1e-5,
+            "the engine is enough: {}",
+            slow.drive
+        );
         assert!(slow.burn > 0.0);
         // full throttle: the engine burns, the motor gives the rest
         let both = drive(AHEAD, Running { fed: &fed, ..FULL });
         let engine_only = drive(AHEAD, FULL);
-        assert!(asked(&both, motor) > 0.0, "the motor is asked the rest");
+        assert!(both.drive > 0.0, "the motor is asked the rest");
         assert!(ahead(&both) > ahead(&engine_only), "and drives it");
         assert_eq!(both.burn, engine_only.burn, "the motor burns nothing more");
         // the tank dry: the motor alone, asked all it gives
@@ -1156,7 +1161,7 @@ mod tests {
         };
         let electric = drive(AHEAD, dry);
         assert_eq!(electric.burn, 0.0);
-        assert_eq!(asked(&electric, motor), 1.0);
+        assert_eq!(electric.drive, 1.0, "one motor's whole power");
         assert!(ahead(&electric) > 0.0 && ahead(&electric) < ahead(&both));
     }
 
