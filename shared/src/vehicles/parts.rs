@@ -85,6 +85,43 @@ pub fn facing_block(id: BlockId, toward: IVec3) -> BlockData {
     block
 }
 
+/// The horizontal grid step nearest to `look`, along x or z.
+fn horizontal_step(look: Vec3) -> IVec3 {
+    if look.x.abs() > look.z.abs() {
+        IVec3::new(look.x.signum() as i32, 0, 0)
+    } else {
+        IVec3::new(0, 0, if look.z < 0.0 { -1 } else { 1 })
+    }
+}
+
+/// The direction and the level of a part of `kind` placed by hand against the face `face` of a
+/// block (the face's outward normal, toward the new cell) by a player looking along `look`
+/// (`docs/rfcs/space-living.md`, 5.1): a helm faces the way the player looks, a six-way part
+/// faces away from the block it is placed against, up from a floor and down from a ceiling (a
+/// plate there stands across the player's look), and any other part faces away from a side it
+/// is placed against, or the player from a floor or a ceiling, as a furnace does.
+pub fn placed(kind: PartKind, face: IVec3, look: Vec3) -> (BlockDirection, u8) {
+    let ahead = horizontal_step(look);
+    let toward = |step: IVec3| BlockDirection::toward(step).unwrap_or(BlockDirection::Front);
+    if kind == PartKind::Helm {
+        return (toward(ahead), 0);
+    }
+    if face.y == 0 {
+        return (toward(face), 0);
+    }
+    if !kind.faces_six_ways() {
+        return (toward(-ahead), 0);
+    }
+    let level = if face.y > 0 { FACING_UP } else { FACING_DOWN };
+    let across = IVec3::new(ahead.z, 0, -ahead.x);
+    let direction = if matches!(kind, PartKind::Wing | PartKind::Flap) {
+        toward(across)
+    } else {
+        toward(ahead)
+    };
+    (direction, level)
+}
+
 /// A part of a vehicle, as the physics and the visuals use it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {

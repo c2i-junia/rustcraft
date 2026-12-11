@@ -86,11 +86,15 @@ impl r::EventHandler for ImpactCollector {
     }
 }
 
-/// The threshold of a vehicle's collider: `IMPACT_G` times its weight.
+/// What a vehicle weighs on the ground, the unit of its impacts: a crash in the Void breaks
+/// as one on the ground, though nothing weighs there.
+fn weight(vehicle: &Vehicle) -> f32 {
+    vehicle.mass().mass * shared::vehicles::standard_gravity()
+}
+
+/// The threshold of a vehicle's collider: `IMPACT_G` times its weight on the ground.
 pub fn threshold(vehicle: &Vehicle) -> f32 {
-    let weight =
-        vehicle.mass().mass * shared::vehicles::gravity_at(vehicle.centre_of_mass()).length();
-    IMPACT_G * weight
+    IMPACT_G * weight(vehicle)
 }
 
 /// The cells of a grid that the points of a contact touched: each point moved a little into the
@@ -113,8 +117,7 @@ pub fn break_cells(
     cells: &[IVec3],
     force: f32,
 ) -> Vec<(IVec3, shared::world::BlockData)> {
-    let weight =
-        vehicle.mass().mass * shared::vehicles::gravity_at(vehicle.centre_of_mass()).length();
+    let weight = weight(vehicle);
     if weight <= 0.0 {
         return Vec::new();
     }
@@ -178,7 +181,7 @@ mod tests {
             ],
             VehiclePose::default(),
         );
-        let weight = vehicle.mass().mass * shared::vehicles::gravity_at(Vec3::ZERO).length();
+        let weight = weight(&vehicle);
         let cells = [IVec3::ZERO, IVec3::X];
         assert!(
             break_cells(&mut vehicle, &cells, weight * 2.0).is_empty(),

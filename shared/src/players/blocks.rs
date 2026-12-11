@@ -11,6 +11,7 @@ use crate::{
         movement::MAX_FRAME_DELTA_MS,
         sitting, Player, ViewMode,
     },
+    vehicles::parts::PartKind,
     world::{
         decor::{bed_head_step, bed_other_half, painting_right, BED_HEAD},
         fire::fire_can_stay,
@@ -1662,9 +1663,13 @@ fn place_block(
         block_id
     };
 
+    // A part of a vehicle faces the way it is placed (`vehicles::parts::placed`)
+    let part = PartKind::of(block_id)
+        .map(|kind| crate::vehicles::parts::placed(kind, face, action.camera.forward().into()));
     // A vine is turned toward the block it is placed against, a furnace or a chest toward the
     // player
     let direction = match block_id {
+        _ if part.is_some() => part.map_or(BlockDirection::Front, |(direction, _)| direction),
         BlockId::Vine | BlockId::Ladder | BlockId::WallTorch => {
             let Some(toward) = BlockDirection::toward(-target.face.to_ivec3()) else {
                 return refused(Refusal::NotASide);
@@ -1707,7 +1712,9 @@ fn place_block(
         _ if signal.is_some_and(SignalKind::faces_six_ways) => facing(&action.camera),
         _ => BlockDirection::Front,
     };
-    let level = if on_wall {
+    let level = if let Some((_, level)) = part {
+        level
+    } else if on_wall {
         state::ON_WALL
     } else if on_any_face {
         match face.y {
@@ -3060,6 +3067,36 @@ mod tests {
                 Some(BlockData::new(BlockId::Chest, toward_the_player)),
                 "{side}"
             );
+        }
+    }
+
+    /// The bug caught: every part of a vehicle placed by hand faced the front, whatever it was
+    /// placed against (`docs/rfcs/space-living.md`, 5.1).
+    #[test]
+    fn a_part_of_a_vehicle_faces_away_from_the_block_it_is_placed_against() {
+        use crate::vehicles::parts::{facing, PartKind};
+        let stone = IVec3::new(0, 0, -3);
+        let six_way: Vec<ItemId> = ItemId::all()
+            .filter(|item| match item.get_default_type() {
+                ItemType::Block(id) => PartKind::of(id).is_some_and(PartKind::faces_six_ways),
+                _ => false,
+            })
+            .collect();
+        assert!(!six_way.is_empty());
+        for item in six_way {
+            for side in [IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_X] {
+                let (world, _) = place_against(item, stone, side);
+                let placed = world.get_block(stone + side).copied();
+                let placed = placed.unwrap_or_else(|| panic!("{item:?} against {side}"));
+                assert_eq!(facing(&placed), side, "{item:?} against {side}");
+            }
+        }
+        // a helm faces the way its placer looks: toward the stone
+        let helm = ItemId::from_name("vehicle_helm").expect("the helm");
+        for side in [IVec3::Z, IVec3::NEG_X] {
+            let (world, _) = place_against(helm, stone, side);
+            let placed = world.get_block(stone + side).copied().unwrap();
+            assert_eq!(placed.direction.offset(), -side, "the helm against {side}");
         }
     }
 

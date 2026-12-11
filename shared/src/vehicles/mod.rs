@@ -35,11 +35,28 @@ pub const MAX_VEHICLE_BLOCKS: usize = 4096;
 /// The most vehicles a world holds.
 pub const MAX_VEHICLES: usize = 256;
 
-/// The gravity at the world point `at`, in blocks per second squared: the players' everywhere
-/// for now. The physics of the vehicles has none of its own (`docs/rfcs/vehicles.md`, D4), so
-/// that a place may change it (a moon, open space).
-pub fn gravity_at(_at: Vec3) -> Vec3 {
-    Vec3::new(0.0, crate::players::constants::GRAVITY, 0.0)
+/// The fastest a vehicle goes, in blocks per second (`docs/rfcs/space-living.md`, 5.1): the
+/// physics clamps its velocity, so that the terrain loads in time and f32 holds.
+pub const MAX_VEHICLE_SPEED: f32 = 60.0;
+
+/// The gravity of the world at full weight, in blocks per second squared: the players' (down,
+/// `players::constants::GRAVITY`). What a vehicle weighs where it is comes from `gravity_at`;
+/// this is the unit of its impacts, which do not soften with the weight.
+pub fn standard_gravity() -> f32 {
+    crate::players::constants::GRAVITY.abs()
+}
+
+/// The gravity at the world point `at` of `world`, in blocks per second squared
+/// (`docs/rfcs/space-living.md`, 5.1): the pull of a body whose field holds it, toward its
+/// rounded cube in a free direction (`Bodies::free_pull`), else the world's own, down, as light
+/// as the vault makes it at that height (`ChunkMap::world_pull`). Crystals and zones do not pull
+/// vehicles. The physics of the vehicles has none of its own (`docs/rfcs/vehicles.md`, D4).
+pub fn gravity_at(world: &ChunkMap, at: Vec3) -> Vec3 {
+    let g = standard_gravity();
+    if let Some(pull) = world.bodies().free_pull(at) {
+        return pull * g;
+    }
+    Vec3::NEG_Y * (g * world.world_pull(at.y).weight)
 }
 
 /// A vehicle's number, given by the server and saved with it.
@@ -666,6 +683,44 @@ mod tests {
         );
         assert_eq!(vehicle.len(), 3);
         assert!(vehicle.block(IVec3::ZERO).is_none());
+    }
+
+    /// The bugs caught: a vehicle that weighs differently on the ground once the map has a
+    /// vault, one that keeps its weight in the Void, or one a body does not pull.
+    #[test]
+    fn a_vehicle_weighs_as_ever_low_down_nothing_in_the_void_and_falls_toward_a_body() {
+        let plain = ChunkMap::default();
+        let mut vaulted = ChunkMap::default();
+        let vault = crate::world::Vault::new(400, 1500).unwrap();
+        vaulted.set_vault(Some(vault));
+        for y in [-40.0, 0.0, 64.0, vault.fade_bottom as f32] {
+            let at = Vec3::new(3.0, y, -7.0);
+            assert_eq!(gravity_at(&vaulted, at), gravity_at(&plain, at), "{y}");
+            assert!(gravity_at(&plain, at).y < 0.0);
+        }
+        let high = Vec3::new(
+            0.0,
+            (vault.fade_bottom + vault.void_bottom) as f32 / 2.0,
+            0.0,
+        );
+        assert!(gravity_at(&vaulted, high).length() < gravity_at(&plain, high).length());
+        let void = Vec3::new(0.0, vault.void_bottom as f32 + 10.0, 0.0);
+        assert_eq!(gravity_at(&vaulted, void), Vec3::ZERO);
+
+        let body = crate::world::Body {
+            centre: IVec3::new(0, 3000, 0),
+            half: 40.0,
+            strength: 0.4,
+        };
+        vaulted.set_bodies(crate::world::Bodies::new(vec![body]));
+        // beside its east face, in the Void
+        let beside = body.middle() + Vec3::X * (body.half + 4.0);
+        let pull = gravity_at(&vaulted, beside);
+        assert!(pull.normalize().abs_diff_eq(Vec3::NEG_X, 1e-4), "{pull}");
+        assert!(
+            pull.length() < standard_gravity(),
+            "lighter than the ground"
+        );
     }
 
     #[test]

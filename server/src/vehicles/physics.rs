@@ -188,6 +188,7 @@ pub fn step(physics: &mut VehiclePhysics, chunks: &mut ChunkMap, tick: u64) -> V
     burn_fuel(chunks, &burnt);
     let VehiclePhysics { world, impacts, .. } = physics;
     world.step_with_events(&(), impacts);
+    cap_speed(physics);
     read_back(physics, chunks);
     lose_the_fallen(chunks);
     tear_off(physics, chunks)
@@ -632,6 +633,21 @@ fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(Vehicle
         }
     }
     burnt
+}
+
+/// Clamps the velocity of every body to `MAX_VEHICLE_SPEED` (`docs/rfcs/space-living.md`, 5.1),
+/// so that the terrain loads in time ahead of a vehicle and f32 holds its position.
+fn cap_speed(physics: &mut VehiclePhysics) {
+    let max = shared::vehicles::MAX_VEHICLE_SPEED;
+    for body in physics.bodies.values() {
+        let Some(rb) = physics.world.bodies.get_mut(body.handle) else {
+            continue;
+        };
+        let velocity = from_r(rb.linvel());
+        if velocity.length() > max {
+            rb.set_linvel(to_r(velocity.clamp_length_max(max)), false);
+        }
+    }
 }
 
 /// Copies the poses and velocities of the bodies back into the vehicles.
@@ -1334,6 +1350,38 @@ mod tests {
         assert!(lost_at.is_some(), "still in the world, falling or frozen");
         step(&mut physics, &mut chunks, 1200);
         assert!(physics.bodies.is_empty(), "nor in the physics");
+    }
+
+    /// The bug caught: a vehicle falling or thrown faster than the terrain loads ahead of it
+    /// (`docs/rfcs/space-living.md`, 5.1).
+    #[test]
+    fn a_vehicle_never_goes_faster_than_the_cap() {
+        let cap = shared::vehicles::MAX_VEHICLE_SPEED;
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::new(-32, -16, -32), IVec3::new(31, 639, 31));
+        let mut physics = VehiclePhysics::default();
+        // dense, so that the air does not hold it back under the cap
+        let falling = launch(
+            &mut chunks,
+            slab(BlockId::Stone, IVec3::new(2, 2, 2)),
+            Vec3::new(-8.0, 600.0, 0.0),
+        );
+        let thrown = launch(
+            &mut chunks,
+            slab(BlockId::OakPlanks, IVec3::new(2, 1, 2)),
+            Vec3::new(8.0, 600.0, 0.0),
+        );
+        chunks.vehicles_mut().get_mut(thrown).unwrap().velocity = Vec3::new(0.0, 0.0, cap * 4.0);
+        let mut fastest: f32 = 0.0;
+        for tick in 0..300 {
+            step(&mut physics, &mut chunks, tick);
+            for id in [falling, thrown] {
+                let speed = chunks.vehicles().get(id).unwrap().velocity.length();
+                assert!(speed <= cap + 1e-3, "{speed} at {tick}");
+            }
+            fastest = fastest.max(chunks.vehicles().get(falling).unwrap().velocity.length());
+        }
+        assert!(fastest > cap * 0.95, "the fall reached the cap: {fastest}");
     }
 
     #[test]

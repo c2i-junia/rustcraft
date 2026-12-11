@@ -137,6 +137,19 @@ impl Body {
         })
     }
 
+    /// What pulls a vehicle centred at `point`, if its field holds it: toward the nearest point
+    /// of its rounded cube, in a free direction (`docs/rfcs/space-living.md`, 5.1), the length
+    /// its weight there (`weight_at`). The direction is against the gradient of
+    /// `|x|⁴ + |y|⁴ + |z|⁴`: straight at a face's middle, between two faces over an edge, so
+    /// that a ship turns smoothly over it. None at the very middle.
+    pub fn free_pull_at(&self, point: Vec3) -> Option<Vec3> {
+        let weight = self.weight_at(point)?;
+        let from = point - self.middle();
+        let gradient = from * from * from;
+        let toward = -gradient.try_normalize()?;
+        Some(toward * weight)
+    }
+
     /// The lowest cell of it in the column `(x, z)`, if it has some there.
     pub fn lowest_cell(&self, x: i32, z: i32) -> Option<i32> {
         let (dx, dz) = ((x - self.centre.x) as f32, (z - self.centre.z) as f32);
@@ -248,6 +261,12 @@ impl Bodies {
     /// it (`Body::pull_at`).
     pub fn pull(&self, point: Vec3, current: Gravity) -> Option<Pull> {
         self.reaching(point)?.pull_at(point, current)
+    }
+
+    /// What pulls a vehicle centred at `point`, if a body's field holds it: toward that body's
+    /// rounded cube in a free direction, as long as its weight there (`Body::free_pull_at`).
+    pub fn free_pull(&self, point: Vec3) -> Option<Vec3> {
+        self.reaching(point)?.free_pull_at(point)
     }
 
     /// The bodies that may have a cell or a field in the columns from `min` to `max` (x and z,
@@ -502,6 +521,49 @@ mod tests {
                 assert_eq!(pull.gravity, face, "{offset} from {current:?}");
             }
         }
+    }
+
+    /// The bug caught: a vehicle over an edge of a body pulled toward one face, then snapped to
+    /// the next (`docs/rfcs/space-living.md`, 5.1), or a vehicle over a face pulled askew.
+    #[test]
+    fn a_vehicle_is_pulled_straight_at_a_face_and_turns_smoothly_over_an_edge() {
+        let body = body();
+        let h = body.half;
+        let top = at(&body, Vec3::new(0.0, h + 2.0, 0.0));
+        let over_top = body.free_pull_at(top).unwrap();
+        assert!(
+            over_top.normalize().abs_diff_eq(Vec3::NEG_Y, 1e-5),
+            "{over_top}"
+        );
+        let weight = body.weight_at(top).unwrap();
+        assert!(
+            (over_top.length() - weight).abs() < 1e-5,
+            "as heavy as a player"
+        );
+        // walking the pull from over the top face to over the east face, along the edge
+        let mut last = Vec3::NEG_Y;
+        for step in 0..=20 {
+            let angle = std::f32::consts::FRAC_PI_2 * step as f32 / 20.0;
+            let offset = Vec3::new(angle.sin(), angle.cos(), 0.0) * (h + 3.0);
+            let pull = body.free_pull_at(at(&body, offset)).unwrap().normalize();
+            assert!(pull.dot(offset) < 0.0, "toward the body at {offset}");
+            assert!(
+                pull.dot(last) > 0.9,
+                "no snap at {offset}: {last} -> {pull}"
+            );
+            last = pull;
+        }
+        assert!(
+            last.abs_diff_eq(Vec3::NEG_X, 1e-5),
+            "over the east face: {last}"
+        );
+        let far = at(&body, Vec3::Y * body.reach() * 1.01);
+        assert!(body.free_pull_at(far).is_none(), "out of its field");
+        let bodies = Bodies::new(vec![body]);
+        assert_eq!(bodies.free_pull(far), None);
+        assert!(bodies
+            .free_pull(at(&body, Vec3::new(0.0, h + 2.0, 0.0)))
+            .is_some());
     }
 
     #[test]

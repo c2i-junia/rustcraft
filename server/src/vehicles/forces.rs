@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 use bevy::math::{IVec3, Vec3};
 use shared::vehicles::parts::{parts_of, Part, PartKind};
-use shared::vehicles::{gravity_at, Controls, Vehicle, VehiclePose};
+use shared::vehicles::{gravity_at, standard_gravity, Controls, Vehicle, VehiclePose};
 use shared::world::liquid::liquid_height;
 use shared::world::ChunkMap;
 
@@ -425,7 +425,7 @@ pub fn apply(
 ) -> Push {
     let mut push = Push::default();
     let centre = state.centre;
-    let gravity = gravity_at(centre);
+    let gravity = gravity_at(world, centre);
     let g = gravity.length();
     let down = gravity.normalize_or(Vec3::NEG_Y);
     push.at(gravity * state.mass, centre, centre);
@@ -464,7 +464,7 @@ pub fn apply(
             continue;
         }
         let (share, _) = submerged(world, at);
-        let k = AIR_FACE_DRAG + (WATER_FACE_DRAG - AIR_FACE_DRAG) * share;
+        let k = AIR_FACE_DRAG * world.air_at(at.y) * (1.0 - share) + WATER_FACE_DRAG * share;
         push.at(-normal * (k * into * into), at, centre);
     }
 
@@ -484,10 +484,10 @@ pub fn apply(
         let normal = dir(normal);
         let velocity = state.velocity_at(at);
         let (share, _) = submerged(world, at);
-        let k = PLATE_AIR + (PLATE_WATER - PLATE_AIR) * share;
+        let k = PLATE_AIR * world.air_at(at.y) * (1.0 - share) + PLATE_WATER * share;
         let across = velocity.dot(normal);
         let force = -normal * (k * across * velocity.length());
-        push.at(clamp_length(force, 50.0 * g), at, centre);
+        push.at(clamp_length(force, 50.0 * standard_gravity()), at, centre);
     }
 
     let frame = grid.frame();
@@ -558,8 +558,9 @@ pub fn apply(
                 let Some((throttle, axis)) = throttle_of(part) else {
                     continue;
                 };
+                // the air carries it as thick as it is there, the water harder
                 let (share, _) = submerged(world, at);
-                let gain = 1.0 + (WATER_GAIN - 1.0) * share;
+                let gain = world.air_at(at.y) * (1.0 - share) + WATER_GAIN * share;
                 // backward along the vehicle, it pushes less; aside or up, as much either way
                 let throttle = if axis == forward {
                     astern(throttle)
@@ -588,13 +589,12 @@ pub fn apply(
                     };
                     controls.turn * toward.dot(right).signum() * ahead
                 };
-                if throttle > 0.0 && fueled {
-                    push.at(
-                        dir(toward) * (throttle.min(1.0) * THRUSTER_THRUST),
-                        at,
-                        centre,
-                    );
-                    push.burn += throttle.min(1.0) * THRUSTER_BURN;
+                // an air-breathing jet: it pushes and burns as thick as the air is there
+                let air = world.air_at(at.y);
+                if throttle > 0.0 && fueled && air > 0.0 {
+                    let throttle = throttle.min(1.0) * air;
+                    push.at(dir(toward) * (throttle * THRUSTER_THRUST), at, centre);
+                    push.burn += throttle * THRUSTER_BURN;
                 }
             }
             _ => {}
@@ -653,10 +653,20 @@ pub fn apply(
         let climb = -state.velocity.dot(down);
         let wanted = controls.rise.clamp(-1.0, 1.0) * BALLOON_CLIMB;
         let needed = state.mass * (g + (wanted - climb) * 2.0);
-        let lift = needed.clamp(0.0, balloons.len() as f32 * BALLOON_LIFT * g);
-        let each = -down * (lift / balloons.len() as f32);
-        for balloon in balloons {
-            push.at(each, to_world(balloon.centre()), centre);
+        // each lifts as thick as the air is around it
+        let carried: Vec<(Vec3, f32)> = balloons
+            .iter()
+            .map(|balloon| {
+                let at = to_world(balloon.centre());
+                (at, world.air_at(at.y))
+            })
+            .collect();
+        let air: f32 = carried.iter().map(|(_, air)| air).sum();
+        if air > 0.0 {
+            let lift = needed.clamp(0.0, air * BALLOON_LIFT * g);
+            for (at, share) in carried {
+                push.at(-down * (lift * share / air), at, centre);
+            }
         }
     }
 
@@ -731,5 +741,101 @@ mod tests {
         let open = GridForces::of(&bowl(Some(IVec3::new(2, 0, 2))));
         let sealed = GridForces::of(&bowl(None));
         assert!(sealed.faces.len() < open.faces.len());
+    }
+
+    /// A map with the vault of Space and nothing in it.
+    fn vaulted() -> ChunkMap {
+        let mut world = ChunkMap::default();
+        world.set_vault(shared::world::Vault::new(400, 1500));
+        world
+    }
+
+    /// The vault of `vaulted`.
+    fn vault() -> shared::world::Vault {
+        vaulted().vault().unwrap()
+    }
+
+    /// The push on a vehicle of `blocks` whose centre of mass is at the height `y` of `world`,
+    /// moving at `velocity`, driven by `controls`, its tank full.
+    fn push_on(
+        world: &ChunkMap,
+        blocks: Vec<(IVec3, BlockData)>,
+        y: f32,
+        velocity: Vec3,
+        controls: Controls,
+    ) -> Push {
+        let vehicle = Vehicle::from_blocks(blocks, VehiclePose::at(Vec3::new(0.0, y, 0.0)));
+        let grid = GridForces::of(&vehicle);
+        let state = BodyState {
+            pose: vehicle.pose,
+            centre: vehicle.centre_of_mass(),
+            velocity,
+            spin: Vec3::ZERO,
+            mass: vehicle.mass().mass,
+        };
+        apply(&grid, &controls, true, &state, world, &|_, _, _| None)
+    }
+
+    /// What lifts a vehicle against the world's down, its weight taken out.
+    fn lift(world: &ChunkMap, push: &Push, y: f32, mass: f32) -> f32 {
+        (push.force - gravity_at(world, Vec3::new(0.0, y, 0.0)) * mass).y
+    }
+
+    /// The bug caught: a plane whose wings carry it as well up in the vault as on the ground,
+    /// or a plane that changed under it (`docs/rfcs/space-living.md`, 5.1).
+    #[test]
+    fn a_wing_lifts_as_ever_low_down_less_up_in_the_vault_and_nothing_in_the_void() {
+        let wing = vec![(
+            IVec3::ZERO,
+            BlockData::new(BlockId::VehicleWing, BlockDirection::Front),
+        )];
+        let mass = Vehicle::from_blocks(wing.clone(), VehiclePose::default())
+            .mass()
+            .mass;
+        let ahead = Vec3::new(0.0, 0.0, -30.0);
+        let at = |world: &ChunkMap, y: f32| {
+            let push = push_on(world, wing.clone(), y, ahead, Controls::IDLE);
+            lift(world, &push, y, mass)
+        };
+        let vault = vault();
+        let ground = at(&vaulted(), 10.0);
+        assert!(ground > 0.0, "a wing lifts going forward: {ground}");
+        assert_eq!(ground, at(&ChunkMap::default(), 10.0), "as without a vault");
+        let middle = (vault.fade_bottom + vault.void_bottom) as f32 / 2.0;
+        let high = at(&vaulted(), middle);
+        assert!(
+            high > 0.0 && high < ground,
+            "thinner air: {high} of {ground}"
+        );
+        let void = at(&vaulted(), vault.void_bottom as f32 + 10.0);
+        assert!(void.abs() < 1e-4, "no air: {void}");
+    }
+
+    /// The bug caught: an air-breathing thruster pushing in the Void.
+    #[test]
+    fn a_thruster_pushes_in_the_air_and_does_nothing_in_the_void() {
+        let thruster = vec![(
+            IVec3::ZERO,
+            shared::vehicles::parts::facing_block(BlockId::VehicleThruster, IVec3::NEG_Y),
+        )];
+        let mass = Vehicle::from_blocks(thruster.clone(), VehiclePose::default())
+            .mass()
+            .mass;
+        let rise = Controls {
+            rise: 1.0,
+            ..Controls::IDLE
+        };
+        let world = vaulted();
+        let low = push_on(&world, thruster.clone(), 10.0, Vec3::ZERO, rise);
+        assert!(lift(&world, &low, 10.0, mass) > 0.0, "it pushes up");
+        assert!(low.burn > 0.0, "and burns");
+        let y = vault().void_bottom as f32 + 10.0;
+        let void = push_on(&world, thruster, y, Vec3::ZERO, rise);
+        assert!(
+            void.force.length() < 1e-4,
+            "nothing in the Void: {}",
+            void.force
+        );
+        assert_eq!(void.burn, 0.0, "nor burns");
     }
 }
