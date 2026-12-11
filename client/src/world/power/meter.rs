@@ -716,12 +716,14 @@ fn share(part: u64, whole: u64) -> f32 {
     (part as f64 / whole as f64).clamp(0.0, 1.0) as f32
 }
 
-/// `value` in `unit`, with its prefix and three digits: "1.25 kW".
+/// `value` in `unit`, with its prefix and three digits: "1.25 kW". It is rounded to its three
+/// digits first, so that what rounds up to the next prefix or decade is shown in it.
 fn quantity(value: f64, unit: &str) -> String {
     if value == 0.0 {
         return format!("0 {unit}");
     }
-    let (mantissa, prefix) = scaled(value);
+    let step = 10f64.powi(value.abs().log10().floor() as i32 - 2);
+    let (mantissa, prefix) = scaled((value / step).round() * step);
     let decimals = match mantissa.abs() {
         m if m >= 100.0 => 0,
         m if m >= 10.0 => 1,
@@ -895,5 +897,24 @@ mod tests {
         let readings = app.world().resource::<MeterReadings>();
         assert!(readings.history.is_empty());
         assert!(readings.last.is_none());
+    }
+
+    #[test]
+    fn a_quantity_is_rounded_before_its_prefix_and_its_decimals_are_chosen() {
+        use rand::{Rng, SeedableRng};
+        // just under a prefix, and just under a decade
+        assert_eq!(quantity(999.6, "W"), quantity(1000.0, "W"));
+        assert_eq!(quantity(9_996.0, "J"), quantity(10_000.0, "J"));
+        // every value shows three digits, under 1000 of its prefix
+        let mut rng = rand::rngs::StdRng::seed_from_u64(3);
+        for _ in 0..2000 {
+            let value = 10f64.powf(rng.gen_range(0.0..11.0));
+            let shown = quantity(value, "W");
+            let number = shown.split(' ').next().unwrap();
+            let digits = number.chars().filter(char::is_ascii_digit).count();
+            assert_eq!(digits, 3, "{value}: {shown}");
+            let number: f64 = number.parse().unwrap();
+            assert!((1.0..1000.0).contains(&number), "{value}: {shown}");
+        }
     }
 }
