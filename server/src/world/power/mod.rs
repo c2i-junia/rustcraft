@@ -61,7 +61,7 @@ pub struct Power {
     /// once it is (`drill::pull_pipe`). Not saved.
     pub pulls: Vec<IVec3>,
     /// The ship plugs plugged into a shore socket this tick (`plug::links`), found before the
-    /// world's step and stepped with their vehicles'.
+    /// world's step and stepped with their vehicles'; the next tick's are found from them.
     pub links: Vec<plug::PlugLink>,
 }
 
@@ -137,6 +137,7 @@ pub fn power_system(
         *sim = PowerSim::default();
         power.pulls.clear();
         power.vehicles.clear();
+        power.links.clear();
         chunks.keep_power_loaded_chunks();
         let mut loaded: Vec<IVec3> = chunks.chunk_positions().collect();
         loaded.sort_by_key(|c| (c.x, c.y, c.z));
@@ -172,7 +173,7 @@ pub fn power_system(
     let mut context = context(map, &time, &weather, shields, drilling);
     // the ship plugs resting against a shore socket: each socket asks for the room of its plug's
     // buffer, and what it is delivered goes there, for the vehicles' step right after
-    power.links = plug::links(&map.chunks, &power.vehicles);
+    power.links = plug::links(&map.chunks, &power.vehicles, &power.links);
     context.sockets = plug::rooms(&map.chunks, &power.links);
     let effects = power.sim.step(&mut map.chunks, &context);
     plug::deliver(&mut map.chunks, &power.links, &effects.socketed);

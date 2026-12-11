@@ -19,6 +19,9 @@ use super::aboard::touches_loaded_chunks;
 
 /// The speed under which a vehicle rests, its plugs plugged in, in blocks a second.
 pub const PLUG_REST_SPEED: f32 = 0.5;
+/// The speed at which a plug plugged in is unplugged, in blocks a second: well over
+/// `PLUG_REST_SPEED`, so that a ship drifting around it does not plug in and out every tick.
+const PLUG_PULL_SPEED: f32 = 2.0 * PLUG_REST_SPEED;
 /// How far before a plug's centre, along its facing, the world cell it plugs into is felt, in
 /// blocks (as the landing gear feels the ground).
 pub const PLUG_REACH: f32 = 0.6;
@@ -34,12 +37,17 @@ pub struct PlugLink {
 }
 
 /// The plugs plugged in this tick, among those the vehicles' sims of `sims` know: each plug of a
-/// vehicle at rest (anchored, or slower than `PLUG_REST_SPEED` where it is) whose front, felt
-/// `PLUG_REACH` before its centre, rests in a shore socket of the world. A socket feeds one plug
+/// vehicle at rest (anchored, or slower than `PLUG_REST_SPEED` where it is, or than
+/// `PLUG_PULL_SPEED` once plugged in, as `last`, the links of the last tick, tell) whose front,
+/// felt `PLUG_REACH` before its centre, rests in a shore socket of the world. A socket feeds one plug
 /// only, the first by vehicle and cell. A vehicle whose networks stand still, wholly over chunks
 /// not loaded (`aboard::touches_loaded_chunks`), plugs nothing in: its socket would fill a buffer
 /// nothing empties.
-pub fn links(chunks: &ChunkMap, sims: &HashMap<VehicleId, PowerSim>) -> Vec<PlugLink> {
+pub fn links(
+    chunks: &ChunkMap,
+    sims: &HashMap<VehicleId, PowerSim>,
+    last: &[PlugLink],
+) -> Vec<PlugLink> {
     let mut links = Vec::new();
     let mut taken = HashSet::new();
     for (id, vehicle) in chunks.vehicles().iter() {
@@ -59,7 +67,15 @@ pub fn links(chunks: &ChunkMap, sims: &HashMap<VehicleId, PowerSim>) -> Vec<Plug
             };
             let at = vehicle.pose.to_world(plug.as_vec3() + Vec3::splat(0.5));
             let speed = vehicle.velocity + vehicle.spin.cross(at - com);
-            if !vehicle.anchored && speed.length() >= PLUG_REST_SPEED {
+            let was_in = last
+                .iter()
+                .any(|link| link.vehicle == id && link.plug == plug);
+            let rest = if was_in {
+                PLUG_PULL_SPEED
+            } else {
+                PLUG_REST_SPEED
+            };
+            if !vehicle.anchored && speed.length() >= rest {
                 continue;
             }
             let felt = at + vehicle.pose.dir_to_world(facing(block).as_vec3()) * PLUG_REACH;
@@ -116,6 +132,7 @@ pub fn deliver(chunks: &mut ChunkMap, links: &[PlugLink], socketed: &[(IVec3, u6
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::math::Quat;
     use shared::vehicles::parts::facing_block;
     use shared::vehicles::{Vehicle, VehiclePose};
     use shared::world::power::{step_vehicle, PowerCell, PowerContext};
@@ -200,13 +217,90 @@ mod tests {
             plug: IVec3::ZERO,
             socket: SOCKET,
         }];
-        assert_eq!(links(&chunks, &sims), plugged, "anchored");
+        assert_eq!(links(&chunks, &sims, &[]), plugged, "anchored");
         let vehicle = chunks.vehicles_mut().get_mut(id).unwrap();
         vehicle.anchored = false;
-        assert_eq!(links(&chunks, &sims), plugged, "still");
+        assert_eq!(links(&chunks, &sims, &[]), plugged, "still");
         let vehicle = chunks.vehicles_mut().get_mut(id).unwrap();
-        vehicle.velocity = Vec3::X * PLUG_REST_SPEED * 2.0;
-        assert_eq!(links(&chunks, &sims), Vec::new(), "moving");
+        vehicle.velocity = Vec3::X * PLUG_REST_SPEED * 3.0;
+        assert_eq!(links(&chunks, &sims, &plugged), Vec::new(), "moving away");
+    }
+
+    /// The bug caught: a ship drifting around its rest speed, its plug plugged in and out from
+    /// one tick to the next: the multimeter read Unplugged and Working by turns. Plugged in, it
+    /// stays so until the ship moves well beyond its rest speed.
+    #[test]
+    fn a_ship_drifting_around_its_rest_speed_stays_plugged_in() {
+        let id = VehicleId(1);
+        let mut resting = ship(SOCKET + IVec3::Y, IVec3::NEG_Y, 0);
+        resting.anchored = false;
+        let (mut chunks, sims) = moored(shore(), vec![(id, resting)]);
+        let plugged = links(&chunks, &sims, &[]);
+        assert_eq!(plugged.len(), 1, "at rest");
+        let drift = |chunks: &mut ChunkMap, speed: f32| {
+            let vehicle = chunks.vehicles_mut().get_mut(id).unwrap();
+            vehicle.velocity = Vec3::X * speed;
+        };
+        drift(&mut chunks, PLUG_REST_SPEED * 1.2);
+        // each tick's links are the next one's `last`
+        let mut last = plugged.clone();
+        for tick in 0..3 {
+            last = links(&chunks, &sims, &last);
+            assert_eq!(last, plugged, "drifting, tick {tick}");
+        }
+        assert_eq!(
+            links(&chunks, &sims, &[]),
+            Vec::new(),
+            "one not plugged in yet waits for the ship to rest"
+        );
+        drift(&mut chunks, PLUG_REST_SPEED * 3.0);
+        assert_eq!(links(&chunks, &sims, &last), Vec::new(), "moving away");
+    }
+
+    /// The bug caught: the way a plug faces on its grid taken for the way it faces in the world:
+    /// a ship turned about plugs in where its plug faces now.
+    #[test]
+    fn a_turned_ship_is_plugged_in_where_its_plug_faces_in_the_world() {
+        let id = VehicleId(1);
+        let rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let facing = IVec3::X;
+        // once turned, the plug faces the socket from the cell beside it
+        let toward = (rotation * facing.as_vec3()).round().as_ivec3();
+        assert_ne!(toward, facing);
+        let centre = (SOCKET - toward).as_vec3() + Vec3::splat(0.5);
+        let mut turned = ship(IVec3::ZERO, facing, 0);
+        turned.pose = VehiclePose {
+            translation: centre - rotation * Vec3::splat(0.5),
+            rotation,
+        };
+        let (chunks, sims) = moored(shore(), vec![(id, turned)]);
+        let found = links(&chunks, &sims, &[]);
+        assert_eq!(
+            found,
+            vec![PlugLink {
+                vehicle: id,
+                plug: IVec3::ZERO,
+                socket: SOCKET,
+            }]
+        );
+    }
+
+    /// The bug caught: a ship spinning in place taken for one at rest, though its plug, far from
+    /// its centre of mass, sweeps past the socket.
+    #[test]
+    fn a_ship_spinning_in_place_is_not_at_rest_at_its_plug() {
+        let id = VehicleId(1);
+        let mut spinning = ship(SOCKET + IVec3::Y, IVec3::NEG_Y, 12);
+        spinning.anchored = false;
+        let (mut chunks, sims) = moored(shore(), vec![(id, spinning)]);
+        assert_eq!(links(&chunks, &sims, &[]).len(), 1, "still");
+        let vehicle = chunks.vehicles_mut().get_mut(id).unwrap();
+        let arm = vehicle.pose.to_world(Vec3::splat(0.5)) - vehicle.centre_of_mass();
+        let arm = Vec3::new(arm.x, 0.0, arm.z).length();
+        // its centre still and its spin slow, its plug well beyond its rest speed
+        vehicle.spin = Vec3::Y * (PLUG_REST_SPEED * 3.0 / arm);
+        assert!(vehicle.spin.length() < PLUG_REST_SPEED, "an arm of {arm}");
+        assert_eq!(links(&chunks, &sims, &[]), Vec::new(), "spinning");
     }
 
     /// The bug caught: a socket that feeds two plugs, or none of two.
@@ -218,7 +312,7 @@ mod tests {
             (second, ship(SOCKET - IVec3::Y, IVec3::Y, 0)),
         ];
         let (chunks, sims) = moored(shore(), ships);
-        let found = links(&chunks, &sims);
+        let found = links(&chunks, &sims, &[]);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].vehicle, first, "the first in their order");
     }
@@ -239,8 +333,12 @@ mod tests {
         assert!(!shore.is_chunk_loaded(beyond));
         let id = VehicleId(1);
         let (mut chunks, sims) = moored(shore, vec![(id, ship(at, IVec3::NEG_X, 0))]);
-        assert_eq!(links(&chunks, &sims), Vec::new());
+        assert_eq!(links(&chunks, &sims, &[]), Vec::new());
         chunks.insert_chunk(beyond, Chunk::new());
-        assert_eq!(links(&chunks, &sims).len(), 1, "once its chunk is loaded");
+        assert_eq!(
+            links(&chunks, &sims, &[]).len(),
+            1,
+            "once its chunk is loaded"
+        );
     }
 }
