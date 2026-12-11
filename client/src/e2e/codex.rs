@@ -78,10 +78,11 @@ fn the_journal_opens_on_the_codex_whose_links_lead_from_page_to_page() {
     assert!(h.find(&L::marker::<CodexRoot>()).is_empty());
     assert!(h.find(&L::marker::<PauseMenu>()).is_empty());
 
-    // from the pause menu, which gets the focus back on its button
+    // from the Journal of the pause menu, on its tab seen last, the Codex; the pause menu gets
+    // the focus back on its button
     h.press(KeyCode::Escape);
     h.wait_for(&L::marker::<PauseMenu>(), SCREEN);
-    h.click(&L::role_lang(Role::Button, "codex.title"));
+    h.click(&L::role_lang(Role::Button, "journal.title"));
     h.wait_for(&L::marker::<CodexRoot>(), SCREEN);
     h.press(KeyCode::Escape);
     h.frames(2);
@@ -89,6 +90,6 @@ fn the_journal_opens_on_the_codex_whose_links_lead_from_page_to_page() {
     assert!(h.is_visible(&L::marker::<PauseMenu>()));
     assert_eq!(
         h.focus_label().as_deref(),
-        Some(crate::i18n::tr("codex.title"))
+        Some(crate::i18n::tr("journal.title"))
     );
 }

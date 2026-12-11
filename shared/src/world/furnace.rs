@@ -302,17 +302,26 @@ mod tests {
         let inputs = |item| smelting_inputs(item).collect::<Vec<_>>();
         // the Abyss pack's leaning log after the game's
         let leaning = ItemId::from_name("abyss_leaning_log").unwrap();
-        assert_eq!(
-            inputs(ItemId::Charcoal),
-            [
-                ItemId::OakLog,
-                ItemId::SpruceLog,
-                ItemId::JungleLog,
-                ItemId::WillowLog,
-                ItemId::AcaciaLog,
-                leaning
-            ]
+        let charcoal = inputs(ItemId::Charcoal);
+        let order: Vec<ItemId> = ItemId::all().collect();
+        let rank = |item: &ItemId| order.iter().position(|other| other == item).unwrap();
+        assert!(
+            charcoal
+                .windows(2)
+                .all(|pair| rank(&pair[0]) < rank(&pair[1])),
+            "{charcoal:?}"
         );
+        for log in [
+            ItemId::OakLog,
+            ItemId::SpruceLog,
+            ItemId::JungleLog,
+            ItemId::WillowLog,
+            ItemId::AcaciaLog,
+        ] {
+            assert!(charcoal.contains(&log), "{log:?}");
+            assert!(rank(&log) < rank(&leaning), "{log:?}");
+        }
+        assert!(charcoal.contains(&leaning));
         assert_eq!(inputs(ItemId::IronIngot), [ItemId::IronOre]);
         assert_eq!(inputs(ItemId::Glass), [ItemId::Sand]);
         assert!(inputs(ItemId::Dirt).is_empty());

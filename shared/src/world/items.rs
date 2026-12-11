@@ -1529,6 +1529,11 @@ mod tests {
         for item in &photography {
             assert_eq!(item.get_max_stack(), 1, "{item:?}");
         }
+        // the multimeter of the electricians is one, their wire spools stack to 16
+        // (`electricity.ron`)
+        let electricity = [ItemId::Multimeter, ItemId::WireSpool];
+        assert_eq!(ItemId::Multimeter.get_max_stack(), 1);
+        assert_eq!(ItemId::WireSpool.get_max_stack(), 16);
         let buckets = [
             buckets.as_slice(),
             &vials,
@@ -1536,6 +1541,7 @@ mod tests {
             &buckles,
             &wizardry,
             &photography,
+            &electricity,
         ]
         .concat();
         let others = ItemId::ENGINE
@@ -1764,6 +1770,8 @@ mod tests {
                     | ItemId::LiftTablet
                     | ItemId::Camera
                     | ItemId::Photo
+                    | ItemId::Multimeter
+                    | ItemId::WireSpool
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,

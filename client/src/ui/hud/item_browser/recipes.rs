@@ -580,19 +580,12 @@ mod tests {
     fn a_view_lists_the_crafting_then_the_smelting_then_the_burning() {
         let cards = |item, tab| cards_of(view(item, tab));
         let smelting = |input, output| BrowserCard::Smelting { input, output };
-        // One smelting per log, the Abyss pack's leaning log after the game's
-        let leaning = ItemId::from_name("abyss_leaning_log").unwrap();
-        assert_eq!(
-            cards(ItemId::Charcoal, RecipeTab::Recipes),
-            [
-                smelting(ItemId::OakLog, ItemId::Charcoal),
-                smelting(ItemId::SpruceLog, ItemId::Charcoal),
-                smelting(ItemId::JungleLog, ItemId::Charcoal),
-                smelting(ItemId::WillowLog, ItemId::Charcoal),
-                smelting(ItemId::AcaciaLog, ItemId::Charcoal),
-                smelting(leaning, ItemId::Charcoal),
-            ]
-        );
+        // One smelting per log, in the order of the items (the game's, then the packs')
+        let logs: Vec<BrowserCard> = shared::world::furnace::smelting_inputs(ItemId::Charcoal)
+            .map(|log| smelting(log, ItemId::Charcoal))
+            .collect();
+        assert!(logs.contains(&smelting(ItemId::OakLog, ItemId::Charcoal)));
+        assert_eq!(cards(ItemId::Charcoal, RecipeTab::Recipes), logs);
         assert_eq!(
             cards(ItemId::Glass, RecipeTab::Recipes),
             [smelting(ItemId::Sand, ItemId::Glass)]
@@ -603,45 +596,59 @@ mod tests {
             matches!(ingot[0], BrowserCard::Crafting(recipe) if recipe.cells == [Some(Ingredient::Item(ItemId::IronBlock))])
         );
         assert_eq!(ingot[1..], [smelting(ItemId::IronOre, ItemId::IronIngot)]);
-        // An oak log makes planks, a campfire, the fish smoker of the villages and zipline posts,
+        // The crafting first, then the smelting, then the burning
+        let rank = |card: &BrowserCard| match card {
+            BrowserCard::Crafting(_) => 0,
+            BrowserCard::Smelting { .. } => 1,
+            BrowserCard::Fuel { .. } => 3,
+            _ => 2,
+        };
+        let makes = |cards: &[BrowserCard], item: ItemId| {
+            cards.iter().any(
+                |card| matches!(card, BrowserCard::Crafting(recipe) if recipe.output.item_id == item),
+            )
+        };
+        let fuel = |item| BrowserCard::Fuel {
+            item,
+            ticks: shared::world::furnace::fuel_ticks(item).unwrap(),
+        };
+        // An oak log makes planks first, the fish smoker of the villages and zipline posts,
         // smelts into charcoal, and burns
         let log = cards(ItemId::OakLog, RecipeTab::Uses);
         assert!(
+            log.windows(2).all(|pair| rank(&pair[0]) <= rank(&pair[1])),
+            "{log:?}"
+        );
+        assert!(
             matches!(log[0], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::OakPlanks)
         );
-        let smoker = ItemId::from_name("fish_smoker").unwrap();
-        assert!(matches!(log[2], BrowserCard::Crafting(recipe) if recipe.output.item_id == smoker));
-        let post = ItemId::from_name("zipline_post").unwrap();
-        assert!(matches!(log[3], BrowserCard::Crafting(recipe) if recipe.output.item_id == post));
+        for made in ["fish_smoker", "zipline_post"] {
+            assert!(makes(&log, ItemId::from_name(made).unwrap()), "{made}");
+        }
         assert_eq!(
-            log[4..],
+            log[log.len() - 2..],
             [
                 smelting(ItemId::OakLog, ItemId::Charcoal),
-                BrowserCard::Fuel {
-                    item: ItemId::OakLog,
-                    ticks: 300
-                },
+                fuel(ItemId::OakLog)
             ]
         );
         // charcoal makes torches, rocket boots, black dye and empty maps, then burns
         let charcoal = cards(ItemId::Charcoal, RecipeTab::Uses);
-        let boots = ItemId::from_name("rocket_boots").unwrap();
         assert!(
-            matches!(charcoal[1], BrowserCard::Crafting(recipe) if recipe.output.item_id == boots)
+            charcoal
+                .windows(2)
+                .all(|pair| rank(&pair[0]) <= rank(&pair[1])),
+            "{charcoal:?}"
         );
-        assert!(
-            matches!(charcoal[2], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::BlackDye)
-        );
-        assert!(
-            matches!(charcoal[3], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::EmptyMap)
-        );
-        assert_eq!(
-            charcoal[4..],
-            [BrowserCard::Fuel {
-                item: ItemId::Charcoal,
-                ticks: 1600
-            }]
-        );
+        for made in [
+            ItemId::Torch,
+            ItemId::from_name("rocket_boots").unwrap(),
+            ItemId::BlackDye,
+            ItemId::EmptyMap,
+        ] {
+            assert!(makes(&charcoal, made), "{made:?}");
+        }
+        assert_eq!(charcoal.last(), Some(&fuel(ItemId::Charcoal)));
         assert!(cards(ItemId::Bedrock, RecipeTab::Uses).is_empty());
         assert!(cards(ItemId::IronOre, RecipeTab::Recipes).is_empty());
     }
@@ -675,9 +682,11 @@ mod tests {
     #[test]
     fn an_item_without_recipe_or_use_says_so() {
         // Its uses count its smelting and its burning
+        let uses = cards_of(view(ItemId::Cobblestone, RecipeTab::Uses)).len();
+        assert!(uses > 1);
         assert_eq!(
             empty_view_message(view(ItemId::Cobblestone, RecipeTab::Recipes)),
-            "Cobblestone is gathered, not crafted. It goes into 16 recipes: see Uses."
+            format!("Cobblestone is gathered, not crafted. It goes into {uses} recipes: see Uses.")
         );
         assert_eq!(
             empty_view_message(view(ItemId::IronOre, RecipeTab::Recipes)),

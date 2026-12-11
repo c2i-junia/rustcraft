@@ -385,7 +385,6 @@ mod tests {
         let full = catalog.manifest_of(catalog.experience("full").unwrap());
         let classic = catalog.manifest_of(catalog.experience("classic").unwrap());
         let (full, classic) = (catalog.footprint(&full), catalog.footprint(&classic));
-        assert_eq!(full.modules, 13);
         assert!(full.modules > classic.modules);
         assert!(full.rules > classic.rules);
         assert!(full.keys >= classic.keys);

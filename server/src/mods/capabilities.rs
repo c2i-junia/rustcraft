@@ -119,8 +119,10 @@ mod tests {
         }
     }
 
+    /// The privileged interfaces are the gameplay mods' (bots, ghosts, the network): a pack
+    /// whose only mod is a worldgen one (Space) may list `worldgen` alone.
     #[test]
-    fn the_packs_of_the_game_and_of_the_network_stay_unrestricted() {
+    fn the_packs_of_the_game_and_of_the_network_with_a_gameplay_mod_stay_unrestricted() {
         let root = shared::paths::source_assets();
         let mut seen = 0;
         for group in [root.join("content"), shared::paths::network_folder(&root)] {
@@ -129,7 +131,9 @@ mod tests {
             };
             for folder in folders.flatten() {
                 let dir = folder.path();
-                if !dir.join(shared::content::manifest::PACK_FILE).exists() {
+                if !dir.join(shared::content::manifest::PACK_FILE).exists()
+                    || !dir.join("mod/gameplay").is_dir()
+                {
                     continue;
                 }
                 let manifest = PackManifest::load_or_synthesize(&dir).unwrap();
@@ -140,6 +144,10 @@ mod tests {
                 seen += 1;
             }
         }
-        assert!(seen > 0, "no pack.toml under {}", root.display());
+        assert!(
+            seen > 0,
+            "no pack with a gameplay mod under {}",
+            root.display()
+        );
     }
 }
