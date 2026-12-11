@@ -381,6 +381,47 @@ fn a_line_carries_power_between_its_poles_until_one_is_broken_and_gives_its_spoo
     assert_eq!(energy(&app, battery), charged);
 }
 
+/// A block to take away at the end of the next tick, after every system of the world but the
+/// mods' (`server::mods::events_system`), as a mod does.
+#[derive(bevy::prelude::Resource, Default)]
+struct RemoveLate(Option<IVec3>);
+
+fn remove_late(
+    mut late: bevy::prelude::ResMut<RemoveLate>,
+    mut world_map: bevy::prelude::ResMut<ServerWorldMap>,
+) {
+    if let Some(at) = late.0.take() {
+        world_map.chunks.remove_block(at);
+    }
+}
+
+#[test]
+fn a_pole_a_mod_takes_away_has_its_lines_cut_while_its_chunk_stays_loaded() {
+    use bevy::prelude::{FixedUpdate, IntoScheduleConfigs};
+    let (a, b) = (IVec3::new(2, 1, 20), IVec3::new(14, 1, 20));
+    let (world_map, _) = line_world(&[a, b]);
+    let mut app = tick_app(world_map, 1);
+    app.init_resource::<RemoveLate>()
+        .add_systems(FixedUpdate, remove_late.after(server::mods::events_system));
+    ticks(&mut app, 2);
+    assert!(!map(&app).chunks.power_lines().is_empty());
+
+    // taken away in the world tick that starts the next update, after the lines were cut
+    app.world_mut().resource_mut::<RemoveLate>().0 = Some(b);
+    ticks(&mut app, 1);
+    assert_eq!(block_at(&app, b), None);
+    assert!(
+        until(&mut app, 2, |app| map(app).chunks.power_lines().is_empty()),
+        "cut within a tick"
+    );
+    let spools: u32 = dropped_stacks(&app)
+        .iter()
+        .filter(|stack| stack.item_id == ItemId::WireSpool)
+        .map(|stack| stack.nb)
+        .sum();
+    assert_eq!(spools, 1, "the spool of its line, as a pole broken");
+}
+
 #[test]
 fn a_line_across_a_pole_whose_chunk_is_not_loaded_carries_nothing() {
     use shared::world::global_block_to_chunk_pos;

@@ -403,7 +403,6 @@ pub fn register_systems(app: &mut App) {
                 (
                     world::portals::remove_unfit_portals_system.in_set(FeatureSet::Portals),
                     world::ziplines::cut_ziplines_system.in_set(FeatureSet::Ziplines),
-                    world::power::lines::cut_power_lines_system.in_set(FeatureSet::Power),
                 )
                     .chain()
                     .in_set(SimulateStage::AfterBlockChanges),

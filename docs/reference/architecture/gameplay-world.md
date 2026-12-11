@@ -526,8 +526,11 @@ first, and before `tnt_system`. A tick of it, in order:
    chunk map set to keep logs of its own of the chunks loaded and the blocks changed
    (`keep_power_loaded_chunks`), since the signal drains the shared ones before the power runs.
 2. The chunks loaded since (`take_power_loaded_chunks`) and the blocks changed
-   (`take_power_changed_blocks`) seed the sim; once a second, `check_unloaded`. The lines tied in
-   a chunk loaded, at the first tick each chunk, to a cell that is no pole are dropped
+   (`take_power_changed_blocks`) seed the sim; once a second, `check_unloaded`. The lines of a
+   pole among the blocks changed that is no pole any more are cut (`lines::cut_power_lines`), a
+   spool dropped for each: from this log, which no other system drains, a pole is cut within a
+   tick whatever took it away, a mod after every other system of its tick included. The lines
+   tied in a chunk loaded, at the first tick each chunk, to a cell that is no pole are dropped
    (`lines::drop_loose_power_lines`): a pole gone where the change log could not tell it.
 3. `rebuild`, then `step`, with a `PowerContext`: the tick, the time of day and its daylight, the
    weather, and the boxes no blast breaks a block in (the TNT's shields, or the whole world while
@@ -547,8 +550,8 @@ first, and before `tnt_system`. A tick of it, in order:
 The overhead lines are world state, as the ziplines: `ChunkMap::power_lines`, strung and taken
 down by a wire spool on two poles in `shared/src/players/blocks.rs` (`string_line`, simulated
 by both sides; `lines::may_link` holds the rules: `LINE_REACH` 32 between the ties, in sight,
-`MAX_LINES_PER_POLE` 4), cut with a spool dropped each when a pole goes
-(`cut_power_lines_system`, after every block change of the tick), and sent whole to every player
+`MAX_LINES_PER_POLE` 4), cut with a spool dropped each when a pole goes (by `power_system`,
+step 2), and sent whole to every player
 when they change and at join (`broadcast_power_lines_system`). The weather hands a strike it drew
 to the rods (`strikes::rod_takes_strike`, the nearest within `ROD_REACH` 64 that sees the sky,
 under no veil, receiving no signal) and plays `power/strike` there (`ModSound`).

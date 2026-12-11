@@ -1,5 +1,5 @@
 //! The overhead lines on the server (`shared::world::power::lines`), as the ziplines' cables
-//! (`world::ziplines`): the lines of a pole broken are taken away and drop a wire spool each,
+//! (`world::ziplines`): the lines of a pole gone are taken away and drop a wire spool each,
 //! those found tied to no pole as a chunk loads are dropped, and the clients are told of every
 //! change, and of all the lines as they join.
 
@@ -18,16 +18,19 @@ use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
 use crate::world::dropped_items::DroppedItems;
 
-/// Takes away the lines of the poles that changed since the change log was last drained and are
-/// no power pole any more, and returns each with the pole that went, in the order of the poles.
-/// A pole whose chunk is not loaded stays: its chunk left the log with it. Without a line, the
-/// log is not looked at.
-pub fn cut_power_lines(chunks: &mut ChunkMap) -> Vec<(PowerLine, IVec3)> {
+/// Takes away the lines of the poles among the blocks `changed` that are no power pole any more,
+/// and returns each with the pole that went, in the order of the poles. The power system gives
+/// it the blocks changed since its last tick (`ChunkMap::take_power_changed_blocks`), a log no
+/// other system drains, so that a pole is cut within a tick whatever took it away: a player, a
+/// blast, or a mod after every other system of its tick. A pole whose chunk is not loaded stays:
+/// its chunk left with it. Without a line, `changed` is not looked at.
+pub fn cut_power_lines(chunks: &mut ChunkMap, changed: &[IVec3]) -> Vec<(PowerLine, IVec3)> {
     if chunks.power_lines().is_empty() {
         return Vec::new();
     }
-    let mut gone: Vec<IVec3> = chunks
-        .changed_blocks()
+    let mut gone: Vec<IVec3> = changed
+        .iter()
+        .copied()
         .filter(|cell| chunks.power_lines().of_pole(*cell).next().is_some())
         .filter(|cell| {
             chunks.is_chunk_loaded(global_block_to_chunk_pos(cell))
@@ -49,9 +52,9 @@ pub fn cut_power_lines(chunks: &mut ChunkMap) -> Vec<(PowerLine, IVec3)> {
 }
 
 /// Takes away the lines tied in the chunks `loaded`, just loaded, to a cell that is no power
-/// pole: one gone where the change log could not tell it (`cut_power_lines`), as a pole a mod
-/// took away after the cut of its tick, or one broken in a tick saved before its cut. No spool
-/// falls: no player saw the line go.
+/// pole: one gone where the change log could not tell it (`cut_power_lines`), as a pole taken
+/// away in the last tick of a world saved before the power ran again. No spool falls: no player
+/// saw the line go.
 pub fn drop_loose_power_lines(chunks: &mut ChunkMap, loaded: &[IVec3]) {
     if loaded.is_empty() || chunks.power_lines().is_empty() {
         return;
@@ -72,16 +75,8 @@ pub fn drop_loose_power_lines(chunks: &mut ChunkMap, loaded: &[IVec3]) {
     }
 }
 
-/// `cut_power_lines`, once the blocks of the tick changed: each line cut drops a wire spool where
-/// its pole stood.
-pub fn cut_power_lines_system(mut world_map: ResMut<ServerWorldMap>) {
-    let world_map = world_map.as_mut();
-    let cut = cut_power_lines(&mut world_map.chunks);
-    drop_spools(&cut, &mut world_map.dropped_items, &mut rand::thread_rng());
-}
-
 /// Drops a wire spool at the pole of each line of `cut`.
-fn drop_spools(cut: &[(PowerLine, IVec3)], items: &mut DroppedItems, rng: &mut impl Rng) {
+pub fn drop_spools(cut: &[(PowerLine, IVec3)], items: &mut DroppedItems, rng: &mut impl Rng) {
     for (_, pole) in cut {
         let stack = ItemStack {
             item_id: ItemId::WireSpool,
@@ -153,11 +148,12 @@ mod tests {
         chunks.take_changed_blocks();
         // a change that leaves a pole in place cuts nothing
         chunks.touch_block(a);
-        assert!(cut_power_lines(&mut chunks).is_empty());
-        chunks.take_changed_blocks();
+        let changed = chunks.take_changed_blocks();
+        assert!(cut_power_lines(&mut chunks, &changed).is_empty());
 
         chunks.remove_block(b);
-        let cut = cut_power_lines(&mut chunks);
+        let changed = chunks.take_changed_blocks();
+        let cut = cut_power_lines(&mut chunks, &changed);
         assert_eq!(cut.len(), 2);
         assert!(cut
             .iter()
