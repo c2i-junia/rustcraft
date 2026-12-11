@@ -488,7 +488,7 @@ fn a_gameplay_mod_reads_the_ground_of_the_world_from_its_init() {
         min.x, min.y, min.z, max.x, max.y, max.z
     );
     assert_eq!(answer, expected);
-    let generator = WorldGenerator::with(7, &settings, Biomes::vanilla());
+    let generator = WorldGenerator::with(7, &settings, Biomes::atlas());
     assert_eq!(reserved_of(&generator), [(min, max)]);
     client.exit(server);
 }

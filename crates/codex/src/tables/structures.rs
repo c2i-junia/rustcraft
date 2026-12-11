@@ -36,7 +36,7 @@ pub fn table(t: &Table) -> Result<Vec<Block>, String> {
 /// Each village style, the biomes built in it and what its houses are made of. Args: the 3
 /// headings, then the name and the materials of each style: plains, savanna, desert, snowy.
 fn styles(t: &Table) -> Result<Vec<Block>, String> {
-    let biomes = Biomes::vanilla();
+    let biomes = Biomes::atlas();
     let rows = STYLES
         .iter()
         .enumerate()

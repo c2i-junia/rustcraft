@@ -172,7 +172,7 @@ mod tests {
             deep: underground == Underground::Deep,
             ..WorldGenSettings::default()
         };
-        WorldGenerator::with(seed, &settings, Biomes::vanilla())
+        WorldGenerator::with(seed, &settings, Biomes::classic())
     }
 
     #[test]

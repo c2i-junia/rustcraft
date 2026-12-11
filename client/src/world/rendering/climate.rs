@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn snow_falls_in_the_ice_plains_nothing_in_the_deserts_and_rain_elsewhere() {
-        let biomes = shared::world::Biomes::vanilla();
+        let biomes = shared::world::Biomes::classic();
         let kind = |id| precipitation_kind(biomes.get(id));
         for id in [vanilla::ICE_PLAIN, vanilla::ICE_SPIKES] {
             assert_eq!(kind(id), PrecipitationKind::Snow);

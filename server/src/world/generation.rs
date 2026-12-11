@@ -985,7 +985,7 @@ impl Default for WorldGeneration {
     fn default() -> Self {
         Self {
             settings: WorldGenSettings::default(),
-            biomes: Biomes::vanilla(),
+            biomes: Biomes::of(WorldGenSettings::default().biomes),
         }
     }
 }
@@ -1046,9 +1046,10 @@ pub struct WorldGenerator {
 }
 
 impl WorldGenerator {
-    /// The generator of a default world of the base game.
+    /// The generator of a new default world, of the Atlas biomes.
     pub fn new(seed: u32) -> Self {
-        Self::with(seed, &WorldGenSettings::default(), Biomes::vanilla())
+        let settings = WorldGenSettings::default();
+        Self::with(seed, &settings, Biomes::of(settings.biomes))
     }
 
     /// The generator of the world of `seed` and `settings`, whose biomes are `biomes`.
@@ -1999,14 +2000,26 @@ mod tests {
         !matches!(block, BlockId::Water) && precedence(block) == precedence(BlockId::Stone)
     }
 
-    /// Height, biome and surface block of a world column, read back from the generated chunks.
+    /// The generator of the world of `seed` of the Classic biomes, which the tests that name
+    /// them read.
+    fn classic_generator(seed: u32) -> WorldGenerator {
+        let settings = WorldGenSettings {
+            biomes: shared::world::BiomeSet::Classic,
+            ..Default::default()
+        };
+        WorldGenerator::with(seed, &settings, Biomes::classic())
+    }
+
+    /// Height, biome and surface block of a world column of the Classic biomes, read back from
+    /// the generated chunks.
     fn probe(seed: u32, x: i32, z: i32) -> (i32, BiomeId, BlockId) {
-        let biome = TerrainNoises::new(seed).column_shape(x, z).biome;
+        let generator = classic_generator(seed);
+        let biome = generator.terrain().column_shape(x, z).biome;
         let local = IVec3::new(x.rem_euclid(CHUNK_SIZE), 0, z.rem_euclid(CHUNK_SIZE));
         let mut surface = (-1, BlockId::Debug);
         for cy in 0..12 {
             let chunk_pos = IVec3::new(x.div_euclid(CHUNK_SIZE), cy, z.div_euclid(CHUNK_SIZE));
-            let chunk = generate_chunk(chunk_pos, seed);
+            let chunk = generator.generate_chunk(chunk_pos);
             for dy in 0..CHUNK_SIZE {
                 match chunk.get(local.with_y(dy)).map(|b| b.id) {
                     Some(block) if is_ground(block) => surface = (cy * CHUNK_SIZE + dy, block),
@@ -2112,7 +2125,7 @@ mod tests {
     ) -> (BlockId, BlockId) {
         let ground = Ground {
             height,
-            cover: Biomes::vanilla().get(biome_type).ground,
+            cover: Biomes::classic().get(biome_type).ground,
             drop,
             bed_patch,
         };
@@ -2161,7 +2174,7 @@ mod tests {
             let ground = |height, drop| {
                 let ground = Ground {
                     height,
-                    cover: Biomes::vanilla().get(high).ground,
+                    cover: Biomes::classic().get(high).ground,
                     drop,
                     bed_patch: 0.0,
                 };
@@ -2604,7 +2617,7 @@ mod tests {
             deep,
             ..Default::default()
         };
-        let generator = WorldGenerator::with(42, &settings, Biomes::vanilla());
+        let generator = WorldGenerator::with(42, &settings, Biomes::classic());
         let underground = generator.underground();
         let lava_level = underground.lava_level();
         let (mut lava, mut air) = (0, 0);
@@ -2659,7 +2672,7 @@ mod tests {
 
     #[test]
     fn rivers_and_lakes_hold_water_inland() {
-        let generator = WorldGenerator::new(42);
+        let generator = classic_generator(42);
         let (mut inland, mut wet) = (0, 0);
         for x in (-1024..1024).step_by(4) {
             for z in (-1024..1024).step_by(4) {
@@ -2878,7 +2891,7 @@ mod tests {
                     biome: vanilla::FOREST,
                     depth_in_biome: 0.0,
                 };
-                let column = Column::new(seed, x, z, shape, &Biomes::vanilla(), 0, 0.0, None);
+                let column = Column::new(seed, x, z, shape, &Biomes::classic(), 0, 0.0, None);
                 for (pos, ..) in column_blocks(seed, &column) {
                     // the vertical culling in generate_chunk relies on this
                     assert!(pos.y > column.height, "block below its root at {pos}");
@@ -2963,7 +2976,7 @@ mod tests {
             biome: vanilla::JUNGLE,
             depth_in_biome: depth,
         };
-        Column::new(seed, x, z, shape, &Biomes::vanilla(), 0, 0.0, None)
+        Column::new(seed, x, z, shape, &Biomes::classic(), 0, 0.0, None)
     }
 
     #[test]
@@ -3060,13 +3073,13 @@ mod tests {
     #[test]
     fn a_jungle_chunk_generated_alone_equals_it_generated_amid_its_neighbours() {
         let seed = 42;
-        let terrain = TerrainNoises::new(seed);
+        let terrain = classic_generator(seed).terrain().clone();
         for (cx, cz) in [(-77, -5), (-75, -3), (-73, -6)] {
             let middle = terrain.column_shape(cx * CHUNK_SIZE + 8, cz * CHUNK_SIZE + 8);
             assert_eq!(middle.biome, vanilla::JUNGLE, "({cx}, {cz})");
             for cy in 3..=5 {
                 let chunk_pos = IVec3::new(cx, cy, cz);
-                let amid = WorldGenerator::new(seed);
+                let amid = classic_generator(seed);
                 for dx in -1..=1 {
                     for dy in -1..=1 {
                         for dz in -1..=1 {
@@ -3075,7 +3088,7 @@ mod tests {
                     }
                 }
                 assert_eq!(
-                    blocks(&generate_chunk(chunk_pos, seed)),
+                    blocks(&classic_generator(seed).generate_chunk(chunk_pos)),
                     blocks(&amid.generate_chunk(chunk_pos)),
                     "chunk {chunk_pos}"
                 );
@@ -3138,7 +3151,7 @@ mod tests {
                     depth_in_biome: 1.0,
                 };
                 let trunk =
-                    |part| Column::new(seed, x, z, shape, &Biomes::vanilla(), 0, 0.0, Some(part));
+                    |part| Column::new(seed, x, z, shape, &Biomes::classic(), 0, 0.0, Some(part));
                 let root = trunk(GiantTrunk::Root);
                 assert_eq!(column_decorations(&root, &random), [Decoration::GiantTree]);
                 assert_eq!(column_decorations(&trunk(GiantTrunk::Beside), &random), []);

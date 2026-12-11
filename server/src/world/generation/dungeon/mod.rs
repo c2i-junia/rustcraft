@@ -582,14 +582,14 @@ mod tests {
             great_structures: Some(vec![region.to_array()]),
             ..Default::default()
         };
-        let kept = WorldGenerator::with(42, &settings, shared::world::Biomes::vanilla());
+        let kept = WorldGenerator::with(42, &settings, shared::world::Biomes::classic());
         assert!(kept.dungeon(DungeonKind::Temple, region).is_none());
         // a world not measured yet has none
         let settings = shared::world::WorldGenSettings {
             great_structures: None,
             ..Default::default()
         };
-        let unmeasured = WorldGenerator::with(42, &settings, shared::world::Biomes::vanilla());
+        let unmeasured = WorldGenerator::with(42, &settings, shared::world::Biomes::classic());
         for kind in DungeonKind::GREAT {
             assert!(great_plan(&unmeasured, kind, 8).is_none(), "{kind:?}");
         }
@@ -630,7 +630,7 @@ mod tests {
             }
         }
         let settings = shared::world::WorldGenSettings::legacy();
-        let before = WorldGenerator::with(7, &settings, shared::world::Biomes::vanilla());
+        let before = WorldGenerator::with(7, &settings, shared::world::Biomes::classic());
         for kind in DungeonKind::ALL {
             assert!(plans(&before, kind).is_empty());
         }

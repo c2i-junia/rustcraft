@@ -74,21 +74,24 @@ pub fn page_on(page: &CodexPage, features: Option<&shared::ActiveFeatures>) -> b
     }
 }
 
-/// The keys of the biomes, without `rustcraft:`.
-pub fn biome_keys() -> Vec<String> {
-    Biomes::vanilla()
+/// The keys of `biomes`, without `rustcraft:`.
+pub fn biome_keys(biomes: &Biomes) -> Vec<String> {
+    biomes
         .defs()
         .iter()
         .map(|def| def.key.trim_start_matches("rustcraft:").to_string())
         .collect()
 }
 
-/// The pages of a section, in their order.
-pub fn entries(section: Section) -> Vec<CodexPage> {
+/// The pages of a section, in their order, those of the biomes of `biomes`.
+pub fn entries(section: Section, biomes: &Biomes) -> Vec<CodexPage> {
     match section {
         Section::Items => ItemId::all().map(CodexPage::Item).collect(),
         Section::Creatures => creatures().map(CodexPage::Mob).collect(),
-        Section::Biomes => biome_keys().into_iter().map(CodexPage::Biome).collect(),
+        Section::Biomes => biome_keys(biomes)
+            .into_iter()
+            .map(CodexPage::Biome)
+            .collect(),
         Section::Effects => EffectKind::ALL.into_iter().map(CodexPage::Effect).collect(),
         Section::Guides => codex::guides::SLUGS
             .iter()
@@ -110,6 +113,8 @@ pub struct PageContext<'a> {
     pub assets: &'a AssetServer,
     /// Whether the player has met a creature: one not met yet keeps its page closed.
     pub seen: &'a dyn Fn(MobKind) -> bool,
+    /// The biomes shown (`super::shown_biomes`).
+    pub biomes: &'a Biomes,
 }
 
 impl PageContext<'_> {
@@ -789,7 +794,7 @@ fn spawn_mob(
 
     let text_look = ctx.look(theme::font_s(), theme::text());
     let mut biomes = Vec::new();
-    for def in Biomes::vanilla().defs() {
+    for def in ctx.biomes.defs() {
         for herd in def.herds.iter().filter(|h| h.kind == kind) {
             let key = def.key.trim_start_matches("rustcraft:").to_string();
             biomes.push(fill_line(
@@ -868,8 +873,8 @@ fn spawn_biome(commands: &mut Commands, parent: Entity, key: &str, ctx: &PageCon
             &ctx.look(theme::font_s(), theme::text()),
         );
     }
-    let biomes = Biomes::vanilla();
-    let Some(def) = biomes
+    let Some(def) = ctx
+        .biomes
         .defs()
         .iter()
         .find(|d| d.key.trim_start_matches("rustcraft:") == key)
@@ -996,12 +1001,13 @@ mod tests {
 
     #[test]
     fn every_section_has_pages_but_the_guides_until_they_are_written() {
+        let biomes = Biomes::atlas();
         for section in Section::ALL {
             assert!(
-                !entries(section).is_empty() || section == Section::Guides,
+                !entries(section, &biomes).is_empty() || section == Section::Guides,
                 "{section:?}"
             );
         }
-        assert!(!entries(Section::Creatures).contains(&CodexPage::Mob(MobKind::Boat)));
+        assert!(!entries(Section::Creatures, &biomes).contains(&CodexPage::Mob(MobKind::Boat)));
     }
 }

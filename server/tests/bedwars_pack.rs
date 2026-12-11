@@ -158,7 +158,7 @@ impl Game {
             notices.is_empty(),
             "the pack loads without a word: {notices:?}"
         );
-        let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
+        let generator = WorldGenerator::with(SEED, &void(), Biomes::atlas());
         let mut world_map = ServerWorldMap {
             chunks: ChunkMap::default(),
             ..Default::default()

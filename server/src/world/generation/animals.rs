@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn no_herd_lives_in_the_jungle() {
-        assert!(Biomes::vanilla().get(vanilla::JUNGLE).herds.is_empty());
+        assert!(Biomes::classic().get(vanilla::JUNGLE).herds.is_empty());
     }
 
     #[test]
@@ -201,7 +201,7 @@ mod tests {
         let mut found = Vec::new();
         for x in 0..100 {
             for z in 0..100 {
-                let column = Column::new(seed, x, z, shape, &Biomes::vanilla(), 0, 0.0, None);
+                let column = Column::new(seed, x, z, shape, &Biomes::classic(), 0, 0.0, None);
                 let decorations = column_decorations(&column, &random_of(seed, &column));
                 for wanted in [Decoration::JungleTree, Decoration::Bush] {
                     if decorations.contains(&wanted) {
@@ -224,10 +224,10 @@ mod tests {
         };
         for x in 0..20 {
             for z in 0..20 {
-                let open = Column::new(seed, x, z, shape, &Biomes::vanilla(), 0, 0.0, None);
+                let open = Column::new(seed, x, z, shape, &Biomes::classic(), 0, 0.0, None);
                 for part in [GiantTrunk::Root, GiantTrunk::Beside] {
                     let trunk =
-                        Column::new(seed, x, z, shape, &Biomes::vanilla(), 0, 0.0, Some(part));
+                        Column::new(seed, x, z, shape, &Biomes::classic(), 0, 0.0, Some(part));
                     if may_stand_on(&open, seed) {
                         assert!(!may_stand_on(&trunk, seed), "({x}, {z}): {part:?}");
                     }

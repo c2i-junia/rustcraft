@@ -151,7 +151,7 @@ impl Game {
             "the pack loads without a word"
         );
         // the chunks of the camp and of the five levels, all under the origin
-        let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
+        let generator = WorldGenerator::with(SEED, &void(), Biomes::atlas());
         let mut world_map = ServerWorldMap {
             chunks: ChunkMap::default(),
             ..Default::default()

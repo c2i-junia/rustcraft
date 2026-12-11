@@ -821,11 +821,14 @@ pub fn show_view(
     }
     if view.tab == RecipeTab::Sheet {
         let all = |_| true;
+        // an item's sheet names no biome
+        let biomes = shared::world::Biomes::atlas();
         let ctx = PageContext {
             atlas: Some(atlas),
             font: font.clone(),
             assets: &asset_server,
             seen: &all,
+            biomes: &biomes,
         };
         spawn_page(
             &mut commands,

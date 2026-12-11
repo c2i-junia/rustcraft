@@ -207,7 +207,7 @@ fn mods(content: &Path, hub: &testing::FakeHub) -> Mods {
 
 /// The chunks of the box and of the first `lanes` lanes, as the worldgen of the pack makes them.
 fn lay(mods: &mut Mods, chunks: &mut ChunkMap, lanes: usize) {
-    let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
+    let generator = WorldGenerator::with(SEED, &void(), Biomes::atlas());
     let bottom = generator.underground().bottom();
     let worldgen = mods
         .worldgen(generator.terrain().clone(), SEED, bottom, Vec::new())

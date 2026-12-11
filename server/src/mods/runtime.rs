@@ -322,7 +322,11 @@ impl Terrain {
         let (seed, settings) = (self.seed, &self.settings);
         self.noises.get_or_insert_with(|| {
             let settings = settings.clone().unwrap_or_default();
-            Arc::new(TerrainNoises::with(seed, &settings, Biomes::vanilla()))
+            Arc::new(TerrainNoises::with(
+                seed,
+                &settings,
+                Biomes::of(settings.biomes),
+            ))
         })
     }
 

@@ -103,6 +103,12 @@ impl CodexPage {
     }
 }
 
+/// The biomes the Codex shows: those of the world joined (`WorldBiomes`), the Atlas set's out of
+/// a world.
+pub fn shown_biomes(world: Option<&crate::world::WorldBiomes>) -> std::sync::Arc<Biomes> {
+    world.map_or_else(Biomes::atlas, |world| world.0.biomes().clone())
+}
+
 /// The name of a biome, by its key without `rustcraft:`, in the language of the game.
 pub fn biome_name(key: &str) -> String {
     let name_key = format!("biome.{key}");
@@ -110,8 +116,8 @@ pub fn biome_name(key: &str) -> String {
     if translated != name_key {
         return translated.to_string();
     }
-    let biomes = Biomes::vanilla();
-    biomes
+    // the Atlas's: a biome of a Classic world it lacks has its name in the languages
+    Biomes::atlas()
         .defs()
         .iter()
         .find(|def| def.key.trim_start_matches("rustcraft:") == key)

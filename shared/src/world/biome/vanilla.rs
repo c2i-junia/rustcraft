@@ -1,5 +1,8 @@
-//! The biomes of the base game, registered through the same calls a mod uses. Their ids are
-//! fixed: they are registered first, in the order of the constants below, before any other.
+//! The Classic biome set (`BiomeSet::Classic`): the biomes of the base game before the Great
+//! Atlas, frozen here so that the worlds saved before the sets keep generating exactly the same
+//! chunks. Never change them: the biomes of the new worlds are those of the content files
+//! (`BiomeSet::Atlas`). Their ids are fixed: they are registered first, in the order of the
+//! constants below, before any other.
 
 use super::{
     tags, BiomeDef, BiomeId, BiomeLook, BiomeRegistry, BorderRule, Chance, ClimateBox, Flora,
@@ -126,7 +129,7 @@ fn herd(kind: MobKind, chance: f32, fewest: u64, most: u64) -> Herd {
     }
 }
 
-/// The definitions of every biome of the base game, by id.
+/// The definitions of every biome of the Classic set, by id.
 pub fn definitions() -> Vec<BiomeDef> {
     let sheep = |chance, fewest, most| herd(MobKind::Sheep, chance, fewest, most);
     let fox = |chance, fewest, most| herd(MobKind::Fox, chance, fewest, most);
@@ -426,7 +429,7 @@ pub fn definitions() -> Vec<BiomeDef> {
     ]
 }
 
-/// A registry holding the biomes of the base game, to which others may be added.
+/// A registry holding the biomes of the Classic set, to which others may be added.
 pub fn registry() -> BiomeRegistry {
     let mut registry = BiomeRegistry::default();
     for def in definitions() {

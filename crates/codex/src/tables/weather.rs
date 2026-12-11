@@ -17,7 +17,7 @@ pub fn table(t: &Table) -> Result<Vec<Block>, String> {
 fn precipitation(t: &Table) -> Result<Vec<Block>, String> {
     let and = t.arg(3, "the word and")?;
     let biomes = |kind: Precipitation| -> String {
-        let links: Vec<String> = Biomes::vanilla()
+        let links: Vec<String> = Biomes::atlas()
             .defs()
             .iter()
             .filter(|def| def.look.precipitation == kind)

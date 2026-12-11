@@ -797,6 +797,7 @@ mod tests {
         let data = open_world("fresh", &paths, &NewWorldSettings::default()).unwrap();
 
         assert_eq!(data.generation, WorldGenSettings::default());
+        assert_eq!(data.generation.biomes, shared::world::BiomeSet::Atlas);
         assert_eq!(data.game_mode, GameMode::Survival);
         assert_eq!(data.difficulty, Difficulty::Normal);
     }
@@ -821,6 +822,7 @@ mod tests {
             ..WorldGenSettings::legacy()
         };
         assert_eq!(data.generation, measured);
+        assert_eq!(data.generation.biomes, shared::world::BiomeSet::Classic);
         assert_eq!(data.game_mode, GameMode::Survival);
         assert_eq!(data.difficulty, Difficulty::Normal);
     }

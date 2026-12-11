@@ -176,18 +176,18 @@ pub fn add_base_netcode(app: &mut App) {
 }
 
 /// The noises of the world of `seed` made with `settings` and the biomes `defs` of the server,
-/// with a warning when these are not all of the base game: the server runs mods, whose biomes
-/// are drawn as the server describes them but may look off. Biomes that cannot be built are
-/// replaced by those of the base game, with a warning too.
+/// with a warning when these are not all of the set of the world (`WorldGenSettings::biomes`):
+/// the server runs mods, whose biomes are drawn as the server describes them but may look off.
+/// Biomes that cannot be built are replaced by those of the set, with a warning too.
 fn world_noises(
     seed: u32,
     settings: &WorldGenSettings,
     defs: Vec<BiomeDef>,
 ) -> (TerrainNoises, Option<String>) {
-    let vanilla = Biomes::vanilla();
+    let set = Biomes::of(settings.biomes);
     let unknown: Vec<String> = defs
         .iter()
-        .filter(|def| vanilla.id(&def.key).is_none())
+        .filter(|def| set.id(&def.key).is_none())
         .map(|def| def.key.clone())
         .collect();
     match Biomes::from_defs(defs) {
@@ -202,7 +202,7 @@ fn world_noises(
         }
         Err(err) => {
             let warning = crate::i18n::trf("connect.invalid_biomes", &[("error", &err)]);
-            (TerrainNoises::with(seed, settings, vanilla), Some(warning))
+            (TerrainNoises::with(seed, settings, set), Some(warning))
         }
     }
 }
@@ -892,12 +892,12 @@ mod tests {
     #[test]
     fn the_biomes_of_a_server_with_mods_are_drawn_with_a_warning() {
         let settings = WorldGenSettings::default();
-        let vanilla = shared::world::vanilla::definitions();
-        let (_, warning) = world_noises(42, &settings, vanilla.clone());
+        let set = Biomes::of(settings.biomes).defs().to_vec();
+        let (_, warning) = world_noises(42, &settings, set.clone());
         assert_eq!(warning, None);
 
         // a mod adds a biome, which the client draws as the server describes it
-        let mut defs = vanilla.clone();
+        let mut defs = set.clone();
         let mut badlands = BiomeDef::new("mymod:badlands", "Badlands");
         badlands.climate = vec![Default::default()];
         badlands.priority = 5;
@@ -907,12 +907,12 @@ mod tests {
         let biome = noises.column_shape(100, 100).biome;
         assert_eq!(noises.biomes().get(biome).key, "mymod:badlands");
 
-        // biomes that cannot be built: those of the base game instead
-        let mut broken = vanilla;
+        // biomes that cannot be built: those of the set instead
+        let mut broken = set;
         broken[0].sub_biomes = vec![("mymod:nowhere".into(), 0.5)];
         let (noises, warning) = world_noises(42, &settings, broken);
         assert!(warning.unwrap().contains("invalid"));
-        assert_eq!(noises.biomes().defs().len(), Biomes::vanilla().defs().len());
+        assert_eq!(noises.biomes().defs(), Biomes::of(settings.biomes).defs());
     }
     use web_time::Duration;
 

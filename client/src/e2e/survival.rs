@@ -304,7 +304,7 @@ fn lava_lake_bottom() -> Vec3 {
     let generator = WorldGenerator::with(
         42,
         &shared::world::WorldGenSettings::legacy(),
-        shared::world::Biomes::vanilla(),
+        shared::world::Biomes::classic(),
     );
     let centre = generator
         .spawn_position()

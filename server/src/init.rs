@@ -767,7 +767,10 @@ fn load_world(
     } else {
         open_world(world_name, game_folder_paths, new_world).map_err(|err| err.to_string())?
     };
-    let generation = WorldGeneration::new(world_data.generation.clone(), Biomes::vanilla())?;
+    let generation = WorldGeneration::new(
+        world_data.generation.clone(),
+        Biomes::of(world_data.generation.biomes),
+    )?;
 
     // A world converted from a single file still holds its chunks, and had no chests or
     // furnaces

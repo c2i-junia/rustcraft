@@ -6,7 +6,7 @@ use noise::{NoiseFn, SuperSimplex};
 use serde::{Deserialize, Serialize};
 
 pub use super::biome::vanilla::{COAST, HIGH_MOUNTAIN_FROM, MOUNTAIN_FROM};
-use super::{splitmix64, BiomeId, Biomes, ClimatePoint};
+use super::{splitmix64, BiomeId, BiomeSet, Biomes, ClimatePoint};
 
 /// Water fills every column up to this height.
 pub const SEA_LEVEL: i32 = 62;
@@ -168,6 +168,10 @@ pub struct WorldGenSettings {
     /// it, and has no great structure meanwhile.
     #[serde(default)]
     pub great_structures: Option<Vec<[i32; 2]>>,
+    /// The set of biomes the world is generated with: the Atlas set for a new world, the Classic
+    /// set for a world saved before the sets, so that what it generates meets what it holds.
+    #[serde(default = "BiomeSet::legacy")]
+    pub biomes: BiomeSet,
 }
 
 impl Default for WorldGenSettings {
@@ -179,29 +183,33 @@ impl Default for WorldGenSettings {
             dungeons: true,
             deep: true,
             great_structures: Some(Vec::new()),
+            biomes: BiomeSet::Atlas,
         }
     }
 }
 
 impl WorldGenSettings {
     /// The settings of a world saved before its generation settings were: the default type,
-    /// without villages nor dungeons, shallow, its great structures to be measured.
+    /// without villages nor dungeons, shallow, its great structures to be measured, of the
+    /// Classic biomes.
     pub fn legacy() -> Self {
         Self {
             villages: false,
             dungeons: false,
             deep: false,
             great_structures: None,
+            biomes: BiomeSet::legacy(),
             ..Self::default()
         }
     }
 
     /// The settings of a world of the single-file formats: the default type, shallow, its
-    /// great structures to be measured.
+    /// great structures to be measured, of the Classic biomes.
     pub fn single_file() -> Self {
         Self {
             deep: false,
             great_structures: None,
+            biomes: BiomeSet::legacy(),
             ..Self::default()
         }
     }
@@ -525,9 +533,10 @@ pub struct TerrainNoises {
 }
 
 impl TerrainNoises {
-    /// The noises of a default world of the base game.
+    /// The noises of a new default world, of the Atlas biomes.
     pub fn new(seed: u32) -> Self {
-        Self::with(seed, &WorldGenSettings::default(), Biomes::vanilla())
+        let settings = WorldGenSettings::default();
+        Self::with(seed, &settings, Biomes::of(settings.biomes))
     }
 
     /// The noises of the world of `seed` and `settings`, whose biomes are `biomes`. A single
@@ -828,6 +837,16 @@ mod tests {
     use super::super::{tags, vanilla::*};
     use super::*;
 
+    /// The noises of the world of `seed` of the Classic biomes, which the tests that name them
+    /// read.
+    fn classic(seed: u32) -> TerrainNoises {
+        let settings = WorldGenSettings {
+            biomes: BiomeSet::Classic,
+            ..Default::default()
+        };
+        TerrainNoises::with(seed, &settings, Biomes::classic())
+    }
+
     #[test]
     fn the_shapes_of_an_area_are_those_of_its_columns() {
         let terrain = TerrainNoises::new(42);
@@ -952,10 +971,10 @@ mod tests {
             preset: WorldPreset::LargeBiomes,
             ..Default::default()
         };
-        let large = TerrainNoises::with(42, &settings, Biomes::vanilla());
+        let large = TerrainNoises::with(42, &settings, Biomes::classic());
         let (large, default) = (
             biome_width(&large, 12_000, 1500),
-            biome_width(&TerrainNoises::new(42), 12_000, 1500),
+            biome_width(&classic(42), 12_000, 1500),
         );
         // the mountains and the rivers, which are not scaled, cut the biomes as much
         assert!(large > 1.3 * default, "{large:.0} against {default:.0}");
@@ -1062,7 +1081,7 @@ mod tests {
     /// Columns of the seed 42 every `step` blocks over a square of `side` blocks around the
     /// origin, with their climate and shape.
     fn sample(step: usize, side: i32) -> Vec<(ClimatePoint, ColumnShape)> {
-        let terrain = TerrainNoises::new(42);
+        let terrain = classic(42);
         let mut columns = Vec::new();
         for z in (-side / 2..side / 2).step_by(step) {
             for x in (-side / 2..side / 2).step_by(step) {
@@ -1074,7 +1093,7 @@ mod tests {
 
     #[test]
     fn the_sea_covers_about_a_third_of_the_world_and_its_biomes_lie_under_water() {
-        let biomes = Biomes::vanilla();
+        let biomes = Biomes::classic();
         let columns = sample(64, 24_000);
         let mut sea = 0;
         for (climate, shape) in &columns {
@@ -1121,11 +1140,11 @@ mod tests {
     }
 
     #[test]
-    fn every_vanilla_biome_is_somewhere() {
+    fn every_classic_biome_is_somewhere() {
         let mut seen: Vec<BiomeId> = sample(32, 24_000).iter().map(|(_, s)| s.biome).collect();
         seen.sort();
         seen.dedup();
-        let missing: Vec<&str> = Biomes::vanilla()
+        let missing: Vec<&str> = Biomes::classic()
             .ids()
             .filter(|id| !seen.contains(id))
             .map(|id| KEYS[id.0 as usize])
@@ -1183,14 +1202,14 @@ mod tests {
             preset: WorldPreset::SingleBiome("desert".into()),
             ..Default::default()
         };
-        let terrain = TerrainNoises::with(42, &settings, Biomes::vanilla());
+        let terrain = TerrainNoises::with(42, &settings, Biomes::classic());
         for (x, z) in [(0, 0), (500, -300), (-4000, 2500)] {
             assert_eq!(terrain.column_shape(x, z).biome, DESERT);
         }
         // the land keeps its shape
         assert_eq!(
             terrain.column_shape(123, 456).height,
-            TerrainNoises::new(42).column_shape(123, 456).height
+            classic(42).column_shape(123, 456).height
         );
     }
 
@@ -1200,8 +1219,8 @@ mod tests {
             preset: WorldPreset::Archipelago,
             ..Default::default()
         };
-        let terrain = TerrainNoises::with(42, &settings, Biomes::vanilla());
-        let default = TerrainNoises::new(42);
+        let terrain = TerrainNoises::with(42, &settings, Biomes::classic());
+        let default = classic(42);
         let wet = |terrain: &TerrainNoises| {
             (0..1600)
                 .filter(|i| terrain.column_shape(i % 40 * 300, i / 40 * 300).height < SEA_LEVEL)
@@ -1212,6 +1231,19 @@ mod tests {
             archipelago > 1.25 * default,
             "{archipelago} against {default}"
         );
+    }
+
+    #[test]
+    fn a_world_saved_before_the_biome_sets_keeps_the_classic_one_and_a_new_world_has_the_atlas() {
+        let before: WorldGenSettings =
+            ron::from_str("(preset: Default, villages: true, dungeons: true, deep: true)").unwrap();
+        assert_eq!(before.biomes, BiomeSet::Classic);
+        assert_eq!(WorldGenSettings::legacy().biomes, BiomeSet::Classic);
+        assert_eq!(WorldGenSettings::single_file().biomes, BiomeSet::Classic);
+        let new = WorldGenSettings::default();
+        assert_eq!(new.biomes, BiomeSet::Atlas);
+        let saved = ron::to_string(&new).unwrap();
+        assert_eq!(ron::from_str::<WorldGenSettings>(&saved).unwrap(), new);
     }
 
     #[test]

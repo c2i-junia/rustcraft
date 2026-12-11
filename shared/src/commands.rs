@@ -350,7 +350,7 @@ impl Arg {
                 .map(|cosmetic| cosmetic.id.to_string())
                 .chain(CosmeticKind::ALL.map(|kind| kind.name().to_string()))
                 .collect(),
-            Arg::Biome => Biomes::vanilla()
+            Arg::Biome => Biomes::atlas()
                 .defs()
                 .iter()
                 .map(|def| {

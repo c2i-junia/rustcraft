@@ -490,7 +490,11 @@ mod tests {
 
     #[test]
     fn the_nearest_column_of_a_biome_is_found() {
-        let terrain = TerrainNoises::new(42);
+        let settings = shared::world::WorldGenSettings {
+            biomes: shared::world::BiomeSet::Classic,
+            ..Default::default()
+        };
+        let terrain = TerrainNoises::with(42, &settings, shared::world::Biomes::classic());
         // the desert pinned by `terrain_is_pinned_for_a_fixed_seed`
         let from = IVec2::new(0, 0);
         let found = nearest_biome(&terrain, vanilla::DESERT, from, LOCATE_RADIUS).unwrap();
@@ -529,7 +533,7 @@ mod tests {
             preset: shared::world::WorldPreset::SingleBiome("desert".into()),
             ..Default::default()
         };
-        let terrain = TerrainNoises::with(42, &settings, shared::world::Biomes::vanilla());
+        let terrain = TerrainNoises::with(42, &settings, shared::world::Biomes::classic());
         assert_eq!(
             nearest_biome(&terrain, vanilla::JUNGLE, IVec2::ZERO, 256),
             None

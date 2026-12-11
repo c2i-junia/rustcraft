@@ -230,13 +230,13 @@ fn main() {
         })
         .collect();
 
-    let biomes: Vec<Value> = Biomes::vanilla()
+    let biomes: Vec<Value> = Biomes::atlas()
         .defs()
         .iter()
         .map(|def| serde_json::to_value(def).expect("a biome serializes"))
         .collect();
 
-    let biome_notes: BTreeMap<String, Value> = Biomes::vanilla()
+    let biome_notes: BTreeMap<String, Value> = Biomes::atlas()
         .defs()
         .iter()
         .map(|def| {

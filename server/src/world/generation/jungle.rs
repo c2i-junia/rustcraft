@@ -981,7 +981,7 @@ mod tests {
     fn roots(seed: u32, side: i32, shapes: &impl Fn(i32, i32) -> ColumnShape) -> Vec<IVec2> {
         (0..side)
             .flat_map(|x| (0..side).map(move |z| IVec2::new(x, z)))
-            .filter(|c| giant_roots(seed, c.x, c.y, &Biomes::vanilla(), shapes))
+            .filter(|c| giant_roots(seed, c.x, c.y, &Biomes::classic(), shapes))
             .collect()
     }
 
@@ -1004,7 +1004,7 @@ mod tests {
                         flat_at(height, 1.0)(x, z)
                     }
                 };
-                giant_roots(seed, root.x, root.y, &Biomes::vanilla(), &shapes)
+                giant_roots(seed, root.x, root.y, &Biomes::classic(), &shapes)
             };
             let jungle = |height| ColumnShape {
                 height,
@@ -1072,7 +1072,7 @@ mod tests {
             for z in 0..150 {
                 let column = IVec2::new(x, z);
                 if !candidate(column) {
-                    assert!(!giant_roots(seed, x, z, &Biomes::vanilla(), &shapes));
+                    assert!(!giant_roots(seed, x, z, &Biomes::classic(), &shapes));
                     continue;
                 }
                 let lower = (-GIANT_SPACING..=GIANT_SPACING)
@@ -1084,7 +1084,7 @@ mod tests {
                             && roll(seed, other.x, other.y) < roll(seed, x, z)
                     });
                 assert_eq!(
-                    giant_roots(seed, x, z, &Biomes::vanilla(), &shapes),
+                    giant_roots(seed, x, z, &Biomes::classic(), &shapes),
                     !lower,
                     "{column}"
                 );

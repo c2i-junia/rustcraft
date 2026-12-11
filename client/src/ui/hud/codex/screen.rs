@@ -13,7 +13,7 @@ use bevy::{
 
 use super::pages::{entries, entry_name, matches, page_on, spawn_page, PageContext};
 use super::text::{open_on_the_web, LinkHost};
-use super::{CodexPage, CodexState, Section, CODEX_TITLE, WIKI_URL};
+use super::{shown_biomes, CodexPage, CodexState, Section, CODEX_TITLE, WIKI_URL};
 use crate::i18n::{tr, trf};
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::progress::PlayerProgress;
@@ -25,7 +25,7 @@ use crate::ui::widgets::list::{
     spawn_list_card, spawn_scroll_list, spawn_scroll_page, CardSelected, WheelStep,
 };
 use crate::ui::widgets::text_field::{set_text, spawn_text_field, TextField};
-use crate::world::MaterialResource;
+use crate::world::{MaterialResource, WorldBiomes};
 
 const NAV_WIDTH: f32 = 170.0;
 const LIST_WIDTH: f32 = 260.0;
@@ -307,6 +307,7 @@ pub fn show_codex_list(
     state: Res<CodexState>,
     progress: Res<PlayerProgress>,
     features: Option<Res<shared::ActiveFeatures>>,
+    world: Option<Res<WorldBiomes>>,
     nav: Single<Entity, With<SectionNav>>,
     list: Single<Entity, With<CodexList>>,
     assets: Res<AssetServer>,
@@ -360,7 +361,8 @@ pub fn show_codex_list(
     }
     commands.entity(*list).despawn_related::<Children>();
     let seen = seen_by(&progress);
-    let shown: Vec<CodexPage> = entries(state.section)
+    let biomes = shown_biomes(world.as_deref());
+    let shown: Vec<CodexPage> = entries(state.section, &biomes)
         .into_iter()
         // what the modules and the packs off in the world bring is left out
         .filter(|page| page_on(page, features.as_deref()))
@@ -427,6 +429,7 @@ pub fn show_codex_page(
     back: Single<Entity, With<BackButton>>,
     wiki: Single<Entity, With<WikiButton>>,
     materials: Res<MaterialResource>,
+    world: Option<Res<WorldBiomes>>,
     assets: Res<AssetServer>,
     mut scrolls: Query<&mut ScrollPosition>,
     mut built: Local<Option<(Entity, Option<CodexPage>, usize)>>,
@@ -464,11 +467,13 @@ pub fn show_codex_page(
         return;
     };
     let seen = seen_by(&progress);
+    let biomes = shown_biomes(world.as_deref());
     let ctx = PageContext {
         atlas: materials.items.as_ref(),
         font,
         assets: &assets,
         seen: &seen,
+        biomes: &biomes,
     };
     spawn_page(&mut commands, body, page, true, &ctx);
 }

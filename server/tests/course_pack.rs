@@ -232,7 +232,7 @@ fn start(
     );
 
     // The chunks of the box, and of the layout from its start to its finish
-    let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
+    let generator = WorldGenerator::with(SEED, &void(), Biomes::atlas());
     let bottom = generator.underground().bottom();
     let worldgen = mods
         .worldgen(generator.terrain().clone(), SEED, bottom, Vec::new())

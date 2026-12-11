@@ -24,7 +24,7 @@ pub fn table(t: &Table) -> Result<Vec<Block>, String> {
         }
         // `| Biome | Key`: what `/locate biome` takes.
         "biomes" => {
-            let rows = Biomes::vanilla()
+            let rows = Biomes::atlas()
                 .defs()
                 .iter()
                 .map(|def| {

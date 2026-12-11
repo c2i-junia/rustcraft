@@ -150,7 +150,7 @@ fn floor_server(content: &Path, hub: &testing::FakeHub) -> (Mods, ServerWorldMap
         "the pack loads without a word"
     );
 
-    let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
+    let generator = WorldGenerator::with(SEED, &void(), Biomes::atlas());
     let bottom = generator.underground().bottom();
     let worldgen = mods
         .worldgen(generator.terrain().clone(), SEED, bottom, Vec::new())

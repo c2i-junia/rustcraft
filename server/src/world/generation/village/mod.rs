@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn a_world_without_villages_has_none() {
         let settings = WorldGenSettings::legacy();
-        let generator = WorldGenerator::with(42, &settings, shared::world::Biomes::vanilla());
+        let generator = WorldGenerator::with(42, &settings, shared::world::Biomes::classic());
         for x in -2..=2 {
             for z in -2..=2 {
                 assert!(generator.village(IVec2::new(x, z)).is_none());

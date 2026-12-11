@@ -169,8 +169,8 @@ fn chunk_column_tops(
 }
 
 fn map(seed: u32, x0: i32, z0: i32, size: i32, out: &str, settings: &WorldGenSettings) {
-    let generator = WorldGenerator::with(seed, settings, Biomes::vanilla());
-    let terrain = TerrainNoises::with(seed, settings, Biomes::vanilla());
+    let generator = WorldGenerator::with(seed, settings, Biomes::of(settings.biomes));
+    let terrain = TerrainNoises::with(seed, settings, Biomes::of(settings.biomes));
     let chunks = size.div_euclid(CHUNK_SIZE);
     let (cx0, cz0) = (x0.div_euclid(CHUNK_SIZE), z0.div_euclid(CHUNK_SIZE));
     let positions: Vec<(i32, i32)> = (0..chunks)
@@ -210,7 +210,7 @@ fn climate(
     out: &str,
     settings: &WorldGenSettings,
 ) {
-    let terrain = TerrainNoises::with(seed, settings, Biomes::vanilla());
+    let terrain = TerrainNoises::with(seed, settings, Biomes::of(settings.biomes));
     let side = (size / step) as usize;
     let rows: Vec<i32> = (0..side as i32).map(|j| z0 + j * step).collect();
     let data: Vec<u8> = parallel(&rows, |&z| {

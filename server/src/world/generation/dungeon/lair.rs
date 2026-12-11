@@ -227,7 +227,7 @@ mod tests {
         }
         // none in a world saved before the dungeons
         let settings = WorldGenSettings::legacy();
-        let before = WorldGenerator::with(7, &settings, shared::world::Biomes::vanilla());
+        let before = WorldGenerator::with(7, &settings, shared::world::Biomes::classic());
         assert!(before.lair().is_none());
         // where it was in a world saved with dungeons before the depths: the same place, higher
         let shallow = WorldGenSettings {
@@ -236,7 +236,7 @@ mod tests {
         };
         for seed in [1, 42] {
             let deep = WorldGenerator::new(seed).lair().unwrap().centre;
-            let before = WorldGenerator::with(seed, &shallow, shared::world::Biomes::vanilla());
+            let before = WorldGenerator::with(seed, &shallow, shared::world::Biomes::classic());
             let centre = before.lair().unwrap().centre;
             assert_eq!(
                 centre,

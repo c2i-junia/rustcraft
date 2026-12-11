@@ -3,13 +3,17 @@
 //! and how the client draws it. A `BiomeRegistry` gathers them, the base game's first
 //! (`vanilla`), then any other; frozen into `Biomes`, it picks the biome of a climate point.
 //!
+//! A world is generated with one set of biomes (`BiomeSet`), saved with it: the Classic set,
+//! frozen in Rust (`vanilla`), for the worlds saved before the sets, and the Atlas set, read from
+//! the content files (`biomes.ron` of the base game and of the packs), for the new ones.
+//!
 //! The server sends the frozen definitions to each client that joins (`Biomes::defs`), which
 //! builds the same `Biomes` from them: both find the same biome for every column.
 
 pub mod vanilla;
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +26,24 @@ pub const BASE_NAMESPACE: &str = "rustcraft:";
 /// key, never by its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BiomeId(pub u16);
+
+/// The set of biomes a world is generated with (`WorldGenSettings::biomes`), chosen when it is
+/// created and saved with it, so that a world keeps generating the chunks it always did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BiomeSet {
+    /// The biomes of before the Great Atlas, frozen in Rust (`vanilla`): those of every world
+    /// saved before the sets, which must keep generating exactly the same chunks.
+    Classic,
+    /// The biomes of the content files (`assets/content/*/biomes.ron`): those of a new world.
+    Atlas,
+}
+
+impl BiomeSet {
+    /// The set of a world saved before the sets: the Classic one.
+    pub const fn legacy() -> Self {
+        BiomeSet::Classic
+    }
+}
 
 /// Tags group biomes for whatever treats them alike, so that a new biome gets that treatment
 /// by carrying the tag rather than by being named in the code.
@@ -527,12 +549,44 @@ impl Biomes {
         })
     }
 
-    /// The biomes of the base game alone.
-    pub fn vanilla() -> Arc<Biomes> {
-        static VANILLA: OnceLock<Arc<Biomes>> = OnceLock::new();
-        VANILLA
+    /// The biomes of the set `set`.
+    pub fn of(set: BiomeSet) -> Arc<Biomes> {
+        match set {
+            BiomeSet::Classic => Self::classic(),
+            BiomeSet::Atlas => Self::atlas(),
+        }
+    }
+
+    /// The biomes of the Classic set (`vanilla`).
+    pub fn classic() -> Arc<Biomes> {
+        static CLASSIC: OnceLock<Arc<Biomes>> = OnceLock::new();
+        CLASSIC
             .get_or_init(|| Arc::new(vanilla::registry().finish().unwrap()))
             .clone()
+    }
+
+    /// The biomes of the Atlas set: those of the content of the process (`Content::biomes`),
+    /// built again after each install. A content whose biomes cannot be built, which only a
+    /// broken server could send since the files are checked when they are read, gives the
+    /// Classic set instead.
+    pub fn atlas() -> Arc<Biomes> {
+        static ATLAS: Mutex<Option<(u32, Arc<Biomes>)>> = Mutex::new(None);
+        let content = crate::content::content();
+        let mut built = ATLAS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((generation, biomes)) = &*built {
+            if *generation == content.generation {
+                return biomes.clone();
+            }
+        }
+        let biomes = match Biomes::from_defs(content.biomes.clone()) {
+            Ok(biomes) => Arc::new(biomes),
+            Err(err) => {
+                bevy_log::error!("The biomes of the content are broken ({err}): Classic instead");
+                Self::classic()
+            }
+        };
+        *built = Some((content.generation, biomes.clone()));
+        biomes
     }
 
     pub fn get(&self, id: BiomeId) -> &BiomeDef {
@@ -681,8 +735,8 @@ mod tests {
     }
 
     #[test]
-    fn the_vanilla_biomes_have_the_ids_of_their_constants() {
-        let biomes = Biomes::vanilla();
+    fn the_classic_biomes_have_the_ids_of_their_constants() {
+        let biomes = Biomes::classic();
         assert_eq!(biomes.defs().len(), KEYS.len());
         for (i, key) in KEYS.iter().enumerate() {
             assert_eq!(biomes.id(key), Some(BiomeId(i as u16)), "{key}");
@@ -694,7 +748,7 @@ mod tests {
 
     #[test]
     fn the_climate_picks_the_biome_of_the_box_it_falls_in() {
-        let biomes = Biomes::vanilla();
+        let biomes = Biomes::classic();
         let pick = |t, h, c| biomes.pick(&point(t, h, c), 0.0).biome;
         assert_eq!(pick(0.0, 0.0, -0.9), DEEP_OCEAN);
         assert_eq!(pick(0.0, 0.0, -0.7), OCEAN);
@@ -722,7 +776,7 @@ mod tests {
 
     #[test]
     fn a_higher_priority_takes_its_box_from_the_others() {
-        let biomes = Biomes::vanilla();
+        let biomes = Biomes::classic();
         let cold = |weirdness| ClimatePoint {
             weirdness,
             ..point(-0.9, 0.5, 0.5)
@@ -777,7 +831,7 @@ mod tests {
 
     #[test]
     fn the_margin_grows_from_the_border_inward_and_ignores_the_ends_of_the_range() {
-        let biomes = Biomes::vanilla();
+        let biomes = Biomes::classic();
         let margin = |h| biomes.pick(&point(0.9, h, 0.0), 0.0).margin;
         // the jungle's humidity starts at 0.2; its continentalness ends at 0.3
         assert!(margin(0.21) < margin(0.25));
@@ -840,7 +894,7 @@ mod tests {
 
     #[test]
     fn the_definitions_survive_the_trip_to_the_client() {
-        let biomes = Biomes::vanilla();
+        let biomes = Biomes::classic();
         let sent = bincode::serialize(biomes.defs()).unwrap();
         let received: Vec<BiomeDef> = bincode::deserialize(&sent).unwrap();
         let rebuilt = Biomes::from_defs(received).unwrap();

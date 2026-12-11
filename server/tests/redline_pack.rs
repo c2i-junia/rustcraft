@@ -212,7 +212,7 @@ impl Game {
     /// Lays the chunks of the lane whose start is `start`, as the worldgen makes them, and reads
     /// it back.
     fn lay_lane(&mut self, start: Vec3) -> Lane {
-        let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
+        let generator = WorldGenerator::with(SEED, &void(), Biomes::atlas());
         let bottom = generator.underground().bottom();
         let worldgen = self
             .mods

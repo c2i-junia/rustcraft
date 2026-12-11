@@ -1,0 +1,1 @@
+The biome sets of the Great Atlas: `WorldGenSettings::biomes` (a `BiomeSet`, `Classic` or `Atlas`) names the set of biomes a world is generated with, and `Content::biomes` carries the definitions of the Atlas set (`Vec<BiomeDef>`) read from the content files.
