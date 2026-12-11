@@ -337,21 +337,6 @@ pub fn update_world_from_network(
         }
     }
     decoding.receive(client);
-    // Those of the chunk channel after the others, while the frame's budget lasts, which counts
-    // the time of applying them
-    let mut budget = ApplyBudget::new();
-    let mut chunk_messages = Vec::new();
-    while let Some(message) = decoding.next(&mut budget) {
-        chunk_messages.push(message);
-    }
-    if !decoding.missing.is_empty() {
-        let missing = std::mem::take(&mut decoding.missing);
-        warn!(
-            "{} chunks kept could not be read back, asking for them",
-            missing.len()
-        );
-        client.send_game_message(ClientToServerMessage::ResendChunks(missing));
-    }
     // The edits the server acknowledged long ago without restating their cells (their input
     // lost) are given up, with the server's word held on them
     if let Some(ledger) = own.ledger.as_deref_mut() {
@@ -361,7 +346,21 @@ pub fn update_world_from_network(
             }
         }
     }
-    for msg in messages.into_iter().chain(chunk_messages) {
+    // Those of the chunk channel after the others, each taken once the one before is applied,
+    // while the frame's budget lasts, which counts the time of applying them: taken all
+    // before, a frame applied what it took whatever that cost
+    let mut messages = messages.into_iter();
+    let mut budget = None;
+    loop {
+        let msg = match messages.next() {
+            Some(msg) => msg,
+            None => {
+                let Some(msg) = decoding.next(budget.get_or_insert_with(ApplyBudget::new)) else {
+                    break;
+                };
+                msg
+            }
+        };
         crate::perf_report::count_message(&msg);
         match msg {
             ServerToClientMessage::WorldUpdate(world_update) => {
@@ -782,6 +781,14 @@ pub fn update_world_from_network(
                 commands.write_message(IncomingFeatureMessage(msg));
             }
         }
+    }
+    if !decoding.missing.is_empty() {
+        let missing = std::mem::take(&mut decoding.missing);
+        warn!(
+            "{} chunks kept could not be read back, asking for them",
+            missing.len()
+        );
+        client.send_game_message(ClientToServerMessage::ResendChunks(missing));
     }
 }
 
