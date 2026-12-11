@@ -105,13 +105,16 @@ pub struct HubClient {
     agent: ureq::Agent,
 }
 
-/// The value of [`GAME_HEADER`]: the game's `PROTOCOL_ID`, and the commit it was built from when
-/// the build was given one (`RUSTCRAFT_GAME_COMMIT`).
+/// The value of [`GAME_HEADER`]: the game's `PROTOCOL_ID`, and the commit the game's binary was
+/// built from when it knows one (`perf_report::info::commit`; not `dev` nor `unknown`). Read at
+/// run time, so that no environment variable of the build rebuilds the client.
 pub fn game_version() -> String {
     let protocol = rustcraft_protocol::PROTOCOL_ID;
-    match option_env!("RUSTCRAFT_GAME_COMMIT") {
-        Some(commit) if !commit.is_empty() => format!("{protocol}/{commit}"),
-        _ => protocol.to_string(),
+    let commit = crate::perf_report::info::commit();
+    if !commit.is_empty() && commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        format!("{protocol}/{commit}")
+    } else {
+        protocol.to_string()
     }
 }
 

@@ -71,6 +71,10 @@ What a change rebuilds:
 - `assets/content/**/*.ron` (blocks, items, recipes, mobs, tags...): nothing. See Content.
 - `assets/lang/*.ron` and `assets/codex/guides/*.md`: nothing. The client and `crates/codex` read
   them at run time.
+- The client's shaders (`client/src/**/*.wgsl`) and `assets/ui/theme.ron`: nothing in a `dev` or
+  `play` build, which reads them from the sources at start-up and reloads them when saved
+  (`client/src/shader_assets.rs`, `client/src/ui/theme.rs`); a release, a page and Android embed
+  them.
 - A crate of ours: itself and the crates that depend on it. `shared`, `crates/rc_core` or
   `crates/protocol` rebuilds `server`, `codex` and `client`; `server` and `client` rebuild
   themselves and relink the game's binary (`crates/game`), not each other.

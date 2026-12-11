@@ -231,8 +231,8 @@ commands still can.
   server's and the realms' image, built with the hub from the same commit) and the active
   players' games by protocol.
 - The game tells its version on each of its requests: `X-Rustcraft-Game: <PROTOCOL_ID>` or
-  `<PROTOCOL_ID>/<commit>` (the commit when the build was given `RUSTCRAFT_GAME_COMMIT`;
-  `rustcraft_protocol::api::GAME_HEADER`). The hub keeps it on the game session the request uses
+  `<PROTOCOL_ID>/<commit>` (the commit embedded by `crates/game/build.rs` in `play` and release
+  builds; `rustcraft_protocol::api::GAME_HEADER`). The hub keeps it on the game session the request uses
   (`sessions.game_protocol`, `game_commit`) as it extends it. Without the header, or with a
   protocol that does not read (not 1 to 9 digits), the session keeps what it had and the request
   goes on; a commit that does not read is dropped alone. An account's game is that of its game

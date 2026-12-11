@@ -115,11 +115,38 @@ fn read(path: &Path) -> Result<Theme, String> {
     ron::from_str(&source).map_err(|e| format!("{} cannot be read: {e}", path.display()))
 }
 
-/// The theme built into the game: `ui/theme.ron` of the source tree.
+/// The theme built into the game: `ui/theme.ron` of the source tree. A native `dev` build reads
+/// that file at run time rather than `include_str!` it, so that an edit of it rebuilds nothing.
 static BUILT_IN: LazyLock<Theme> = LazyLock::new(|| {
-    ron::from_str(include_str!("../../../assets/ui/theme.ron"))
+    ron::from_str(&built_in_source())
         .unwrap_or_else(|e| panic!("the built-in theme cannot be read: {e}"))
 });
+
+/// The text of the built-in theme, read from the sources the client was built from.
+#[cfg(all(
+    feature = "dev",
+    not(target_arch = "wasm32"),
+    not(target_os = "android")
+))]
+fn built_in_source() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/ui/theme.ron");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "the built-in theme {} cannot be read ({e}): a build with the `dev` feature reads it from its sources",
+            path.display()
+        )
+    })
+}
+
+/// The text of the built-in theme, embedded in the binary.
+#[cfg(not(all(
+    feature = "dev",
+    not(target_arch = "wasm32"),
+    not(target_os = "android")
+)))]
+fn built_in_source() -> String {
+    include_str!("../../../assets/ui/theme.ron").to_owned()
+}
 
 /// The theme in use, installed by `load` or `install`; the built-in one until then.
 static THEME: RwLock<Option<Theme>> = RwLock::new(None);
