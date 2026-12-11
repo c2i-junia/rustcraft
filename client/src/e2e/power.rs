@@ -1,6 +1,6 @@
 //! Electricity through the integrated server: a device placed like a player does, read with the
 //! multimeter; a wind turbine's rotor drawn; and the whole chain, a generator given coal through
-//! its dialog, whose cables the client sees go live and whose battery it sees fill.
+//! its dialog, whose cables the client sees go live and whose battery its multimeter reads fill.
 
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
@@ -15,7 +15,7 @@ use super::seed::GameFolder;
 use crate::player::CurrentPlayerMarker;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::GENERATOR_TITLE;
-use crate::world::power::meter::MeterCard;
+use crate::world::power::meter::{MeterCard, MeterReadings};
 use crate::world::power::rotors::RotorTurning;
 use crate::world::ClientWorldMap;
 
@@ -93,7 +93,11 @@ fn feet(w: &World) -> IVec3 {
 fn coal_put_in_a_generator_makes_its_cables_live_and_fills_its_battery() {
     let folder = GameFolder::new()
         .with_peaceful_world("Plant")
-        .with_items("Plant", "Tester", &[(9, ItemId::Coal, 8)])
+        .with_items(
+            "Plant",
+            "Tester",
+            &[(1, ItemId::Multimeter, 1), (9, ItemId::Coal, 8)],
+        )
         .with_probe();
     let mut h = enter_world(folder, "Plant");
     h.wait_until("the coal", SERVER, |w| {
@@ -135,12 +139,25 @@ fn coal_put_in_a_generator_makes_its_cables_live_and_fills_its_battery() {
     h.press(KeyCode::KeyE);
     assert!(!h.is_visible(&L::lang(GENERATOR_TITLE)));
 
-    // Its cables go live, and its battery shows a bar once it holds enough
+    // Its cables go live, and the multimeter aimed at its battery reads it filling, whatever
+    // it holds when full
     h.wait_until("the cables live", SERVER, |w| {
         cables.iter().all(|&at| level(w, at) & state::LIVE != 0)
     });
-    h.wait_until("a bar on the battery", SERVER, |w| {
-        level(w, battery) & state::BARS > 0
+    h.aim_at(battery.as_vec3() + Vec3::new(0.5, 0.5, 1.0), battery);
+    h.press(KeyCode::Digit2);
+    h.wait_for(&L::marker::<MeterCard>(), SERVER);
+    let stored = |w: &World| {
+        w.resource::<MeterReadings>()
+            .last
+            .as_ref()
+            .filter(|(reading, _)| reading.at == battery)
+            .map(|(reading, _)| reading.device.stored)
+    };
+    h.wait_until("a reading of the battery", SERVER, |w| stored(w).is_some());
+    let first = stored(h.world()).unwrap();
+    h.wait_until("the battery filling", SERVER, |w| {
+        stored(w).is_some_and(|now| now > first)
     });
     h.frames(2);
     h.snapshot("generator_cables_battery");
