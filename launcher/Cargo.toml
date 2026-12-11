@@ -1,0 +1,41 @@
+[package]
+name = "rustcraft-launcher"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The Rustcraft Launcher: installs the builds the CI makes, keeps several side by side, and runs them."
+publish = false
+
+# A workspace of its own, as hub/: its dependencies (eframe and its winit and wgpu or glow) never
+# meet Bevy's, and the root workspace's builds are not touched by it.
+[workspace]
+
+[[bin]]
+name = "rustcraft-launcher"
+path = "src/main.rs"
+
+[dependencies]
+# OpenGL rather than wgpu: a smaller binary that builds in a fraction of the time
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
+egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
+egui_extras = { version = "0.38", features = ["image"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3"
+sha2 = "0.10"
+hex = "0.4"
+flate2 = "1"
+tar = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+self-replace = "1"
+sys-locale = "0.3"
+open = "5"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true

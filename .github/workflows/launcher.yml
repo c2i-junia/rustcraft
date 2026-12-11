@@ -1,0 +1,63 @@
+name: Launcher
+
+# The launcher (launcher/), a workspace of its own as hub/ is: formatting, clippy and its tests,
+# when it or what builds it changes. archives.yml builds its release with each nightly.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'launcher/**'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/launcher.yml'
+  pull_request:
+    paths:
+      - 'launcher/**'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/launcher.yml'
+
+# A new push cancels the run of a pull request still in progress, never that of main (see ci.yml)
+concurrency:
+  group: launcher-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        working-directory: launcher
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Install system dependencies
+      uses: ./.github/actions/apt-install
+      with:
+        packages: mold clang
+
+    - name: Install Rust
+      run: rustup toolchain install
+
+    - name: Cache build artifacts
+      id: prepared
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: launcher
+
+    - name: Check code formatting
+      run: cargo fmt --check
+
+    # Whatever the formatting gave, as hub.yml does
+    - name: Run clippy
+      if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+      run: cargo clippy --all-targets -- -D warnings
+
+    - name: Run tests
+      if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+      run: cargo test

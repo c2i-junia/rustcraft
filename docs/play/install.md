@@ -1,5 +1,25 @@
 # Install the game
 
+## The launcher
+
+The Rustcraft Launcher installs the game for you and keeps it up to date:
+
+- [Linux](https://github.com/c2i-junia/rustcraft/releases/download/nightly-builds/rustcraft-launcher-linux-x86_64)
+  (make it executable: `chmod +x rustcraft-launcher-linux-x86_64`)
+- [Windows](https://github.com/c2i-junia/rustcraft/releases/download/nightly-builds/rustcraft-launcher-windows-x86_64.exe)
+
+It installs the stable releases and the nightlies of the last 14 days, checks each download (SHA-256),
+and keeps several versions side by side. An installation is a version (the newest stable, the newest
+nightly, a fixed one, or the one the official server speaks) and a folder of worlds: the Stable
+installation uses the game's own folder, so a player who had the game keeps their worlds, and the
+others have a folder of their own unless told to share one. Before a version opens worlds saved by
+an older one, it offers to back them up. Account, keys, video, sound and skin are shared between the
+installations. After a crash it shows the end of the log, relaunches, or plays the version before.
+It updates itself. Its own files are in `~/.local/share/rustcraft-launcher`
+(`%APPDATA%\rustcraft-launcher` on Windows).
+
+## By hand
+
 You can download the game for **Windows** and **Linux** from the [Releases page](https://github.com/c2i-junia/rustcraft/releases) of the GitHub repository.
 
 Once downloaded, extract the archive for your operating system. Run `bin/rustcraft` (`bin\rustcraft.exe` on Windows); `bin/rustcraft-server` is the dedicated server. Keep the `data` folder next to `bin`. `SHA256SUMS.txt` of a release holds the checksums of the archives.

@@ -3,6 +3,8 @@
 	import { count, fetchStatus, type Status } from '#lib/status.ts';
 
 	const repo = 'https://github.com/c2i-junia/rustcraft';
+	// The launcher's binaries, written by each nightly (tools/dev/nightly_release.py)
+	const launcher = `${repo}/releases/download/nightly-builds/rustcraft-launcher`;
 	const wiki = 'https://wiki.rustcraft.dev';
 	const admin = 'https://hub.rustcraft.dev/admin/';
 	// The browser game, which Caddy serves beside this site, not SvelteKit: a link to it is
@@ -217,7 +219,12 @@
 			<div>
 				<h3>Windows and Linux</h3>
 				<p>
-					Get the archive for your system from the <a href="{repo}/releases">releases page</a>,
+					Take the launcher, for <a href="{launcher}-windows-x86_64.exe">Windows</a> or
+					<a href="{launcher}-linux-x86_64">Linux</a>: it installs the releases and the nightlies,
+					keeps them up to date and side by side, and plays them in one click.
+				</p>
+				<p>
+					Or get the archive for your system from the <a href="{repo}/releases">releases page</a>,
 					extract it, and run the game from its <code>bin</code> folder.
 				</p>
 			</div>

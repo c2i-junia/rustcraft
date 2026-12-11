@@ -20,7 +20,8 @@ files above the root of the repository reads it before anything else, if it exis
   it), `crates/rc_modhost` (the bindings of the mods' API that the server implements),
   `crates/rc_audio` (the sound engine) and `crates/rc_perf` (the performance report). Run the
   game with `cargo run -p rustcraft-game`.
-- Workspaces of their own, outside the root one: `hub/`, `crates/modapi`, `crates/minigame-kit`
+- Workspaces of their own, outside the root one: `hub/`, `launcher/` (the Rustcraft Launcher,
+  egui; `launcher/README.md`), `crates/modapi`, `crates/minigame-kit`
   and the mods of the packs (`assets/content/*/mod`, `games/*/mod`).
 - Assets are in `assets/`, the packs of the official network in `games/` (a release puts them
   in `data/` and `data/network/` beside `bin/`), the generators of the assets in

@@ -1,0 +1,389 @@
+//! `launcher.json`: the installations and the launcher's settings.
+
+use std::{
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    index::{Channel, Index},
+    paths::{self, Layout},
+};
+
+/// Which build an installation runs.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Track {
+    /// The newest stable release.
+    Stable,
+    /// The newest nightly.
+    Nightly,
+    /// This version, never updated.
+    Fixed(String),
+    /// The build of the protocol the official server speaks.
+    Official,
+}
+
+/// Where an installation keeps its worlds and settings.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Worlds {
+    /// The game's default folder: the one the game used before the launcher.
+    Default,
+    /// A folder of its own, under the launcher's `profiles/`.
+    Own,
+    /// The folder of another installation.
+    SharedWith(String),
+}
+
+/// What to do before a build opens worlds saved by an older version.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldPolicy {
+    /// Ask each time.
+    #[default]
+    Ask,
+    /// Save a copy, then play.
+    Backup,
+    /// Play without a copy.
+    Play,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Image {
+    #[default]
+    Terrain,
+    Village,
+    Caves,
+    Multiplayer,
+    Abyss,
+}
+
+impl Image {
+    pub const ALL: [Image; 5] = [
+        Image::Terrain,
+        Image::Village,
+        Image::Caves,
+        Image::Multiplayer,
+        Image::Abyss,
+    ];
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Installation {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub image: Image,
+    pub track: Track,
+    pub worlds: Worlds,
+    /// Seconds since 1970.
+    #[serde(default)]
+    pub last_played: Option<u64>,
+    /// The version it ran last: what it runs without the network.
+    #[serde(default)]
+    pub last_version: Option<String>,
+    /// More arguments for the game, separated by spaces.
+    #[serde(default)]
+    pub args: String,
+    #[serde(default)]
+    pub world_policy: WorldPolicy,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AfterLaunch {
+    #[default]
+    KeepOpen,
+    Minimize,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    English,
+    French,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Account, keys, video, sound and skin are the same in every installation.
+    pub share_settings: bool,
+    /// Look for a new launcher at start.
+    pub check_updates: bool,
+    /// Download a new nightly as soon as the index has one.
+    pub prefetch_nightly: bool,
+    /// Remove the versions no installation runs any more.
+    pub prune_unused: bool,
+    pub after_launch: AfterLaunch,
+    /// `None` follows the system.
+    pub language: Option<Language>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            share_settings: true,
+            check_updates: true,
+            prefetch_nightly: false,
+            prune_unused: true,
+            after_launch: AfterLaunch::KeepOpen,
+            language: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Config {
+    pub installations: Vec<Installation>,
+    #[serde(default)]
+    pub selected: Option<String>,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+impl Default for Config {
+    /// Stable on the game's own folder, so that nothing changes for a player who had the game;
+    /// Nightly beside it; and the build of the official server.
+    fn default() -> Self {
+        let installation = |id: &str, name: &str, image, track, worlds| Installation {
+            id: id.into(),
+            name: name.into(),
+            image,
+            track,
+            worlds,
+            last_played: None,
+            last_version: None,
+            args: String::new(),
+            world_policy: WorldPolicy::Ask,
+        };
+        Self {
+            installations: vec![
+                installation(
+                    "stable",
+                    "Stable",
+                    Image::Terrain,
+                    Track::Stable,
+                    Worlds::Default,
+                ),
+                installation(
+                    "nightly",
+                    "Nightly",
+                    Image::Abyss,
+                    Track::Nightly,
+                    Worlds::Own,
+                ),
+                installation(
+                    "official",
+                    "Serveur officiel",
+                    Image::Multiplayer,
+                    Track::Official,
+                    Worlds::Own,
+                ),
+            ],
+            selected: Some("stable".into()),
+            settings: Settings::default(),
+        }
+    }
+}
+
+impl Config {
+    /// The saved configuration, or the default one when there is none or it does not read.
+    pub fn load(layout: &Layout) -> Self {
+        std::fs::read_to_string(layout.config())
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes through a temporary file, so that a crash never leaves half a file.
+    pub fn save(&self, layout: &Layout) -> std::io::Result<()> {
+        std::fs::create_dir_all(&layout.home)?;
+        let temporary = layout.home.join("launcher.json.tmp");
+        std::fs::write(&temporary, serde_json::to_string_pretty(self)?)?;
+        std::fs::rename(temporary, layout.config())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Installation> {
+        self.installations.iter().find(|i| i.id == id)
+    }
+
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut Installation> {
+        self.installations.iter_mut().find(|i| i.id == id)
+    }
+
+    /// An id no installation has, made from `name`.
+    pub fn new_id(&self, name: &str) -> String {
+        let base: String = name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let base = base.trim_matches('-');
+        let base = if base.is_empty() {
+            "installation"
+        } else {
+            base
+        };
+        let mut id = base.to_string();
+        let mut n = 2;
+        while self.get(&id).is_some() {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        id
+    }
+
+    /// The game folder of `installation`. A chain of `SharedWith` is followed; a loop or a
+    /// missing installation falls back to the installation's own folder.
+    pub fn game_folder(&self, layout: &Layout, installation: &Installation) -> PathBuf {
+        let mut current = installation;
+        for _ in 0..self.installations.len() + 1 {
+            match &current.worlds {
+                Worlds::Default => return paths::default_game_folder(),
+                Worlds::Own => return layout.profile(&current.id),
+                Worlds::SharedWith(other) => match self.get(other) {
+                    Some(next) => current = next,
+                    None => break,
+                },
+            }
+        }
+        layout.profile(&installation.id)
+    }
+
+    /// The versions some installation may run: what pruning must keep.
+    pub fn versions_in_use(&self, index: Option<&Index>) -> Vec<String> {
+        self.installations
+            .iter()
+            .flat_map(|i| [resolve(i, index, None), i.last_version.clone()])
+            .flatten()
+            .collect()
+    }
+}
+
+/// The version `installation` runs with `index`: the newest of its channel, its fixed one, or
+/// for the official server the one `official` (its protocol hash) speaks. Without an index, or
+/// when no build speaks that protocol, the version it ran last.
+pub fn resolve(
+    installation: &Installation,
+    index: Option<&Index>,
+    official: Option<u64>,
+) -> Option<String> {
+    let from_index = index.and_then(|index| match &installation.track {
+        Track::Stable => index.latest(Channel::Stable).map(|b| b.version.clone()),
+        Track::Nightly => index.latest(Channel::Nightly).map(|b| b.version.clone()),
+        Track::Fixed(version) => Some(version.clone()),
+        // A hub that does not say its version runs main: the nightly is the nearest build
+        Track::Official => match official {
+            Some(hash) => index.speaking(hash).map(|b| b.version.clone()),
+            None => index.latest(Channel::Nightly).map(|b| b.version.clone()),
+        },
+    });
+    match &installation.track {
+        Track::Fixed(version) => Some(version.clone()),
+        _ => from_index.or_else(|| installation.last_version.clone()),
+    }
+}
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::tests::sample;
+
+    #[test]
+    fn the_configuration_survives_a_save_and_a_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let mut config = Config::default();
+        let id = config.new_id("My modded 0.26!");
+        config.installations.push(Installation {
+            id: id.clone(),
+            name: "My modded 0.26!".into(),
+            image: Image::Caves,
+            track: Track::Fixed("0.26.0".into()),
+            worlds: Worlds::SharedWith("nightly".into()),
+            last_played: Some(5),
+            last_version: None,
+            args: "--touch".into(),
+            world_policy: WorldPolicy::Backup,
+        });
+        config.save(&layout).unwrap();
+        let loaded = Config::load(&layout);
+        let installation = loaded.get(&id).unwrap();
+        assert_eq!(installation.track, Track::Fixed("0.26.0".into()));
+        assert_eq!(installation.worlds, Worlds::SharedWith("nightly".into()));
+        assert_eq!(loaded.new_id("Stable"), "stable-2");
+    }
+
+    #[test]
+    fn a_broken_file_gives_the_default_installations() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        std::fs::write(layout.config(), "{ not json").unwrap();
+        let config = Config::load(&layout);
+        assert!(config
+            .installations
+            .iter()
+            .any(|i| i.track == Track::Stable && i.worlds == Worlds::Default));
+    }
+
+    #[test]
+    fn shared_worlds_follow_the_chain_and_survive_a_loop() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let mut config = Config::default();
+        config.get_mut("official").unwrap().worlds = Worlds::SharedWith("nightly".into());
+        let official = config.get("official").unwrap().clone();
+        assert_eq!(
+            config.game_folder(&layout, &official),
+            layout.profile("nightly")
+        );
+
+        config.get_mut("nightly").unwrap().worlds = Worlds::SharedWith("official".into());
+        let official = config.get("official").unwrap().clone();
+        assert_eq!(
+            config.game_folder(&layout, &official),
+            layout.profile("official")
+        );
+    }
+
+    #[test]
+    fn each_track_resolves_to_its_build_and_falls_back_offline() {
+        let index = Index::parse(&sample("http://x")).unwrap();
+        let config = Config::default();
+        let nightly = config.get("nightly").unwrap();
+        assert_eq!(
+            resolve(nightly, Some(&index), None).unwrap(),
+            "0.27.0-nightly.20261211"
+        );
+        let official = config.get("official").unwrap();
+        assert_eq!(
+            resolve(official, Some(&index), Some(0xaa)).unwrap(),
+            "0.27.0-nightly.20261210"
+        );
+        assert_eq!(resolve(official, Some(&index), Some(0xdead)), None);
+        assert_eq!(
+            resolve(official, Some(&index), None).unwrap(),
+            "0.27.0-nightly.20261211"
+        );
+
+        let mut offline = nightly.clone();
+        offline.last_version = Some("0.27.0-nightly.20261201".into());
+        assert_eq!(
+            resolve(&offline, None, None).unwrap(),
+            "0.27.0-nightly.20261201"
+        );
+    }
+}
