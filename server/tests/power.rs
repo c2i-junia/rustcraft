@@ -337,6 +337,72 @@ fn a_battery_stops_charging_once_its_generators_chunk_is_unloaded() {
     );
 }
 
+/// A generator burning coal beside a pole at `poles[0]`, a battery beside the pole at the last
+/// of `poles`, and a line between each pole and the next: the poles along z = 20, out of the
+/// player's reach.
+fn line_world(poles: &[IVec3]) -> (ServerWorldMap, IVec3) {
+    use shared::world::power::PowerLine;
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    for &pole in poles {
+        put(chunks, pole, BlockId::PowerPole);
+    }
+    for pair in poles.windows(2) {
+        assert!(chunks
+            .power_lines_mut()
+            .insert(PowerLine::new(pair[0], pair[1])));
+    }
+    generator(chunks, poles[0] - IVec3::X, 8);
+    let battery = poles[poles.len() - 1] + IVec3::X;
+    put(chunks, battery, BlockId::Battery);
+    (world_map, battery)
+}
+
+#[test]
+fn a_line_carries_power_between_its_poles_until_one_is_broken_and_gives_its_spool_back() {
+    let (a, b) = (IVec3::new(2, 1, 20), IVec3::new(14, 1, 20));
+    let (world_map, battery) = line_world(&[a, b]);
+    let mut app = tick_app(world_map, 1);
+    assert!(until(&mut app, 100, |app| energy(app, battery) > 0));
+    let power = app.world().resource::<Power>();
+    assert_eq!(power.sim.net_of(a), power.sim.net_of(b));
+
+    chunks_mut(&mut app).remove_block(b);
+    ticks(&mut app, 2);
+    assert!(map(&app).chunks.power_lines().is_empty());
+    let spools: u32 = dropped_stacks(&app)
+        .iter()
+        .filter(|stack| stack.item_id == ItemId::WireSpool)
+        .map(|stack| stack.nb)
+        .sum();
+    assert_eq!(spools, 1, "the spool of its line");
+    let charged = energy(&app, battery);
+    ticks(&mut app, 25);
+    assert_eq!(energy(&app, battery), charged);
+}
+
+#[test]
+fn a_line_across_a_pole_whose_chunk_is_not_loaded_carries_nothing() {
+    use shared::world::global_block_to_chunk_pos;
+    // three poles, each in a chunk of its own along x, the middle one's not loaded
+    let poles = [
+        IVec3::new(4, 1, 20),
+        IVec3::new(20, 1, 20),
+        IVec3::new(36, 1, 20),
+    ];
+    let (mut world_map, battery) = line_world(&poles);
+    let middle = global_block_to_chunk_pos(&poles[1]);
+    assert_ne!(middle, global_block_to_chunk_pos(&poles[0]));
+    assert_ne!(middle, global_block_to_chunk_pos(&poles[2]));
+    let chunk = world_map.chunks.remove_chunk(middle).unwrap();
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, 50);
+    assert_eq!(energy(&app, battery), 0);
+
+    chunks_mut(&mut app).insert_chunk(middle, chunk);
+    assert!(until(&mut app, 100, |app| energy(app, battery) > 0));
+}
+
 #[test]
 fn a_solar_panel_charges_a_battery_by_day_and_not_by_night() {
     use shared::world::signal::daylight;

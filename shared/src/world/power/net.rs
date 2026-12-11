@@ -15,7 +15,7 @@
 //! sky lands on it (`nearest_rod`), and its energy goes straight into the batteries of its
 //! network (`strike`), outside the balance; the rod glows hot for `HOT_ROD_TICKS`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use bevy::math::IVec3;
 
@@ -23,7 +23,7 @@ use super::balance::share;
 use super::devices::{self, battery_fullness, DeviceState, PowerContext, PowerEffects};
 use super::drill;
 use super::msg::{DeviceReading, NetReading, PowerReading, READING_TICKS};
-use super::{conducts, PowerCell, PowerKind, PowerStatus, Role};
+use super::{conducts, PowerCell, PowerKind, PowerLine, PowerStatus, Role};
 use crate::world::signal::{self, SIDES};
 use crate::world::ticks::sees_sky;
 use crate::world::{to_global_pos, under_a_veil, BlockData, BlockId, ChunkMap, SkyWell};
@@ -213,6 +213,9 @@ pub struct PowerSim {
     struck: Vec<IVec3>,
     /// The drills broken since the last step.
     drills_gone: Vec<IVec3>,
+    /// The power lines of the world as the networks were last flooded with them, and the
+    /// `PowerLines::version` they were at.
+    lines_seen: (u64, HashSet<PowerLine>),
 }
 
 impl Default for PowerSim {
@@ -229,6 +232,7 @@ impl Default for PowerSim {
             hot: BTreeSet::new(),
             struck: Vec::new(),
             drills_gone: Vec::new(),
+            lines_seen: (0, HashSet::new()),
         }
     }
 }
@@ -308,8 +312,10 @@ impl PowerSim {
     }
 
     /// Floods the networks from the seeds, in order, until `MAX_REBUILD_NODES` nodes were
-    /// visited: a flood started completes. Returns the nodes visited.
+    /// visited: a flood started completes. Returns the nodes visited. A power line strung or
+    /// taken down since the last one first disturbs the networks of its poles.
     pub fn rebuild(&mut self, world: &ChunkMap) -> usize {
+        self.see_lines(world);
         let mut visited = 0;
         while visited < self.budget {
             let Some(seed) = self.seeds.pop_first() else {
@@ -324,6 +330,26 @@ impl PowerSim {
             }
         }
         visited
+    }
+
+    /// Disturbs the poles of the lines strung or taken down since the lines were last seen, in
+    /// a fixed order.
+    fn see_lines(&mut self, world: &ChunkMap) {
+        let lines = world.power_lines();
+        if lines.version() == self.lines_seen.0 {
+            return;
+        }
+        let now: HashSet<PowerLine> = lines.iter().copied().collect();
+        let mut changed: Vec<PowerLine> = now
+            .symmetric_difference(&self.lines_seen.1)
+            .copied()
+            .collect();
+        changed.sort_by_key(|line| (line.a.to_array(), line.b.to_array()));
+        for line in changed {
+            self.disturb(line.a);
+            self.disturb(line.b);
+        }
+        self.lines_seen = (lines.version(), now);
     }
 
     /// The network of the node at `pos`, if it is in one.
@@ -593,8 +619,8 @@ impl PowerSim {
         }
     }
 
-    /// Floods a new network from the node at `start`, of `kind`, through the six faces, up to
-    /// the cap: returns the nodes it visited. A network it meets is part of it, and joins it; one
+    /// Floods a new network from the node at `start`, of `kind`, through the six faces and the
+    /// power lines from its poles to poles loaded, up to the cap: returns the nodes it visited. A network it meets is part of it, and joins it; one
     /// too big makes it too big, and the two are one network too big, which nothing undoes but a
     /// change that dissolves it.
     fn flood(&mut self, world: &ChunkMap, start: IVec3, kind: PowerKind) -> usize {
@@ -607,8 +633,14 @@ impl PowerSim {
         self.note_rod(world, start, kind);
         net.push(start, kind);
         while let Some(pos) = queue.pop_front() {
-            for step in SIDES {
-                let next = pos + step;
+            // a pole's lines lead to the poles at their other ends, those loaded only
+            let pole = self.index.get(&pos).map(|&(_, kind)| kind) == Some(PowerKind::Pole);
+            let lines = pole
+                .then(|| world.power_lines().of_pole(pos))
+                .into_iter()
+                .flatten()
+                .filter(|&end| node_kind(world, end) == Some(PowerKind::Pole));
+            for next in SIDES.into_iter().map(|step| pos + step).chain(lines) {
                 match self.index.get(&next) {
                     Some(&(other, _)) if other == id => continue,
                     Some(&(other, _)) => {
@@ -950,5 +982,64 @@ mod tests {
         };
         assert_eq!(nets(&one), nets(&two));
         assert!(!nets(&one).is_empty());
+    }
+
+    /// Two power poles apart, in two chunks along x, each with a cable beside it.
+    fn two_poles(world: &mut ChunkMap) -> (IVec3, IVec3) {
+        let (a, b) = (IVec3::new(4, 0, 0), IVec3::new(20, 0, 0));
+        for pole in [a, b] {
+            put(world, pole, BlockId::PowerPole);
+            put(world, pole + IVec3::Z, BlockId::PowerCable);
+        }
+        (a, b)
+    }
+
+    #[test]
+    fn a_line_joins_the_networks_of_its_poles_and_taken_down_parts_them() {
+        let mut world = world();
+        let (a, b) = two_poles(&mut world);
+        let mut sim = flooded(&world, PowerSim::default());
+        assert!(sim.net_of(a).is_some() && sim.net_of(b).is_some());
+        assert_ne!(sim.net_of(a), sim.net_of(b));
+
+        let line = PowerLine::new(a, b);
+        world.power_lines_mut().insert(line);
+        sim.rebuild(&world);
+        assert!(sim.net_of(a).is_some());
+        assert_eq!(sim.net_of(a), sim.net_of(b + IVec3::Z));
+
+        world.power_lines_mut().remove(&line);
+        sim.rebuild(&world);
+        assert!(sim.net_of(a).is_some() && sim.net_of(b).is_some());
+        assert_ne!(sim.net_of(a), sim.net_of(b));
+    }
+
+    #[test]
+    fn a_line_to_a_pole_whose_chunk_is_not_loaded_links_nothing_until_it_is() {
+        let mut world = world();
+        let (a, b) = two_poles(&mut world);
+        world.power_lines_mut().insert(PowerLine::new(a, b));
+        let mut sim = flooded(&world, PowerSim::default());
+        let whole = sim.net_of(a).unwrap();
+        assert_eq!(sim.net_of(b), Some(whole));
+
+        let far = crate::world::global_block_to_chunk_pos(&b);
+        assert_ne!(far, crate::world::global_block_to_chunk_pos(&a));
+        let chunk = world.remove_chunk(far).unwrap();
+        sim.check_unloaded(&world);
+        while sim.pending() > 0 {
+            sim.rebuild(&world);
+        }
+        let left = sim.net_of(a).expect("what is left");
+        assert_eq!(sim.net(left).unwrap().nodes, vec![a, a + IVec3::Z]);
+        assert_eq!(sim.net_of(b), None);
+
+        world.insert_chunk(far, chunk);
+        sim.load_chunk(&world, far);
+        while sim.pending() > 0 {
+            sim.rebuild(&world);
+        }
+        assert!(sim.net_of(a).is_some());
+        assert_eq!(sim.net_of(a), sim.net_of(b));
     }
 }

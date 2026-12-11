@@ -488,6 +488,11 @@ pub(super) fn auth_register_request(
         client_id,
         crate::world::ziplines::all_ziplines(&world_map.chunks),
     );
+    if !world_map.chunks.power_lines().is_empty() {
+        if let Some(lines) = crate::world::power::lines::all_power_lines(&world_map.chunks) {
+            server.send_game_message(client_id, lines);
+        }
+    }
     server.send_game_message(
         client_id,
         crate::world::ether::all_columns(&world_map.chunks),

@@ -8,6 +8,7 @@ use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 use shared::players::game_mode::GameMode;
 use shared::world::hostiles::Difficulty;
+use shared::world::power::PowerLine;
 use shared::world::{
     Chunk, Container, DroppedItem, MobId, ServerMob, WorldGenSettings, WorldSeed, Zipline,
 };
@@ -72,6 +73,9 @@ pub struct WorldData {
     /// The ziplines (`WorldMeta::ziplines`). The single-file formats had none.
     #[serde(default)]
     pub ziplines: Vec<Zipline>,
+    /// The overhead lines (`WorldMeta::power_lines`). The single-file formats had none.
+    #[serde(default)]
+    pub power_lines: Vec<PowerLine>,
     /// The names of the pack kinds of mobs the world listed (`WorldMeta::mob_names`), kept so
     /// that the next save lists them still. The single-file formats had none.
     #[serde(skip)]
@@ -99,6 +103,7 @@ impl From<&WorldData> for WorldMeta {
             item_names: world.item_names.clone(),
             unborn: world.unborn.clone(),
             ziplines: world.ziplines.clone(),
+            power_lines: world.power_lines.clone(),
             mob_names: world.mob_names.clone(),
             orphaned_mobs: world.orphaned_mobs.clone(),
             manifest: world.manifest.clone(),
@@ -131,6 +136,7 @@ impl From<WorldMeta> for WorldData {
             item_names: meta.item_names,
             unborn: meta.unborn,
             ziplines: meta.ziplines,
+            power_lines: meta.power_lines,
             mob_names: meta.mob_names,
             orphaned_mobs: meta.orphaned_mobs,
             manifest: meta.manifest,
@@ -331,6 +337,31 @@ mod tests {
             ron::de::from_str(r#"(format_version: 2, name: "w", seed: (1), time: 0, mobs: {})"#)
                 .unwrap();
         assert!(before.dropped_items.is_empty());
+    }
+
+    /// The overhead lines are saved and read back; a world saved before them, or without any,
+    /// has none, and one without any is written as before them.
+    #[test]
+    fn the_power_lines_are_saved_and_read_back_and_default_to_none() {
+        use bevy::math::IVec3;
+        let line = PowerLine::new(IVec3::new(3, 70, -2), IVec3::new(-9, 72, 5));
+        let meta = WorldMeta {
+            power_lines: vec![line],
+            ..WorldMeta::new("w".into(), WorldSeed(1), 0, HashMap::new())
+        };
+        let read: WorldMeta = ron::de::from_str(&ron::ser::to_string(&meta).unwrap()).unwrap();
+        assert_eq!(read.power_lines, vec![line]);
+        // and through the world loaded from it
+        let world = WorldData::from(read);
+        assert_eq!(world.power_lines, vec![line]);
+        assert_eq!(WorldMeta::from(&world).power_lines, vec![line]);
+
+        let before: WorldMeta =
+            ron::de::from_str(r#"(format_version: 5, name: "w", seed: (1), time: 0, mobs: {})"#)
+                .unwrap();
+        assert!(before.power_lines.is_empty());
+        let none = WorldMeta::new("w".into(), WorldSeed(1), 0, HashMap::new());
+        assert!(!ron::ser::to_string(&none).unwrap().contains("power_lines"));
     }
 
     #[test]

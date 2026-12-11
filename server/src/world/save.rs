@@ -180,6 +180,7 @@ fn queue_save(
             guardians_defeated: world_map.guardians.to_saved(),
             unborn: world_map.unborn.to_saved(),
             ziplines: world_map.chunks.ziplines().iter().copied().collect(),
+            power_lines: world_map.chunks.power_lines().iter().copied().collect(),
             mob_names: Some(world_map.saved_mob_names.clone()),
             orphaned_mobs: world_map.orphaned_mobs.clone(),
             manifest: world_map.manifest.clone(),
@@ -427,6 +428,29 @@ mod tests {
                 shared::players::game_mode::GameMode::Creative
             );
             assert_eq!(meta.mobs.keys().copied().collect::<Vec<_>>(), [1]);
+        }
+
+        #[test]
+        fn the_power_lines_are_saved_with_the_world() {
+            use shared::world::power::PowerLine;
+            let tmp = tempfile::tempdir().unwrap();
+            let mut map = world_map(2);
+            let line = PowerLine::new(IVec3::new(1, 2, 3), IVec3::new(20, 2, 3));
+            map.chunks.power_lines_mut().insert(line);
+            let mut app = app(
+                map,
+                WorldWriter::spawn(tmp.path().into(), None).unwrap(),
+                10,
+            );
+            app.world_mut().write_message(SaveRequestEvent::World);
+
+            app.update();
+            flush(&mut app);
+
+            let meta: WorldMeta =
+                ron::de::from_str(&std::fs::read_to_string(tmp.path().join("world.ron")).unwrap())
+                    .unwrap();
+            assert_eq!(meta.power_lines, vec![line]);
         }
 
         /// The rules of the world now are saved in its manifest, and read back as they were; a

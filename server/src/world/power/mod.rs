@@ -5,10 +5,12 @@
 //! generator lit, a cable live, a battery's bars, a furnace's items) reaches the clients as block
 //! updates and with the open furnace, and is saved with its chunk. What the drills dig goes into
 //! their containers, and a drill broken takes its pipe away (`drill`); the Tesla coils charged
-//! strike the hostile mobs near them (`tesla`). At the end of the tick it answers the
-//! multimeters that aimed at a block (`PowerMsg::Probe`) with what they read.
+//! strike the hostile mobs near them (`tesla`). The overhead lines of a pole broken are cut, and
+//! the clients told of the lines (`lines`). At the end of the tick it answers the multimeters
+//! that aimed at a block (`PowerMsg::Probe`) with what they read.
 
 pub mod drill;
+pub mod lines;
 pub mod strikes;
 pub mod tesla;
 
