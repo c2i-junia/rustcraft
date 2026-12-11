@@ -15,6 +15,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::Value;
+use shared::claude::ThreadId;
 
 use super::api::{error, Request};
 use super::mcp::{self, Rpc};
@@ -28,8 +29,13 @@ const IDLE: Duration = Duration::from_secs(120);
 /// How long a request waits for the server's answer: a large build takes seconds.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// The path of the MCP endpoint; that of a thread of `/claude` has its id after it, `/mcp/2`.
+pub const MCP_PATH: &str = "/mcp";
+
 /// A request handed to the server's systems, with where to send the answer.
 pub struct Call {
+    /// The thread of `/claude` that asks; none for an agent the player runs.
+    pub thread: Option<ThreadId>,
     pub request: Request,
     pub reply: Reply,
 }
@@ -192,11 +198,15 @@ fn read_head(reader: &mut impl BufRead) -> Result<Option<Head>, String> {
 /// to `/` or `/mcp` bearing `token`, else the server's answer to it. `Null` is an answer with no
 /// body (202, to an MCP notification).
 pub fn answer(head: &Head, body: &[u8], token: &str, calls: &Sender<Call>) -> (u16, Value) {
-    let is_mcp = match head.path.as_str() {
-        "/" => false,
-        "/mcp" => true,
-        _ => return (404, error("the bridge answers on / and /mcp only")),
-    };
+    let path = head.path.as_str();
+    let thread = path
+        .strip_prefix(MCP_PATH)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .and_then(|id| id.parse::<ThreadId>().ok());
+    let is_mcp = path == MCP_PATH || thread.is_some();
+    if !is_mcp && path != "/" {
+        return (404, error("the bridge answers on / and /mcp only"));
+    }
     if head.method != "POST" {
         return (405, error("POST a JSON request"));
     }
@@ -208,22 +218,30 @@ pub fn answer(head: &Head, body: &[u8], token: &str, calls: &Sender<Call>) -> (u
         return (401, error("wrong token: read it in agent/session.json"));
     }
     if is_mcp {
-        return match mcp::read(body) {
+        return match mcp::read(body, thread) {
             Rpc::Nothing => (202, Value::Null),
             Rpc::Answer(value) => (200, value),
-            Rpc::Call { id, request } => (200, mcp::tool_result(id, &ask(calls, request).1)),
+            Rpc::Call { id, request } => {
+                let (_, answer) = ask(calls, thread, request);
+                (200, mcp::tool_result(id, &answer))
+            }
         };
     }
     match serde_json::from_slice(body) {
-        Ok(request) => ask(calls, request),
+        Ok(request) => ask(calls, None, request),
         Err(err) => (400, error(format!("not a request: {err}"))),
     }
 }
 
 /// Hands `request` to the server's systems and waits for their answer.
-fn ask(calls: &Sender<Call>, request: Request) -> (u16, Value) {
+fn ask(calls: &Sender<Call>, thread: Option<ThreadId>, request: Request) -> (u16, Value) {
     let (reply, answer) = Reply::new();
-    if calls.send(Call { request, reply }).is_err() {
+    let call = Call {
+        thread,
+        request,
+        reply,
+    };
+    if calls.send(call).is_err() {
         return (503, error("the bridge is closed"));
     }
     match answer.recv_timeout(ANSWER_TIMEOUT) {

@@ -150,7 +150,7 @@ pub enum Command {
     Agent(bool),
     /// `/claude <message>`: the message, as typed, to Claude Code on the computer of the solo
     /// player, which answers in the chat and acts through the agent bridge
-    /// (`crate::agent::claude`). Empty for `/claude` alone, which opens the thread of Claude.
+    /// (`crate::agent::claude`). Empty for `/claude` alone, which opens the threads of Claude.
     Claude(String),
 }
 
@@ -446,7 +446,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["agent", "off"] => Ok(Command::Agent(false)),
         ["agent", ..] => Err(usage("agent")),
         ["claude", _, ..] => Ok(Command::Claude(after_words(line, 1).trim_end().to_string())),
-        // alone, it opens the thread of Claude
+        // alone, it opens the threads of Claude
         ["claude"] => Ok(Command::Claude(String::new())),
         ["vehicle", ref rest @ ..] => match crate::vehicles::command::parse(rest) {
             Some(command) => command.map(Command::Vehicle),
@@ -868,7 +868,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_takes_the_rest_of_the_line_as_typed_and_alone_opens_the_thread() {
+    fn claude_takes_the_rest_of_the_line_as_typed_and_alone_opens_the_threads() {
         assert_eq!(
             parse_command("claude  build me a house, here: 2 floors!"),
             Ok(Command::Claude("build me a house, here: 2 floors!".into()))

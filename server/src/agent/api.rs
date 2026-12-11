@@ -7,6 +7,7 @@ use bevy::math::{IVec3, Vec3};
 use bevy::platform::collections::HashMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use shared::claude::ThreadId;
 use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT};
 use shared::players::armour::ArmourPiece;
 use shared::players::inventory::{
@@ -72,6 +73,12 @@ pub enum Request {
     /// Does with the hands of the player what it does with its inputs, step by step
     /// (`super::hands`): its inventory, its buttons aimed at a block or a mob, its keys.
     Act { steps: Vec<Step> },
+    /// Starts an agent on a task (`super::threads`): Claude's alone, as the two below.
+    StartAgent { title: String, task: String },
+    /// Writes to an agent, at work or done.
+    TellAgent { agent: ThreadId, message: String },
+    /// Stops an agent where it is.
+    StopAgent { agent: ThreadId },
 }
 
 /// A successful answer: `fields` and `"ok": true`.

@@ -1,54 +1,57 @@
-//! `/claude <message>`: the player of a solo world talks to Claude from the chat of the game.
-//! The server of a solo world runs in the game, on the player's computer: it hands the message to
-//! Claude Code, the `claude` program the player installed and signed in to there, run as
-//! `claude -p` with the bridge as its only tools (the MCP endpoint, `super::mcp`: no shell, no
-//! file, none of the player's settings), and writes what Claude answers in the chat of every
-//! player, under its name. The conversation goes on from one message to the next until the world
-//! closes; `/agent off`, which closes the bridge, stops Claude, as the Stop of the thread does.
+//! Claude Code, the `claude` program the player installed and signed in to on their computer, run
+//! by the server of their solo world, which runs in the game: a conversation (`Talk`) is a process
+//! `claude --print` with the bridge as its only tools (the MCP endpoint, `super::mcp`: no shell,
+//! no file, none of the player's settings). The messages go in on its input and what it says
+//! comes out on its output, as JSON lines, so that a message sent while it works is read on the
+//! way, between two calls of its tools. A conversation goes on from a process to the next
+//! (`--resume`). The threads of `/claude` (`super::threads`) are such conversations.
 //!
-//! What it does on the way, the tools it calls and their answers, makes the thread of the game
-//! (`shared::claude`): each event of its output is a line of it, the details made short
-//! (`call_detail`, `answer_detail`).
+//! What a conversation does, the tools it calls and their answers, makes the lines of its thread
+//! (`shared::claude`), the details made short (`call_detail`, `answer_detail`).
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
-use serde_json::Value;
-use shared::messages::CHAT_MAX_MESSAGE_LENGTH;
-use shared::players::blocks::INTERACTION_DISTANCE;
-use shared::world::world_edit::may_put;
-use shared::world::{BlockData, BlockDirection, BlockId, ItemId};
+use serde_json::{json, Value};
+use shared::messages::{LangText, CHAT_MAX_MESSAGE_LENGTH};
 
 use super::mcp::SERVER_NAME;
 
 /// The name Claude's lines are written under.
 pub const NAME: &str = "Claude";
 
-/// What a run of Claude Code tells, from its output.
+/// What a conversation tells, from its output.
 #[derive(Debug, PartialEq)]
 pub enum Event {
-    /// The conversation it runs, which the next message continues.
+    /// The conversation it runs, which its next process continues.
     Session(String),
-    /// Text Claude wrote for the players.
+    /// It read messages sent to it: their text, one per line when it read several at once.
+    Read(String),
+    /// Text it wrote.
     Text(String),
-    /// Claude called a tool of the bridge: its name (`here`, `command`...) and its arguments.
+    /// It called a tool of the bridge: its name (`here`, `command`...) and its arguments.
     Called { tool: String, input: Value },
     /// The answer of the tool called last: whether it did it, and its text.
     Answered { ok: bool, text: String },
-    /// Claude ended its answer, after `ms` milliseconds and `turns` turns.
-    Ended { ms: u64, turns: u32 },
+    /// It ended its answer, after `ms` milliseconds and `turns` turns, with these last words.
+    Ended { ms: u64, turns: u32, words: String },
+    /// It failed without a word: its errors tell why, once its process ended.
+    Failing,
     /// Why it could not answer.
     Failed(Failure),
 }
 
 /// Why Claude Code could not answer.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Failure {
+    /// There is no `claude` program on the computer.
+    NotInstalled,
     /// No account is signed in to it on the computer.
     NotSignedIn,
     /// It does not know an option the game runs it with: the error it gave.
@@ -59,43 +62,67 @@ pub enum Failure {
 
 impl Failure {
     /// The line of the language files that tells it, and its arguments.
-    pub fn lang(&self) -> (&'static str, Vec<String>) {
-        match self {
+    pub fn lang(&self) -> LangText {
+        let (key, args) = match self {
+            Self::NotInstalled => ("claude.missing", vec![]),
             Self::NotSignedIn => ("claude.not_signed_in", vec![]),
             Self::Outdated(why) => ("claude.outdated", vec![why.clone()]),
             Self::Other(why) => ("claude.failed", vec![why.clone()]),
+        };
+        LangText {
+            key: key.to_string(),
+            args,
         }
     }
 }
 
-/// Why `/claude` could not start Claude Code.
-#[derive(Debug, PartialEq)]
-pub enum StartError {
-    /// There is no `claude` program on the computer.
-    NotInstalled,
-    /// It could not be run: why.
-    Failed(String),
+impl From<io::Error> for Failure {
+    fn from(err: io::Error) -> Self {
+        match err.kind() {
+            io::ErrorKind::NotFound => Self::NotInstalled,
+            _ => Self::Other(err.to_string()),
+        }
+    }
 }
 
-/// The conversation with Claude of a world, and the run of Claude Code under way.
-#[derive(Default)]
-pub struct ClaudeChat {
-    run: Option<Run>,
-    /// The conversation the next message continues.
-    session: Option<String>,
+/// How the processes of a conversation are run.
+pub struct Launch {
     /// The program run instead of the `claude` of the computer: a stand-in, in the tests.
     pub program: Option<PathBuf>,
+    /// The folder it runs in.
+    pub dir: PathBuf,
+    /// The configuration of its MCP servers: the bridge.
+    pub mcp_config: PathBuf,
+    /// Its system prompt.
+    pub system: String,
+    /// Whether its process stays once it answered, for the next message to be read at once,
+    /// rather than end and give its memory back (about 150 MB).
+    pub stays: bool,
 }
 
-/// A run of Claude Code: the process, killed when the run is dropped, and what its output tells.
+/// A conversation with Claude Code, and its process under way.
+pub struct Talk {
+    launch: Launch,
+    run: Option<Run>,
+    /// The conversation the next process continues.
+    session: Option<String>,
+    /// The messages that came while the process was ending: the next one takes them.
+    waiting: Vec<String>,
+}
+
+/// A process of Claude Code, killed when the run is dropped, and what its output tells.
 struct Run {
     child: Child,
+    /// Where its messages go; none once it was told that no more come.
+    input: Option<ChildStdin>,
     /// Behind a lock for the resource to be `Sync`: only the world's systems read it.
     events: Mutex<Receiver<Event>>,
+    /// The messages sent that it has not read yet, the oldest first.
+    unread: VecDeque<String>,
+    /// Whether it has messages to answer.
+    busy: bool,
     /// Whether it told its conversation.
     told_session: bool,
-    /// Whether it told a failure.
-    failed: bool,
 }
 
 impl Drop for Run {
@@ -106,45 +133,72 @@ impl Drop for Run {
     }
 }
 
-impl ClaudeChat {
-    /// Whether Claude is answering a message.
-    pub fn is_running(&self) -> bool {
-        self.run.is_some()
+impl Talk {
+    pub fn new(launch: Launch) -> Self {
+        Self {
+            launch,
+            run: None,
+            session: None,
+            waiting: Vec::new(),
+        }
     }
 
-    /// Stops Claude where it is; the conversation goes on with the next message.
-    pub fn stop(&mut self) {
-        self.run = None;
+    /// Whether it has messages to answer.
+    pub fn is_busy(&self) -> bool {
+        !self.waiting.is_empty() || self.run.as_ref().is_some_and(|run| run.busy)
     }
 
-    /// Runs Claude Code on `message`, in the folder `dir`, with the MCP servers of `mcp_config`
-    /// and `system` as its system prompt, continuing the conversation of the world.
-    pub fn ask(
-        &mut self,
-        message: &str,
-        dir: &Path,
-        mcp_config: &Path,
-        system: &str,
-    ) -> Result<(), StartError> {
-        let program = self.program.clone().unwrap_or_else(find_claude);
-        let arguments = arguments(mcp_config, system, self.session.as_deref());
-        let run =
-            Run::start(&program, dir, &arguments, message).map_err(|err| match err.kind() {
-                io::ErrorKind::NotFound => StartError::NotInstalled,
-                _ => StartError::Failed(err.to_string()),
-            })?;
+    /// Sends `message`: at once to its process under way, which reads it between two calls of
+    /// its tools, else to a new one, which continues the conversation.
+    pub fn say(&mut self, message: String) -> Result<(), Failure> {
+        match self.run.as_mut() {
+            Some(run) => {
+                if !run.send(&message) {
+                    self.waiting.push(message);
+                }
+                Ok(())
+            }
+            None => self.start(vec![message]),
+        }
+    }
+
+    /// Stops it where it is; the conversation goes on with the next message. Returns the
+    /// messages it had not read.
+    pub fn stop(&mut self) -> Vec<String> {
+        let unread = self
+            .run
+            .take()
+            .map(|mut run| std::mem::take(&mut run.unread));
+        let waiting = std::mem::take(&mut self.waiting);
+        unread.into_iter().flatten().chain(waiting).collect()
+    }
+
+    fn start(&mut self, messages: Vec<String>) -> Result<(), Failure> {
+        let program = self.launch.program.clone().unwrap_or_else(find_claude);
+        let arguments = arguments(
+            &self.launch.mcp_config,
+            &self.launch.system,
+            self.session.as_deref(),
+        );
+        let mut run = Run::start(&program, &self.launch.dir, &arguments)?;
+        for message in &messages {
+            // a program that ended at once tells why on its errors
+            run.send(message);
+        }
+        run.busy = true;
         self.run = Some(run);
         Ok(())
     }
 
-    /// What the run told since the last call. The run is over once its output ended; when it
-    /// failed or never told its conversation, the next message starts a new one.
+    /// What it told since the last call. It is busy no longer once it answered the last message
+    /// sent, or failed. A conversation that never started (`--resume` of one that is gone) is
+    /// forgotten: the next message starts another.
     pub fn events(&mut self) -> Vec<Event> {
         let Some(run) = self.run.as_mut() else {
             return Vec::new();
         };
         let mut events = Vec::new();
-        let ended = match run.events.lock() {
+        let mut ended = match run.events.lock() {
             Ok(receiver) => loop {
                 match receiver.try_recv() {
                     Ok(event) => events.push(event),
@@ -160,28 +214,50 @@ impl ClaudeChat {
                     self.session = Some(id.clone());
                     run.told_session = true;
                 }
-                Event::Failed(_) => run.failed = true,
+                Event::Read(text) => run.has_read(text),
+                // a message it has not read gets an answer of its own
+                Event::Ended { .. } => run.busy = !run.unread.is_empty(),
+                // no more messages: it ends
+                Event::Failing => run.input = None,
+                Event::Failed(_) => {
+                    run.busy = false;
+                    ended = true;
+                }
                 _ => {}
             }
         }
+        if !run.busy && !self.launch.stays {
+            // told that no message comes, it ends
+            run.input = None;
+        }
         if ended {
-            if run.failed || !run.told_session {
+            if !run.told_session {
                 self.session = None;
             }
             self.run = None;
+            let waiting = std::mem::take(&mut self.waiting);
+            if !waiting.is_empty() {
+                if let Err(failure) = self.start(waiting) {
+                    events.push(Event::Failed(failure));
+                }
+            }
         }
         events
     }
 }
 
-/// The arguments of `claude`: print mode, its output as JSON lines, the bridge's tools only,
-/// none of the player's settings, hooks or plugins, `system` as its system prompt, and the
-/// conversation of `session` continued. The message comes on its input.
+/// The arguments of `claude`: print mode, its input and its output as JSON lines, the messages
+/// it reads told back (`--replay-user-messages`), the bridge's tools only, none of the player's
+/// settings, hooks or plugins, `system` as its system prompt, and the conversation of `session`
+/// continued.
 fn arguments(mcp_config: &Path, system: &str, session: Option<&str>) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = [
         "--print",
+        "--input-format",
+        "stream-json",
         "--output-format",
         "stream-json",
+        "--replay-user-messages",
         "--verbose",
         "--restricted",
         "--tools",
@@ -229,12 +305,7 @@ fn find_claude() -> PathBuf {
 }
 
 impl Run {
-    fn start(
-        program: &Path,
-        dir: &Path,
-        arguments: &[OsString],
-        message: &str,
-    ) -> io::Result<Self> {
+    fn start(program: &Path, dir: &Path, arguments: &[OsString]) -> io::Result<Self> {
         std::fs::create_dir_all(dir)?;
         let mut child = Command::new(program)
             .args(arguments)
@@ -243,22 +314,21 @@ impl Run {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let (stdin, stdout, stderr) =
+        let (input, stdout, stderr) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let (sender, events) = mpsc::channel();
         // killed if what follows fails
         let run = Self {
             child,
+            input,
             events: Mutex::new(events),
+            unread: VecDeque::new(),
+            busy: false,
             told_session: false,
-            failed: false,
         };
-        let (Some(mut stdin), Some(stdout), Some(mut stderr)) = (stdin, stdout, stderr) else {
+        let (Some(stdout), Some(mut stderr)) = (stdout, stderr) else {
             return Err(io::Error::other("no pipes to Claude Code"));
         };
-        // a program that ended at once tells why on its errors
-        let _ = stdin.write_all(message.as_bytes());
-        drop(stdin);
         let errors = thread::Builder::new()
             .name("claude errors".into())
             .spawn(move || {
@@ -270,6 +340,43 @@ impl Run {
             .name("claude".into())
             .spawn(move || read_output(stdout, errors, sender))?;
         Ok(run)
+    }
+
+    /// Sends `message`, unless the process takes no more.
+    fn send(&mut self, message: &str) -> bool {
+        let Some(input) = self.input.as_mut() else {
+            return false;
+        };
+        let line = json!({
+            "type": "user",
+            "message": { "role": "user", "content": message },
+        });
+        let sent = writeln!(input, "{line}").and_then(|()| input.flush());
+        if sent.is_err() {
+            self.input = None;
+            return false;
+        }
+        self.unread.push_back(message.to_string());
+        self.busy = true;
+        true
+    }
+
+    /// Takes the messages whose text `text` holds, one after the other, off those not read.
+    fn has_read(&mut self, text: &str) {
+        let mut rest = text.trim_start();
+        let before = self.unread.len();
+        while let Some(after) = self
+            .unread
+            .front()
+            .and_then(|message| rest.strip_prefix(message.trim()))
+        {
+            rest = after.trim_start();
+            self.unread.pop_front();
+        }
+        // told back in other words: it read one at least
+        if self.unread.len() == before {
+            self.unread.pop_front();
+        }
     }
 }
 
@@ -297,7 +404,7 @@ fn read_output(stdout: ChildStdout, errors: JoinHandle<String>, events: Sender<E
 /// What the output of a run told so far.
 #[derive(Default)]
 pub struct Reading {
-    /// It gave its result.
+    /// It gave the result of the answer under way.
     answered: bool,
     /// It told a failure.
     failed: bool,
@@ -313,11 +420,15 @@ impl Reading {
             return Vec::new();
         };
         match message["type"].as_str() {
-            Some("system") if message["subtype"] == "init" => message["session_id"]
-                .as_str()
-                .map(|id| Event::Session(id.to_string()))
-                .into_iter()
-                .collect(),
+            // told at the start of each answer
+            Some("system") if message["subtype"] == "init" => {
+                self.answered = false;
+                message["session_id"]
+                    .as_str()
+                    .map(|id| Event::Session(id.to_string()))
+                    .into_iter()
+                    .collect()
+            }
             Some("assistant") => {
                 let blocks = message["message"]["content"].as_array();
                 let blocks = blocks.into_iter().flatten();
@@ -351,7 +462,11 @@ impl Reading {
                     })
                     .collect()
             }
-            // the answers of the tools come back to Claude as the user's
+            // the messages it was sent, told back once it read them
+            Some("user") if message["isReplay"] == true => {
+                vec![Event::Read(result_text(&message["message"]["content"]))]
+            }
+            // the answers of the tools come back to it as the user's
             Some("user") => message["message"]["content"]
                 .as_array()
                 .into_iter()
@@ -368,6 +483,7 @@ impl Reading {
                     return vec![Event::Ended {
                         ms: message["duration_ms"].as_u64().unwrap_or_default(),
                         turns: message["num_turns"].as_u64().unwrap_or_default() as u32,
+                        words: message["result"].as_str().unwrap_or_default().into(),
                     }];
                 }
                 match message["result"].as_str() {
@@ -376,7 +492,7 @@ impl Reading {
                     None => {
                         let kind = message["subtype"].as_str().unwrap_or("Claude Code failed");
                         self.unexplained = Some(kind.to_string());
-                        Vec::new()
+                        vec![Event::Failing]
                     }
                 }
             }
@@ -413,7 +529,7 @@ impl Reading {
     }
 }
 
-/// The text of the content of a tool's result: a string, or text blocks.
+/// The text of the content of a message or of a tool's result: a string, or text blocks.
 fn result_text(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
@@ -455,6 +571,8 @@ pub fn call_detail(tool: &str, input: &Value) -> String {
             format!("{cells} cells: {}", palette.join(", "))
         }
         "blocks" => format!("{} → {}", input["min"], input["max"]),
+        // the whole task is the first line of the agent's thread
+        "start_agent" => input["title"].as_str().unwrap_or_default().to_string(),
         _ => match input {
             Value::Object(fields) if fields.is_empty() => String::new(),
             Value::Null => String::new(),
@@ -534,67 +652,4 @@ fn pieces(word: &str) -> Vec<&str> {
     }
     pieces.push(rest);
     pieces
-}
-
-/// The system prompt of Claude in the world `world` of `player`: its part, how it answers, how it
-/// acts, and the commands, blocks and spawn eggs of the game.
-pub fn guide(player: &str, world: &str) -> String {
-    let commands: Vec<String> = shared::commands::COMMANDS
-        .iter()
-        .filter(|command| command.name != "claude")
-        .map(|command| command.usage())
-        .collect();
-    let blocks: Vec<&str> = BlockId::all()
-        .filter(|id| may_put(&BlockData::new(*id, BlockDirection::Front)))
-        .filter_map(BlockId::name)
-        .collect();
-    let eggs: Vec<&str> = ItemId::all()
-        .filter_map(ItemId::content_name)
-        .filter(|name| name.ends_with("_spawn_egg"))
-        .collect();
-    format!(
-        "You are Claude, in the Rustcraft world \"{world}\" of the player {player}. Rustcraft is \
-a voxel sandbox game. {player} writes to you from the chat of the game with /claude, and what you \
-write is shown in that chat, under the name Claude, to every player of the world.
-
-Write every line in the language of the player's message, your notes on the way included. Be \
-brief: one or two short sentences of plain text, under 200 characters, with no Markdown, no list \
-and no code. Before a long piece of work, say in a few words what you start; once done, say what \
-you did.
-
-You act in the world through the {SERVER_NAME} tools only, as {player}, who is an operator:
-- Call `here` first: where the player stands (`feet`), looks (`facing`) and aims (`target`).
-- Coordinates are whole blocks: x east, y up, z south (north is -z). A block is 1 m, the player \
-2 blocks tall.
-- Build beside the player or where they aim, never in the cells they stand in. Read the ground \
-with `blocks` (small boxes) when it matters.
-- For floors, walls, roofs and volumes, run /fill, one box per command: solid fills it, hollow \
-makes a closed room, walls the sides only, air digs. Use `build` for the details: stairs, glass, \
-torches, blocks facing a way (`oak_stairs@east`).
-- Each build and each /fill is one step of the player's undo: `undo` takes the last one back.
-- Anything else the player does with their hands, you do with `act`, under the rules of the \
-game: read the slots with `inventory`, then give steps of inventory actions, clicks aimed at a \
-block or a mob, and keys. Put armour on with a QuickMoveSlot on each piece; put an item in hand \
-with SwapWithHotbar to the selected slot; use what is in hand with click use (place, eat with \
-hold 2, open a door, ride, sleep), hit with click hit. Leave the cursor empty: a stack picked up \
-goes back into a slot.
-- The hand of the player reaches {reach} blocks: /tp the player near a far target first.
-- No command makes mobs appear: /give spawn eggs, then place them with `act` (egg in hand, \
-click use on the top face of the ground), or give them to the player.
-- Leave the commands about other players (ban, kick, op, whitelist, transfer) unless asked.
-
-Slots of the inventory: {slots}.
-
-Commands, run with the `command` tool:
-{}
-
-Blocks: {}
-
-Spawn eggs: {}",
-        commands.join("\n"),
-        blocks.join(", "),
-        eggs.join(", "),
-        reach = INTERACTION_DISTANCE,
-        slots = super::api::slot_layout(),
-    )
 }

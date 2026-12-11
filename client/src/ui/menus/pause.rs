@@ -468,7 +468,7 @@ pub type Overlays<'w, 's> = Query<
         With<crate::ui::menus::round_results::RoundResultsRoot>,
         With<crate::ui::menus::profile::ProfileRoot>,
         With<crate::ui::menus::workshop::WorkshopRoot>,
-        With<crate::ui::menus::friends::FriendsRoot>,
+        With<crate::ui::widgets::drawer::Drawer>,
     )>,
 >;
 
@@ -478,7 +478,7 @@ pub fn overlay_open(overlays: Overlays) -> bool {
 }
 
 /// The screens that open over the pause menu, and take Escape and the focus for themselves: the
-/// settings, the Journal, the profile, the Workshop and the friends.
+/// settings, the Journal, the profile, the Workshop and the drawers (the friends, Claude).
 type OverPause<'w, 's> = Query<
     'w,
     's,
@@ -488,7 +488,7 @@ type OverPause<'w, 's> = Query<
         With<JournalRoot>,
         With<crate::ui::menus::profile::ProfileRoot>,
         With<crate::ui::menus::workshop::WorkshopRoot>,
-        With<crate::ui::menus::friends::FriendsRoot>,
+        With<crate::ui::widgets::drawer::Drawer>,
     )>,
 >;
 

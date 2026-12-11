@@ -3,8 +3,8 @@
 //! the player of the world writes the session file; a build is one edit of the player, which its
 //! undo takes back; a command runs as the player typed it, `/agent off` included; a wrong token
 //! changes nothing; a friend opens nothing. The same requests as the tools of an MCP client
-//! (`/mcp`), and `/claude`, which runs Claude Code with them: a stand-in for it here, the real
-//! one in an ignored test.
+//! (`/mcp`), and `/claude`, whose threads (Claude, who directs, and its agents) run Claude Code
+//! with them: a stand-in for it here, the real one in the ignored tests.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -15,11 +15,14 @@ use bevy::prelude::{App, Transform};
 use bevy_renet::renet::{DisconnectReason, ServerEvent};
 use bevy_renet::{RenetClient, RenetServer, RenetServerEvent};
 use serde_json::{json, Value};
-use server::agent::{api, claude, mcp_config_file, session_file, AgentBridge};
+use server::agent::threads::{mcp_config_of, MAX_AGENTS, THREADS_DIR};
+use server::agent::{api, claude, mcp_config_file, session_file, AgentBridge, AGENT_DIR};
 use server::modules::FeatureMessageRouter;
 use server::testing::{connect_local, send_input, tick_app};
 use server::ServerWorldMap;
-use shared::claude::{ClaudeNews, ClaudeOrder, ThreadLine};
+use shared::claude::{
+    ClaudeNews, ClaudeOrder, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD,
+};
 use shared::features::FeatureCodec;
 use shared::messages::{ChatConversation, PlayerFrameInput, ServerToClientMessage};
 use shared::players::armour::ArmourPiece;
@@ -383,7 +386,7 @@ fn a_wrong_build_or_token_changes_nothing() {
 #[test]
 fn a_command_of_the_agent_runs_as_its_player() {
     let (_dir, folder) = folder();
-    let mut app = solo_server(&folder);
+    let (mut app, mut host) = solo_server_and_host(&folder);
     switch(&mut app, HOST, true);
     let session = session(&folder);
     let at = IVec3::new(-3, 1, -3);
@@ -409,6 +412,11 @@ fn a_command_of_the_agent_runs_as_its_player() {
         &session,
         json!({ "op": "command", "line": "/no_such_command" }),
     );
+    let told = received(&mut app, &mut host).into_iter().any(|message| {
+        matches!(message, ServerToClientMessage::ChatMessage(line)
+            if Some(line.content.as_str()) == answer["answer"].as_str())
+    });
+    assert!(!told, "the answer is the agent's, not a line of the chat");
     assert!(
         !answer["answer"].as_str().unwrap().is_empty(),
         "the server's answer"
@@ -482,7 +490,12 @@ fn the_bridge_closes_when_its_player_leaves() {
 /// The JSON-RPC `method` of an MCP client, with `params`, sent as the MCP configuration of
 /// `folder` tells: its result.
 fn mcp(app: &mut App, folder: &Path, method: &str, params: Value) -> Value {
-    let text = std::fs::read_to_string(mcp_config_file(folder)).expect("the MCP configuration");
+    mcp_with(app, &mcp_config_file(folder), method, params)
+}
+
+/// `mcp`, with the configuration `config`.
+fn mcp_with(app: &mut App, config: &Path, method: &str, params: Value) -> Value {
+    let text = std::fs::read_to_string(config).expect("the MCP configuration");
     let config: Value = serde_json::from_str(&text).unwrap();
     let server = &config["mcpServers"][server::agent::mcp::SERVER_NAME];
     assert_eq!(server["type"], "http");
@@ -510,8 +523,24 @@ fn mcp(app: &mut App, folder: &Path, method: &str, params: Value) -> Value {
 /// The call of the tool `name` by an MCP client: what the bridge answered, and whether the tool
 /// failed.
 fn call_tool(app: &mut App, folder: &Path, name: &str, arguments: Value) -> (Value, bool) {
+    call_tool_with(app, &mcp_config_file(folder), name, arguments)
+}
+
+/// `call_tool` by the thread `id` of `/claude`.
+fn call_tool_as(
+    app: &mut App,
+    folder: &Path,
+    id: ThreadId,
+    name: &str,
+    arguments: Value,
+) -> (Value, bool) {
+    let config = mcp_config_of(&folder.join(AGENT_DIR), id);
+    call_tool_with(app, &config, name, arguments)
+}
+
+fn call_tool_with(app: &mut App, config: &Path, name: &str, arguments: Value) -> (Value, bool) {
     let params = json!({ "name": name, "arguments": arguments });
-    let result = mcp(app, folder, "tools/call", params);
+    let result = mcp_with(app, config, "tools/call", params);
     let text = result["content"][0]["text"].as_str().expect("a text");
     (
         serde_json::from_str(text).unwrap(),
@@ -576,6 +605,10 @@ fn an_mcp_client_builds_as_the_player_and_undoes_it() {
         json!({ "line": "/claude hello" }),
     );
     assert!(failed, "{refused}");
+    // nor directs agents, which only Claude does
+    let start = json!({ "op": "start_agent", "title": "House", "task": "build a house" });
+    let (_, refused) = post(&mut app, &session, &session.token, start);
+    assert_eq!(refused["ok"], false);
 
     switch(&mut app, HOST, false);
     assert!(!mcp_config_file(&folder).exists());
@@ -585,26 +618,46 @@ fn an_mcp_client_builds_as_the_player_and_undoes_it() {
 /// milliseconds, the real Claude in tens of seconds.
 const MAX_CLAUDE_UPDATES: usize = 50_000_000;
 
-/// `/claude message` typed by `author`, and the server updated until Claude answered.
-fn ask_claude(app: &mut App, author: u64, message: &str) {
+/// `/claude message` typed by `author`, read by the server at its next update.
+fn type_claude(app: &mut App, author: u64, message: &str) {
     app.world_mut()
         .resource_mut::<ServerWorldMap>()
         .claude_messages
         .push((author, message.to_string()));
-    app.update();
+}
+
+/// The server updated until `done`, the game of `HOST` sending its inputs meanwhile: the hands
+/// of the agents take them.
+fn update_until(app: &mut App, what: &str, mut done: impl FnMut(&mut App) -> bool) {
     let mut time_ms = 0;
     for _ in 0..MAX_CLAUDE_UPDATES {
-        if !app.world().resource::<AgentBridge>().claude.is_running() {
-            // the lines of its last events
-            app.update();
+        if done(app) {
             return;
         }
-        // the game of the player runs meanwhile: Claude's hands take its inputs
         time_ms += INPUT_MS;
         host_input(app, time_ms);
         app.update();
     }
-    panic!("Claude did not answer {message} in {MAX_CLAUDE_UPDATES} updates");
+    panic!("not {what} in {MAX_CLAUDE_UPDATES} updates");
+}
+
+/// `type_claude`, and the server updated until every thread ended.
+fn ask_claude(app: &mut App, author: u64, message: &str) {
+    type_claude(app, author, message);
+    app.update();
+    update_until(app, "answered", |app| !threads(app).any_working());
+    // the lines of its last events
+    app.update();
+}
+
+fn threads(app: &App) -> &server::agent::threads::Threads {
+    &app.world().resource::<AgentBridge>().threads
+}
+
+/// What `HOST` orders from the threads.
+fn order(app: &mut App, author: u64, order: ClaudeOrder) {
+    let order = order.encode().unwrap();
+    assert!(FeatureMessageRouter::route(app.world_mut(), author, &order));
 }
 
 /// The lines of the chat, as `author: content`.
@@ -616,9 +669,10 @@ fn chat_lines(app: &App) -> Vec<String> {
         .collect()
 }
 
-/// A stand-in for `claude`, in `dir`: it answers the message of its input as Claude Code
-/// would, `heard <message>`, or `again <message>` when it continues its conversation, once
-/// its MCP configuration is there.
+/// A stand-in for `claude`, in `dir`, whose MCP configuration must be there. It reads the
+/// messages of its input as Claude Code does, tells each back, and answers its first line:
+/// `heard <message>`, or `again <message>` once it goes on with a conversation. A message with
+/// `wait` in it gets the call of a tool and no answer: it works until the next message.
 #[cfg(unix)]
 fn stand_in(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -626,12 +680,11 @@ fn stand_in(dir: &Path) -> PathBuf {
     std::fs::write(
         &script,
         r#"#!/bin/sh
-message=$(cat)
 heard=heard
 while [ $# -gt 0 ]; do
   case $1 in
     --mcp-config) config=$2 ;;
-    --resume) [ "$2" = conversation-1 ] && heard=again ;;
+    --resume) heard=again ;;
   esac
   shift
 done
@@ -639,9 +692,20 @@ if [ ! -f "$config" ]; then
   echo "no MCP configuration at $config" >&2
   exit 1
 fi
-echo '{"type":"system","subtype":"init","session_id":"conversation-1"}'
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$heard $message"'"}]}}'
-echo '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+while IFS= read -r line; do
+  text=$(printf '%s' "$line" | sed -e 's/.*"content":"//' -e 's/","role":"user"}.*//' -e 's/"}}$//')
+  first=${text%%\\n*}
+  printf '%s\n' '{"type":"system","subtype":"init","session_id":"conversation-1"}'
+  printf '%s\n' '{"type":"user","isReplay":true,"message":{"role":"user","content":"'"$text"'"}}'
+  case $first in
+    *wait*)
+      printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__rustcraft__here","input":{}}]}}' ;;
+    *)
+      printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$heard $first"'"}]}}'
+      printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"'"$heard $first"'"}' ;;
+  esac
+  heard=again
+done
 "#,
     )
     .unwrap();
@@ -654,7 +718,10 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
 fn claude_answers_its_player_in_the_chat_and_goes_on_with_the_conversation() {
     let (dir, folder) = folder();
     let mut app = solo_server(&folder);
-    app.world_mut().resource_mut::<AgentBridge>().claude.program = Some(stand_in(dir.path()));
+    app.world_mut()
+        .resource_mut::<AgentBridge>()
+        .threads
+        .program = Some(stand_in(dir.path()));
 
     // a friend talks to no Claude
     ask_claude(&mut app, FRIEND, "build here");
@@ -664,7 +731,6 @@ fn claude_answers_its_player_in_the_chat_and_goes_on_with_the_conversation() {
     // the player's message opens the bridge, and is shown with the answer
     ask_claude(&mut app, HOST, "build me a house");
     assert!(is_open(&app));
-    assert!(mcp_config_file(&folder).exists());
     assert_eq!(
         chat_lines(&app),
         [
@@ -674,49 +740,64 @@ fn claude_answers_its_player_in_the_chat_and_goes_on_with_the_conversation() {
     );
     // the next message continues the conversation
     ask_claude(&mut app, HOST, "bigger");
-    assert_eq!(
-        chat_lines(&app).last().unwrap(),
-        &format!("{}: again bigger", claude::NAME)
-    );
+    let again = format!("{}: again bigger", claude::NAME);
+    assert_eq!(chat_lines(&app).last(), Some(&again));
+    // and the one after the bridge closed, with another process
+    switch(&mut app, HOST, false);
+    assert!(!folder.join(AGENT_DIR).join(THREADS_DIR).exists());
+    ask_claude(&mut app, HOST, "higher");
+    let again = format!("{}: again higher", claude::NAME);
+    assert_eq!(chat_lines(&app).last(), Some(&again));
 }
 
-/// What the server told the game of `HOST` of the thread of Claude since the last call.
+/// What the server told the game of `HOST` of the threads of Claude since the last call.
 fn news(app: &mut App, host: &mut RenetClient) -> Vec<ClaudeNews> {
+    let messages = received(app, host).into_iter();
+    messages
+        .filter_map(|message| match message {
+            ServerToClientMessage::Feature(message) => ClaudeNews::decode(&message).ok(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the server sent its player since the last call.
+fn received(app: &mut App, host: &mut RenetClient) -> Vec<ServerToClientMessage> {
     let mut server = app.world_mut().resource_mut::<RenetServer>();
     for packet in server.get_packets_to_send(HOST).unwrap() {
         host.process_packet(&packet);
     }
-    let mut news = Vec::new();
+    let mut messages = Vec::new();
     for channel in shared::STC_CHANNELS {
         while let Some(payload) = host.receive_message(channel) {
-            if let Ok(ServerToClientMessage::Feature(message)) =
-                shared::payload_to_game_message(&payload)
-            {
-                news.extend(ClaudeNews::decode(&message));
-            }
+            messages.extend(shared::payload_to_game_message(&payload));
         }
     }
-    news
+    messages
 }
 
-/// A stand-in for `claude` that starts, says a word, calls a tool and then waits for good.
-#[cfg(unix)]
-fn slow_stand_in(dir: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let script = dir.join("claude");
-    std::fs::write(
-        &script,
-        r#"#!/bin/sh
-cat > /dev/null
-echo '{"type":"system","subtype":"init","session_id":"conversation-1"}'
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"on it"}]}}'
-echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__rustcraft__here","input":{}}]}}'
-exec sleep 600
-"#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    script
+/// Whether `news` tells that the thread `id` is in `state`.
+fn tells_state(news: &[ClaudeNews], id: ThreadId, state: ThreadState) -> bool {
+    news.iter().any(|news| {
+        matches!(news, ClaudeNews::Thread(ThreadHead { id: of, state: in_state, .. })
+            if (*of, *in_state) == (id, state))
+    })
+}
+
+/// The server updated until it told its player that the thread `id` is in `state`: all it told
+/// meanwhile.
+fn news_until(
+    app: &mut App,
+    host: &mut RenetClient,
+    id: ThreadId,
+    state: ThreadState,
+) -> Vec<ClaudeNews> {
+    let mut told = Vec::new();
+    update_until(app, &format!("thread {id} {state:?}"), |app| {
+        told.extend(news(app, host));
+        tells_state(&told, id, state)
+    });
+    told
 }
 
 #[cfg(unix)]
@@ -724,59 +805,151 @@ exec sleep 600
 fn the_player_follows_the_thread_of_claude_and_stops_it() {
     let (dir, folder) = folder();
     let (mut app, mut host) = solo_server_and_host(&folder);
-    app.world_mut().resource_mut::<AgentBridge>().claude.program = Some(stand_in(dir.path()));
+    app.world_mut()
+        .resource_mut::<AgentBridge>()
+        .threads
+        .program = Some(stand_in(dir.path()));
 
-    // a run told from its message to its end
-    ask_claude(&mut app, HOST, "build me a house");
-    let told = news(&mut app, &mut host);
+    // an answer told from its message to its end
+    type_claude(&mut app, HOST, "build me a house");
+    let told = news_until(&mut app, &mut host, MAIN_THREAD, ThreadState::Done);
     let at = |wanted: &dyn Fn(&ClaudeNews) -> bool| told.iter().position(wanted);
-    let asked = at(
-        &|news| matches!(news, ClaudeNews::Line(ThreadLine::Asked(message)) if message == "build me a house"),
-    );
-    let working = at(&|news| *news == ClaudeNews::Working(true));
-    let said = at(&|news| matches!(news, ClaudeNews::Line(ThreadLine::Said(_))));
-    let ended = at(&|news| matches!(news, ClaudeNews::Line(ThreadLine::Ended { .. })));
-    let done = at(&|news| *news == ClaudeNews::Working(false));
-    assert!(asked.is_some() && working.is_some(), "{told:?}");
-    assert!(working < said && said < ended && ended < done, "{told:?}");
-    assert_eq!(told.last(), Some(&ClaudeNews::Working(false)));
+    let line = |wanted: &dyn Fn(&ThreadLine) -> bool| {
+        at(
+            &|news| matches!(news, ClaudeNews::Line { thread, line } if *thread == MAIN_THREAD && wanted(line)),
+        )
+    };
+    let working =
+        at(&|news| matches!(news, ClaudeNews::Thread(head) if head.state == ThreadState::Working));
+    let asked =
+        line(&|line| matches!(line, ThreadLine::Asked(message) if message == "build me a house"));
+    let said = line(&|line| matches!(line, ThreadLine::Said(_)));
+    let ended = line(&|line| matches!(line, ThreadLine::Ended { .. }));
+    assert!(working.is_some() && asked.is_some(), "{told:?}");
+    assert!(asked < said && said < ended, "{told:?}");
 
-    // alone, /claude opens the thread
+    // alone, /claude opens the threads
     ask_claude(&mut app, HOST, "");
     assert!(news(&mut app, &mut host).contains(&ClaudeNews::Show));
 
-    // a long run, which only its player stops
-    app.world_mut().resource_mut::<AgentBridge>().claude.program = Some(slow_stand_in(dir.path()));
-    app.world_mut()
-        .resource_mut::<ServerWorldMap>()
-        .claude_messages
-        .push((HOST, "wait".to_string()));
-    let mut called = false;
-    for _ in 0..MAX_CLAUDE_UPDATES {
-        app.update();
-        let told = news(&mut app, &mut host);
-        if told.iter().any(|news| matches!(news, ClaudeNews::Line(ThreadLine::Called { tool, .. }) if tool == "here")) {
-            called = true;
-            break;
-        }
-    }
-    assert!(called, "the call of the tool is told");
-    let stop = ClaudeOrder::Stop.encode().unwrap();
-    assert!(FeatureMessageRouter::route(app.world_mut(), FRIEND, &stop));
+    // a long answer, which only its player stops
+    type_claude(&mut app, HOST, "wait");
+    news_until(&mut app, &mut host, MAIN_THREAD, ThreadState::Working);
+    order(&mut app, FRIEND, ClaudeOrder::Stop(MAIN_THREAD));
     app.update();
     assert!(
-        app.world().resource::<AgentBridge>().claude.is_running(),
+        threads(&app).is_working(MAIN_THREAD),
         "a friend stops nothing"
     );
-    assert!(FeatureMessageRouter::route(app.world_mut(), HOST, &stop));
+    order(&mut app, HOST, ClaudeOrder::Stop(MAIN_THREAD));
+    let told = news_until(&mut app, &mut host, MAIN_THREAD, ThreadState::Stopped);
+    let stopped = ClaudeNews::Line {
+        thread: MAIN_THREAD,
+        line: ThreadLine::Stopped,
+    };
+    assert!(told.contains(&stopped), "{told:?}");
+    // the conversation goes on with the next message, written from the threads
+    let message = "and now?".to_string();
+    let tell = ClaudeOrder::Tell {
+        thread: MAIN_THREAD,
+        message,
+    };
+    order(&mut app, HOST, tell);
+    news_until(&mut app, &mut host, MAIN_THREAD, ThreadState::Done);
+    let again = format!("{}: again and now?", claude::NAME);
+    assert_eq!(chat_lines(&app).last(), Some(&again));
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_hands_the_work_to_agents_answers_meanwhile_and_is_told_their_reports() {
+    let (dir, folder) = folder();
+    let (mut app, mut host) = solo_server_and_host(&folder);
+    app.world_mut()
+        .resource_mut::<AgentBridge>()
+        .threads
+        .program = Some(stand_in(dir.path()));
+
+    // at work on the message, Claude starts an agent
+    type_claude(&mut app, HOST, "wait, a house please");
+    news_until(&mut app, &mut host, MAIN_THREAD, ThreadState::Working);
+    let house = json!({ "title": "House", "task": "wait for the walls" });
+    let (started, failed) =
+        call_tool_as(&mut app, &folder, MAIN_THREAD, "start_agent", house.clone());
+    assert!(!failed, "{started}");
+    let agent: ThreadId = serde_json::from_value(started["agent"].clone()).unwrap();
+    assert_ne!(agent, MAIN_THREAD);
+    news_until(&mut app, &mut host, agent, ThreadState::Working);
+
+    // the agent at work, the player talks with Claude
+    type_claude(&mut app, HOST, "how is it going?");
+    news_until(&mut app, &mut host, MAIN_THREAD, ThreadState::Done);
+    let answer = format!("{}: again how is it going?", claude::NAME);
+    assert_eq!(chat_lines(&app).last(), Some(&answer));
+    assert!(threads(&app).is_working(agent));
+
+    // the agent builds, as the player; its own work, alone, it may take back
+    let at = IVec3::new(2, 1, 2);
+    let glass = json!({ "palette": ["glass"], "cells": [at.x, at.y, at.z, 0] });
+    let (built, failed) = call_tool_as(&mut app, &folder, agent, "build", glass.clone());
+    assert!(!failed, "{built}");
+    let (undone, failed) = call_tool_as(&mut app, &folder, agent, "undo", json!({}));
+    assert!(!failed, "{undone}");
+    call_tool_as(&mut app, &folder, agent, "build", glass);
+
+    // agents side by side, as many as may be: none takes back the work of another
+    type_claude(&mut app, HOST, "wait, and towers");
+    news_until(&mut app, &mut host, MAIN_THREAD, ThreadState::Working);
+    for _ in 1..MAX_AGENTS {
+        let tower = json!({ "title": "Tower", "task": "wait for the stones" });
+        let (started, failed) = call_tool_as(&mut app, &folder, MAIN_THREAD, "start_agent", tower);
+        assert!(!failed, "{started}");
+    }
+    let (full, failed) = call_tool_as(&mut app, &folder, MAIN_THREAD, "start_agent", house);
+    assert!(failed, "{full}");
+    let (refused, failed) = call_tool_as(&mut app, &folder, agent, "undo", json!({}));
+    assert!(failed, "{refused}");
+    let line = json!({ "line": "/undo" });
+    let (refused, failed) = call_tool_as(&mut app, &folder, MAIN_THREAD, "command", line);
+    assert!(failed, "{refused}");
+    let glass_at = |app: &App| {
+        let world_map = app.world().resource::<ServerWorldMap>();
+        world_map.chunks.get_block(at).map(|block| block.id)
+    };
+    assert_eq!(glass_at(&app), BlockId::from_name("glass"));
+
+    // the player stops one, which then does nothing more
+    let tower = agent + 1;
+    order(&mut app, HOST, ClaudeOrder::Stop(tower));
+    news_until(&mut app, &mut host, tower, ThreadState::Stopped);
+    let dig = json!({ "palette": ["air"], "cells": [at.x, at.y, at.z, 0] });
+    let (refused, failed) = call_tool_as(&mut app, &folder, tower, "build", dig);
+    assert!(failed, "{refused}");
+    assert_eq!(glass_at(&app), BlockId::from_name("glass"));
+
+    // the player writes to the agent, which ends: Claude is told its report, and answers it
+    let message = "glass is fine".to_string();
+    let tell = ClaudeOrder::Tell {
+        thread: agent,
+        message,
+    };
+    order(&mut app, HOST, tell);
+    let told = news_until(&mut app, &mut host, agent, ThreadState::Done);
+    let reported = told.iter().chain(&news(&mut app, &mut host)).any(|news| {
+        matches!(news, ClaudeNews::Line { thread: MAIN_THREAD, line: ThreadLine::AgentEnded { title, state } }
+            if title == "House" && *state == ThreadState::Done)
+    });
+    assert!(reported, "{told:?}");
+    update_until(&mut app, "told the player", |app| {
+        chat_lines(app).last().is_some_and(|line| {
+            line.starts_with(claude::NAME) && line.contains("again glass is fine")
+        })
+    });
+
+    // closing the bridge stops them all
+    switch(&mut app, HOST, false);
     app.update();
-    assert!(!app.world().resource::<AgentBridge>().claude.is_running());
-    let told = news(&mut app, &mut host);
-    assert!(
-        told.contains(&ClaudeNews::Line(ThreadLine::Stopped)),
-        "{told:?}"
-    );
-    assert_eq!(told.last(), Some(&ClaudeNews::Working(false)));
+    assert!(!threads(&app).any_working());
 }
 
 /// The Claude Code of the computer, signed in, run by `/claude`: run it with
@@ -841,4 +1014,54 @@ fn a_signed_in_claude_puts_on_the_armour_of_its_player() {
             .map(|stack| stack.item_id);
         assert_eq!(worn, Some(*item), "{piece:?}: {lines:#?}");
     }
+}
+
+/// The Claude Code of the computer, signed in, asked for two buildings at once: agents build
+/// them, and Claude answers a question of the player before they end. Run as the tests above.
+#[test]
+#[ignore = "runs the Claude Code of the computer, which must be signed in"]
+fn a_signed_in_claude_has_agents_build_and_answers_meanwhile() {
+    let (_dir, folder) = folder();
+    let (mut app, mut host) = solo_server_and_host(&folder);
+    let start = std::time::Instant::now();
+    let mut told = Vec::new();
+    let mut follow = |app: &mut App, what: &str, done: &dyn Fn(&App, &[ClaudeNews]) -> bool| {
+        update_until(app, what, |app| {
+            for news in news(app, &mut host) {
+                println!("{:6.1} {news:?}", start.elapsed().as_secs_f32());
+                told.push(news);
+            }
+            done(app, &told)
+        });
+        told.len()
+    };
+    type_claude(
+        &mut app,
+        HOST,
+        "Construis une petite maison en bois derrière moi, et une tour en pierre de 8 blocs de \
+         haut à ma gauche, à une dizaine de blocs.",
+    );
+    let works =
+        |id| move |_: &App, told: &[ClaudeNews]| tells_state(told, id, ThreadState::Working);
+    follow(&mut app, "two agents at work", &|app, told| {
+        works(1)(app, told) && works(2)(app, told) && !threads(app).is_working(MAIN_THREAD)
+    });
+    type_claude(&mut app, HOST, "ça avance ?");
+    app.update();
+    let at = follow(&mut app, "an answer", &|app, _| {
+        !threads(app).is_working(MAIN_THREAD)
+    });
+    let working = threads(&app).any_working();
+    println!("== answered after {at} news, the agents at work: {working}");
+    follow(&mut app, "all ended", &|app, _| !threads(app).any_working());
+    println!("{:#?}", chat_lines(&app));
+    assert!(working, "Claude answered before its agents ended");
+    let built = {
+        let chunks = &app.world().resource::<ServerWorldMap>().chunks;
+        let cells = (-31..31)
+            .flat_map(|x| (1..20).flat_map(move |y| (-31..31).map(move |z| IVec3::new(x, y, z))));
+        cells.filter(|at| chunks.get_block(*at).is_some()).count()
+    };
+    println!("{built} blocks stand");
+    assert!(built > 50, "a house and a tower stand");
 }

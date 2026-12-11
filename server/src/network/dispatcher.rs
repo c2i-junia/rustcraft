@@ -883,7 +883,9 @@ fn handle_client_messages_system(
                     }
                 }
                 ClientToServerMessage::ChatMessage(chat_msg) => {
-                    chat_message!(clients, client_id, chat_msg);
+                    if let Some(answer) = chat_message!(clients, client_id, chat_msg) {
+                        handlers::answer_command(&mut server, client_id, answer);
+                    }
                 }
                 ClientToServerMessage::Exit => {
                     handlers::exit(
@@ -964,7 +966,8 @@ fn handle_client_messages_system(
             }
         }
     }
-    // The commands of the agent, as its player typed them (`agent`)
+    // The commands of the agent, as its player typed them (`agent`): the answer is the agent's,
+    // the chat of the player is not told
     if let Some(agent) = agent.as_deref_mut() {
         for (ticket, player, line) in agent.take_commands() {
             let answer = if lobby.players.contains_key(&player) {

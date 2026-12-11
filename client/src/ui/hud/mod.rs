@@ -82,7 +82,7 @@ pub use ui_mode::*;
 pub fn hud_plugin(app: &mut App) {
     app.add_plugins(FrameTimeDiagnosticsPlugin::default())
         .add_plugins(WireframePlugin::default())
-        .add_plugins(claude::claude_thread_plugin);
+        .add_plugins(claude::claude_threads_plugin);
     debug::blocks::check_wireframes_only_when_drawn(app);
     app.insert_resource(BlockDebugWireframeSettings { is_enabled: false })
         .insert_resource(WireframeConfig {

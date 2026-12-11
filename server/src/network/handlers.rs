@@ -622,9 +622,22 @@ fn keep_rules_of_command(
     crate::world::save::keep_rules(world_map, rules);
 }
 
+/// Tells `client_id` what its command answered, unless it has nothing to say.
+pub(super) fn answer_command(server: &mut RenetServer, client_id: ClientId, answer: String) {
+    if answer.is_empty() {
+        return;
+    }
+    let line = FullChatMessage {
+        author: SERVER_AUTHOR.to_string(),
+        content: answer,
+        timestamp: unix_time_ms(),
+    };
+    server.send_game_message(client_id, ServerToClientMessage::ChatMessage(line));
+}
+
 /// Takes the chat message of `client_id`: runs a command, or sends a line to every player.
-/// Returns what a command answered its author, empty when it answered otherwise or not yet, and
-/// `None` for a line or a command not run.
+/// Returns what a command answers its author (`answer_command` tells them), empty when it answered
+/// otherwise or not yet, and `None` for a line or a command not run.
 pub(super) fn chat_message(
     clients: Clients,
     client_id: ClientId,
@@ -1054,12 +1067,6 @@ pub(super) fn chat_message(
                 }
             }
         }
-        let line = FullChatMessage {
-            author: SERVER_AUTHOR.to_string(),
-            content: answer.clone(),
-            timestamp: unix_time_ms(),
-        };
-        server.send_game_message(client_id, ServerToClientMessage::ChatMessage(line));
         return Some(answer);
     }
 

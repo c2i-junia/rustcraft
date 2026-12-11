@@ -90,7 +90,7 @@ pub enum Arg {
     /// last argument of its command.
     Why,
     /// The rest of the line, which may be left out: what `/claude` tells Claude (alone, it opens
-    /// the thread of Claude). It is the last argument of its command.
+    /// the threads of Claude). It is the last argument of its command.
     Message,
     /// The address of a server, `host:port` (`rustcraft_protocol::normalize_address`).
     Address,

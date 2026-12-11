@@ -1,9 +1,9 @@
 # The agent bridge: an AI agent acting in a solo world
 
 **Status:** lot 1 (the bridge, on the server) on `main` since 2026-12-11; `/claude` (talking to
-Claude from the game's chat, over an MCP endpoint of the bridge) on `main` since 2026-12-11; the
-thread of Claude on the screen and the player's hands (`inventory`, `act`) built on
-`feat/claude-thread`, 2026-12-11. The study (needs, approaches measured, lots L0–L6, decisions D1–D6) is the artifact
+Claude from the game's chat, over an MCP endpoint of the bridge), its thread on the screen and the
+player's hands (`inventory`, `act`) on `main` since 2026-12-11; Claude as the director of agents,
+with the drawer of their threads, built on `feat/claude-thread`, 2026-12-11. The study (needs, approaches measured, lots L0–L6, decisions D1–D6) is the artifact
 "Claude dans ton monde". As built: below.
 
 The player of a solo world asks an agent on the same computer to act in the world while they
@@ -18,51 +18,94 @@ it does shows at once, and each build is one step of the player's own undo.
 player's computer, which must be installed and signed in to a Claude account (run `claude` once
 in a terminal). The game never sees the account: it runs the program the player installed.
 
+Claude directs: it never does the work of the world itself. It hands each task to an **agent**, a
+conversation of its own with Claude Code, and ends its answer at once; so the player can always
+talk to it, ask how it goes or ask for something else, while up to four agents work side by side
+(`threads::MAX_AGENTS`). The server tells Claude when an agent ends, with its report, and Claude
+tells the player, or goes on with the next task.
+
 1. The first `/claude` opens the bridge, as `/agent on` does, and tells the player.
 2. The server writes the message in the chat of every player, under the player's name
-   (`@Claude build me a house`), and runs, in `<game folder>/agent/`:
+   (`@Claude build me a house`), and hands it to the process of Claude, which it starts in
+   `<game folder>/agent/` with the first message:
 
    ```sh
-   claude --print --output-format stream-json --verbose --restricted --tools "" \
+   claude --print --input-format stream-json --output-format stream-json \
+          --replay-user-messages --verbose --restricted --tools "" \
           --strict-mcp-config --allowedTools mcp__rustcraft --disable-slash-commands \
-          --system-prompt <guide> --mcp-config agent/mcp.json [--resume <conversation>]
+          --system-prompt <guide> --mcp-config agent/threads/<thread>.json \
+          [--resume <conversation>]
    ```
 
-   with the message on its input. `--restricted --tools ""` leaves it no shell, no file, no
-   web, and none of the player's settings, hooks or plugins; `--strict-mcp-config` none of the
-   player's MCP servers: its only tools are the bridge's (below). The guide
-   (`agent::claude::guide`) tells it its part, to answer briefly in the player's language, how
-   to build (`/fill` for boxes, `build` for details), and lists the commands, the blocks an edit
-   may lay and the spawn eggs, read from the game.
-3. Each text Claude writes, notes on the way included, goes to the chat of every player under
-   the name `Claude`, cut in lines of the chat. A failure (not installed, not signed in, a CLI
-   too old for the options, its limits reached) is told to the player alone, in their language
-   (`claude.*` in `assets/lang/`).
-4. The next `/claude` continues the conversation (`--resume`) until the world closes. One message
-   at a time: another while Claude answers is refused. `/agent off` stops Claude at once and
+   Each message is a JSON line on its input. `--restricted --tools ""` leaves it no shell, no
+   file, no web, and none of the player's settings, hooks or plugins; `--strict-mcp-config` none
+   of the player's MCP servers: its only tools are the bridge's (below).
+3. Each text Claude writes goes to the chat of every player under the name `Claude`, cut in lines
+   of the chat. What the agents write stays in their threads. A failure (not installed, not
+   signed in, a CLI too old for the options, its limits reached) is told to the player alone, in
+   their language (`claude.*` in `assets/lang/`).
+4. The conversation goes on until the world closes. `/agent off` stops every thread at once and
    closes the bridge.
 
-### The thread
+### The threads
 
-While Claude works, a badge at the top right of the screen (`client/src/ui/hud/claude.rs`) says
-so: a beating light, the seconds it has taken, and what it does (the tool it called and waits
-for, else its last text). It lingers a few seconds once Claude ended or was stopped. A click on
-it, the cursor free (the chat open), or `/claude` alone, opens the thread: a dialog that shows
-the work as Claude Code's transcript does, the player's messages, Claude's texts, each tool
-called with its arguments made short and the answer under it (an error in red), and the end of
-each answer with its time and turns. It fills as Claude works; its Stop stops Claude, as
-`/agent off` does but leaves the bridge open.
+A thread is a conversation with Claude Code and its process (`agent::threads`, `agent::claude`):
+number 0 is Claude's, the agents' follow as they start.
 
-The server tells the game of the player who asked, alone, through the feature message
-`rustcraft:claude` (`shared::claude`): `ClaudeNews::Working(bool)`, `Line(ThreadLine)` and
-`Show`; the game sends `ClaudeOrder::Stop`, which the server takes from that player only. The
-lines are read from the JSON lines of Claude Code (`assistant` text and `tool_use`, the
-`tool_result`s of the `user` messages, the `result`), cut to 240 characters, the long arrays of
-an answer (the cells of a read) as their count. The game keeps the last 400 lines.
+- The process of Claude stays between its answers (about 150 MB): the next one starts in 0.5 s
+  instead of the 1.1 s of a new process. That of an agent ends with its task; a message to an
+  agent that ended resumes its conversation (`--resume`).
+- A message written to a thread at work waits on its input: Claude Code reads it between two
+  calls of its tools. `--replay-user-messages` tells when; several at once come back as one.
+- Stop kills the process; the next message resumes the conversation.
+- Each thread has its own configuration of the bridge, whose endpoint is `/mcp/<thread>`: the
+  server knows who calls, and refuses the calls of a thread it stopped. Claude's tools are those
+  that read (`here`, `blocks`, `inventory`), `command`, `undo`, `redo`, and `start_agent` (a title
+  and a task), `tell_agent`, `stop_agent`; it has neither `build` nor `act`, so that it hands the
+  work over. An agent has the tools of the world, and no agent of its own.
+- Each message to Claude ends with a line of the game: where the player is and looks, and the
+  agents with their states (`[Game: {"here": ..., "agents": [...]}]`). An agent gets `here` with
+  its task. What the player does past Claude (a thread stopped, a message to an agent) is told to
+  it with its next message.
+- `undo` and `redo` take back the last edit of the player, whoever ordered it: they are refused to
+  a thread while another agent works.
+
+The guides (`agent::guide`) tell Claude and the agents their parts, to be brief, in the player's
+language; that of the agents says how to build (`/fill` for boxes, `build` for details), and
+lists the commands, the blocks an edit may lay and the spawn eggs, read from the game.
+
+### On the screen
+
+`client/src/ui/hud/claude/`, for the player of the solo world alone:
+
+- **A badge** at the top right for each thread at work (`badges`): a beating light, the task, the
+  time it has taken and what it does (the tool it called and waits for, else its last text). It
+  lingers a few seconds at the end. A click on it, the cursor free (the chat open), opens the
+  thread.
+- **A drawer** (`panel`), the one of the friends (`ui::widgets::drawer`): the threads as cards,
+  Claude first, then the agents at work, then those that ended, each with its light, what it does
+  or its report, its time and its Stop. Enter or a click opens a thread; Escape goes back, then
+  closes. `/claude` alone or F12 (`GameAction::OpenThreads`) opens it.
+- **A transcript** (`transcript`), as Claude Code's: what the thread was asked, its texts, each
+  tool called with its arguments made short and the answer under it (an error in red), the agents
+  that ended, the end of each answer with its time and turns. It follows its end unless the
+  player scrolled up.
+- **A field** at the foot of the drawer, which writes to the thread shown, and to Claude from the
+  list.
+
+The server tells them through the feature message `rustcraft:claude` (`shared::claude`):
+`ClaudeNews::Thread(ThreadHead)` as a thread starts or changes state, `Line { thread, line }`,
+and `Show`; the game sends `ClaudeOrder::Stop(thread)` and `Tell { thread, message }`, which the
+server takes from that player only. The lines are read from the JSON lines of Claude Code
+(`assistant` text and `tool_use`, the `tool_result`s of the `user` messages, the `result`), cut to
+240 characters, the long arrays of an answer (the cells of a read) as their count. The game keeps
+the last 400 lines of each thread.
 
 Only the player of a solo world talks to Claude: a friend's `/claude` is refused, so nobody else
-drives the player's Claude, and the agent's own `command` refuses `/claude`. Timings measured with
-the default model: a small wooden house (249 blocks) in 21 s, a window added to it in 7 s.
+drives the player's Claude, and the `command` of the threads refuses `/claude`. Timings measured
+with the default model, for "a small wooden house behind me, and a stone tower at my left": both
+agents at work within a few seconds, "how is it going?" answered in 1 to 2 s while they built, the
+tower told done after 29 s and the house after 51 s (323 blocks in all).
 
 ## The MCP endpoint
 
@@ -72,7 +115,8 @@ an MCP client for it, which any Claude Code may use too:
 token: the Streamable HTTP transport of MCP, each JSON-RPC request answered in the body of its
 POST (`initialize`, `ping`, `tools/list`, `tools/call`; a notification gets 202; no `GET`
 stream, no session id). Its tools are the requests below but `ping` and `say`: `here`,
-`blocks`, `build`, `command`, `undo`, `redo`, `inventory`, `act`. A tool's result is the request's JSON answer as
+`blocks`, `build`, `command`, `undo`, `redo`, `inventory`, `act` (the threads of `/claude` have
+those of their part, at `/mcp/<thread>`). A tool's result is the request's JSON answer as
 text, an error of the tool when it is `"ok": false`.
 
 ## Using it
@@ -105,7 +149,7 @@ without the token, 503 once closed.
 | `blocks` | `min`, `max` (corners, both included) | `min`, `size`, `palette` (`"air"` first), `cells`: an index of the palette per cell, -1 where no chunk is loaded, x first, then z, then y; 262 144 cells at most |
 | `build` | `palette` (block names), `cells` (`x, y, z, index` per cell) | `changed`, `undo`, `redo` (the steps of the history), once the edit ended |
 | `undo`, `redo` | | as `build` |
-| `command` | `line` (with or without `/`) | `answer`: what the server answered the player, empty when it answered otherwise |
+| `command` | `line` (with or without `/`) | `answer`: what the server answers the player who types it (the chat does not show it), empty when it answers otherwise |
 | `say` | `text`, `name` (default `Claude`) | |
 | `inventory` | | `selected` (the hotbar slot in hand), `in_hand`, `cursor` (the stack picked up), `open` (`what`, `at`: the table, chest, furnace... open), `mode`, `slots` (`[slot, "item xN"]` of the slots that hold something) |
 | `act` | `steps` (1 to 32) | once done: `changed` (`[slot, before, after]`), `selected`, `in_hand`, `cursor`, `notes` (what a ray met before the block aimed at) |
@@ -162,11 +206,13 @@ than `MAX_EDIT_CELLS`.
   (`handlers::chat_message`, which now returns the command's answer), at its next update.
 - `hands.rs` holds the steps of the `act`s and lends them to the player's inputs; their answer
   is written by `agent_replies_system`, from the slots before and after.
-- `mcp.rs` reads the JSON-RPC of `/mcp` into the same requests; `claude.rs` runs Claude Code
-  (a process killed when its run is dropped, a thread reading its output) and reads its JSON
-  lines; `claude_system`, after `agent_switch_system`, takes the `/claude` of the tick and writes
-  in the chat what the run told, and sends its player the lines of the thread;
-  `AgentModule` takes the `ClaudeOrder::Stop` of the game.
+- `mcp.rs` reads the JSON-RPC of `/mcp` into the same requests, with the tools of each thread;
+  `claude.rs` holds a conversation with Claude Code (`Talk`: its process, killed when dropped, a
+  thread reading its output, the messages it has not read yet) and reads its JSON lines;
+  `threads.rs` holds the threads: it starts the agents, tells Claude their reports and gives the
+  news of all; `guide.rs` writes their guides. `claude_system`, after `agent_switch_system`,
+  takes the `/claude` of the tick and the `ClaudeOrder`s of the game (`AgentModule`), writes in
+  the chat what Claude said, and sends its player the news.
 
 ## Safety
 

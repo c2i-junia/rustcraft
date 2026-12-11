@@ -280,7 +280,7 @@ fn the_call_of_a_tool_is_the_request_of_the_same_name() {
     let call = |name: &str, arguments: serde_json::Value| {
         let message = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call",
             "params": { "name": name, "arguments": arguments } });
-        read(message.to_string().as_bytes())
+        read(message.to_string().as_bytes(), None)
     };
     assert_eq!(
         call("here", json!({})),
@@ -324,6 +324,54 @@ fn the_call_of_a_tool_is_the_request_of_the_same_name() {
 }
 
 #[test]
+fn claude_directs_its_agents_and_leaves_them_the_work() {
+    use super::mcp::{read, tools, Rpc};
+    use shared::claude::MAIN_THREAD;
+    let names = |thread| -> Vec<String> {
+        let tools = tools(thread);
+        let names = tools.iter().filter_map(|tool| tool["name"].as_str());
+        names.map(str::to_string).collect()
+    };
+    let (claude, agent) = (names(Some(MAIN_THREAD)), names(Some(1)));
+    assert_eq!(agent, names(None), "an agent has the tools of the world");
+    for directing in ["start_agent", "tell_agent", "stop_agent"] {
+        assert!(claude.iter().any(|name| name == directing));
+        assert!(!agent.iter().any(|name| name == directing));
+    }
+    assert!(agent.iter().any(|name| name == "build"));
+    let build = br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"build","arguments":{"palette":["stone"],"cells":[0,0,0,0]}}}"#;
+    assert!(matches!(read(build, Some(1)), Rpc::Call { .. }));
+    assert!(matches!(read(build, Some(MAIN_THREAD)), Rpc::Answer(_)));
+}
+
+#[test]
+fn the_call_of_a_tool_comes_with_the_thread_of_its_path() {
+    let here = br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"here"}}"#;
+    for (path, thread) in [("/mcp", None), ("/mcp/0", Some(0)), ("/mcp/12", Some(12))] {
+        let (calls, received) = mpsc::channel::<Call>();
+        let server = std::thread::spawn(move || {
+            let call = received.recv().unwrap();
+            call.reply.send(ok(json!({})));
+            call.thread
+        });
+        let head = Head {
+            path: path.into(),
+            ..post_mcp()
+        };
+        assert_eq!(answer(&head, here, TOKEN, &calls).0, 200);
+        assert_eq!(server.join().unwrap(), thread, "{path}");
+    }
+    let (calls, _received) = mpsc::channel::<Call>();
+    for path in ["/mcp/", "/mcp/x", "/mcpx", "/mcp/-1"] {
+        let head = Head {
+            path: path.into(),
+            ..post_mcp()
+        };
+        assert_eq!(answer(&head, here, TOKEN, &calls).0, 404, "{path}");
+    }
+}
+
+#[test]
 fn the_call_of_a_tool_waits_for_the_answer_of_the_server() {
     let (calls, received) = mpsc::channel::<Call>();
     let server = std::thread::spawn(move || {
@@ -341,7 +389,8 @@ fn the_call_of_a_tool_waits_for_the_answer_of_the_server() {
 
 mod claude {
     use super::super::api::cell_edit;
-    use super::super::claude::{chat_lines, guide, Event, Failure, Reading};
+    use super::super::claude::{chat_lines, Event, Failure, Reading};
+    use super::super::guide;
     use shared::messages::CHAT_MAX_MESSAGE_LENGTH;
 
     fn read(lines: &[&str]) -> (Vec<Event>, Reading) {
@@ -388,10 +437,36 @@ mod claude {
                     text: "no such time".into()
                 },
                 Event::Text("Done: a house.".into()),
-                Event::Ended { ms: 4200, turns: 3 },
+                Event::Ended {
+                    ms: 4200,
+                    turns: 3,
+                    words: "Done: a house.".into()
+                },
             ]
         );
         assert_eq!(reading.end(""), None);
+    }
+
+    #[test]
+    fn a_message_told_back_is_read_and_not_an_answer_of_a_tool() {
+        let (events, _) = read(&[
+            r#"{"type":"user","isReplay":true,"message":{"role":"user","content":"one\ntwo"}}"#,
+            r#"{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"three"}]}}"#,
+        ]);
+        assert_eq!(
+            events,
+            [Event::Read("one\ntwo".into()), Event::Read("three".into())]
+        );
+    }
+
+    #[test]
+    fn a_process_that_dies_in_its_second_answer_failed() {
+        let init = r#"{"type":"system","subtype":"init","session_id":"abc"}"#;
+        let result = r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#;
+        let (_, reading) = read(&[init, result]);
+        assert_eq!(reading.end(""), None);
+        let (_, reading) = read(&[init, result, init]);
+        assert!(matches!(reading.end(""), Some(Failure::Other(_))));
     }
 
     #[test]
@@ -439,7 +514,7 @@ mod claude {
 
     #[test]
     fn the_guide_tells_the_slot_of_each_piece_of_armour() {
-        let guide = guide("player", "world");
+        let guide = guide::agent("player", "world");
         for piece in shared::players::armour::ArmourPiece::ALL {
             assert!(
                 guide.contains(&piece.slot().to_string()),
@@ -460,7 +535,7 @@ mod claude {
         // an error in the result with no text: its errors tell why, else its kind
         let (events, reading) =
             read(&[r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#]);
-        assert!(events.is_empty());
+        assert_eq!(events, [Event::Failing]);
         assert_eq!(
             reading.end("No conversation found with session ID: abc\n"),
             Some(Failure::Other(
@@ -501,7 +576,7 @@ mod claude {
 
     #[test]
     fn every_block_the_guide_names_can_be_built() {
-        let guide = guide("player", "world");
+        let guide = guide::agent("player", "world");
         let blocks = guide
             .lines()
             .find_map(|line| line.strip_prefix("Blocks: "))
@@ -509,10 +584,12 @@ mod claude {
         let names: Vec<String> = blocks.split(", ").map(str::to_string).collect();
         assert!(names.len() > 1);
         assert!(cell_edit(&names, &[]).is_ok());
-        // the commands it may run, Claude itself left out
-        let commands: Vec<&str> = guide.lines().filter(|line| line.starts_with('/')).collect();
-        assert!(commands.iter().any(|line| line.starts_with("/fill ")));
-        assert!(!commands.iter().any(|line| line.starts_with("/claude")));
+        // the commands a thread may run, Claude itself left out
+        for guide in [guide, guide::claude("player", "world")] {
+            let commands: Vec<&str> = guide.lines().filter(|line| line.starts_with('/')).collect();
+            assert!(commands.iter().any(|line| line.starts_with("/fill ")));
+            assert!(!commands.iter().any(|line| line.starts_with("/claude")));
+        }
     }
 }
 

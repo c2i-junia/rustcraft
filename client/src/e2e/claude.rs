@@ -1,70 +1,210 @@
-//! The thread of Claude (`ui::hud::claude`): while the server tells that Claude works, the badge
-//! shows at the top right; `/claude` alone, answered by the integrated server, opens the thread
-//! with the lines told so far and its Stop; Escape closes it, and a click on the badge opens it
-//! again. Saved with `UI_SNAPSHOTS=1` as `claude_badge` and `claude_thread`.
+//! The threads of Claude (`ui::hud::claude`), as the server tells them: each thread at work has
+//! its badge, and a click on it opens the thread in the drawer; the key of the threads opens
+//! their list, where Claude comes first, and from which a thread is chosen and Escape leads out
+//! step by step. Saved with `UI_SNAPSHOTS=1` as `claude_badges`, `claude_list` and
+//! `claude_thread`.
+//!
+//! No message is written here: the integrated server would hand it to the Claude Code of the
+//! computer. `server/tests/agent_bridge.rs` covers what becomes of one.
 
 use bevy::input::keyboard::KeyCode;
-use shared::claude::{ClaudeNews, ThreadLine};
+use bevy::prelude::*;
+use shared::claude::{ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD};
 use shared::features::FeatureCodec;
 
 use super::game::enter_world;
-use super::harness::{SCREEN, SERVER};
+use super::harness::{Harness, SCREEN, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::network::IncomingFeatureMessage;
-use crate::ui::hud::claude::{ClaudeBadge, ClaudeThreadView, StopClaude, ThreadList};
+use crate::ui::hud::claude::badges::ClaudeBadge;
+use crate::ui::hud::claude::panel::{ClaudePanel, MessageField, StopThread, ThreadCard};
+use crate::ui::hud::claude::threads::View;
+use crate::ui::hud::claude::transcript::Transcript;
+use crate::ui::widgets::drawer::Drawer;
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_badge_of_a_working_claude_opens_its_thread() {
-    let mut h = enter_world(GameFolder::new().with_world("Claude"), "Claude");
-    let news = [
-        ClaudeNews::Line(ThreadLine::Asked("build a small house here".into())),
-        ClaudeNews::Working(true),
-        ClaudeNews::Line(ThreadLine::Said("On it: a house of planks.".into())),
-        ClaudeNews::Line(ThreadLine::Called {
-            tool: "command".into(),
-            detail: "/fill 2 1 2 6 4 6 oak_planks hollow".into(),
-        }),
-        ClaudeNews::Line(ThreadLine::Answered {
-            ok: true,
-            detail: "Filled 98 blocks".into(),
-        }),
-        ClaudeNews::Line(ThreadLine::Called {
-            tool: "build".into(),
-            detail: "2 cells: oak_door@south".into(),
-        }),
-    ];
+fn tell(h: &mut Harness, news: impl IntoIterator<Item = ClaudeNews>) {
     for news in news {
         let message = IncomingFeatureMessage(news.encode().unwrap());
         h.world_mut().write_message(message);
     }
-    h.wait_for(&L::marker::<ClaudeBadge>(), SCREEN);
-    h.frames(2);
-    h.assert_layout_sane();
-    h.snapshot("claude_badge");
+}
 
-    // alone, /claude asks the server to open the thread
+fn head(id: ThreadId, title: &str, state: ThreadState) -> ClaudeNews {
+    ClaudeNews::Thread(ThreadHead {
+        id,
+        title: title.into(),
+        state,
+    })
+}
+
+fn line(thread: ThreadId, line: ThreadLine) -> ClaudeNews {
+    ClaudeNews::Line { thread, line }
+}
+
+fn called(thread: ThreadId, tool: &str, detail: &str) -> ClaudeNews {
+    let (tool, detail) = (tool.into(), detail.into());
+    line(thread, ThreadLine::Called { tool, detail })
+}
+
+/// Whether the last line of the transcript shown is in the window of its list, as it scrolled.
+fn last_line_shows(h: &mut Harness) -> bool {
+    let list = h.get(&L::marker::<Transcript>());
+    let w = h.world();
+    let rect = |entity: Entity| {
+        let size = w.get::<ComputedNode>(entity).unwrap().size();
+        let centre = w.get::<UiGlobalTransform>(entity).unwrap().translation;
+        Rect::from_center_size(centre, size)
+    };
+    let last = w.get::<Children>(list).and_then(|lines| lines.last());
+    last.is_some_and(|&last| rect(list).contains(rect(last).center()))
+}
+
+/// Waits until the drawer is in place and shows `view`.
+fn wait_for_view(h: &mut Harness, view: View) {
+    h.wait_until("the drawer on its view", SCREEN, |w| {
+        w.try_query::<(&ClaudePanel, &Drawer)>()
+            .is_some_and(|mut panels| {
+                let mut panels = panels.iter(w);
+                panels.any(|(panel, drawer)| panel.view == view && drawer.is_open())
+            })
+    });
+    // the titles are cut to their room as the layout measures them
+    h.frames(6);
+    h.assert_layout_sane();
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
+    let mut h = enter_world(GameFolder::new().with_world("Claude"), "Claude");
+    let (house, tower) = (1, 2);
+    tell(
+        &mut h,
+        [
+            head(MAIN_THREAD, "Claude", ThreadState::Working),
+            line(
+                MAIN_THREAD,
+                ThreadLine::Asked("build a small house here, and a tower behind it".into()),
+            ),
+            line(
+                MAIN_THREAD,
+                ThreadLine::Said("Two agents are on it: the house, and the tower.".into()),
+            ),
+            head(
+                house,
+                "A small wooden house by the lake",
+                ThreadState::Working,
+            ),
+            line(
+                house,
+                ThreadLine::Asked("Build a house of 7 x 7 at 10 1 4, its door to the east.".into()),
+            ),
+            line(house, ThreadLine::Said("The walls first.".into())),
+            called(house, "command", "/fill 2 1 2 6 4 6 oak_planks hollow"),
+            line(
+                house,
+                ThreadLine::Answered {
+                    ok: true,
+                    detail: "Filled 98 blocks".into(),
+                },
+            ),
+            called(house, "build", "58 cells: oak_door@south, glass_pane"),
+            head(tower, "Stone tower", ThreadState::Working),
+            called(tower, "blocks", "[-14,1,-4] → [-6,6,4]"),
+            line(
+                tower,
+                ThreadLine::Said("The tower stands, 8 blocks high.".into()),
+            ),
+            head(tower, "Stone tower", ThreadState::Done),
+            line(
+                MAIN_THREAD,
+                ThreadLine::AgentEnded {
+                    title: "Stone tower".into(),
+                    state: ThreadState::Done,
+                },
+            ),
+            head(MAIN_THREAD, "Claude", ThreadState::Done),
+        ],
+    );
+    h.wait_until("the badge of the house", SCREEN, |w| {
+        w.try_query::<&ClaudeBadge>()
+            .is_some_and(|mut badges| badges.iter(w).any(|badge| badge.0 == house))
+    });
+    h.frames(6);
+    h.assert_layout_sane();
+    h.snapshot("claude_badges");
+
+    // alone, /claude asks the server to open the threads
     h.press(KeyCode::KeyT);
     h.type_text("/claude");
     h.press(KeyCode::Enter);
-    h.wait_for(&L::marker::<ClaudeThreadView>(), SERVER);
-    h.wait_for(&L::marker::<ThreadList>(), SCREEN);
-    assert!(
-        h.is_visible(&L::marker::<StopClaude>()),
-        "Claude works: it can be stopped"
-    );
-    h.frames(2);
-    h.assert_layout_sane();
-    h.snapshot("claude_thread");
+    h.wait_for(&L::marker::<ClaudePanel>(), SERVER);
+    wait_for_view(&mut h, View::List);
+    let order = |h: &mut Harness| -> Vec<ThreadId> {
+        let mut cards: Vec<_> = h
+            .world_mut()
+            .query::<(&ThreadCard, &UiGlobalTransform)>()
+            .iter(h.world())
+            .map(|(card, at)| (at.translation.y, card.0))
+            .collect();
+        cards.sort_by(|a, b| a.0.total_cmp(&b.0));
+        cards.into_iter().map(|(_, id)| id).collect()
+    };
+    assert_eq!(order(&mut h), [MAIN_THREAD, house, tower]);
+    h.snapshot("claude_list");
 
+    // the agent at work comes before the one that ended: one down from Claude
+    h.press(KeyCode::ArrowDown);
+    h.press(KeyCode::Enter);
+    wait_for_view(&mut h, View::Thread(house));
+    assert!(last_line_shows(&mut h));
+    assert!(
+        h.is_visible(&L::marker::<StopThread>()),
+        "it works: it can be stopped"
+    );
+    h.snapshot("claude_thread");
+    // it stays at its end as the lines come, more than it holds
+    let more = (0..60).map(|step| line(house, ThreadLine::Said(format!("Step {step}."))));
+    tell(&mut h, more);
+    h.frames(4);
+    assert!(last_line_shows(&mut h));
+    h.snapshot("claude_thread_long");
+    // unless the player scrolled up to read
+    h.hover(&L::marker::<Transcript>());
+    h.scroll(3.0);
+    h.frames(3);
+    assert!(!last_line_shows(&mut h));
+    tell(&mut h, [line(house, ThreadLine::Said("One more.".into()))]);
+    h.frames(4);
+    assert!(!last_line_shows(&mut h));
+
+    // Escape leads back to the list, where Stop stops the thread and opens nothing
     h.press(KeyCode::Escape);
-    h.wait_until("the thread closed", SCREEN, |w| {
-        w.iter_entities()
-            .all(|entity| !entity.contains::<ClaudeThreadView>())
+    wait_for_view(&mut h, View::List);
+    h.click(&L::marker::<StopThread>());
+    h.frames(3);
+    wait_for_view(&mut h, View::List);
+    tell(
+        &mut h,
+        [head(
+            house,
+            "A small wooden house by the lake",
+            ThreadState::Stopped,
+        )],
+    );
+    h.wait_until("no Stop on a thread that ended", SCREEN, |w| {
+        w.try_query::<(&StopThread, &Node)>()
+            .is_some_and(|mut stops| stops.iter(w).all(|(_, node)| node.display == Display::None))
     });
-    // with the cursor free, a click on the badge opens it again
-    h.press(KeyCode::KeyT);
-    h.click(&L::marker::<ClaudeBadge>());
-    h.wait_for(&L::marker::<ClaudeThreadView>(), SCREEN);
+
+    // then out of the drawer, which its key opens again
+    h.press(KeyCode::Escape);
+    h.wait_until("the drawer gone", SCREEN, |w| {
+        w.try_query::<&ClaudePanel>()
+            .is_some_and(|mut panels| panels.iter(w).next().is_none())
+    });
+    h.press(KeyCode::F12);
+    wait_for_view(&mut h, View::List);
+    assert!(h.is_visible(&L::marker::<MessageField>()));
 }

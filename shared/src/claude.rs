@@ -1,51 +1,86 @@
-//! The thread of `/claude` (`docs/rfcs/agent-bridge.md`): what the server of a solo world tells
-//! its player of Claude at work, line by line as Claude Code writes it, and what the player
-//! orders back from the thread. Feature messages (`FeatureCodec`): the core enums stay as they
-//! are.
+//! The threads of `/claude` (`docs/rfcs/agent-bridge.md`): the conversation of the player of a
+//! solo world with Claude, and the agents Claude starts to do the work. What the server tells
+//! their player of them, line by line as Claude Code writes it, and what the player orders back.
+//! Feature messages (`FeatureCodec`): the core enums stay as they are.
 
 use serde::{Deserialize, Serialize};
 
 use crate::features::FeatureCodec;
 use crate::messages::LangText;
 
-/// The id of the feature of the thread.
+/// The id of the feature of the threads.
 pub const CLAUDE_FEATURE: &str = "rustcraft:claude";
+
+/// A thread of the world: `MAIN_THREAD`, then its agents, numbered as they start.
+pub type ThreadId = u32;
+
+/// The thread of the conversation of the player with Claude, who directs the agents.
+pub const MAIN_THREAD: ThreadId = 0;
+
+/// The longest message a thread takes from its player, in characters.
+pub const MESSAGE_CHARS: usize = 1000;
 
 /// What the server tells the player of a solo world of the work of Claude.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum ClaudeNews {
-    /// Claude started on a message (`true`), or ended (`false`).
-    Working(bool),
-    /// The next line of the thread.
-    Line(ThreadLine),
-    /// The player typed `/claude` alone: the thread opens.
+    /// A thread that starts, or whose state changed.
+    Thread(ThreadHead),
+    /// The next line of a thread.
+    Line { thread: ThreadId, line: ThreadLine },
+    /// The player typed `/claude` alone: the threads open.
     Show,
 }
 
-/// A line of the thread, as Claude Code's own transcript shows it.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub enum ThreadLine {
-    /// The message of the player.
-    Asked(String),
-    /// Text Claude wrote.
-    Said(String),
-    /// Claude called a tool of the bridge: its name, and what it asked, made short.
-    Called { tool: String, detail: String },
-    /// The answer of the tool called last: whether it did it, and what it said, made short.
-    Answered { ok: bool, detail: String },
-    /// Claude ended its answer, after `ms` milliseconds and `turns` turns.
-    Ended { ms: u64, turns: u32 },
-    /// Claude could not answer: why, in the language files.
-    Failed(LangText),
-    /// The player stopped Claude.
+/// What a thread is.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ThreadHead {
+    pub id: ThreadId,
+    /// The task of an agent in a few words, as Claude named it; `Claude` for `MAIN_THREAD`.
+    pub title: String,
+    pub state: ThreadState,
+}
+
+/// Where a thread is.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadState {
+    /// It answers a message, or does its task.
+    Working,
+    /// It ended, and takes another message.
+    Done,
+    /// It could not go on: its last line tells why.
+    Failed,
+    /// It was stopped where it was.
     Stopped,
 }
 
-/// What the player orders from the thread.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+/// A line of a thread, as Claude Code's own transcript shows it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub enum ThreadLine {
+    /// The message of the player, or the task Claude gave an agent.
+    Asked(String),
+    /// Text the thread wrote.
+    Said(String),
+    /// The thread called a tool of the bridge: its name, and what it asked, made short.
+    Called { tool: String, detail: String },
+    /// The answer of the tool called last: whether it did it, and what it said, made short.
+    Answered { ok: bool, detail: String },
+    /// The thread ended its answer, after `ms` milliseconds and `turns` turns.
+    Ended { ms: u64, turns: u32 },
+    /// The thread could not answer: why, in the language files.
+    Failed(LangText),
+    /// The thread was stopped.
+    Stopped,
+    /// In the thread of Claude: an agent ended, and Claude is told its report.
+    AgentEnded { title: String, state: ThreadState },
+}
+
+/// What the player orders from the threads.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum ClaudeOrder {
-    /// Stops Claude where it is; the conversation goes on with the next message.
-    Stop,
+    /// Stops a thread where it is; it goes on with its next message.
+    Stop(ThreadId),
+    /// Writes to a thread: at work, it reads the message on its way.
+    Tell { thread: ThreadId, message: String },
 }
 
 impl FeatureCodec for ClaudeNews {

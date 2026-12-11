@@ -1,12 +1,15 @@
 //! The bridge as an MCP server (the Model Context Protocol, over its Streamable HTTP transport):
 //! the JSON-RPC messages POSTed to `/mcp` with the token give an MCP client, such as the Claude
-//! Code that `/claude` runs (`super::claude`), the requests of the bridge as tools. Each request
-//! is answered in the body of its POST; the bridge sends nothing of its own (no `GET` stream, no
-//! session id), which the transport allows.
+//! Code that `/claude` runs (`super::claude`), the requests of the bridge as tools. A thread of
+//! `/claude` POSTs to a path of its own, `/mcp/<id>`: Claude has the tools that direct its agents
+//! there, and not those that do their work. Each request is answered in the body of its POST; the
+//! bridge sends nothing of its own (no `GET` stream, no session id), which the transport allows.
 
 use serde_json::{json, Map, Value};
+use shared::claude::{ThreadId, MAIN_THREAD};
 
 use super::api::{error, Request};
+use super::threads::MAX_AGENTS;
 
 /// The version of the protocol answered to a client that names none.
 const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -28,8 +31,8 @@ pub enum Rpc {
     Call { id: Value, request: Request },
 }
 
-/// Reads the JSON-RPC message of `body`.
-pub fn read(body: &[u8]) -> Rpc {
+/// Reads the JSON-RPC message of `body`, from the thread `thread` of `/claude`, if any.
+pub fn read(body: &[u8], thread: Option<ThreadId>) -> Rpc {
     let message: Value = match serde_json::from_slice(body) {
         Ok(message) => message,
         Err(err) => return Rpc::Answer(rpc_error(Value::Null, -32700, format!("not JSON: {err}"))),
@@ -55,16 +58,16 @@ pub fn read(body: &[u8]) -> Rpc {
             ))
         }
         "ping" => Rpc::Answer(result(id, json!({}))),
-        "tools/list" => Rpc::Answer(result(id, json!({ "tools": tools() }))),
-        "tools/call" => call(id, params),
+        "tools/list" => Rpc::Answer(result(id, json!({ "tools": tools(thread) }))),
+        "tools/call" => call(id, params, thread),
         method => Rpc::Answer(rpc_error(id, -32601, format!("no method {method}"))),
     }
 }
 
 /// The request of the call of a tool, named as the bridge's requests.
-fn call(id: Value, params: &Value) -> Rpc {
+fn call(id: Value, params: &Value, thread: Option<ThreadId>) -> Rpc {
     let name = params["name"].as_str().unwrap_or_default();
-    if !tools().iter().any(|tool| tool["name"] == name) {
+    if !tools(thread).iter().any(|tool| tool["name"] == name) {
         return Rpc::Answer(rpc_error(id, -32602, format!("no tool {name}")));
     }
     let mut fields = match &params["arguments"] {
@@ -107,9 +110,74 @@ fn no_arguments() -> Value {
     json!({ "type": "object", "properties": {}, "additionalProperties": false })
 }
 
-/// The tools: the requests of the bridge but `ping` and `say` (Claude's replies already go to
-/// the chat).
-pub fn tools() -> Vec<Value> {
+/// The tools that change the world or the player piece by piece: the work of the agents, which
+/// Claude hands them.
+const WORK: [&str; 2] = ["build", "act"];
+
+/// The tools of the thread `thread` of `/claude`: those that act in the world, but for Claude,
+/// who directs, the tools of the agents instead of their work. Without a thread, for an agent
+/// the player runs, those that act in the world.
+pub fn tools(thread: Option<ThreadId>) -> Vec<Value> {
+    let mut tools = world_tools();
+    if thread == Some(MAIN_THREAD) {
+        tools.retain(|tool| !WORK.iter().any(|work| tool["name"] == *work));
+        tools.extend(agent_tools());
+    }
+    tools
+}
+
+/// The tools that direct the agents.
+fn agent_tools() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "start_agent",
+            "description": format!(
+                "Starts an agent on a task in the world, and returns its number at once: it \
+                 works on its own, {MAX_AGENTS} at most at a time, and the game tells you its \
+                 report when it ends. `title`: the task in 2 to 4 words, in the player's \
+                 language, which the player sees. `task`: all the agent needs to know, as it \
+                 sees nothing of this conversation."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "task": { "type": "string" },
+                },
+                "required": ["title", "task"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "tell_agent",
+            "description": "Writes to an agent: at work, it reads the message on its way; done \
+                or stopped, it goes back to work with it, remembering what it did.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": { "type": "integer" },
+                    "message": { "type": "string" },
+                },
+                "required": ["agent", "message"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "stop_agent",
+            "description": "Stops an agent where it is. What it built stays.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "agent": { "type": "integer" } },
+                "required": ["agent"],
+                "additionalProperties": false,
+            },
+        }),
+    ]
+}
+
+/// The tools that act in the world: the requests of the bridge but `ping` and `say` (Claude's
+/// replies already go to the chat).
+fn world_tools() -> Vec<Value> {
     vec![
         json!({
             "name": "here",
@@ -166,7 +234,8 @@ pub fn tools() -> Vec<Value> {
         json!({
             "name": "undo",
             "description": "Takes back the player's last edit, a build or a /fill, yours or \
-                the player's own.",
+                the player's own. Refused while another agent works: it would take back its \
+                work.",
             "inputSchema": no_arguments(),
         }),
         json!({

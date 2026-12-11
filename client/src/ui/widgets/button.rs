@@ -64,6 +64,41 @@ pub fn button(label: &str, variant: ButtonVariant, font: Handle<Font>) -> impl B
     )
 }
 
+/// A themed button for a narrow panel: less room around a smaller label.
+pub fn small_button(
+    commands: &mut Commands,
+    label: &str,
+    variant: ButtonVariant,
+    font: &Handle<Font>,
+) -> Entity {
+    let entity = commands.spawn(button(label, variant, font.clone())).id();
+    commands.queue(move |world: &mut World| {
+        let padding = UiRect::axes(px(theme::space_s()), px(theme::space_xs()));
+        shrink(world, entity, padding);
+    });
+    entity
+}
+
+/// Makes `control`, a button or a tab, as small as a narrow panel needs: `padding` around a
+/// smaller label.
+pub fn shrink(world: &mut World, control: Entity, padding: UiRect) {
+    let Ok(mut entity) = world.get_entity_mut(control) else {
+        return;
+    };
+    if let Some(mut node) = entity.get_mut::<Node>() {
+        node.padding = padding;
+    }
+    let children: Vec<Entity> = entity
+        .get::<Children>()
+        .map(|children| children.to_vec())
+        .unwrap_or_default();
+    for child in children {
+        if let Some(mut font) = world.get_mut::<TextFont>(child) {
+            font.font_size = px(theme::font_s()).into();
+        }
+    }
+}
+
 /// Shows `label` on a button built by `button`: its text and its accessible label.
 pub fn set_label(label: &str) -> impl EntityCommand {
     let label = label.to_string();

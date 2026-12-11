@@ -40,6 +40,7 @@ use crate::state::{GameState, MenuCamera};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::credits::{scroll_credits, Credits};
 use crate::ui::widgets::dialog::{CloseRequest, DialogRoot};
+use crate::ui::widgets::drawer::Drawer;
 use crate::ui::widgets::hints::{hint_bar, Hint};
 use crate::ui::widgets::list::ListCard;
 use crate::ui::widgets::text_field::text_field_focused;
@@ -137,10 +138,10 @@ pub fn menu_plugin(app: &mut App) {
     account::account_screen_plugin(app);
 }
 
-/// Whether a dialog or the friends' drawer is open, or the card of the quit shows (`Quitting`):
-/// the key handlers of the screens behind them stand down.
+/// Whether a dialog or a drawer (that of the friends) is open, or the card of the quit shows
+/// (`Quitting`): the key handlers of the screens behind them stand down.
 pub fn modal_open(
-    dialogs: Query<(), Or<(With<DialogRoot>, With<Credits>, With<friends::FriendsRoot>)>>,
+    dialogs: Query<(), Or<(With<DialogRoot>, With<Credits>, With<Drawer>)>>,
     quitting: Option<Res<Quitting>>,
 ) -> bool {
     !dialogs.is_empty() || quitting.is_some()

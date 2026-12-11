@@ -52,6 +52,8 @@ pub enum GameAction {
     /// Opens the friends of the account: their list over the game, their screen in the menus
     /// (`crate::friends`).
     OpenFriends,
+    /// Opens the threads of Claude, in a world of the player's own (`ui::hud::claude`).
+    OpenThreads,
     /// Goes back to the lobby from the waiting room or the results of a mini-game (`/lobby`).
     BackToLobby,
     /// The first to the fifth option of the rules of the waiting room of a mini-game take their
@@ -129,7 +131,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 44] = [
+    pub const LISTED: [GameAction; 45] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -161,6 +163,7 @@ impl GameAction {
         GameAction::SpectatePrevious,
         GameAction::OpenProfile,
         GameAction::OpenFriends,
+        GameAction::OpenThreads,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
         GameAction::ArchitectMode,
@@ -219,6 +222,7 @@ impl GameAction {
             GameAction::SwapHands => tr("action.swap_hands"),
             GameAction::OpenProfile => tr("action.profile"),
             GameAction::OpenFriends => tr("action.friends"),
+            GameAction::OpenThreads => tr("action.claude_threads"),
             GameAction::UseAccessory => tr("action.use_accessory"),
             GameAction::SlideOrRoll => tr("action.slide_or_roll"),
             GameAction::SpellWheel => tr("action.spell_wheel"),
@@ -264,7 +268,8 @@ impl GameAction {
             | GameAction::SpectateNext
             | GameAction::SpectatePrevious
             | GameAction::OpenProfile
-            | GameAction::OpenFriends => ActionCategory::Context,
+            | GameAction::OpenFriends
+            | GameAction::OpenThreads => ActionCategory::Context,
             GameAction::ToggleViewMode
             | GameAction::Zoom
             | GameAction::RenderDistanceMinus
@@ -326,6 +331,7 @@ impl GameAction {
             | GameAction::SwapHands
             | GameAction::OpenProfile
             | GameAction::OpenFriends
+            | GameAction::OpenThreads
             | GameAction::UseAccessory
             | GameAction::SlideOrRoll
             | GameAction::ArchitectMode => None,

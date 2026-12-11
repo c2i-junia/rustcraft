@@ -8,7 +8,7 @@ use accesskit::Role;
 use bevy::input::keyboard::KeyCode;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::math::Vec2;
-use bevy::prelude::{ChildOf, State, Text};
+use bevy::prelude::{ChildOf, State, Text, With};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -30,6 +30,7 @@ use crate::ui::menus::friends::{
 use crate::ui::menus::pause::PauseMenu;
 use crate::ui::menus::MenuState;
 use crate::ui::widgets::dialog::{DialogPanel, DialogRoot};
+use crate::ui::widgets::drawer::Drawer;
 use crate::ui::widgets::friends_button::{FriendsButton, FRIENDS_LABEL};
 
 const CASEY: u128 = 0xca5e;
@@ -94,8 +95,8 @@ fn main_menu(hub: &TestHub) -> Harness {
 fn wait_for_the_drawer(h: &mut Harness) {
     h.wait_until("the friends' drawer in place", SCREEN, |world| {
         world
-            .try_query::<&FriendsRoot>()
-            .is_some_and(|mut roots| roots.iter(world).any(FriendsRoot::is_open))
+            .try_query_filtered::<&Drawer, With<FriendsRoot>>()
+            .is_some_and(|mut drawers| drawers.iter(world).any(Drawer::is_open))
     });
 }
 

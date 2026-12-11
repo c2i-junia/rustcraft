@@ -298,6 +298,12 @@ impl Hands {
         finished.chain(jobs).collect()
     }
 
+    /// Forgets the `act`s of `tickets`, done or not.
+    pub fn forget(&mut self, tickets: &[u32]) {
+        self.finished.retain(|done| !tickets.contains(&done.ticket));
+        self.jobs.retain(|job| !tickets.contains(&job.ticket));
+    }
+
     /// The `act`s done since the last call, to answer.
     pub fn take_finished(&mut self) -> Vec<Done> {
         std::mem::take(&mut self.finished)

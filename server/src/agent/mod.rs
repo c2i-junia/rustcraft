@@ -14,17 +14,21 @@
 //! a block or a mob, its keys, merged into its inputs before the server simulates them.
 //!
 //! The same requests are the tools of an MCP client on `/mcp` (`mcp`), whose configuration the
-//! bridge writes beside the session file. `/claude <message>` (`claude`) opens the bridge and
-//! runs Claude Code, the CLI of the player's computer, with them; the player follows what it does
-//! in the thread of the game (`shared::claude`), which `/claude` alone opens.
+//! bridge writes beside the session file. `/claude <message>` opens the bridge and hands the
+//! message to Claude, a conversation with Claude Code, the CLI of the player's computer
+//! (`claude`); Claude directs agents, conversations too, that do the work in the world with the
+//! tools of the bridge (`threads`). The player follows them all in the threads of the game
+//! (`shared::claude`), which `/claude` alone opens, and writes to them or stops them there.
 
 pub mod api;
 pub mod claude;
+pub mod guide;
 pub mod hands;
 mod http;
 pub mod mcp;
 #[cfg(test)]
 mod tests;
+pub mod threads;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -37,7 +41,7 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use rand::Rng;
 use serde_json::{json, Value};
-use shared::claude::{ClaudeNews, ClaudeOrder, ThreadLine};
+use shared::claude::{ClaudeNews, ClaudeOrder, ThreadId, MAIN_THREAD, MESSAGE_CHARS};
 use shared::features::FeatureCodec;
 use shared::messages::{
     ChatConversation, FeatureMessage, FullChatMessage, LangText, PlayerId, ServerToClientMessage,
@@ -47,6 +51,7 @@ use shared::{GameFolderPaths, GameServerConfig};
 
 use self::api::{error, ok, Request};
 use self::http::{Call, Listener, Reply};
+use self::threads::{Desk, Threads};
 use crate::init::{ServerLobby, ServerTime};
 use crate::modules::ServerModule;
 use crate::network::broadcast_chat::record_chat_message;
@@ -84,20 +89,24 @@ pub struct AgentBridge {
     ran: HashMap<u32, Reply>,
     /// The `act`s under way, done by the hands of the player.
     pub(crate) hands: hands::Hands,
-    /// The requests waiting for their `act`s to end, by ticket, with what the inventory held
-    /// before.
-    acts: HashMap<u32, (Reply, BTreeMap<u32, String>)>,
+    /// The requests waiting for their `act`s to end, by ticket.
+    acts: HashMap<u32, Act>,
     next_ticket: u32,
-    /// The conversation of `/claude`, whose runs act through the bridge.
-    pub claude: claude::ClaudeChat,
-    /// Whether its player was told Claude is at work, and not yet that it ended.
-    working_told: bool,
-    /// The player who asked Claude last, told when it ends.
+    /// The threads of `/claude`, which act through the bridge.
+    pub threads: Threads,
+    /// The player who talks with Claude, told of its threads.
     claude_host: Option<PlayerId>,
-    /// Whether Claude was stopped, its run cut short, since its player was last told.
-    stopped: bool,
-    /// The players who asked from the thread to stop Claude in the tick (`ClaudeOrder::Stop`).
-    stops: Vec<PlayerId>,
+    /// What the players ordered from the threads in the tick, with their authors.
+    orders: Vec<(PlayerId, ClaudeOrder)>,
+}
+
+/// An `act` under way: what it takes to answer it.
+struct Act {
+    reply: Reply,
+    /// What the inventory held before.
+    before: BTreeMap<u32, String>,
+    /// The thread that asked for it.
+    thread: Option<ThreadId>,
 }
 
 /// An open bridge: the listener, the calls it hands over and the files it wrote.
@@ -107,14 +116,18 @@ struct Link {
     /// Behind a lock for the resource to be `Sync`: only the requests system takes them.
     calls: Mutex<Receiver<Call>>,
     listener: Listener,
-    session: PathBuf,
-    mcp_config: PathBuf,
+    /// Where it listens, and its token.
+    url: String,
+    token: String,
+    /// The folder of the files it wrote.
+    dir: PathBuf,
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.session);
-        let _ = std::fs::remove_file(&self.mcp_config);
+        let _ = std::fs::remove_file(self.dir.join(SESSION_FILE));
+        let _ = std::fs::remove_file(self.dir.join(MCP_CONFIG_FILE));
+        let _ = std::fs::remove_dir_all(self.dir.join(threads::THREADS_DIR));
     }
 }
 
@@ -122,6 +135,19 @@ impl Drop for Link {
 fn new_token() -> String {
     let bytes: [u8; 16] = rand::thread_rng().gen();
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The configuration of an MCP client for the bridge at `url`, bearing `token`.
+fn mcp_config(url: &str, token: &str) -> Value {
+    json!({
+        "mcpServers": {
+            mcp::SERVER_NAME: {
+                "type": "http",
+                "url": url,
+                "headers": { "Authorization": format!("Bearer {token}") },
+            },
+        },
+    })
 }
 
 /// Writes `text` to `file`, readable by its owner only, through a file beside it renamed over
@@ -162,26 +188,29 @@ impl Link {
         })
         .to_string();
         write_private(&session, &text).map_err(|err| format!("{}: {err}", session.display()))?;
-        let mcp_config = mcp_config_file(game_folder);
-        let mcp = json!({
-            "mcpServers": {
-                mcp::SERVER_NAME: {
-                    "type": "http",
-                    "url": format!("{url}/mcp"),
-                    "headers": { "Authorization": format!("Bearer {token}") },
-                },
-            },
-        });
+        let mcp_file = mcp_config_file(game_folder);
+        let mcp = mcp_config(&format!("{url}{}", http::MCP_PATH), &token).to_string();
         let link = Self {
             host,
             calls: Mutex::new(calls),
             listener,
-            session,
-            mcp_config,
+            url,
+            token,
+            dir: game_folder.join(AGENT_DIR),
         };
-        write_private(&link.mcp_config, &mcp.to_string())
-            .map_err(|err| format!("{}: {err}", link.mcp_config.display()))?;
+        write_private(&mcp_file, &mcp).map_err(|err| format!("{}: {err}", mcp_file.display()))?;
         Ok(link)
+    }
+
+    /// What starting a thread of `/claude` takes, for the player `player` of the world `world`.
+    fn desk<'a>(&'a self, player: &'a str, world: &'a str) -> Desk<'a> {
+        Desk {
+            player,
+            world,
+            dir: &self.dir,
+            url: &self.url,
+            token: &self.token,
+        }
     }
 }
 
@@ -201,23 +230,36 @@ impl AgentBridge {
         self.next_ticket
     }
 
-    /// Closes the bridge: the requests still waiting are told it closed, and Claude stops.
+    /// Closes the bridge: the requests still waiting are told it closed, and Claude and its
+    /// agents stop.
     fn close(&mut self) {
-        self.stop_claude();
+        self.threads.stop_all();
         self.link = None;
         self.edits.clear();
         self.ran.clear();
         self.commands.clear();
-    }
-
-    /// Stops Claude where it is, and what it does with the hands of its player.
-    fn stop_claude(&mut self) {
-        if self.claude.is_running() {
-            self.stopped = true;
-        }
-        self.claude.stop();
         self.hands.clear();
         self.acts.clear();
+    }
+
+    /// Stops the thread `id` where it is, and what it does with the hands of its player;
+    /// `by_player` as for `Threads::stop`. Whether it was at work.
+    fn stop_thread(&mut self, id: ThreadId, by_player: bool) -> bool {
+        let of_thread = |act: &Act| act.thread == Some(id);
+        let acts = self.acts.iter().filter(|(_, act)| of_thread(act));
+        let tickets: Vec<u32> = acts.map(|(ticket, _)| *ticket).collect();
+        self.hands.forget(&tickets);
+        self.acts.retain(|_, act| !of_thread(act));
+        self.threads.stop(id, by_player)
+    }
+
+    /// Why the last edit of the player is not to be undone for `thread`, if it is not: it may be
+    /// another agent's.
+    fn undo_refusal(&self, thread: Option<ThreadId>) -> Option<&'static str> {
+        self.threads.another_agent_works(thread).then_some(
+            "another agent works in the world, and the last edit may be its own: put the blocks \
+             back with `build` or /fill, or wait for it to end",
+        )
     }
 
     /// The commands of the agent the dispatcher runs now, as their players typed them, each
@@ -249,46 +291,23 @@ fn tell(server: &mut RenetServer, id: PlayerId, content: String) {
 }
 
 /// A line of the language files to the player `id`, in its language.
-fn tell_lang(server: &mut RenetServer, id: PlayerId, key: &str, args: Vec<String>) {
-    let text = LangText {
-        key: key.to_string(),
-        args,
-    };
+fn tell_lang(server: &mut RenetServer, id: PlayerId, text: LangText) {
     server.send_game_message(id, ServerToClientMessage::ModLangChat(text));
 }
 
-/// Tells the player `id` of the work of Claude, in its thread.
+/// The line `key` of the language files, which takes no argument.
+fn lang(key: &str) -> LangText {
+    LangText {
+        key: key.to_string(),
+        args: Vec::new(),
+    }
+}
+
+/// Tells the player `id` of the work of Claude, in its threads.
 fn tell_news(server: &mut RenetServer, id: PlayerId, news: ClaudeNews) {
     match news.encode() {
         Ok(msg) => server.send_game_message(id, ServerToClientMessage::Feature(msg)),
         Err(err) => warn!("{err}"),
-    }
-}
-
-/// The line of the thread of an event of Claude's run, if it has one.
-fn thread_line(event: &claude::Event) -> Option<ThreadLine> {
-    match event {
-        claude::Event::Session(_) => None,
-        claude::Event::Text(text) => Some(ThreadLine::Said(text.clone())),
-        claude::Event::Called { tool, input } => Some(ThreadLine::Called {
-            tool: tool.clone(),
-            detail: claude::call_detail(tool, input),
-        }),
-        claude::Event::Answered { ok, text } => Some(ThreadLine::Answered {
-            ok: *ok,
-            detail: claude::answer_detail(text),
-        }),
-        claude::Event::Ended { ms, turns } => Some(ThreadLine::Ended {
-            ms: *ms,
-            turns: *turns,
-        }),
-        claude::Event::Failed(failure) => {
-            let (key, args) = failure.lang();
-            Some(ThreadLine::Failed(LangText {
-                key: key.to_string(),
-                args,
-            }))
-        }
     }
 }
 
@@ -307,74 +326,73 @@ fn broadcast(
     }
 }
 
-/// Hands the messages of `/claude` of the tick to Claude, opening the bridge for it, and writes
-/// in the chat what Claude answered: its text to every player, its failures to its player.
+/// The name of the player `id`.
+fn name_of(lobby: &ServerLobby, id: PlayerId) -> &str {
+    lobby
+        .players
+        .get(&id)
+        .map_or("?", |player| player.name.as_str())
+}
+
+/// Carries out what the player ordered from the threads of `/claude` in the tick, hands Claude
+/// its messages, opening the bridge for them, and tells what the threads did: to the player's
+/// threads, and what Claude wrote in the chat of every player.
 pub fn claude_system(
     mut bridge: ResMut<AgentBridge>,
     mut world_map: ResMut<ServerWorldMap>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    (config, paths, mut chat): (
+    (time, config, paths, mut chat): (
+        Res<ServerTime>,
         Res<GameServerConfig>,
         Res<GameFolderPaths>,
         ResMut<ChatConversation>,
     ),
 ) {
-    let host = bridge.host();
-    for author in std::mem::take(&mut bridge.stops) {
-        if host == Some(author) {
-            bridge.stop_claude();
+    let bridge = &mut *bridge;
+    let mut messages: Vec<(PlayerId, ThreadId, String)> =
+        std::mem::take(&mut world_map.claude_messages)
+            .into_iter()
+            .map(|(author, message)| (author, MAIN_THREAD, message))
+            .collect();
+    for (author, order) in std::mem::take(&mut bridge.orders) {
+        match order {
+            ClaudeOrder::Stop(id) if bridge.claude_host == Some(author) => {
+                bridge.stop_thread(id, true);
+            }
+            ClaudeOrder::Stop(_) => {}
+            ClaudeOrder::Tell { thread, message } if !message.trim().is_empty() => {
+                messages.push((author, thread, message));
+            }
+            ClaudeOrder::Tell { .. } => {}
         }
     }
-    for event in bridge.claude.events() {
-        if let (Some(host), Some(line)) = (host, thread_line(&event)) {
-            tell_news(&mut server, host, ClaudeNews::Line(line));
-        }
-        match event {
-            claude::Event::Text(text) => {
-                for line in claude::chat_lines(&text) {
-                    broadcast(&mut server, &lobby, &mut chat, claude::NAME, line);
+    if let Some(link) = bridge.link.as_ref() {
+        let host = link.host;
+        let desk = link.desk(name_of(&lobby, host), &config.world_name);
+        for event in bridge.threads.poll(&desk) {
+            match event {
+                claude::Event::Text(text) => {
+                    for line in claude::chat_lines(&text) {
+                        broadcast(&mut server, &lobby, &mut chat, claude::NAME, line);
+                    }
                 }
+                claude::Event::Failed(failure) => tell_lang(&mut server, host, failure.lang()),
+                _ => {}
             }
-            claude::Event::Failed(failure) => {
-                let (key, args) = failure.lang();
-                if let Some(host) = host {
-                    tell_lang(&mut server, host, key, args);
-                }
-            }
-            _ => {}
         }
     }
-    // the end of a run, or its stop, which a closed bridge did too
-    if bridge.working_told && !bridge.claude.is_running() {
-        bridge.working_told = false;
-        let stopped = std::mem::take(&mut bridge.stopped);
-        if let Some(told) = host.or(bridge.claude_host) {
-            if stopped {
-                tell_news(&mut server, told, ClaudeNews::Line(ThreadLine::Stopped));
-            }
-            tell_news(&mut server, told, ClaudeNews::Working(false));
-        }
-    }
-    bridge.stopped = false;
-    for (author, message) in std::mem::take(&mut world_map.claude_messages) {
+    for (author, thread, message) in messages {
         if !config.is_solo || !config.is_owner(author) {
-            tell_lang(&mut server, author, "claude.solo_only", vec![]);
+            tell_lang(&mut server, author, lang("claude.solo_only"));
             continue;
         }
-        // alone, `/claude` opens the thread
+        // alone, `/claude` opens the threads
         if message.is_empty() {
             tell_news(&mut server, author, ClaudeNews::Show);
             continue;
         }
-        if bridge.claude.is_running() {
-            tell_lang(&mut server, author, "claude.busy", vec![]);
-            continue;
-        }
-        let name = lobby
-            .players
-            .get(&author)
-            .map_or("?", |player| player.name.as_str());
+        let name = name_of(&lobby, author);
         if !bridge.is_open() {
             match Link::open(author, name, &config.world_name, &paths.game_folder_path) {
                 Ok(link) => {
@@ -383,46 +401,41 @@ pub fn claude_system(
                         link.listener.port()
                     );
                     bridge.link = Some(link);
-                    tell_lang(&mut server, author, "claude.opened", vec![]);
+                    tell_lang(&mut server, author, lang("claude.opened"));
                 }
                 Err(err) => {
-                    tell_lang(&mut server, author, "claude.failed", vec![err]);
+                    let failure = claude::Failure::Other(err);
+                    tell_lang(&mut server, author, failure.lang());
                     continue;
                 }
             }
         }
-        // the message, for every player to read what Claude answers to
-        let asked = format!("@{} {message}", claude::NAME);
-        broadcast(&mut server, &lobby, &mut chat, name, asked);
-        let dir = paths.game_folder_path.join(AGENT_DIR);
-        let mcp_config = mcp_config_file(&paths.game_folder_path);
-        let system = claude::guide(name, &config.world_name);
-        tell_news(
-            &mut server,
-            author,
-            ClaudeNews::Line(ThreadLine::Asked(message.clone())),
-        );
-        let failure = match bridge.claude.ask(&message, &dir, &mcp_config, &system) {
-            Ok(()) => {
-                bridge.working_told = true;
-                bridge.claude_host = Some(author);
-                tell_news(&mut server, author, ClaudeNews::Working(true));
-                None
-            }
-            Err(claude::StartError::NotInstalled) => Some(("claude.missing", vec![])),
-            Err(claude::StartError::Failed(why)) => Some(("claude.failed", vec![why])),
+        let Some(link) = bridge.link.as_ref() else {
+            continue;
         };
-        if let Some((key, args)) = failure {
-            tell_lang(&mut server, author, key, args.clone());
-            let failed = LangText {
-                key: key.to_string(),
-                args,
-            };
-            tell_news(
-                &mut server,
-                author,
-                ClaudeNews::Line(ThreadLine::Failed(failed)),
-            );
+        bridge.claude_host = Some(author);
+        let desk = link.desk(name, &config.world_name);
+        let message: String = message.trim().chars().take(MESSAGE_CHARS).collect();
+        if thread != MAIN_THREAD {
+            // one that could not go on says so in its thread
+            if let Err(why) = bridge.threads.tell_agent(thread, &message, true, &desk) {
+                tell_lang(&mut server, author, claude::Failure::Other(why).lang());
+            }
+            continue;
+        }
+        // the message, for every player to read what Claude answers to
+        for line in claude::chat_lines(&format!("@{} {message}", claude::NAME)) {
+            broadcast(&mut server, &lobby, &mut chat, name, line);
+        }
+        let here = here_fields(&world_map, author, &lobby, time.0).unwrap_or_default();
+        if let Err(failure) = bridge.threads.ask(&message, here, &desk) {
+            tell_lang(&mut server, author, failure.lang());
+        }
+    }
+    let news = bridge.threads.take_news();
+    if let Some(host) = bridge.claude_host {
+        for news in news {
+            tell_news(&mut server, host, news);
         }
     }
 }
@@ -444,10 +457,7 @@ pub fn agent_switch_system(
         info!("Agent bridge closed: its player left");
     }
     for (author, on) in std::mem::take(&mut world_map.agent_switches) {
-        let name = lobby
-            .players
-            .get(&author)
-            .map_or("?", |player| player.name.as_str());
+        let name = name_of(&lobby, author);
         let others = |server: &mut RenetServer, content: &str| {
             for &id in lobby.players.keys().filter(|id| **id != author) {
                 tell(server, id, content.to_string());
@@ -467,7 +477,8 @@ pub fn agent_switch_system(
             (true, false) => {
                 match Link::open(author, name, &config.world_name, &paths.game_folder_path) {
                     Ok(link) => {
-                        let session = link.session.display().to_string();
+                        let session = session_file(&paths.game_folder_path);
+                        let session = session.display().to_string();
                         info!("Agent bridge open on port {}", link.listener.port());
                         bridge.link = Some(link);
                         tell(
@@ -523,6 +534,7 @@ pub fn agent_requests_system(
         ResMut<ChatConversation>,
     ),
 ) {
+    let bridge = &mut *bridge;
     let Some(link) = bridge.link.as_ref() else {
         return;
     };
@@ -531,7 +543,17 @@ pub fn agent_requests_system(
         Ok(calls) => calls.try_iter().collect(),
         Err(_) => Vec::new(),
     };
-    for Call { request, reply } in calls {
+    for Call {
+        thread,
+        request,
+        reply,
+    } in calls
+    {
+        // the last call of a thread stopped meanwhile
+        if thread.is_some_and(|id| !bridge.threads.is_working(id)) {
+            reply.send(error("this thread was stopped"));
+            continue;
+        }
         match request {
             Request::Ping => reply.send(ok(json!({
                 "world": config.world_name,
@@ -554,7 +576,18 @@ pub fn agent_requests_system(
                 }
                 Err(why) => reply.send(error(why)),
             },
+            Request::StartAgent { .. } | Request::TellAgent { .. } | Request::StopAgent { .. } => {
+                reply.send(if thread == Some(MAIN_THREAD) {
+                    direct(bridge, request, name_of(&lobby, host), &config.world_name)
+                } else {
+                    error("only Claude, in the conversation of /claude, directs agents")
+                });
+            }
             Request::Undo | Request::Redo => {
+                if let Some(why) = bridge.undo_refusal(thread) {
+                    reply.send(error(why));
+                    continue;
+                }
                 let order = match request {
                     Request::Undo => EditOrder::Undo,
                     _ => EditOrder::Redo,
@@ -568,9 +601,14 @@ pub fn agent_requests_system(
             Request::Command { line } => {
                 let line = line.trim();
                 let line = format!("/{}", line.strip_prefix('/').unwrap_or(line));
-                // the agent may be Claude itself, run by `/claude`
-                if line.split_whitespace().next() == Some("/claude") {
-                    reply.send(error("an agent does not run /claude"));
+                let refused = match line.split_whitespace().next() {
+                    // the agent may be Claude itself, run by `/claude`
+                    Some("/claude") => Some("an agent does not run /claude"),
+                    Some("/undo" | "/redo") => bridge.undo_refusal(thread),
+                    _ => None,
+                };
+                if let Some(why) = refused {
+                    reply.send(error(why));
                     continue;
                 }
                 let ticket = bridge.ticket();
@@ -604,18 +642,64 @@ pub fn agent_requests_system(
                 }
                 let before = api::slots_of(player);
                 let ticket = bridge.ticket();
-                bridge.acts.insert(ticket, (reply, before));
+                let act = Act {
+                    reply,
+                    before,
+                    thread,
+                };
+                bridge.acts.insert(ticket, act);
                 bridge.hands.order(ticket, host, steps);
             }
         }
     }
 }
 
-/// The answer to `here`: the view of the player the agent acts as, the time, the other players.
-fn here(world_map: &ServerWorldMap, host: PlayerId, lobby: &ServerLobby, time: u64) -> Value {
-    let Some(player) = world_map.players.get(&host) else {
-        return error("the player is not in the world");
+/// Does what Claude asks of its agents (`Request::StartAgent` and the two others), in the world
+/// `world` of the player `player`.
+fn direct(bridge: &mut AgentBridge, request: Request, player: &str, world: &str) -> Value {
+    let done = match request {
+        Request::StopAgent { agent }
+            if agent == MAIN_THREAD || !bridge.stop_thread(agent, false) =>
+        {
+            Err(format!("no agent {agent} at work"))
+        }
+        Request::StopAgent { .. } => Ok(json!({})),
+        Request::StartAgent { title, task } => match bridge.link.as_ref() {
+            Some(link) => bridge
+                .threads
+                .start_agent(&title, &task, &link.desk(player, world))
+                .map(|agent| json!({ "agent": agent })),
+            None => Err("the bridge is closed".to_string()),
+        },
+        Request::TellAgent { agent, message } => match bridge.link.as_ref() {
+            Some(link) => bridge
+                .threads
+                .tell_agent(agent, &message, false, &link.desk(player, world))
+                .map(|()| json!({})),
+            None => Err("the bridge is closed".to_string()),
+        },
+        _ => Err("not about the agents".to_string()),
     };
+    done.map_or_else(error, ok)
+}
+
+/// The answer to `here`.
+fn here(world_map: &ServerWorldMap, host: PlayerId, lobby: &ServerLobby, time: u64) -> Value {
+    match here_fields(world_map, host, lobby, time) {
+        Some(fields) => ok(fields),
+        None => error("the player is not in the world"),
+    }
+}
+
+/// What `here` tells: the view of the player the agent acts as, the time, the other players, the
+/// mobs near it. None when the player is not in the world.
+fn here_fields(
+    world_map: &ServerWorldMap,
+    host: PlayerId,
+    lobby: &ServerLobby,
+    time: u64,
+) -> Option<Value> {
+    let player = world_map.players.get(&host)?;
     let mut view = api::player_view(&world_map.chunks, player);
     let mobs = api::mobs_near(player, &world_map.mobs);
     let others: Vec<Value> = lobby
@@ -630,7 +714,7 @@ fn here(world_map: &ServerWorldMap, host: PlayerId, lobby: &ServerLobby, time: u
         map.insert("others".into(), Value::Array(others));
         map.insert("mobs".into(), mobs);
     }
-    ok(view)
+    Some(view)
 }
 
 /// Writes `text` in the chat of every player under `name`, kept in its history as a player's
@@ -676,7 +760,7 @@ pub fn agent_replies_system(
     }
     let host = bridge.host();
     for done in bridge.hands.take_finished() {
-        let Some((reply, before)) = bridge.acts.remove(&done.ticket) else {
+        let Some(Act { reply, before, .. }) = bridge.acts.remove(&done.ticket) else {
             continue;
         };
         match host.and_then(|host| world_map.players.get(&host)) {
@@ -685,8 +769,8 @@ pub fn agent_replies_system(
         }
     }
     for ticket in bridge.hands.take_stalled(Instant::now()) {
-        if let Some((reply, _)) = bridge.acts.remove(&ticket) {
-            reply.send(error(format!(
+        if let Some(act) = bridge.acts.remove(&ticket) {
+            act.reply.send(error(format!(
                 "the game of the player sent no input for {} s: is it paused?",
                 hands::STALL.as_secs()
             )));
@@ -694,8 +778,8 @@ pub fn agent_replies_system(
     }
 }
 
-/// The agent's module: it takes the orders of the thread of `/claude` (`ClaudeOrder`), always
-/// on (only the player of a solo world has a thread).
+/// The agent's module: it takes the orders of the threads of `/claude` (`ClaudeOrder`), always
+/// on (only the player of a solo world has threads).
 pub struct AgentModule;
 
 impl ServerModule for AgentModule {
@@ -717,9 +801,9 @@ impl ServerModule for AgentModule {
             return false;
         }
         match ClaudeOrder::decode(msg) {
-            Ok(ClaudeOrder::Stop) => {
+            Ok(order) => {
                 if let Some(mut bridge) = world.get_resource_mut::<AgentBridge>() {
-                    bridge.stops.push(client_id);
+                    bridge.orders.push((client_id, order));
                 }
             }
             Err(err) => debug!("{err}"),

@@ -1,0 +1,402 @@
+//! The threads of `/claude` in a world: the conversation of the player with Claude
+//! (`MAIN_THREAD`), and the agents Claude starts (`start_agent`), each a conversation of its own
+//! with Claude Code (`super::claude::Talk`) that does a task in the world. Claude directs: it
+//! hands the work over and ends its answer at once, so that the player can always talk to it,
+//! and is told the report of each agent as it ends.
+//!
+//! What each thread does is told to the game as the lines of `shared::claude` (`take_news`).
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use serde_json::{json, Value};
+use shared::claude::{ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD};
+
+use super::claude::{answer_detail, call_detail, Event, Failure, Launch, Talk, NAME};
+use super::{guide, http};
+
+/// The most agents at work at once.
+pub const MAX_AGENTS: usize = 4;
+/// The longest title of an agent, in characters.
+const TITLE_CHARS: usize = 40;
+/// How the message that tells Claude the report of an agent starts.
+const REPORT: &str = "[Agent ";
+/// The longest report of an agent Claude is told, in characters.
+const REPORT_CHARS: usize = 4000;
+
+/// Where the threads run and for whom: what starting one takes.
+pub struct Desk<'a> {
+    /// The player they act as, and the world.
+    pub player: &'a str,
+    pub world: &'a str,
+    /// The folder of the bridge (`super::AGENT_DIR`), which they run in.
+    pub dir: &'a Path,
+    /// Where the bridge listens, and its token.
+    pub url: &'a str,
+    pub token: &'a str,
+}
+
+/// The folder of the MCP configurations of the threads, in that of the bridge.
+pub const THREADS_DIR: &str = "threads";
+
+/// The configuration of the MCP server of the thread `id`, in the folder `dir` of the bridge:
+/// the bridge, at a path that tells it which thread calls.
+pub fn mcp_config_of(dir: &Path, id: ThreadId) -> PathBuf {
+    dir.join(THREADS_DIR).join(format!("{id}.json"))
+}
+
+impl Desk<'_> {
+    fn write_mcp_config(&self, id: ThreadId) -> std::io::Result<()> {
+        let url = format!("{}{}/{id}", self.url, http::MCP_PATH);
+        let config = super::mcp_config(&url, self.token).to_string();
+        super::write_private(&mcp_config_of(self.dir, id), &config)
+    }
+}
+
+/// The threads of the world, in the order of their ids.
+#[derive(Default)]
+pub struct Threads {
+    threads: Vec<Thread>,
+    /// What the player did past Claude, told to it with the player's next message.
+    notes: Vec<String>,
+    /// Where the player was as it wrote to Claude last, for the agents.
+    here: Option<Value>,
+    news: Vec<ClaudeNews>,
+    /// The program run instead of the `claude` of the computer: a stand-in, in the tests.
+    pub program: Option<PathBuf>,
+}
+
+struct Thread {
+    head: ThreadHead,
+    talk: Talk,
+    /// When it last started to work.
+    since: Instant,
+    /// What it does: the tool it called last, or the text it wrote last.
+    doing: String,
+}
+
+impl Thread {
+    fn is_agent(&self) -> bool {
+        self.head.id != MAIN_THREAD
+    }
+}
+
+/// `text` cut at `chars` characters.
+fn cut(text: &str, chars: usize) -> String {
+    text.trim().chars().take(chars).collect()
+}
+
+/// The line of a thread of an event of its conversation, if it has one.
+fn line_of(event: &Event) -> Option<ThreadLine> {
+    Some(match event {
+        Event::Session(_) | Event::Read(_) | Event::Failing => return None,
+        Event::Text(text) => ThreadLine::Said(text.clone()),
+        Event::Called { tool, input } => ThreadLine::Called {
+            tool: tool.clone(),
+            detail: call_detail(tool, input),
+        },
+        Event::Answered { ok, text } => ThreadLine::Answered {
+            ok: *ok,
+            detail: answer_detail(text),
+        },
+        Event::Ended { ms, turns, .. } => ThreadLine::Ended {
+            ms: *ms,
+            turns: *turns,
+        },
+        Event::Failed(failure) => ThreadLine::Failed(failure.lang()),
+    })
+}
+
+impl Threads {
+    fn get(&self, id: ThreadId) -> Option<&Thread> {
+        self.threads.get(id as usize)
+    }
+
+    /// Whether the thread `id` is at work.
+    pub fn is_working(&self, id: ThreadId) -> bool {
+        self.get(id).is_some_and(|thread| thread.talk.is_busy())
+    }
+
+    /// Whether a thread is at work.
+    pub fn any_working(&self) -> bool {
+        self.threads.iter().any(|thread| thread.talk.is_busy())
+    }
+
+    /// Whether an agent is at work, but the thread `but`.
+    pub fn another_agent_works(&self, but: Option<ThreadId>) -> bool {
+        self.threads
+            .iter()
+            .any(|thread| thread.is_agent() && Some(thread.head.id) != but && thread.talk.is_busy())
+    }
+
+    /// What the game is to be told of the threads since the last call.
+    pub fn take_news(&mut self) -> Vec<ClaudeNews> {
+        std::mem::take(&mut self.news)
+    }
+
+    fn tell(&mut self, id: ThreadId, line: ThreadLine) {
+        self.news.push(ClaudeNews::Line { thread: id, line });
+    }
+
+    fn set_state(&mut self, id: ThreadId, state: ThreadState) {
+        let Some(thread) = self.threads.get_mut(id as usize) else {
+            return;
+        };
+        if thread.head.state != state {
+            thread.head.state = state;
+            if state == ThreadState::Working {
+                thread.since = Instant::now();
+                thread.doing.clear();
+            }
+            self.news.push(ClaudeNews::Thread(thread.head.clone()));
+        }
+    }
+
+    fn add(&mut self, title: String, system: String, desk: &Desk) -> ThreadId {
+        let id = self.threads.len() as ThreadId;
+        let head = ThreadHead {
+            id,
+            title,
+            state: ThreadState::Working,
+        };
+        self.news.push(ClaudeNews::Thread(head.clone()));
+        self.threads.push(Thread {
+            head,
+            talk: Talk::new(Launch {
+                program: self.program.clone(),
+                dir: desk.dir.to_path_buf(),
+                mcp_config: mcp_config_of(desk.dir, id),
+                system,
+                // Claude answers at once; the agents that ended give their memory back
+                stays: id == MAIN_THREAD,
+            }),
+            since: Instant::now(),
+            doing: String::new(),
+        });
+        id
+    }
+
+    /// Sends `message` to the thread `id`, which then works. A failure to start is a line of
+    /// the thread too.
+    fn send(&mut self, id: ThreadId, message: String, desk: &Desk) -> Result<(), Failure> {
+        let Some(thread) = self.threads.get_mut(id as usize) else {
+            return Ok(());
+        };
+        let sent = desk
+            .write_mcp_config(id)
+            .map_err(Failure::from)
+            .and_then(|()| thread.talk.say(message));
+        match &sent {
+            Ok(()) => self.set_state(id, ThreadState::Working),
+            Err(failure) => {
+                self.tell(id, ThreadLine::Failed(failure.lang()));
+                self.set_state(id, ThreadState::Failed);
+            }
+        }
+        sent
+    }
+
+    /// Hands Claude the message `message` of the player, who is as `here` tells (the answer of
+    /// the bridge to `here`), with what the agents do.
+    pub fn ask(&mut self, message: &str, here: Value, desk: &Desk) -> Result<(), Failure> {
+        if self.threads.is_empty() {
+            let system = guide::claude(desk.player, desk.world);
+            self.add(NAME.to_string(), system, desk);
+        }
+        self.tell(MAIN_THREAD, ThreadLine::Asked(message.to_string()));
+        let mut text = String::new();
+        for note in self.notes.drain(..) {
+            text.push_str(&note);
+            text.push('\n');
+        }
+        let game = json!({ "here": here, "agents": self.agents() });
+        text.push_str(&format!("{message}\n[Game: {game}]"));
+        self.here = Some(here);
+        self.send(MAIN_THREAD, text, desk)
+    }
+
+    /// The agents, for Claude: what each does, or how it ended.
+    fn agents(&self) -> Vec<Value> {
+        self.threads
+            .iter()
+            .filter(|thread| thread.is_agent())
+            .map(|thread| {
+                let mut view = json!({
+                    "agent": thread.head.id,
+                    "title": thread.head.title,
+                    "state": state_name(thread.head.state),
+                });
+                if thread.head.state == ThreadState::Working {
+                    view["seconds"] = json!(thread.since.elapsed().as_secs());
+                    view["doing"] = json!(thread.doing);
+                }
+                view
+            })
+            .collect()
+    }
+
+    /// Why no more agent can start or go on, if it cannot.
+    fn full(&self) -> Option<String> {
+        let agents = self.threads.iter().filter(|thread| thread.is_agent());
+        let working = agents.filter(|thread| thread.talk.is_busy()).count();
+        (working >= MAX_AGENTS).then(|| {
+            format!("{working} agents work already, the most at once: wait for one to end")
+        })
+    }
+
+    /// Starts an agent on `task`, named `title`: its id.
+    pub fn start_agent(
+        &mut self,
+        title: &str,
+        task: &str,
+        desk: &Desk,
+    ) -> Result<ThreadId, String> {
+        let (title, task) = (cut(title, TITLE_CHARS), task.trim());
+        if title.is_empty() || task.is_empty() {
+            return Err("an agent takes a title and a task".into());
+        }
+        if let Some(full) = self.full() {
+            return Err(full);
+        }
+        let id = self.add(title, guide::agent(desk.player, desk.world), desk);
+        self.tell(id, ThreadLine::Asked(task.to_string()));
+        let here = self.here.clone().unwrap_or_default();
+        let text = format!("{task}\n[Game: {here}]");
+        match self.send(id, text, desk) {
+            Ok(()) => Ok(id),
+            Err(failure) => Err(format!("the agent could not start: {failure:?}")),
+        }
+    }
+
+    /// Writes `message` to the agent `id`, at work or done; `by_player` when the player does, past
+    /// Claude, which is told with the player's next message.
+    pub fn tell_agent(
+        &mut self,
+        id: ThreadId,
+        message: &str,
+        by_player: bool,
+        desk: &Desk,
+    ) -> Result<(), String> {
+        let message = message.trim();
+        let title = match self.get(id) {
+            Some(thread) if thread.is_agent() => thread.head.title.clone(),
+            _ => return Err(format!("no agent {id}")),
+        };
+        if message.is_empty() {
+            return Err("the message is empty".into());
+        }
+        if let Some(full) = self.full().filter(|_| !self.is_working(id)) {
+            return Err(full);
+        }
+        self.tell(id, ThreadLine::Asked(message.to_string()));
+        if by_player {
+            self.notes.push(format!(
+                "[The player wrote to agent {id} \"{title}\": {message}]"
+            ));
+        }
+        self.send(id, message.to_string(), desk)
+            .map_err(|failure| format!("the agent could not go on: {failure:?}"))
+    }
+
+    /// Stops the thread `id` where it is, if it is at work; `by_player` as for `tell_agent`.
+    pub fn stop(&mut self, id: ThreadId, by_player: bool) -> bool {
+        let Some(thread) = self.threads.get_mut(id as usize) else {
+            return false;
+        };
+        if !thread.talk.is_busy() {
+            return false;
+        }
+        let unread = thread.talk.stop();
+        if thread.is_agent() {
+            if by_player {
+                let title = &thread.head.title;
+                let note = format!("[The player stopped agent {id} \"{title}\"]");
+                self.notes.push(note);
+            }
+        } else {
+            // what the player asked is stopped, not the reports of the agents that ended
+            let reports = unread.into_iter().filter(|text| text.starts_with(REPORT));
+            self.notes.extend(reports);
+        }
+        self.tell(id, ThreadLine::Stopped);
+        self.set_state(id, ThreadState::Stopped);
+        true
+    }
+
+    /// Stops every thread, and the process of Claude that waits for a message.
+    pub fn stop_all(&mut self) {
+        for id in 0..self.threads.len() {
+            if !self.stop(id as ThreadId, true) {
+                self.threads[id].talk.stop();
+            }
+        }
+    }
+
+    /// Takes what the threads did since the last call, and tells Claude the reports of the
+    /// agents that ended. Returns what Claude did itself, for the chat.
+    pub fn poll(&mut self, desk: &Desk) -> Vec<Event> {
+        let mut claude = Vec::new();
+        let mut reports = Vec::new();
+        for index in 0..self.threads.len() {
+            let thread = &mut self.threads[index];
+            let id = thread.head.id;
+            let was_busy = thread.talk.is_busy();
+            let events = thread.talk.events();
+            let ended = was_busy && !thread.talk.is_busy();
+            let mut failure = None;
+            let mut words = String::new();
+            for event in &events {
+                match event {
+                    Event::Text(text) => thread.doing.clone_from(text),
+                    Event::Called { tool, input } => {
+                        thread.doing = format!("{tool} {}", call_detail(tool, input));
+                    }
+                    Event::Ended { words: last, .. } => words.clone_from(last),
+                    Event::Failed(why) => failure = Some(why.clone()),
+                    _ => {}
+                }
+            }
+            for line in events.iter().filter_map(line_of) {
+                self.tell(id, line);
+            }
+            if ended {
+                let state = match failure {
+                    None => ThreadState::Done,
+                    Some(_) => ThreadState::Failed,
+                };
+                self.set_state(id, state);
+                let report = failure.map_or(words, |why| format!("{why:?}"));
+                reports.push((id, state, report));
+            }
+            if id == MAIN_THREAD {
+                claude = events;
+            }
+        }
+        for (id, state, report) in reports {
+            let Some(thread) = self.get(id).filter(|thread| thread.is_agent()) else {
+                continue;
+            };
+            let title = thread.head.title.clone();
+            let text = format!(
+                "{REPORT}{id} \"{title}\" is {}. Its report: {}]",
+                state_name(state),
+                cut(&report, REPORT_CHARS)
+            );
+            self.tell(MAIN_THREAD, ThreadLine::AgentEnded { title, state });
+            if let Err(failure) = self.send(MAIN_THREAD, text, desk) {
+                claude.push(Event::Failed(failure));
+            }
+        }
+        claude
+    }
+}
+
+/// How Claude is told a state.
+fn state_name(state: ThreadState) -> &'static str {
+    match state {
+        ThreadState::Working => "working",
+        ThreadState::Done => "done",
+        ThreadState::Failed => "failed",
+        ThreadState::Stopped => "stopped",
+    }
+}

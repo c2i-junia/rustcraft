@@ -21,13 +21,10 @@ use bevy::{
     a11y::AccessibilityNode,
     ecs::system::SystemParam,
     input::{keyboard::KeyboardInput, ButtonState},
-    input_focus::{
-        tab_navigation::{TabGroup, TabIndex},
-        AutoFocus, FocusCause, FocusedInput, InputFocus,
-    },
+    input_focus::{tab_navigation::TabIndex, AutoFocus, FocusCause, FocusedInput, InputFocus},
     prelude::*,
     text::EditableText,
-    ui::{InteractionDisabled, Selected, UiTransform, Val2},
+    ui::{InteractionDisabled, Selected},
     ui_widgets::{observe, Activate},
 };
 use rustcraft_protocol::api::ErrorCode;
@@ -63,16 +60,20 @@ use crate::ui::credits::Credits;
 use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::settings::{write_interface_settings, InterfaceSettings};
 use crate::ui::theme;
-use crate::ui::widgets::button::{button, set_label, ButtonVariant};
+use crate::ui::widgets::button::{button, set_label, shrink, small_button, ButtonVariant};
 use crate::ui::widgets::dialog::{
     set_dialog_width, spawn_dialog, Dialog, DialogClosed, DialogRoot,
 };
+use crate::ui::widgets::drawer::{
+    motion_reduced, spawn_drawer, CloseDrawer, Drawer, DrawerSettings,
+};
 use crate::ui::widgets::focus::keep_focus_inside;
-use crate::ui::widgets::hints::{Hint, HINT_BAR_HEIGHT};
+use crate::ui::widgets::hints::Hint;
 use crate::ui::widgets::list::{
     spawn_list_card_in_slot, spawn_scroll_list, CardSelected, WheelStep,
 };
 use crate::ui::widgets::segmented::{spawn_segmented, SegmentChange, Segmented};
+use crate::ui::widgets::shortened::Shortened;
 use crate::ui::widgets::sunken_bevel;
 use crate::ui::widgets::switch::{switch, Switch, SwitchChange};
 use crate::ui::widgets::tabs::{spawn_tabs, TabButton, TabChange, Tabs};
@@ -82,18 +83,12 @@ use crate::ui::widgets::text_field::{
 
 /// The width of the drawer, less in a window that is narrower.
 pub const DRAWER_WIDTH: f32 = 392.0;
-/// How long the drawer takes to slide in or out, in seconds.
-const SLIDE_SECS: f32 = 0.18;
-/// How dark the veil over the screen behind the drawer gets.
-const VEIL_ALPHA: f32 = 0.5;
 /// The side of the dot of a row.
 const DOT_SIDE: f32 = 10.0;
 /// The longest username of the hub.
 const USERNAME_LENGTH: usize = 20;
 /// How far a notch of the wheel scrolls the rows: about one of them.
 const WHEEL_STEP: f32 = 64.0;
-/// What ends a name cut to the room of its row.
-const ELLIPSIS: char = '\u{2026}';
 
 /// Where the drawer shows: over the menus, or over the game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,24 +97,10 @@ pub enum FriendsContext {
     Game,
 }
 
-/// The root of the drawer: the veil over the whole window, which holds the panel.
+/// On the root of the drawer (`widgets::drawer::Drawer`).
 #[derive(Component)]
 pub struct FriendsRoot {
     pub context: FriendsContext,
-    /// Where the focus goes back once the drawer closes.
-    restore_focus: Option<Entity>,
-    panel: Entity,
-    /// How far the panel is in: 0 out of the window, 1 in place.
-    shown: f32,
-    closing: bool,
-}
-
-impl FriendsRoot {
-    /// Whether the drawer is in place: slid in, and not asked to close. The tests wait for it.
-    #[cfg(test)]
-    pub fn is_open(&self) -> bool {
-        !self.closing && self.shown >= 1.0
-    }
 }
 
 /// The panel of the drawer, at the right edge of the window.
@@ -359,13 +340,6 @@ struct CardParts {
     more: Entity,
 }
 
-/// On the name of a row: the whole name, of which the text shows as much as its row has room
-/// for (`shorten_names`).
-#[derive(Component)]
-struct Shortened {
-    full: String,
-}
-
 /// The texts, colours, backgrounds and boxes changed in place.
 #[derive(SystemParam)]
 struct Paint<'w, 's> {
@@ -477,11 +451,7 @@ pub(super) fn plugin(app: &mut App) {
         (
             (refresh_board, label_tabs).chain(),
             follow_focus_with_hints::<FriendsHints>,
-            (
-                slide,
-                shorten_names,
-                row_buttons_take_tab_on_the_selected_card,
-            ),
+            row_buttons_take_tab_on_the_selected_card,
             show_hosting,
         )
             .run_if(any_with_component::<FriendsRoot>),
@@ -493,7 +463,6 @@ pub(super) fn plugin(app: &mut App) {
             drop_with_the_screen.run_if(state_changed::<MenuState>),
         ),
     )
-    .add_systems(PostUpdate, drop_closed)
     .add_observer(open_panel)
     .add_observer(close_panel)
     .add_observer(act_on_button)
@@ -507,23 +476,6 @@ fn dialog_open(
     quitting: Option<Res<Quitting>>,
 ) -> bool {
     !dialogs.is_empty() || quitting.is_some()
-}
-
-/// Where the panel is while `shown` of it is in: it eases out as it comes in place.
-fn slide_offset(shown: f32) -> Val2 {
-    let out = (1.0 - shown.clamp(0.0, 1.0)).powi(3);
-    Val2::new(Val::Percent(100.0 * out), Val::ZERO)
-}
-
-/// The veil while `shown` of the panel is in.
-fn veil(shown: f32) -> Color {
-    theme::bevel_lo().with_alpha(VEIL_ALPHA * shown.clamp(0.0, 1.0))
-}
-
-/// Whether the player asked the screen effects to keep still: the drawer then shows and goes at
-/// once.
-fn motion_reduced(settings: Option<&ViewSettings>) -> bool {
-    settings.is_some_and(|settings| settings.reduce_motion)
 }
 
 /// Opens the drawer over the main menu or the game, unless it is open.
@@ -551,44 +503,19 @@ fn open_panel(
     let host = context == FriendsContext::Game
         && hosting.is_some()
         && origin.as_deref().is_none_or(SessionOrigin::is_world);
-    let shown = if motion_reduced(settings.as_deref()) {
-        1.0
-    } else {
-        0.0
-    };
-    let panel = commands.spawn_empty().id();
-    let root = commands
-        .spawn((
-            // the role before the label: the label's default node must not win
-            AccessibilityNode(accesskit::Node::new(Role::Dialog)),
-            AccessibleLabel::new(tr("friends.list.title")),
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            BackgroundColor(veil(shown)),
-            Visibility::Visible,
-            // over the pause menu (5), as the settings
-            GlobalZIndex(6),
-            TabGroup::modal(),
-            FriendsRoot {
-                context,
-                restore_focus: open.opener.or(focus.get()),
-                panel,
-                shown,
-                closing: false,
-            },
-            FriendsWatch,
-        ))
-        .observe(|click: On<Pointer<Click>>, mut commands: Commands| {
-            // a click on the veil itself, not on the panel over it
-            if click.original_event_target() == click.entity {
-                commands.trigger(CloseFriendsPanel);
-            }
-        })
-        .id();
+    let (root, panel) = spawn_drawer(
+        &mut commands,
+        &DrawerSettings {
+            label: tr("friends.list.title"),
+            width: DRAWER_WIDTH,
+            restore_focus: open.opener.or(focus.get()),
+            still: motion_reduced(settings.as_deref()),
+        },
+    );
+    commands
+        .entity(root)
+        .insert((FriendsRoot { context }, FriendsWatch));
+    commands.entity(panel).insert(FriendsDrawer);
     match context {
         // the cursor is free under it, and the HUD hides (`pause::Overlays`)
         FriendsContext::Game => commands
@@ -596,89 +523,19 @@ fn open_panel(
             .insert((UiDialog, DespawnOnExit(GameState::Game))),
         FriendsContext::Menu => commands.entity(root).insert(DespawnOnExit(GameState::Menu)),
     };
-    commands.entity(panel).insert((
-        FriendsDrawer,
-        Node {
-            position_type: PositionType::Absolute,
-            right: px(0),
-            top: px(0),
-            bottom: px(HINT_BAR_HEIGHT),
-            width: px(DRAWER_WIDTH),
-            max_width: percent(100),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(theme::space_m()),
-            padding: UiRect::all(px(theme::space_l())),
-            border: UiRect::left(px(theme::bevel_width())),
-            ..default()
-        },
-        BackgroundColor(theme::panel()),
-        BorderColor::all(theme::bevel_hi()),
-        UiTransform {
-            translation: slide_offset(shown),
-            ..UiTransform::IDENTITY
-        },
-        ChildOf(root),
-    ));
     let tabs = build_board(&mut commands, root, panel, (context, host), &assets);
     commands.spawn((list_hint_bar::<FriendsHints>(&assets), ChildOf(root)));
     keep_focus_inside(&mut commands, root, Some(tabs));
 }
 
-/// Asks the drawer to close: it slides out, and the focus goes back where it was at once.
+/// Closes the drawer of the friends.
 fn close_panel(
     _: On<CloseFriendsPanel>,
-    mut roots: Query<&mut FriendsRoot>,
-    exists: Query<()>,
-    settings: Option<Res<ViewSettings>>,
-    mut focus: ResMut<InputFocus>,
+    roots: Query<Entity, With<FriendsRoot>>,
+    mut commands: Commands,
 ) {
-    for mut root in &mut roots {
-        if root.closing {
-            continue;
-        }
-        root.closing = true;
-        if motion_reduced(settings.as_deref()) {
-            root.shown = 0.0;
-        }
-        match root.restore_focus.filter(|&e| exists.contains(e)) {
-            Some(opener) => focus.set(opener, FocusCause::Navigated),
-            None => focus.clear(),
-        }
-    }
-}
-
-/// Slides the panel in, or out once asked to close, the veil with it. The clock is the real
-/// one: the game's stands still while a solo world is paused.
-fn slide(
-    time: Res<Time<Real>>,
-    mut roots: Query<(&mut FriendsRoot, &mut BackgroundColor)>,
-    mut panels: Query<&mut UiTransform>,
-) {
-    for (mut root, mut scrim) in &mut roots {
-        let target = if root.closing { 0.0 } else { 1.0 };
-        if root.shown == target {
-            continue;
-        }
-        let step = time.delta_secs() / SLIDE_SECS;
-        root.shown = if root.closing {
-            (root.shown - step).max(0.0)
-        } else {
-            (root.shown + step).min(1.0)
-        };
-        scrim.0 = veil(root.shown);
-        if let Ok(mut transform) = panels.get_mut(root.panel) {
-            transform.translation = slide_offset(root.shown);
-        }
-    }
-}
-
-/// Removes the drawer that slid out. After the frame: the Escape that closed it must not reach
-/// the screen behind, which looks for the drawer.
-fn drop_closed(roots: Query<(Entity, &FriendsRoot)>, mut commands: Commands) {
-    for (entity, root) in &roots {
-        if root.closing && root.shown <= 0.0 {
-            commands.entity(entity).despawn();
-        }
+    for entity in &roots {
+        commands.trigger(CloseDrawer { entity });
     }
 }
 
@@ -741,41 +598,6 @@ fn friends_key(
     if can_open {
         commands.trigger(OpenFriendsPanel { opener: None });
     }
-}
-
-/// Makes `control`, a button or a tab, as small as the drawer needs: less room around a smaller
-/// label.
-fn shrink(world: &mut World, control: Entity, padding: UiRect) {
-    let Ok(mut entity) = world.get_entity_mut(control) else {
-        return;
-    };
-    if let Some(mut node) = entity.get_mut::<Node>() {
-        node.padding = padding;
-    }
-    let children: Vec<Entity> = entity
-        .get::<Children>()
-        .map(|children| children.to_vec())
-        .unwrap_or_default();
-    for child in children {
-        if let Some(mut font) = world.get_mut::<TextFont>(child) {
-            font.font_size = px(theme::font_s()).into();
-        }
-    }
-}
-
-/// A button of the drawer: `button`, smaller.
-fn small_button(
-    commands: &mut Commands,
-    label: &str,
-    variant: ButtonVariant,
-    font: &Handle<Font>,
-) -> Entity {
-    let entity = commands.spawn(button(label, variant, font.clone())).id();
-    commands.queue(move |world: &mut World| {
-        let padding = UiRect::axes(px(theme::space_s()), px(theme::space_xs()));
-        shrink(world, entity, padding);
-    });
-    entity
 }
 
 /// Builds the board in the panel: the title and Close, the tabs, the field of a friend's name,
@@ -1429,7 +1251,7 @@ struct Shown<'w, 's> {
 /// its buttons stay while they do the same. Looked at only when the friends, the age of their
 /// view, the account, the tab or the selection changed.
 fn refresh_board(
-    mut boards: Query<(&mut Board, &FriendsRoot)>,
+    mut boards: Query<(&mut Board, &FriendsRoot, &Drawer)>,
     friends: Res<Friends>,
     account: Res<Account>,
     shown: Shown,
@@ -1442,9 +1264,9 @@ fn refresh_board(
     let age = friends.age_secs();
     let stamp = (friends.revision(), age, logged_in);
     let mut aged_view: Option<Option<FriendsView>> = None;
-    for (mut board, root) in &mut boards {
+    for (mut board, root, drawer) in &mut boards {
         // sliding out: the focus left it for good
-        if root.closing || board.stamp == Some(stamp) {
+        if drawer.is_closing() || board.stamp == Some(stamp) {
             continue;
         }
         board.stamp = Some(stamp);
@@ -2179,33 +2001,6 @@ fn row_buttons_take_tab_on_the_selected_card(
     }
 }
 
-/// Cuts the name of a row to the room the row leaves it, ending it with an ellipsis: a name
-/// never wraps nor pushes the buttons out. The layout says how wide the name is and how wide its
-/// box: a name too wide loses the letters that do not fit, and a letter more until it does.
-fn shorten_names(
-    mut names: Query<(&mut Text, &Shortened, &ComputedNode, &ChildOf)>,
-    boxes: Query<&ComputedNode>,
-) {
-    for (mut text, name, node, parent) in &mut names {
-        let Ok(holder) = boxes.get(parent.parent()) else {
-            continue;
-        };
-        let (width, room) = (node.size().x, holder.size().x);
-        if width <= 0.0 || room <= 0.0 || width <= room + 0.5 {
-            continue;
-        }
-        let shown = text.0.trim_end_matches(ELLIPSIS).chars().count();
-        if shown <= 1 {
-            continue;
-        }
-        let fits = (shown as f32 * room / width).floor() as usize;
-        let keep = fits.saturating_sub(1).clamp(1, shown - 1);
-        let mut cut: String = name.full.chars().take(keep).collect();
-        cut.push(ELLIPSIS);
-        text.0 = cut;
-    }
-}
-
 /// Shows `model` in `host`, the part of the selected card that unfolds, in place of what it
 /// showed. Returns its column of lines and its buttons, in the order of the model.
 fn show_more(
@@ -2929,17 +2724,5 @@ mod tests {
         assert_eq!(more_of(&view, Item::Outgoing(id(ALEX)), false), None);
         assert_eq!(more_of(&view, Item::Blocked(id(GRIEFER)), false), None);
         assert!(more_of(&view, Item::Incoming(id(ROBIN)), false).is_some());
-    }
-
-    #[test]
-    fn the_drawer_slides_from_out_of_the_window_to_its_place() {
-        assert_eq!(slide_offset(1.0), Val2::new(Val::Percent(0.0), Val::ZERO));
-        assert_eq!(slide_offset(0.0), Val2::new(Val::Percent(100.0), Val::ZERO));
-        let Val::Percent(half) = slide_offset(0.5).x else {
-            panic!("a share of the width of the panel");
-        };
-        assert!(half > 0.0 && half < 100.0);
-        assert_eq!(veil(0.0).alpha(), 0.0);
-        assert!(veil(1.0).alpha() > veil(0.5).alpha());
     }
 }
