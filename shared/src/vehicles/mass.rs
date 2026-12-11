@@ -32,11 +32,32 @@ pub fn block_mass(block: &BlockData) -> f32 {
     block.id.density()
 }
 
-/// The mass report of these blocks, each a unit cube of its density at its cell.
-pub fn mass_report(blocks: impl IntoIterator<Item = (IVec3, BlockData)>) -> MassReport {
+/// The mass report of these blocks, each a unit cube of its density at its cell, with `ergol`
+/// shared by their ergol tanks, each weighing its share on top (`ergol::mass_of`).
+pub fn mass_report(blocks: impl IntoIterator<Item = (IVec3, BlockData)>, ergol: f32) -> MassReport {
+    let blocks: Vec<(IVec3, BlockData)> = blocks.into_iter().collect();
+    let tanks = blocks
+        .iter()
+        .filter(|(_, block)| super::ergol::is_tank(block.id))
+        .count();
+    let share = if tanks > 0 {
+        super::ergol::mass_of(ergol) / tanks as f32
+    } else {
+        0.0
+    };
     let blocks: Vec<(Vec3, f32)> = blocks
         .into_iter()
-        .map(|(cell, block)| (cell.as_vec3() + Vec3::splat(0.5), block_mass(&block)))
+        .map(|(cell, block)| {
+            let carried = if super::ergol::is_tank(block.id) {
+                share
+            } else {
+                0.0
+            };
+            (
+                cell.as_vec3() + Vec3::splat(0.5),
+                block_mass(&block) + carried,
+            )
+        })
         .collect();
     let mass: f32 = blocks.iter().map(|(_, m)| m).sum();
     if mass <= 0.0 {
@@ -79,11 +100,14 @@ mod tests {
 
     #[test]
     fn the_centre_of_mass_leans_toward_the_heavy_end() {
-        let report = mass_report([
-            (IVec3::new(0, 0, 0), block(BlockId::OakPlanks)),
-            (IVec3::new(1, 0, 0), block(BlockId::OakPlanks)),
-            (IVec3::new(2, 0, 0), block(BlockId::Stone)),
-        ]);
+        let report = mass_report(
+            [
+                (IVec3::new(0, 0, 0), block(BlockId::OakPlanks)),
+                (IVec3::new(1, 0, 0), block(BlockId::OakPlanks)),
+                (IVec3::new(2, 0, 0), block(BlockId::Stone)),
+            ],
+            0.0,
+        );
         let middle = 1.5;
         assert!(report.centre.x > middle, "{report:?}");
         assert!((report.centre.y - 0.5).abs() < 1e-5);
@@ -92,7 +116,7 @@ mod tests {
     #[test]
     fn a_long_grid_turns_harder_about_its_short_axes() {
         let row = (0..8).map(|x| (IVec3::new(x, 0, 0), block(BlockId::OakPlanks)));
-        let report = mass_report(row);
+        let report = mass_report(row, 0.0);
         let about_x = report.inertia.x_axis.x;
         let about_y = report.inertia.y_axis.y;
         assert!(about_y > about_x * 10.0, "{report:?}");

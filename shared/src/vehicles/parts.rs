@@ -28,6 +28,13 @@ pub enum PartKind {
     Balloon,
     Thruster,
     Gyroscope,
+    /// A rocket nozzle: a thruster burning ergol, in any air (`docs/rfcs/space-living.md`, 5.2).
+    Nozzle,
+    /// An ergol tank (`ergol`).
+    Tank,
+    /// The magnetic landing gear: anchors its vehicle where it touches a block, at rest.
+    Gear,
+    Parachute,
 }
 
 impl PartKind {
@@ -35,7 +42,8 @@ impl PartKind {
     pub fn of(id: BlockId) -> Option<Self> {
         Some(match id {
             BlockId::VehicleCore => Self::Core,
-            BlockId::VehicleHelm => Self::Helm,
+            // a cockpit is a helm, sealed (`is_cockpit`)
+            BlockId::VehicleHelm | BlockId::VehicleCockpit => Self::Helm,
             BlockId::VehicleEngine => Self::Engine,
             BlockId::VehiclePropeller => Self::Propeller,
             BlockId::VehicleWheel => Self::Wheel,
@@ -44,6 +52,10 @@ impl PartKind {
             BlockId::VehicleBalloon => Self::Balloon,
             BlockId::VehicleThruster => Self::Thruster,
             BlockId::VehicleGyroscope => Self::Gyroscope,
+            BlockId::RocketNozzle => Self::Nozzle,
+            BlockId::ErgolTank => Self::Tank,
+            BlockId::LandingGear => Self::Gear,
+            BlockId::VehicleParachute => Self::Parachute,
             _ => return None,
         })
     }
@@ -52,7 +64,14 @@ impl PartKind {
     pub fn faces_six_ways(self) -> bool {
         matches!(
             self,
-            Self::Propeller | Self::Thruster | Self::Wing | Self::Flap | Self::Wheel
+            Self::Propeller
+                | Self::Thruster
+                | Self::Wing
+                | Self::Flap
+                | Self::Wheel
+                | Self::Nozzle
+                | Self::Gear
+                | Self::Parachute
         )
     }
 
@@ -61,6 +80,12 @@ impl PartKind {
     pub fn is_out_of_collider(self) -> bool {
         matches!(self, Self::Propeller | Self::Wheel)
     }
+}
+
+/// Whether the block `id` is a cockpit: a helm whose seat is sealed, where its pilot breathes
+/// whatever the air outside (`aboard::in_sealed_cockpit`).
+pub fn is_cockpit(id: BlockId) -> bool {
+    id == BlockId::VehicleCockpit
 }
 
 /// The grid direction a block faces: up or down by its level's bits, else its direction.

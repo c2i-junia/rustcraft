@@ -35,7 +35,7 @@ use serde::Deserialize;
 use super::families::{FamilyDef, Replaced, Texts};
 use super::manifest::{is_manifest_file, manifest_path, PackManifest};
 use super::mobs::MobDef;
-use super::recipes::{CraftingDefs, FuelDef, RecipeDef, TagDef};
+use super::recipes::{CraftingDefs, DistillingDef, FuelDef, RecipeDef, TagDef};
 use super::{
     tool_bit, Behaviour, BlockFlags, BlockProps, Content, Crafting, DisplayName, ItemProps, Look,
     Shape, Sway, Tint,
@@ -297,6 +297,7 @@ impl Content {
                     recipes: defs.recipes,
                     smelting: defs.smelting,
                     fuel: defs.fuel,
+                    distilling: defs.distilling,
                 },
             ));
             mob_defs.push((file.as_path(), defs.mobs));
@@ -873,6 +874,9 @@ pub(super) struct ContentFile {
     /// How many ticks an item, or each item of a `#tag`, burns in a furnace.
     #[serde(default)]
     pub fuel: Named<FuelDef>,
+    /// What a still makes of an item, or of each item of a `#tag` (`distilling`).
+    #[serde(default)]
+    pub distilling: Vec<DistillingDef>,
     /// Definitions written once for each member of a list (`families`).
     #[serde(default)]
     pub families: Vec<FamilyDef>,

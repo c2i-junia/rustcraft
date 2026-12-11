@@ -1,12 +1,17 @@
 //! What the local player knows of the mount it rides, over the hotbar: a horse's coat, its
 //! health, the gallop it has left and the charge of its jump; and how to get off, or for a
 //! flying mount's driver, how to fly it. At the helm of a vehicle, its speed, whether its hull
-//! drags on the ground, its height and, out of Creative, its fuel.
+//! drags on the ground, its height and, out of Creative, its fuel and its ergol; in a cockpit,
+//! the flight display adds its vertical speed and the weight felt aboard
+//! (`docs/rfcs/space-living.md`, 5.2).
 
 use bevy::prelude::*;
 use shared::players::{riding::Riding, Player};
-use shared::vehicles::{aboard::helm_of, fuel, Vehicle};
-use shared::world::{BlockId, MobKind};
+use shared::vehicles::{
+    aboard::{helm_of, in_sealed_cockpit},
+    ergol, fuel, gravity_at, standard_gravity, Vehicle,
+};
+use shared::world::{BlockId, ChunkMap, MobKind};
 
 use crate::i18n::{mob_name, tr, trf};
 use crate::mob::{Mob, MobEntities};
@@ -92,10 +97,17 @@ pub fn mount_text(riding: &Riding, mob: Option<&Mob>) -> String {
     parts.join("  ·  ")
 }
 
-/// The line of the driver of `vehicle`: how fast it goes, whether its hull drags when
-/// `dragging`, how high, the fuel in its tank when `fuel_shown` and it burns any, and how to
+/// The line of the driver of `vehicle` in `world`: how fast it goes, whether its hull drags
+/// when `dragging`, how high, in a `cockpit` how fast it climbs and the weight felt in g, the
+/// fuel in its tank and the ergol in its tanks when `fuel_shown` and it has any, and how to
 /// stand up.
-pub fn vehicle_text(vehicle: &Vehicle, fuel_shown: bool, dragging: bool) -> String {
+pub fn vehicle_text(
+    vehicle: &Vehicle,
+    world: &ChunkMap,
+    cockpit: bool,
+    fuel_shown: bool,
+    dragging: bool,
+) -> String {
     let speed = vehicle.velocity.length().round() as u32;
     let height = vehicle.centre_of_mass().y.floor() as i32;
     let mut parts = vec![trf("hud.vehicle.speed", &[("speed", &speed)])];
@@ -103,6 +115,23 @@ pub fn vehicle_text(vehicle: &Vehicle, fuel_shown: bool, dragging: bool) -> Stri
         parts.push(tr("hud.vehicle.dragging").to_string());
     }
     parts.push(trf("hud.vehicle.altitude", &[("height", &height)]));
+    if cockpit {
+        let gravity = gravity_at(world, vehicle.centre_of_mass());
+        let up = -gravity.normalize_or(Vec3::NEG_Y);
+        let climb = vehicle.velocity.dot(up).round() as i32;
+        parts.push(trf("hud.vehicle.climb", &[("speed", &climb)]));
+        let g = format!("{:.1}", gravity.length() / standard_gravity());
+        parts.push(trf("hud.vehicle.weight", &[("g", &g)]));
+    }
+    let capacity = ergol::capacity(vehicle);
+    if fuel_shown && capacity > 0.0 {
+        parts.push(if vehicle.ergol() > 0.0 {
+            let percent = (vehicle.ergol() / capacity * 100.0).ceil() as u32;
+            trf("hud.vehicle.ergol", &[("percent", &percent)])
+        } else {
+            tr("hud.vehicle.no_ergol").to_string()
+        });
+    }
     if fuel_shown && fuel::burns_fuel(vehicle) {
         parts.push(if vehicle.fuel > 0.0 {
             let percent = (vehicle.fuel / fuel::MAX_FUEL * 100.0).ceil() as u32;
@@ -141,7 +170,14 @@ pub fn update_mount_line(
                 .blocks()
                 .any(|(_, block)| block.id == BlockId::VehicleWheel);
             let dragging = wheeled && vehicle.hull_on_ground(&world.blocks);
-            vehicle_text(vehicle, !player.game_mode.is_creative(), dragging)
+            let cockpit = in_sealed_cockpit(player, &world.blocks);
+            vehicle_text(
+                vehicle,
+                &world.blocks,
+                cockpit,
+                !player.game_mode.is_creative(),
+                dragging,
+            )
         }
         (None, None) => String::new(),
     };

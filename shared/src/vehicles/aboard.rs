@@ -13,7 +13,7 @@ use bevy::math::{bounding::Aabb3d, Quat, Vec3};
 use bevy::prelude::Transform;
 use serde::{Deserialize, Serialize};
 
-use super::{Vehicle, VehicleId, VehiclePose};
+use super::{parts::PartKind, Vehicle, VehicleId, VehiclePose};
 use crate::{
     gravity::Gravity,
     messages::PlayerFrameInput,
@@ -364,14 +364,28 @@ fn bump(player: &mut Player, vehicle: &Vehicle, frame: DeckFrame, start: Vec3) {
     player.velocity.z = carried.z;
 }
 
-/// The vehicle whose helm `player` sits at, if it does: the one it drives.
+/// The vehicle whose helm or cockpit `player` sits at, if it does: the one it drives.
 pub fn helm_of(player: &Player, world: &ChunkMap) -> Option<VehicleId> {
     let (deck, seat) = (player.deck?, player.sitting?);
     let vehicle = world.vehicles().get(deck.vehicle)?;
     vehicle
         .block(seat.at)
-        .is_some_and(|block| block.id == crate::world::BlockId::VehicleHelm)
+        .is_some_and(|block| PartKind::of(block.id) == Some(PartKind::Helm))
         .then_some(deck.vehicle)
+}
+
+/// Whether `player` sits in the sealed cockpit of a vehicle of `world`
+/// (`docs/rfcs/space-living.md`, 5.2): its pilot breathes whatever the air outside. The server's
+/// breathing asks it.
+pub fn in_sealed_cockpit(player: &Player, world: &ChunkMap) -> bool {
+    let (Some(deck), Some(seat)) = (player.deck, player.sitting) else {
+        return false;
+    };
+    world
+        .vehicles()
+        .get(deck.vehicle)
+        .and_then(|vehicle| vehicle.block(seat.at))
+        .is_some_and(|block| super::parts::is_cockpit(block.id))
 }
 
 /// The rotation of a vehicle's yaw about the world's up, in radians: what the camera of a player

@@ -30,7 +30,7 @@ pub use manifest::{
     PackAssetsDef, PackCategory, PackDep, PackIssue, PackManifest, SettingDef, SettingKind,
 };
 pub use mobs::{mob_name, Body, GiantProps, MobClip, MobProps};
-pub use recipes::{Crafting, Recipe, Tag};
+pub use recipes::{Crafting, Distilling, Recipe, Tag};
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

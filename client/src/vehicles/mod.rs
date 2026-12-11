@@ -3,9 +3,10 @@
 //! by the terrain's mesher a group of 32³ at a time (`mesh`), and each is drawn at the pose its
 //! motions give at the time the others are drawn at (`RemoteClock::render_tick`), between two
 //! of them by a Hermite curve of its centre of mass and a slerp of its rotation (`track`).
-//! Their propellers and wheels turn (`moving`); their engines smoke, their thrusters flame,
-//! their hulls spray and their wheels raise dust (`effects`). Holding a part, the player sees
-//! how the vehicle nearest will move (`overlay`).
+//! Their propellers and wheels turn and their parachutes open (`moving`); their engines
+//! smoke, their thrusters and rocket nozzles flame, their hulls spray and their wheels raise
+//! dust (`effects`). Holding a part, the player sees how the vehicle nearest will move
+//! (`overlay`).
 
 mod effects;
 mod mesh;
@@ -59,6 +60,7 @@ pub fn vehicles_plugin(app: &mut App) {
                 pose_vehicles.before(GameSet::Simulation),
                 mesh::mesh_vehicles.after(pose_vehicles),
                 moving::turn_moving_parts.after(pose_vehicles),
+                moving::open_canopies.after(pose_vehicles),
                 (effects::throw_particles, effects::throw_torn_pieces).after(pose_vehicles),
                 overlay::draw_overlay.after(pose_vehicles),
                 follow_decks
@@ -120,6 +122,9 @@ fn apply_vehicle_news(
                 vehicle.anchored = motion.anchored;
                 vehicle.fuel = f32::from(motion.fuel);
                 vehicle.free_fuel = motion.free_fuel;
+                vehicle.set_ergol(motion.ergol as f32);
+                vehicle.gear_held = motion.gear_held;
+                vehicle.chute_open = motion.chute_open;
                 tracks.push(motion.id, motions.tick, motion, vehicle);
             }
         }

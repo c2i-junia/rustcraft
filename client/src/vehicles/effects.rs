@@ -1,5 +1,6 @@
 //! What the vehicles throw into the air (`docs/rfcs/vehicles.md`, Client): the smoke of their
-//! engines at work, the flame of their thrusters, the spray of a hull going through water, the
+//! engines at work, the flame of their thrusters and the bigger one of their rocket nozzles,
+//! the spray of a hull going through water, the
 //! dust of their wheels on the ground, and the pieces of the blocks an impact tears off
 //! (`VehicleNews::Torn`). Drawn for every vehicle near the camera, from the controls and the
 //! motion the server tells.
@@ -24,6 +25,8 @@ const SEEN_FROM: f32 = 64.0;
 const SMOKE_RATE: f32 = 10.0;
 /// Specks a second of a thruster's flame at full throttle.
 const FLAME_RATE: f32 = 40.0;
+/// How much bigger, longer and thicker the plume of a rocket nozzle is than a thruster's flame.
+const PLUME_SCALE: f32 = 2.0;
 /// Specks a second of spray, and of dust, at `FULL_SPEED` and over.
 const SPRAY_RATE: f32 = 40.0;
 const DUST_RATE: f32 = 20.0;
@@ -89,6 +92,7 @@ pub struct Sources {
     forward: Vec3,
     engines: Vec<Part>,
     thrusters: Vec<Part>,
+    nozzles: Vec<Part>,
     wheels: Vec<Part>,
     keel: Vec<IVec3>,
 }
@@ -120,6 +124,7 @@ impl Sources {
             forward,
             engines: kind(PartKind::Engine),
             thrusters: kind(PartKind::Thruster),
+            nozzles: kind(PartKind::Nozzle),
             wheels: kind(PartKind::Wheel),
             keel,
         }
@@ -208,13 +213,24 @@ pub fn throw_particles(
                 ));
             }
         }
-        // the flame of the thrusters, out of their nozzles
+        // the flame of the thrusters, out of their nozzles, and the plume of the rocket
+        // nozzles, bigger, on their ergol
         let flame = looks.material(&mut materials, FLAME, true);
-        for thruster in &parts.thrusters {
+        let jets = parts
+            .thrusters
+            .iter()
+            .map(|part| (part, 1.0, vehicle.has_fuel()))
+            .chain(
+                parts
+                    .nozzles
+                    .iter()
+                    .map(|part| (part, PLUME_SCALE, vehicle.has_ergol())),
+            );
+        for (thruster, scale, fed) in jets {
             let out = pose.dir_to_world(thruster.facing.as_vec3());
             let nozzle = pose.to_world(thruster.centre()) + out * 0.6;
-            let push = thruster_throttle(vehicle, parts.forward, thruster);
-            for _ in 0..count(FLAME_RATE * push, secs, &mut rng) {
+            let push = thruster_throttle(vehicle, parts.forward, thruster, fed);
+            for _ in 0..count(FLAME_RATE * scale * push, secs, &mut rng) {
                 let spread = Vec3::new(
                     rng.gen_range(-1.0..1.0),
                     rng.gen_range(-1.0..1.0),
@@ -223,10 +239,10 @@ pub fn throw_particles(
                 commands.queue(spawn_particle(
                     cube.clone(),
                     flame.clone(),
-                    nozzle + spread * 0.15,
-                    rng.gen_range(0.15..0.3),
-                    rng.gen_range(0.12..0.25),
-                    out * rng.gen_range(6.0..10.0) + spread + vehicle.velocity,
+                    nozzle + spread * 0.15 * scale,
+                    rng.gen_range(0.15..0.3) * scale,
+                    rng.gen_range(0.12..0.25) * scale,
+                    out * rng.gen_range(6.0..10.0) * scale + spread + vehicle.velocity,
                 ));
             }
         }
@@ -293,11 +309,11 @@ pub fn throw_particles(
     }
 }
 
-/// The throttle a thruster reads, `forward` being the vehicle's forward in grid axes: its push
-/// away from its nozzle, as the server reads it (`server::vehicles::forces`), from the control
-/// of the way it pushes.
-fn thruster_throttle(vehicle: &Vehicle, forward: Vec3, thruster: &Part) -> f32 {
-    if !vehicle.has_fuel() {
+/// The throttle a thruster or a rocket nozzle reads, `forward` being the vehicle's forward in
+/// grid axes: its push away from its nozzle, as the server reads it
+/// (`server::vehicles::forces`), from the control of the way it pushes; none unless `fed`.
+fn thruster_throttle(vehicle: &Vehicle, forward: Vec3, thruster: &Part, fed: bool) -> f32 {
+    if !fed {
         return 0.0;
     }
     let controls = vehicle.controls;

@@ -40,6 +40,7 @@ pub mod ids {
     /// Living in space: the air that thins up in the vault, the suit, the sealed rooms
     /// (`docs/rfcs/space-living.md`).
     pub const SPACE_LIVING: &str = "rustcraft:space_living";
+    pub const SPACE_SHIPS: &str = "rustcraft:space_ships";
     /// The Abyss, a pack (`assets/content/abyss/`).
     pub const ABYSS: &str = "abyss";
     /// Space, a pack (`assets/content/space/`).
@@ -64,6 +65,7 @@ pub const OFFICIAL_MODULES: [&str; 16] = [
     ids::DISASTERS,
     ids::ELECTRICITY,
     ids::SPACE_LIVING,
+    ids::SPACE_SHIPS,
 ];
 
 /// The official modules added after worlds were saved without them, each with the module whose
@@ -74,6 +76,7 @@ const ADOPTED_MODULES: [(&str, &str); 2] = [
     (ids::ELECTRICITY, ids::ENGINEERING),
     // the air only thins where a pack hangs a vault over the world (Space)
     (ids::SPACE_LIVING, ids::CORE),
+    (ids::SPACE_SHIPS, ids::ENGINEERING),
 ];
 
 /// The experience of everything on, the game as it was before the modules.

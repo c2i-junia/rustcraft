@@ -312,7 +312,7 @@ fn container_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> 
 }
 
 /// Whether `pos` holds a furnace, lit or out, an alembic, a combustion generator, an induction
-/// furnace or an air generator, lit or out, `in_reach`: all open alike.
+/// furnace or an air generator, lit or out, or a still, `in_reach`: all open alike.
 fn furnace_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bool {
     [
         BlockId::AirGenerator,
@@ -324,6 +324,7 @@ fn furnace_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bo
         BlockId::LitCombustionGenerator,
         BlockId::InductionFurnace,
         BlockId::LitInductionFurnace,
+        BlockId::Still,
     ]
     .into_iter()
     .any(|id| in_reach(pos, id))
@@ -367,6 +368,8 @@ pub enum OpenContents<'a> {
     /// The `Furnace` of an air generator: only its fuel slot is used, which takes ice
     /// (`rooms::air_fuel_ticks`).
     AirGenerator(&'a mut Furnace),
+    /// The `Furnace` of a still: its input takes what it distils (`Crafting::distilling`).
+    Still(&'a mut Furnace),
 }
 
 impl<'a> OpenContents<'a> {
@@ -378,6 +381,7 @@ impl<'a> OpenContents<'a> {
             (Some(id), _) if crate::world::rooms::is_air_generator(id) => {
                 Self::AirGenerator(furnace)
             }
+            (Some(BlockId::Still), _) => Self::Still(furnace),
             (_, Some(PowerKind::Generator)) => Self::Generator(furnace),
             (_, Some(PowerKind::Induction)) => Self::Induction(furnace),
             _ => Self::Furnace(furnace),
@@ -397,6 +401,7 @@ enum Lent {
     Alembic,
     Generator,
     Induction,
+    Still,
 }
 
 /// The slots of an open chest of `slots` slots.
@@ -732,6 +737,9 @@ fn with_lent<T>(
         }
         Some(OpenContents::Furnace(furnace)) if inventory.open_furnace.is_some() => {
             lend_furnace(inventory, furnace, Lent::Furnace, apply)
+        }
+        Some(OpenContents::Still(furnace)) if inventory.open_furnace.is_some() => {
+            lend_furnace(inventory, furnace, Lent::Still, apply)
         }
         Some(OpenContents::Alembic(furnace)) if inventory.open_furnace.is_some() => {
             inventory.alembic_lent = true;
@@ -1272,6 +1280,14 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
                 Some(vec![FURNACE_INPUT_SLOT..FURNACE_FUEL_SLOT])
             }
             Lent::Generator | Lent::Induction => Some(vec![slot..slot]),
+            // A still takes what it distils, then its fuel: coal is both, and goes in first
+            Lent::Still if crate::world::furnace::distilling_of(stack.item_id).is_some() => {
+                Some(vec![FURNACE_INPUT_SLOT..FURNACE_FUEL_SLOT])
+            }
+            Lent::Still if fuel_ticks(stack.item_id).is_some() => {
+                Some(vec![FURNACE_FUEL_SLOT..FURNACE_OUTPUT_SLOT])
+            }
+            Lent::Still => Some(vec![slot..slot]),
             Lent::Nothing
                 if inventory.open_engraver.is_some() && stack.item_id.is_enchantable() =>
             {
@@ -1661,7 +1677,7 @@ fn is_lent(slot: u32, lent: Lent) -> bool {
         Lent::Chest(_) | Lent::LargeChest => {
             chest_ranges(lent).iter().any(|range| range.contains(&slot))
         }
-        Lent::Furnace | Lent::Alembic | Lent::Generator | Lent::Induction => {
+        Lent::Furnace | Lent::Alembic | Lent::Generator | Lent::Induction | Lent::Still => {
             furnace_slots().contains(&slot)
         }
     }

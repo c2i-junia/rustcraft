@@ -41,6 +41,10 @@ pub struct VehicleView {
     pub anchored: bool,
     pub fuel: f32,
     pub free_fuel: bool,
+    /// The ergol in its tanks (`vehicles::ergol`).
+    pub ergol: f32,
+    pub gear_held: bool,
+    pub chute_open: bool,
 }
 
 impl VehicleView {
@@ -54,6 +58,9 @@ impl VehicleView {
             anchored: vehicle.anchored,
             fuel: vehicle.fuel,
             free_fuel: vehicle.free_fuel,
+            ergol: vehicle.ergol(),
+            gear_held: vehicle.gear_held,
+            chute_open: vehicle.chute_open,
         }
     }
 
@@ -65,6 +72,9 @@ impl VehicleView {
         vehicle.anchored = self.anchored;
         vehicle.fuel = self.fuel;
         vehicle.free_fuel = self.free_fuel;
+        vehicle.set_ergol(self.ergol);
+        vehicle.gear_held = self.gear_held;
+        vehicle.chute_open = self.chute_open;
         vehicle
     }
 }
@@ -94,6 +104,10 @@ pub struct VehicleMotion {
     /// The fuel in the tank, in whole ticks of a furnace's burning (`fuel::MAX_FUEL` fits).
     pub fuel: u16,
     pub free_fuel: bool,
+    /// The ergol in its tanks, in whole units (`vehicles::ergol`).
+    pub ergol: u32,
+    pub gear_held: bool,
+    pub chute_open: bool,
 }
 
 const VELOCITY_STEP: f32 = 64.0;
@@ -112,6 +126,9 @@ impl VehicleMotion {
             anchored: vehicle.anchored,
             fuel: vehicle.fuel.round().clamp(0.0, f32::from(u16::MAX)) as u16,
             free_fuel: vehicle.free_fuel,
+            ergol: vehicle.ergol().ceil().max(0.0) as u32,
+            gear_held: vehicle.gear_held,
+            chute_open: vehicle.chute_open,
         }
     }
 

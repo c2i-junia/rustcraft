@@ -33,8 +33,9 @@ pub struct VehicleViews {
     /// The vehicles that moved at the last world tick: one more motion is sent when they stop,
     /// so that the clients draw them where they rest.
     moving: HashSet<VehicleId>,
-    /// Whether each vehicle was anchored when last seen: a change is told to the players near it.
-    anchors: HashMap<VehicleId, bool>,
+    /// Whether each vehicle was anchored when last seen, and by its landing gear: a change is
+    /// told to the players near it.
+    anchors: HashMap<VehicleId, (bool, bool)>,
 }
 
 impl VehicleViews {
@@ -45,14 +46,17 @@ impl VehicleViews {
             .is_some_and(|known| known.contains(&id))
     }
 
-    /// The vehicles whose anchor went down or up since the last call, with whether it is down
-    /// and where their core is. A vehicle seen for the first time is not one of them.
-    fn anchors_turned(&mut self, vehicles: &Vehicles) -> Vec<(VehicleId, bool, Vec3)> {
+    /// The vehicles whose anchor went down or up since the last call, with whether it is down,
+    /// whether their landing gear dropped or lifted it (`physics::land_on_gear`) and where their
+    /// core is. A vehicle seen for the first time is not one of them.
+    fn anchors_turned(&mut self, vehicles: &Vehicles) -> Vec<(VehicleId, bool, bool, Vec3)> {
         let mut turned = Vec::new();
         for (id, vehicle) in vehicles.iter() {
-            let was = self.anchors.insert(id, vehicle.anchored);
-            if was.is_some_and(|was| was != vehicle.anchored) {
-                turned.push((id, vehicle.anchored, core_of(vehicle)));
+            let now = (vehicle.anchored, vehicle.gear_held);
+            let was = self.anchors.insert(id, now);
+            if let Some((was_anchored, was_held)) = was.filter(|(was, _)| *was != now.0) {
+                let gear = if was_anchored { was_held } else { now.1 };
+                turned.push((id, vehicle.anchored, gear, core_of(vehicle)));
             }
         }
         self.anchors.retain(|id, _| vehicles.contains(*id));
@@ -149,11 +153,13 @@ pub fn broadcast_vehicles_system(
     }
     // The anchors dropped or lifted, by a click on a core or by a command: heard and read by the
     // players near, so that a vehicle held still is never taken for a broken one
-    for (id, anchored, at) in views.anchors_turned(world_map.chunks.vehicles()) {
-        let (text, sound) = if anchored {
-            ("hud.vehicle.anchored", "vehicle/anchor_drop")
-        } else {
-            ("hud.vehicle.unanchored", "vehicle/anchor_lift")
+    // or by a landing gear, which clanks as an anchor
+    for (id, anchored, gear, at) in views.anchors_turned(world_map.chunks.vehicles()) {
+        let (text, sound) = match (anchored, gear) {
+            (true, false) => ("hud.vehicle.anchored", "vehicle/anchor_drop"),
+            (false, false) => ("hud.vehicle.unanchored", "vehicle/anchor_lift"),
+            (true, true) => ("hud.vehicle.landed", "vehicle/anchor_drop"),
+            (false, true) => ("hud.vehicle.lifted", "vehicle/anchor_lift"),
         };
         for client in &clients {
             let near = world_map
@@ -272,11 +278,22 @@ mod tests {
         let turned = views.anchors_turned(&vehicles);
         assert_eq!(turned.len(), 1);
         assert!(!turned[0].1, "told lifted");
+        assert!(!turned[0].2, "by hand");
         assert!(
-            turned[0].2.distance(Vec3::splat(0.5)) < 1e-3,
+            turned[0].3.distance(Vec3::splat(0.5)) < 1e-3,
             "heard at the core"
         );
         assert!(views.anchors_turned(&vehicles).is_empty(), "told once");
+
+        // the landing gear holds it, then lets it go at once with its hold
+        let held = vehicles.get_mut(id).unwrap();
+        (held.anchored, held.gear_held) = (true, true);
+        let turned = views.anchors_turned(&vehicles);
+        assert!(turned[0].1 && turned[0].2, "told landed");
+        let lifted = vehicles.get_mut(id).unwrap();
+        (lifted.anchored, lifted.gear_held) = (false, false);
+        let turned = views.anchors_turned(&vehicles);
+        assert!(!turned[0].1 && turned[0].2, "told lifted off its gear");
 
         vehicles.remove(id);
         views.anchors_turned(&vehicles);

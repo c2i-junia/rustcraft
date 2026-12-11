@@ -58,9 +58,11 @@ pub fn sit(player: &mut Player, at: IVec3, direction: BlockDirection) -> bool {
     true
 }
 
-/// Whether a block of `id` is sat on: a chair, or the helm of a vehicle (`vehicles`).
+/// Whether a block of `id` is sat on: a chair, or the helm or the cockpit of a vehicle
+/// (`vehicles`).
 pub fn is_seat(id: BlockId) -> bool {
-    id.decor_kind() == Some(DecorKind::Chair) || id == BlockId::VehicleHelm
+    id.decor_kind() == Some(DecorKind::Chair)
+        || crate::vehicles::parts::PartKind::of(id) == Some(crate::vehicles::parts::PartKind::Helm)
 }
 
 /// Whether the block at `at` is a chair.

@@ -1262,6 +1262,22 @@ outputs = [
     "assets/sounds/player/bottle_alarm.ogg",
 ]
 
+[targets.space_ship_parts]
+kind = "texture"
+outputs = [
+    "assets/graphics/base_textures/blocks/ErgolTank.png",
+    "assets/graphics/base_textures/blocks/ErgolTankTop.png",
+    "assets/graphics/base_textures/blocks/LandingGear.png",
+    "assets/graphics/base_textures/blocks/RocketNozzle.png",
+    "assets/graphics/base_textures/blocks/RocketNozzleFront.png",
+    "assets/graphics/base_textures/blocks/Still.png",
+    "assets/graphics/base_textures/blocks/StillFront.png",
+    "assets/graphics/base_textures/blocks/StillTop.png",
+    "assets/graphics/base_textures/blocks/VehicleCockpit.png",
+    "assets/graphics/base_textures/blocks/VehicleParachute.png",
+    "assets/graphics/base_textures/items/Ergol.png",
+]
+
 [targets.spawn_eggs]
 kind = "texture"
 outputs = [

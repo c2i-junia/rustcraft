@@ -32,6 +32,7 @@ pub const ALEMBIC_TITLE: &str = "alembic.title";
 pub const GENERATOR_TITLE: &str = "power.generator.title";
 pub const INDUCTION_TITLE: &str = "power.induction.title";
 pub const AIR_GENERATOR_TITLE: &str = "air_generator.title";
+pub const STILL_TITLE: &str = "still.title";
 
 /// What the block of an open furnace is, which sets the title, the slots and the gauges of its
 /// section.
@@ -47,6 +48,8 @@ pub enum FurnaceKind {
     /// An air generator, which only burns its ice into the air of its room
     /// (`shared::world::rooms`).
     AirGenerator,
+    /// Makes ergol for the rockets (`shared::vehicles::ergol`).
+    Still,
 }
 
 impl FurnaceKind {
@@ -58,6 +61,7 @@ impl FurnaceKind {
         match (id, id.and_then(BlockId::power)) {
             (Some(BlockId::Alembic), _) => Self::Alembic,
             (Some(id), _) if is_air_generator(id) => Self::AirGenerator,
+            (Some(BlockId::Still), _) => Self::Still,
             (_, Some(PowerKind::Generator)) => Self::Generator,
             (_, Some(PowerKind::Induction)) => Self::Induction,
             _ => Self::Furnace,
@@ -72,6 +76,7 @@ impl FurnaceKind {
             Self::Generator => GENERATOR_TITLE,
             Self::Induction => INDUCTION_TITLE,
             Self::AirGenerator => AIR_GENERATOR_TITLE,
+            Self::Still => STILL_TITLE,
         }
     }
 
@@ -80,6 +85,7 @@ impl FurnaceKind {
         match self {
             Self::Alembic => Station::Alembic,
             Self::Induction => Station::Induction,
+            Self::Still => Station::Still,
             Self::Furnace | Self::Generator | Self::AirGenerator => Station::Furnace,
         }
     }
@@ -90,7 +96,7 @@ impl FurnaceKind {
         match self {
             Self::Generator | Self::AirGenerator => slot == FURNACE_FUEL_SLOT,
             Self::Induction => slot != FURNACE_FUEL_SLOT,
-            Self::Furnace | Self::Alembic => true,
+            Self::Furnace | Self::Alembic | Self::Still => true,
         }
     }
 
@@ -100,7 +106,7 @@ impl FurnaceKind {
         match self {
             Self::Generator | Self::AirGenerator => gauge == FurnaceGauge::Flame,
             Self::Induction => gauge != FurnaceGauge::Flame,
-            Self::Furnace | Self::Alembic => gauge != FurnaceGauge::Bolt,
+            Self::Furnace | Self::Alembic | Self::Still => gauge != FurnaceGauge::Bolt,
         }
     }
 }

@@ -628,6 +628,19 @@ engine_blocks! {
     AirPump,
     /// Sets the respawn point of who uses it beside it, anywhere, at any hour.
     RespawnBeacon,
+    // Space ships: see `vehicles::parts` and `vehicles::ergol` (`docs/rfcs/space-living.md`, 5)
+    /// Pushes its vehicle away from its nozzle, burning the ergol of its tanks, in any air.
+    RocketNozzle,
+    /// Holds `vehicles::ergol::TANK_ERGOL` of its vehicle's ergol, and weighs it.
+    ErgolTank,
+    /// A sealed helm: its pilot breathes whatever the air outside.
+    VehicleCockpit,
+    /// Anchors its vehicle where it touches a block, at rest.
+    LandingGear,
+    /// Opens while its vehicle falls fast through the air.
+    VehicleParachute,
+    /// A furnace that distils (`Crafting::distilling`) instead of smelting.
+    Still,
 }
 
 impl BlockId {
@@ -1201,14 +1214,15 @@ impl BlockId {
         matches!(self.behaviour(), Behaviour::Furnace { .. })
     }
 
-    /// Whether this block holds a `Furnace`: a furnace, lit or out, an alembic, a combustion
-    /// generator (its fuel) or an induction furnace (its input and output), lit or out
+    /// Whether this block holds a `Furnace`: a furnace, lit or out, an alembic, a still, a
+    /// combustion generator (its fuel) or an induction furnace (its input and output), lit or out
     /// (`power`), or an air generator, lit or out (its fuel, `rooms`).
     pub fn holds_furnace(&self) -> bool {
         use super::power::PowerKind;
         self.is_furnace()
             || *self == Self::Alembic
             || super::rooms::is_air_generator(*self)
+            || *self == Self::Still
             || matches!(
                 self.power(),
                 Some(PowerKind::Generator | PowerKind::Induction)

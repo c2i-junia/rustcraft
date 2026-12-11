@@ -45,6 +45,13 @@ const REVERSE: f32 = 0.4;
 const THRUSTER_THRUST: f32 = 900.0;
 /// What a thruster burns at full throttle, in engines at full power (`Push::burn`).
 const THRUSTER_BURN: f32 = 2.0;
+/// The thrust of a rocket nozzle, twice a thruster's, in any air and in the void
+/// (`docs/rfcs/space-living.md`, 5.2).
+const NOZZLE_THRUST: f32 = 2.0 * THRUSTER_THRUST;
+/// The ergol a nozzle burns at full throttle, a second (`Push::ergol`).
+const NOZZLE_BURN: f32 = 90.0;
+/// The drag of an open parachute, per (block/s)² of its speed, in air of density 1.
+const CHUTE_DRAG: f32 = 40.0;
 
 /// What a driven wheel asks of the engines at full throttle, in engines.
 const WHEEL_DEMAND: f32 = 0.25;
@@ -208,7 +215,7 @@ impl GridForces {
                 .is_some_and(|(channel, _)| channel == Channel::Rise)
         }) && !parts.iter().any(|part| match part.kind {
             PartKind::Balloon => true,
-            PartKind::Propeller | PartKind::Thruster => part.facing.y != 0,
+            PartKind::Propeller | PartKind::Thruster | PartKind::Nozzle => part.facing.y != 0,
             _ => false,
         });
         Self {
@@ -238,6 +245,11 @@ impl GridForces {
     /// How many empty cells of the grid displace water.
     pub fn sealed_air(&self) -> usize {
         self.air.len()
+    }
+
+    /// Its parts, in grid coordinates.
+    pub fn parts(&self) -> &[Part] {
+        &self.parts
     }
 }
 
@@ -374,6 +386,27 @@ pub struct Push {
     /// What the engines and thrusters burnt for it, in engines at full power: a furnace's rate
     /// each (`physics::burn_fuel`).
     pub burn: f32,
+    /// What the rocket nozzles burnt for it, in ergol a second.
+    pub ergol: f32,
+}
+
+/// What a vehicle runs on this step: fuel for its engines and thrusters, ergol for its nozzles,
+/// and whether its parachutes are open.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Running {
+    pub fueled: bool,
+    pub ergol: bool,
+    pub chute_open: bool,
+}
+
+impl Running {
+    pub fn of(vehicle: &Vehicle) -> Self {
+        Self {
+            fueled: vehicle.has_fuel(),
+            ergol: vehicle.has_ergol(),
+            chute_open: vehicle.chute_open,
+        }
+    }
 }
 
 impl Push {
@@ -413,12 +446,12 @@ fn submerged(world: &ChunkMap, at: Vec3) -> (f32, f32) {
     ((surface - bottom).clamp(0.0, 1.0), density)
 }
 
-/// Every force on a vehicle for this step. Without fuel (`fueled` false), its engines give no
-/// power and its thrusters no thrust.
+/// Every force on a vehicle for this step. Without fuel (`Running::fueled` false), its engines
+/// give no power and its thrusters no thrust; without ergol, its nozzles none.
 pub fn apply(
     grid: &GridForces,
     controls: &Controls,
-    fueled: bool,
+    running: Running,
     state: &BodyState,
     world: &ChunkMap,
     cast: &CastRay,
@@ -544,7 +577,7 @@ pub fn apply(
         .map(|(throttle, _)| throttle.abs() * PROPELLER_DEMAND)
         .sum::<f32>()
         + wheels.len() as f32 * controls.forward.abs() * WHEEL_DEMAND;
-    let power = if demand > 0.0 && fueled {
+    let power = if demand > 0.0 && running.fueled {
         (grid.engines / demand).min(1.0)
     } else {
         0.0
@@ -574,28 +607,32 @@ pub fn apply(
                 );
             }
             PartKind::Thruster => {
-                // it pushes away from its nozzle, read from the channel of that way
                 let toward = -part.facing.as_vec3();
-                let offset = part.centre() - grid.centre;
-                let throttle = if toward.dot(forward).abs() > 0.5 {
-                    controls.forward * toward.dot(forward).signum()
-                } else if toward.dot(up).abs() > 0.5 {
-                    controls.rise * toward.dot(up).signum()
-                } else {
-                    let ahead = if offset.dot(forward) >= 0.0 {
-                        1.0
-                    } else {
-                        -1.0
-                    };
-                    controls.turn * toward.dot(right).signum() * ahead
-                };
+                let throttle = jet_throttle(part, grid, controls);
                 // an air-breathing jet: it pushes and burns as thick as the air is there
                 let air = world.air_at(at.y);
-                if throttle > 0.0 && fueled && air > 0.0 {
+                if throttle > 0.0 && running.fueled && air > 0.0 {
                     let throttle = throttle.min(1.0) * air;
                     push.at(dir(toward) * (throttle * THRUSTER_THRUST), at, centre);
                     push.burn += throttle * THRUSTER_BURN;
                 }
+            }
+            PartKind::Nozzle => {
+                // a rocket: it carries what it burns, and pushes the same in the void
+                let toward = -part.facing.as_vec3();
+                let throttle = jet_throttle(part, grid, controls).min(1.0);
+                if throttle > 0.0 && running.ergol {
+                    push.at(dir(toward) * (throttle * NOZZLE_THRUST), at, centre);
+                    push.ergol += throttle * NOZZLE_BURN;
+                }
+            }
+            PartKind::Parachute if running.chute_open => {
+                // an open canopy holds back the motion through the air, as thick as it is
+                let velocity = state.velocity_at(at);
+                let drag = -velocity * (CHUTE_DRAG * world.air_at(at.y) * velocity.length());
+                // never more than half of what stops the vehicle in a step
+                let most = state.mass * velocity.length() / super::physics::STEP * 0.5;
+                push.at(clamp_length(drag, most), at, centre);
             }
             _ => {}
         }
@@ -692,6 +729,26 @@ pub fn apply(
     push
 }
 
+/// The throttle of a thruster or a nozzle: it pushes away from its mouth, read from the
+/// channel of that way.
+fn jet_throttle(part: &Part, grid: &GridForces, controls: &Controls) -> f32 {
+    let Frame { forward, right, up } = grid.frame;
+    let toward = -part.facing.as_vec3();
+    let offset = part.centre() - grid.centre;
+    if toward.dot(forward).abs() > 0.5 {
+        controls.forward * toward.dot(forward).signum()
+    } else if toward.dot(up).abs() > 0.5 {
+        controls.rise * toward.dot(up).signum()
+    } else {
+        let ahead = if offset.dot(forward) >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        controls.turn * toward.dot(right).signum() * ahead
+    }
+}
+
 fn clamp_length(v: Vec3, max: f32) -> Vec3 {
     let length = v.length();
     if length > max && length > 0.0 {
@@ -755,14 +812,33 @@ mod tests {
         vaulted().vault().unwrap()
     }
 
+    /// Fuel and ergol aboard, the parachutes folded.
+    const FULL: Running = Running {
+        fueled: true,
+        ergol: true,
+        chute_open: false,
+    };
+
     /// The push on a vehicle of `blocks` whose centre of mass is at the height `y` of `world`,
-    /// moving at `velocity`, driven by `controls`, its tank full.
+    /// moving at `velocity`, driven by `controls`, its tanks full.
     fn push_on(
         world: &ChunkMap,
         blocks: Vec<(IVec3, BlockData)>,
         y: f32,
         velocity: Vec3,
         controls: Controls,
+    ) -> Push {
+        push_with(world, blocks, y, velocity, controls, FULL)
+    }
+
+    /// `push_on`, running on `running`.
+    fn push_with(
+        world: &ChunkMap,
+        blocks: Vec<(IVec3, BlockData)>,
+        y: f32,
+        velocity: Vec3,
+        controls: Controls,
+        running: Running,
     ) -> Push {
         let vehicle = Vehicle::from_blocks(blocks, VehiclePose::at(Vec3::new(0.0, y, 0.0)));
         let grid = GridForces::of(&vehicle);
@@ -773,7 +849,7 @@ mod tests {
             spin: Vec3::ZERO,
             mass: vehicle.mass().mass,
         };
-        apply(&grid, &controls, true, &state, world, &|_, _, _| None)
+        apply(&grid, &controls, running, &state, world, &|_, _, _| None)
     }
 
     /// What lifts a vehicle against the world's down, its weight taken out.
@@ -837,5 +913,81 @@ mod tests {
             void.force
         );
         assert_eq!(void.burn, 0.0, "nor burns");
+    }
+
+    fn mass_of(blocks: &[(IVec3, BlockData)]) -> f32 {
+        Vehicle::from_blocks(blocks.to_vec(), VehiclePose::default())
+            .mass()
+            .mass
+    }
+
+    /// The bug caught: a rocket nozzle that breathes air like a thruster, that pushes without
+    /// ergol, or that burns the engines' fuel (`docs/rfcs/space-living.md`, 5.2).
+    #[test]
+    fn a_nozzle_pushes_harder_than_a_thruster_and_as_well_in_the_void_on_ergol_alone() {
+        let one = |id| {
+            vec![(
+                IVec3::ZERO,
+                shared::vehicles::parts::facing_block(id, IVec3::NEG_Y),
+            )]
+        };
+        let (nozzle, thruster) = (one(BlockId::RocketNozzle), one(BlockId::VehicleThruster));
+        let rise = Controls {
+            rise: 1.0,
+            ..Controls::IDLE
+        };
+        let world = vaulted();
+        let lift_at = |blocks: &Vec<(IVec3, BlockData)>, y: f32, running: Running| {
+            let push = push_with(&world, blocks.clone(), y, Vec3::ZERO, rise, running);
+            (lift(&world, &push, y, mass_of(blocks)), push)
+        };
+        let (low, push) = lift_at(&nozzle, 10.0, FULL);
+        let (jet, _) = lift_at(&thruster, 10.0, FULL);
+        assert!(
+            low > jet,
+            "a nozzle outpushes a thruster: {low} against {jet}"
+        );
+        assert!(push.ergol > 0.0, "it burns ergol");
+        assert_eq!(push.burn, 0.0, "and no fuel");
+        let void = vault().void_bottom as f32 + 10.0;
+        let (high, _) = lift_at(&nozzle, void, FULL);
+        assert!(
+            (high - low).abs() < 1e-2,
+            "as much in the Void: {high} of {low}"
+        );
+        let dry = Running {
+            ergol: false,
+            ..FULL
+        };
+        let (none, push) = lift_at(&nozzle, 10.0, dry);
+        assert!(none.abs() < 1e-4, "nothing without ergol: {none}");
+        assert_eq!(push.ergol, 0.0);
+    }
+
+    /// The bug caught: a parachute that brakes in the Void, or not at all in the air.
+    #[test]
+    fn an_open_parachute_holds_back_a_fall_in_the_air_and_not_in_the_void() {
+        let chute = vec![(
+            IVec3::ZERO,
+            shared::vehicles::parts::facing_block(BlockId::VehicleParachute, IVec3::Y),
+        )];
+        let mass = mass_of(&chute);
+        let falling = Vec3::new(0.0, -20.0, 0.0);
+        let world = vaulted();
+        let open = Running {
+            chute_open: true,
+            ..FULL
+        };
+        let held = |y: f32, running: Running| {
+            let push = push_with(&world, chute.clone(), y, falling, Controls::IDLE, running);
+            lift(&world, &push, y, mass)
+        };
+        let (opened, folded) = (held(10.0, open), held(10.0, FULL));
+        assert!(
+            opened > folded && opened > 0.0,
+            "open, it brakes: {opened} against {folded}"
+        );
+        let void = vault().void_bottom as f32 + 10.0;
+        assert!(held(void, open).abs() < 1e-4, "nothing to hold in the Void");
     }
 }

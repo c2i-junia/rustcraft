@@ -1,0 +1,39 @@
+// The Sparrow (fr « le Moineau »), the first rocket (`docs/rfcs/space-living.md`, 5.2): four
+// rocket nozzles under four ergol tanks, magnetic landing gear at the corners, a gyroscope that
+// keeps it upright, and on top the cockpit between two parachutes. Jump to climb on the nozzles.
+(
+    palette: {
+        'G': "landing_gear@down",
+        'N': "rocket_nozzle@down",
+        'I': "iron_block",
+        'T': "ergol_tank",
+        'C': "vehicle_core",
+        'Y': "vehicle_gyroscope",
+        'K': "vehicle_cockpit@north",
+        'S': "glass",
+        'P': "vehicle_parachute@up",
+    },
+    layers: [
+        [
+            "GNG",
+            "N.N",
+            "GNG",
+        ],
+        [
+            "ITI",
+            "TCT",
+            "ITI",
+        ],
+        [
+            ".I.",
+            "IYI",
+            ".I.",
+        ],
+        [
+            ".S.",
+            "PKP",
+            ".S.",
+        ],
+    ],
+    origin: (1, 1, 1),
+)

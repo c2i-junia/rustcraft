@@ -42,11 +42,12 @@ fn quat_from_r(q: r::Rotation) -> Quat {
     Quat::from_xyzw(q.x, q.y, q.z, q.w)
 }
 
-/// A vehicle's body, and the revision of its grid it was built from.
+/// A vehicle's body, and the revisions of its grid and of its mass it was built from.
 struct Body {
     handle: r::RigidBodyHandle,
     collider: Option<r::ColliderHandle>,
     revision: u64,
+    mass_revision: u64,
     anchored: bool,
     frozen: bool,
 }
@@ -73,6 +74,8 @@ pub struct VehiclePhysics {
     checked: HashMap<VehicleId, u64>,
     /// The blocks torn off by impacts since the clients were last told (`take_torn`).
     torn: Vec<Torn>,
+    /// How many steps in a row each vehicle has rested on its landing gear (`land_on_gear`).
+    landing: HashMap<VehicleId, u32>,
 }
 
 /// A block an impact tore off a vehicle (`damage`): where its centre was in the world.
@@ -100,6 +103,7 @@ impl Default for VehiclePhysics {
             impacts: Default::default(),
             checked: HashMap::new(),
             torn: Vec::new(),
+            landing: HashMap::new(),
         }
     }
 }
@@ -180,10 +184,12 @@ pub fn vehicle_physics_system(
 /// blocks impacts tore off.
 pub fn step(physics: &mut VehiclePhysics, chunks: &mut ChunkMap, tick: u64) -> Vec<Torn> {
     split_vehicles(physics, chunks);
+    land_on_gear(physics, chunks);
     sync_bodies(physics, chunks);
     let needed = needed_terrain(physics, chunks);
     sync_terrain(physics, chunks, &needed, tick);
     freeze_over_unloaded(physics, chunks, &needed);
+    open_chutes(physics, chunks);
     let burnt = apply_forces(physics, chunks);
     burn_fuel(chunks, &burnt);
     let VehiclePhysics { world, impacts, .. } = physics;
@@ -210,16 +216,132 @@ fn lose_the_fallen(chunks: &mut ChunkMap) {
 }
 
 /// Takes from each vehicle's tank what its engines and thrusters burnt in a step, `burnt`
-/// giving how many engines at full power that was (`forces::Push::burn`). A furnace burns one
-/// of its ticks a world tick; a vehicle whose driver is in Creative burns nothing.
-fn burn_fuel(chunks: &mut ChunkMap, burnt: &[(VehicleId, f32)]) {
+/// giving how many engines at full power that was (`forces::Push::burn`), and from its ergol
+/// tanks what its nozzles burnt (`forces::Push::ergol`). A furnace burns one of its ticks a
+/// world tick; a vehicle whose driver is in Creative burns nothing.
+fn burn_fuel(chunks: &mut ChunkMap, burnt: &[(VehicleId, forces::Push)]) {
     let per_engine = STEP * shared::WORLD_TICKS_PER_SECOND as f32;
-    for &(id, engines) in burnt {
-        let Some(vehicle) = chunks.vehicles_mut().get_mut(id) else {
+    for (id, push) in burnt {
+        let Some(vehicle) = chunks.vehicles_mut().get_mut(*id) else {
             continue;
         };
-        if !vehicle.free_fuel && engines > 0.0 {
-            vehicle.fuel = (vehicle.fuel - engines * per_engine).max(0.0);
+        if vehicle.free_fuel {
+            continue;
+        }
+        if push.burn > 0.0 {
+            vehicle.fuel = (vehicle.fuel - push.burn * per_engine).max(0.0);
+        }
+        if push.ergol > 0.0 {
+            vehicle.set_ergol(vehicle.ergol() - push.ergol * STEP);
+        }
+    }
+}
+
+/// How long a vehicle rests on its landing gear before the gear holds it, in steps: half a
+/// second (`docs/rfcs/space-living.md`, 5.2).
+const GEAR_HOLD_STEPS: u32 = shared::REALTIME_TICKS_PER_SECOND as u32 / 2;
+/// The most a landing gear may move as it touches for it to hold, in blocks a second.
+const GEAR_TOUCH_SPEED: f32 = 4.0;
+/// How far ahead of its centre a landing gear feels for a block, in blocks.
+const GEAR_REACH: f32 = 0.6;
+/// How fast a vehicle falls before its parachutes open, in blocks a second, how thick the air
+/// must be for them, and how slowly it falls once they fold again.
+const CHUTE_OPEN_SPEED: f32 = 8.0;
+const CHUTE_MIN_AIR: f32 = 0.2;
+const CHUTE_FOLD_SPEED: f32 = 1.0;
+
+/// The magnetic landing gear (`docs/rfcs/space-living.md`, 5.2): a vehicle whose gear touches
+/// a block, moving slower than `GEAR_TOUCH_SPEED` there and left without throttle for
+/// `GEAR_HOLD_STEPS`, is anchored where it is, on the ground or on any face of a body; any
+/// throttle lifts it again. An anchor dropped by hand is left alone.
+fn land_on_gear(physics: &mut VehiclePhysics, chunks: &mut ChunkMap) {
+    let mut touching: Vec<VehicleId> = Vec::new();
+    for (id, vehicle) in chunks.vehicles().iter() {
+        if vehicle.anchored || !vehicle.controls.is_idle() {
+            continue;
+        }
+        let Some(grid) = physics.grids.get(&id) else {
+            continue;
+        };
+        let com = vehicle.centre_of_mass();
+        let touches = grid
+            .parts()
+            .iter()
+            .filter(|part| part.kind == PartKind::Gear)
+            .any(|gear| {
+                let at = vehicle.pose.to_world(gear.centre());
+                let feel = at + vehicle.pose.dir_to_world(gear.facing.as_vec3()) * GEAR_REACH;
+                let speed = vehicle.velocity + vehicle.spin.cross(at - com);
+                speed.length() < GEAR_TOUCH_SPEED
+                    && chunks
+                        .get_block(feel.floor().as_ivec3())
+                        .is_some_and(|block| block.get_hitbox() != BlockHitbox::None)
+            });
+        if touches {
+            touching.push(id);
+        }
+    }
+    physics.landing.retain(|id, _| touching.contains(id));
+    for (id, vehicle) in chunks.vehicles_mut().iter_mut() {
+        if vehicle.gear_held {
+            // lifted by hand, or by a throttle
+            if !vehicle.anchored || !vehicle.controls.is_idle() {
+                vehicle.anchored = false;
+                vehicle.gear_held = false;
+            }
+            continue;
+        }
+        if !touching.contains(&id) {
+            continue;
+        }
+        let rested = physics.landing.entry(id).or_insert(0);
+        *rested += 1;
+        if *rested >= GEAR_HOLD_STEPS {
+            physics.landing.remove(&id);
+            vehicle.anchored = true;
+            vehicle.gear_held = true;
+            vehicle.chute_open = false;
+            vehicle.velocity = Vec3::ZERO;
+            vehicle.spin = Vec3::ZERO;
+        }
+    }
+}
+
+/// Opens the parachutes of a vehicle falling faster than `CHUTE_OPEN_SPEED` along its gravity
+/// in air thicker than `CHUTE_MIN_AIR`, and folds them once it falls slower than
+/// `CHUTE_FOLD_SPEED`, rests, or leaves the air.
+fn open_chutes(physics: &VehiclePhysics, chunks: &mut ChunkMap) {
+    let mut open: Vec<(VehicleId, bool)> = Vec::new();
+    for (id, vehicle) in chunks.vehicles().iter() {
+        let chutes: Vec<Vec3> = physics.grids.get(&id).map_or_else(Vec::new, |grid| {
+            grid.parts()
+                .iter()
+                .filter(|part| part.kind == PartKind::Parachute)
+                .map(|part| vehicle.pose.to_world(part.centre()))
+                .collect()
+        });
+        let air = chutes
+            .iter()
+            .map(|at| chunks.air_at(at.y))
+            .fold(0.0_f32, f32::max);
+        let down =
+            shared::vehicles::gravity_at(chunks, vehicle.centre_of_mass()).normalize_or_zero();
+        let falling = vehicle.velocity.dot(down);
+        let wanted = !chutes.is_empty()
+            && !vehicle.anchored
+            && air > CHUTE_MIN_AIR
+            && if vehicle.chute_open {
+                falling >= CHUTE_FOLD_SPEED
+            } else {
+                falling > CHUTE_OPEN_SPEED
+            };
+        if wanted != vehicle.chute_open {
+            open.push((id, wanted));
+        }
+    }
+    for (id, wanted) in open {
+        if let Some(vehicle) = chunks.vehicles_mut().get_mut(id) {
+            vehicle.chute_open = wanted;
         }
     }
 }
@@ -326,6 +448,15 @@ fn sync_bodies(physics: &mut VehiclePhysics, chunks: &ChunkMap) {
             }
             Some(_) => {}
         }
+        // the ergol burnt or poured weighs: the body takes the mass of the grid as it is now
+        if let Some(body) = physics.bodies.get_mut(&id) {
+            if body.mass_revision != vehicle.mass_revision() {
+                body.mass_revision = vehicle.mass_revision();
+                if let Some(rb) = physics.world.bodies.get_mut(body.handle) {
+                    rb.set_additional_mass_properties(mass_properties(vehicle), false);
+                }
+            }
+        }
     }
 }
 
@@ -391,6 +522,7 @@ fn make_body(world: &mut r::PhysicsWorld, id: VehicleId, vehicle: &Vehicle) -> B
         handle,
         collider,
         revision: vehicle.revision(),
+        mass_revision: vehicle.mass_revision(),
         anchored: vehicle.anchored,
         frozen: false,
     }
@@ -408,6 +540,7 @@ fn rebuild_body(physics: &mut VehiclePhysics, id: VehicleId, vehicle: &Vehicle) 
     body.collider = make_collider(vehicle)
         .map(|collider| physics.world.insert_collider(collider, Some(body.handle)));
     body.revision = vehicle.revision();
+    body.mass_revision = vehicle.mass_revision();
     body.anchored = vehicle.anchored;
     if let Some(rb) = physics.world.bodies.get_mut(body.handle) {
         rb.set_additional_mass_properties(mass_properties(vehicle), true);
@@ -564,9 +697,9 @@ fn freeze_over_unloaded(
     }
 }
 
-/// Puts the forces of this step on each moving body. Returns how many engines at full power
-/// each vehicle burnt for them.
-fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(VehicleId, f32)> {
+/// Puts the forces of this step on each moving body. Returns what each vehicle burnt for them
+/// (`forces::Push::burn`, `forces::Push::ergol`).
+fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(VehicleId, forces::Push)> {
     let mut pushes = Vec::new();
     let mut burnt = Vec::new();
     for (id, vehicle) in chunks.vehicles().iter() {
@@ -612,12 +745,12 @@ fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(Vehicle
         let push = forces::apply(
             grid,
             &vehicle.controls,
-            vehicle.has_fuel(),
+            forces::Running::of(vehicle),
             &state,
             chunks,
             &cast,
         );
-        burnt.push((id, push.burn));
+        burnt.push((id, push));
         pushes.push((body.handle, Some((push, !vehicle.controls.is_idle()))));
     }
     for (handle, push) in pushes {
@@ -1422,6 +1555,256 @@ mod tests {
             torn.iter()
                 .all(|piece| piece.vehicle != landed && piece.at.x < 0.0),
             "off the crashed vehicle, where it hit the wall"
+        );
+    }
+
+    /// The Sparrow at `at`, its ergol full, and `ballast` layers of stone on its cockpit.
+    fn sparrow(chunks: &mut ChunkMap, at: Vec3, ballast: i32) -> VehicleId {
+        let mut blocks = prefab("sparrow");
+        let top = blocks.iter().map(|(cell, _)| cell.y).max().unwrap();
+        let (lo, hi) = blocks
+            .iter()
+            .fold((IVec3::MAX, IVec3::MIN), |(lo, hi), (cell, _)| {
+                (lo.min(*cell), hi.max(*cell))
+            });
+        let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+        for y in top + 1..=top + ballast {
+            for x in lo.x..=hi.x {
+                for z in lo.z..=hi.z {
+                    blocks.push((IVec3::new(x, y, z), stone));
+                }
+            }
+        }
+        let id = launch(chunks, blocks, at);
+        let vehicle = chunks.vehicles_mut().get_mut(id).unwrap();
+        vehicle.set_ergol(shared::vehicles::ergol::capacity(vehicle));
+        id
+    }
+
+    /// A stone pad under the vault of Space, loaded up into the Void.
+    fn launch_pad() -> (ChunkMap, shared::world::Vault) {
+        let vault = shared::world::Vault::new(400, 1500).unwrap();
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::new(-48, -16, -48), IVec3::new(47, 1615, 47));
+        chunks.fill_box(
+            IVec3::new(-16, -4, -16),
+            IVec3::new(15, -1, 15),
+            BlockId::Stone,
+        );
+        chunks.set_vault(Some(vault));
+        chunks.take_changed_blocks();
+        (chunks, vault)
+    }
+
+    const CLIMB: Controls = Controls {
+        forward: 0.0,
+        turn: 0.0,
+        rise: 1.0,
+    };
+
+    /// The bug caught: a rocket that cannot reach Space on its own ergol, whose nozzles choke
+    /// in the thin air, or that burns none (`docs/rfcs/space-living.md`, 5.2).
+    #[test]
+    fn the_sparrow_full_of_ergol_flies_from_the_ground_into_the_void() {
+        let (mut chunks, vault) = launch_pad();
+        let mut physics = VehiclePhysics::default();
+        let id = sparrow(&mut chunks, Vec3::new(0.0, 2.0, 0.0), 0);
+        let full = chunks.vehicles().get(id).unwrap().ergol();
+        ticks(&mut chunks, &mut physics, 0, 120);
+        drive(&mut chunks, id, CLIMB);
+        let seconds = 120;
+        let mut reached = None;
+        for tick in 120..120 + seconds * shared::REALTIME_TICKS_PER_SECOND {
+            step(&mut physics, &mut chunks, tick);
+            let vehicle = chunks.vehicles().get(id).unwrap();
+            if vehicle.centre_of_mass().y > vault.void_bottom as f32 {
+                reached = Some(tick);
+                break;
+            }
+        }
+        let vehicle = chunks.vehicles().get(id).unwrap();
+        assert!(
+            reached.is_some(),
+            "it reached the Void: stuck at {} with {} ergol",
+            vehicle.centre_of_mass().y,
+            vehicle.ergol()
+        );
+        assert!(
+            vehicle.ergol() > 0.0 && vehicle.ergol() < full,
+            "it burnt some of its ergol, not all: {} of {full}",
+            vehicle.ergol()
+        );
+        assert!(
+            vehicle.pose.tilt() < 0.5,
+            "upright: {}",
+            vehicle.pose.tilt()
+        );
+    }
+
+    /// The bug caught: a rocket lifting whatever it carries.
+    #[test]
+    fn an_overloaded_sparrow_does_not_leave_its_pad() {
+        let (mut chunks, _) = launch_pad();
+        let mut physics = VehiclePhysics::default();
+        // stone weighing twice its tanks, full
+        let mass = |id: BlockId| {
+            Vehicle::from_blocks(
+                [(IVec3::ZERO, BlockData::new(id, BlockDirection::Front))],
+                VehiclePose::default(),
+            )
+            .mass()
+            .mass
+        };
+        let probe = Vehicle::from_blocks(prefab("sparrow"), VehiclePose::default());
+        let tanks = shared::vehicles::ergol::tanks(&probe) as f32;
+        let full_tank = mass(BlockId::ErgolTank)
+            + shared::vehicles::ergol::mass_of(shared::vehicles::ergol::TANK_ERGOL);
+        let layers = (2.0 * tanks * full_tank / (mass(BlockId::Stone) * 9.0)).ceil() as i32;
+        let id = sparrow(&mut chunks, Vec3::new(0.0, 2.0, 0.0), layers);
+        ticks(&mut chunks, &mut physics, 0, 120);
+        let rest = chunks.vehicles().get(id).unwrap().centre_of_mass().y;
+        drive(&mut chunks, id, CLIMB);
+        ticks(&mut chunks, &mut physics, 120, 300);
+        let vehicle = chunks.vehicles().get(id).unwrap();
+        let after = vehicle.centre_of_mass().y;
+        assert!(after < rest + 1.0, "it stays on its pad: {rest} -> {after}");
+        assert!(vehicle.ergol() > 0.0, "with ergol to burn");
+    }
+
+    /// The bug caught: a landing gear that does not hold a ship on the side of a body, so that
+    /// it slides off, or that a throttle does not free.
+    #[test]
+    fn a_landing_gear_holds_a_ship_on_the_side_of_a_body_and_a_throttle_lifts_it() {
+        let body = shared::world::Body {
+            centre: IVec3::new(0, 40, 0),
+            half: 8.0,
+            strength: 1.0,
+        };
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::new(-16, 16, -16), IVec3::new(31, 63, 15));
+        let (lo, hi) = body.cell_bounds();
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    let cell = IVec3::new(x, y, z);
+                    if body.holds_cell(cell) {
+                        chunks
+                            .set_block(cell, BlockData::new(BlockId::Stone, BlockDirection::Front));
+                    }
+                }
+            }
+        }
+        chunks.set_bodies(shared::world::Bodies::new(vec![body]));
+        chunks.take_changed_blocks();
+        // a plate of planks standing on four gears toward the body's +X face
+        let planks = BlockData::new(BlockId::OakPlanks, BlockDirection::Front);
+        let mut blocks = Vec::new();
+        for y in -1..=1 {
+            for z in -1..=1 {
+                blocks.push((IVec3::new(1, y, z), planks));
+                if y != 0 && z != 0 {
+                    blocks.push((
+                        IVec3::new(0, y, z),
+                        facing_block(BlockId::LandingGear, IVec3::NEG_X),
+                    ));
+                }
+            }
+        }
+        let face = (0..)
+            .take_while(|x| body.holds_cell(body.centre + IVec3::X * *x))
+            .last()
+            .unwrap();
+        let at = Vec3::new(
+            (body.centre.x + face + 3) as f32,
+            body.centre.y as f32 + 0.5,
+            0.5,
+        );
+        let mut physics = VehiclePhysics::default();
+        let id = launch(&mut chunks, blocks, at);
+        ticks(&mut chunks, &mut physics, 0, 240);
+        let vehicle = chunks.vehicles().get(id).unwrap();
+        assert!(
+            vehicle.anchored && vehicle.gear_held,
+            "held by its gear at {}",
+            vehicle.pose.translation
+        );
+        let held = vehicle.pose.translation;
+        assert!(
+            held.x < at.x,
+            "it fell toward the face: {} -> {}",
+            at.x,
+            held.x
+        );
+        ticks(&mut chunks, &mut physics, 240, 120);
+        let still = chunks.vehicles().get(id).unwrap().pose.translation;
+        assert!(still.distance(held) < 1e-3, "and stays: {held} -> {still}");
+        drive(
+            &mut chunks,
+            id,
+            Controls {
+                forward: 1.0,
+                ..Controls::IDLE
+            },
+        );
+        ticks(&mut chunks, &mut physics, 360, 1);
+        let vehicle = chunks.vehicles().get(id).unwrap();
+        assert!(
+            !vehicle.anchored && !vehicle.gear_held,
+            "a throttle lifts it"
+        );
+    }
+
+    /// The bug caught: a parachute that does not open in a fall through the air, or that brakes
+    /// in the Void.
+    #[test]
+    fn a_parachute_slows_a_fall_in_the_air_and_not_in_the_void() {
+        let planks = BlockData::new(BlockId::OakPlanks, BlockDirection::Front);
+        let capsule = |chute: bool| {
+            let mut blocks = slab(BlockId::OakPlanks, IVec3::new(2, 1, 2));
+            if chute {
+                blocks.push((
+                    IVec3::new(0, 1, 0),
+                    facing_block(BlockId::VehicleParachute, IVec3::Y),
+                ));
+            } else {
+                blocks.push((IVec3::new(0, 1, 0), planks));
+            }
+            blocks
+        };
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::new(-32, -16, -32), IVec3::new(31, 335, 31));
+        let mut physics = VehiclePhysics::default();
+        let with = launch(&mut chunks, capsule(true), Vec3::new(-8.0, 300.0, 0.0));
+        let without = launch(&mut chunks, capsule(false), Vec3::new(8.0, 300.0, 0.0));
+        let mut opened = false;
+        for tick in 0..180 {
+            step(&mut physics, &mut chunks, tick);
+            opened |= chunks.vehicles().get(with).unwrap().chute_open;
+        }
+        let speed = |chunks: &ChunkMap, id| chunks.vehicles().get(id).unwrap().velocity.length();
+        assert!(opened, "it opened");
+        assert!(
+            speed(&chunks, with) < speed(&chunks, without),
+            "it falls slower: {} against {}",
+            speed(&chunks, with),
+            speed(&chunks, without)
+        );
+
+        // in the Void, nothing to open in
+        let (mut chunks, vault) = launch_pad();
+        let mut physics = VehiclePhysics::default();
+        let y = vault.void_bottom as f32 + 50.0;
+        let drifting = launch(&mut chunks, capsule(true), Vec3::new(0.0, y, 0.0));
+        let falling = Vec3::new(0.0, -20.0, 0.0);
+        chunks.vehicles_mut().get_mut(drifting).unwrap().velocity = falling;
+        for tick in 0..60 {
+            step(&mut physics, &mut chunks, tick);
+            assert!(!chunks.vehicles().get(drifting).unwrap().chute_open, "shut");
+        }
+        assert!(
+            speed(&chunks, drifting) >= falling.length() * 0.99,
+            "unbraked: {}",
+            speed(&chunks, drifting)
         );
     }
 }

@@ -16,6 +16,7 @@
         "rustcraft:bosses",
         "rustcraft:engineering",
         "rustcraft:electricity",
+        "rustcraft:space_ships",
     ],
     enabled_packs: [],
     rule_overrides: {},

@@ -1,5 +1,6 @@
 //! The sounds of the vehicles (`docs/rfcs/vehicles.md`, Client), in loops of their own on the
-//! channel of the effects: the engine, the propellers and the thrusters of the vehicles at work
+//! channel of the effects: the engine, the propellers and the thrusters (and, louder, the
+//! rocket nozzles, on the thrusters' loop) of the vehicles at work
 //! near the local player, the loudest of each heard, louder and higher with its throttle; an
 //! engine idling under its driver; the wind past the vehicle the player is aboard, with its
 //! speed. And the crash of the blocks an impact tears off (`VehicleNews::Torn`).
@@ -31,6 +32,8 @@ const ENGINE_FULL: f32 = 0.8;
 /// The volume of the propellers and of the thrusters at full throttle.
 const PROPELLER_FULL: f32 = 0.6;
 const THRUSTER_FULL: f32 = 0.8;
+/// The volume of the rocket nozzles at full throttle: their roar is the thrusters', louder.
+const NOZZLE_FULL: f32 = 1.0;
 /// The speed of the vehicle the player is aboard, in blocks/s, at which its wind is loudest,
 /// and that volume.
 const WIND_SPEED: f32 = 40.0;
@@ -76,6 +79,7 @@ struct Heard {
     engines: bool,
     propellers: bool,
     thrusters: bool,
+    nozzles: bool,
 }
 
 impl Heard {
@@ -87,6 +91,7 @@ impl Heard {
             engines: has(PartKind::Engine),
             propellers: has(PartKind::Propeller),
             thrusters: has(PartKind::Thruster),
+            nozzles: has(PartKind::Nozzle),
         }
     }
 }
@@ -100,9 +105,10 @@ pub fn vehicle_sound_plugin(app: &mut App) {
         );
 }
 
-/// The throttle of a vehicle: the most its driver asks of any control, none without fuel.
-fn throttle(vehicle: &Vehicle) -> f32 {
-    if !vehicle.has_fuel() {
+/// The throttle of a vehicle: the most its driver asks of any control, none unless `fed` (with
+/// fuel, or with ergol for its nozzles).
+fn throttle(vehicle: &Vehicle, fed: bool) -> f32 {
+    if !fed {
         return 0.0;
     }
     let controls = vehicle.controls;
@@ -127,6 +133,14 @@ fn hum_of(hum: Hum, heard: &Heard, throttle: f32, driven: bool, nearness: f32) -
         _ => 0.0,
     };
     (volume * nearness * nearness, pitch)
+}
+
+/// The volume and the speed of the roar of rocket nozzles at `throttle`, heard at `nearness`.
+fn roar_of(throttle: f32, nearness: f32) -> (f32, f32) {
+    (
+        NOZZLE_FULL * throttle * nearness * nearness,
+        SLOWEST + (FASTEST - SLOWEST) * throttle,
+    )
 }
 
 /// The volume of the wind past a vehicle going at `speed` blocks/s, for a player aboard.
@@ -204,9 +218,15 @@ fn play_hums(
                     }
                 })
                 .or_insert_with(|| Heard::of(vehicle));
-            let throttle = throttle(vehicle);
+            let burning = throttle(vehicle, vehicle.has_fuel());
+            let roaring =
+                (parts.nozzles).then(|| roar_of(throttle(vehicle, vehicle.has_ergol()), nearness));
             for hum in [Hum::Engine, Hum::Propeller, Hum::Thruster] {
-                let (volume, speed) = hum_of(hum, parts, throttle, driven == Some(id), nearness);
+                let (mut volume, mut speed) =
+                    hum_of(hum, parts, burning, driven == Some(id), nearness);
+                if let Some(roar) = roaring.filter(|roar| hum == Hum::Thruster && roar.0 > volume) {
+                    (volume, speed) = roar;
+                }
                 let target = targets.entry(hum).or_insert((0.0, SLOWEST));
                 if volume > target.0 {
                     *target = (volume, speed);
@@ -263,7 +283,20 @@ mod tests {
             engines: true,
             propellers: true,
             thrusters: false,
+            nozzles: false,
         }
+    }
+
+    #[test]
+    fn a_rocket_nozzle_roars_louder_than_a_thruster_and_not_idle() {
+        let thruster = Heard {
+            thrusters: true,
+            ..heard()
+        };
+        let (jet, _) = hum_of(Hum::Thruster, &thruster, 1.0, false, 1.0);
+        let (roar, _) = roar_of(1.0, 1.0);
+        assert!(roar > jet, "{roar} against {jet}");
+        assert_eq!(roar_of(0.0, 1.0).0, 0.0);
     }
 
     #[test]

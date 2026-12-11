@@ -3,8 +3,8 @@
 //! (`PlayerFrameInput::deck_frame`) when the player aims at that grid nearer than at the world.
 //! The world's code does it all: the player and its look are moved into the grid's frame, and
 //! the grid's `ChunkMap` stands for the world. Breaking, placing, mining's cracks, the chairs and
-//! the helm work aboard as they do on the ground. The Core takes the anchor, and the engines and
-//! thrusters the fuel (`fuel`).
+//! the helm work aboard as they do on the ground. The Core takes the anchor, the engines and
+//! thrusters the fuel (`fuel`), and the ergol tanks the ergol (`ergol`).
 
 use bevy::math::{
     bounding::{Aabb3d, RayCast3d},
@@ -115,6 +115,21 @@ pub fn interact_on_grid(
     {
         if player.place_wait_ms <= action.delta_ms.min(MAX_FRAME_DELTA_MS) {
             super::fuel::pour(vehicle, player, action.hotbar_slot);
+        }
+        player.place_wait_ms = u64::MAX;
+        player.position = world_position;
+        return Some(BlockInteractions::default());
+    }
+    // A right click on an ergol tank with an ergol in the hand pours it into the tanks, as fuel
+    let on_tank = aimed.is_some_and(|hit| super::ergol::is_tank(hit.block.id));
+    let holds_ergol = held_item(player, action) == Some(crate::world::ItemId::Ergol);
+    if on_tank
+        && holds_ergol
+        && action.is_pressed(NetworkAction::RightClick)
+        && !action.is_pressed(NetworkAction::SneakOrFlyDown)
+    {
+        if player.place_wait_ms <= action.delta_ms.min(MAX_FRAME_DELTA_MS) {
+            super::ergol::pour(vehicle, player, action.hotbar_slot);
         }
         player.place_wait_ms = u64::MAX;
         player.position = world_position;

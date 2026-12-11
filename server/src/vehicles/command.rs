@@ -35,6 +35,10 @@ pub const PREFABS: &[(&str, &str)] = &[
         "airship",
         include_str!("../../../assets/vehicles/airship.ron"),
     ),
+    (
+        "sparrow",
+        include_str!("../../../assets/vehicles/sparrow.ron"),
+    ),
 ];
 
 /// How far a vehicle may be from the author of a command that acts on the nearest one.
@@ -116,8 +120,9 @@ pub fn run(
             if overlaps_vehicles(&world_map.chunks, &vehicle) {
                 return format!("Another vehicle is in the way of the {name}: turn away from it");
             }
-            // a prefab is launched ready to go
+            // a prefab is launched ready to go, its fuel and its ergol full
             vehicle.fuel = shared::vehicles::fuel::MAX_FUEL;
+            vehicle.set_ergol(shared::vehicles::ergol::capacity(&vehicle));
             let count = vehicle.len();
             world_map.chunks.vehicles_mut().insert(id, vehicle);
             format!("Launched the {name} ({count} blocks)")
@@ -367,19 +372,20 @@ mod tests {
     /// strays onto a core beside it would drop the anchor.
     #[test]
     fn every_prefab_reads_into_one_vehicle_with_a_core_apart_from_its_helm() {
-        use shared::world::BlockId;
+        use shared::vehicles::parts::PartKind;
         for (name, text) in PREFABS {
             let blocks = Blueprint::parse(text)
                 .and_then(|blueprint| blueprint.blocks())
                 .unwrap_or_else(|err| panic!("{name}: {err}"));
-            let cells = |part: BlockId| -> Vec<IVec3> {
+            let cells = |part: PartKind| -> Vec<IVec3> {
                 blocks
                     .iter()
-                    .filter(|(_, block)| block.id == part)
+                    .filter(|(_, block)| PartKind::of(block.id) == Some(part))
                     .map(|(cell, _)| *cell)
                     .collect()
             };
-            let (cores, helms) = (cells(BlockId::VehicleCore), cells(BlockId::VehicleHelm));
+            // a cockpit is a helm
+            let (cores, helms) = (cells(PartKind::Core), cells(PartKind::Helm));
             assert!(!cores.is_empty() && !helms.is_empty(), "{name}");
             for (core, helm) in cores.iter().flat_map(|c| helms.iter().map(move |h| (c, h))) {
                 assert!(

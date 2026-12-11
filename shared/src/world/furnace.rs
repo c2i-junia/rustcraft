@@ -26,12 +26,14 @@ pub struct Furnace {
 }
 
 /// What a block holding a `Furnace` makes with it: a furnace smelts, an alembic distils
-/// (`alchemy`), an induction furnace smelts as a furnace does, on electricity (`power`).
+/// (`alchemy`), an induction furnace smelts as a furnace does, on electricity (`power`), a still
+/// makes ergol for the rockets (`Crafting::distilling`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Station {
     Furnace,
     Alembic,
     Induction,
+    Still,
 }
 
 impl Station {
@@ -41,6 +43,7 @@ impl Station {
             Station::Furnace => COOK_TICKS,
             Station::Alembic => super::alchemy::DISTILL_TICKS,
             Station::Induction => super::power::specs::INDUCTION_COOK_TICKS,
+            Station::Still => COOK_TICKS,
         }
     }
 }
@@ -65,6 +68,16 @@ pub fn smelting_result(item: ItemId) -> Option<ItemId> {
         .iter()
         .find(|(input, _)| *input == item)
         .map(|&(_, output)| output)
+}
+
+/// What a still makes of `item`, and of how many of it at once (`Crafting::distilling`).
+pub fn distilling_of(item: ItemId) -> Option<crate::content::Distilling> {
+    content()
+        .crafting
+        .distilling
+        .iter()
+        .find(|still| still.input == item)
+        .copied()
 }
 
 /// What a furnace makes `result` of, in the order of the items: the item browser lists them.
@@ -123,7 +136,35 @@ impl Furnace {
             Station::Alembic => {
                 super::alchemy::distilled(self.input?.item_id, self.output.as_ref()?)
             }
+            Station::Still => {
+                let input = self.input?;
+                let still = distilling_of(input.item_id)?;
+                let made = self.output.map_or(0, |output| output.nb) + 1;
+                let room = match self.output {
+                    Some(output) => output.item_id == still.output,
+                    None => true,
+                } && made <= still.output.get_max_stack();
+                (input.nb >= still.count && room).then(|| ItemStack {
+                    item_id: still.output,
+                    item_type: still.output.get_default_type(),
+                    nb: made,
+                })
+            }
         }
+    }
+
+    /// The input with what `station` takes of it for one product: as many as a still distils
+    /// at once, one item elsewhere.
+    fn input_less(&self, station: Station) -> Option<ItemStack> {
+        let input = self.input?;
+        let used = match station {
+            Station::Still => distilling_of(input.item_id).map_or(1, |still| still.count),
+            _ => 1,
+        };
+        (input.nb > used).then_some(ItemStack {
+            nb: input.nb - used,
+            ..input
+        })
     }
 
     /// One tick, by Minecraft's rules. The fuel burns on whatever the furnace holds. Once it is
@@ -149,7 +190,7 @@ impl Furnace {
                 self.cook += 1;
                 if self.cook >= station.work_ticks() {
                     self.cook = 0;
-                    self.input = self.input.and_then(one_less);
+                    self.input = self.input_less(station);
                     self.output = Some(product);
                 }
             }
@@ -177,7 +218,7 @@ impl Furnace {
         let Some(product) = self.product(station) else {
             return false;
         };
-        self.input = self.input.and_then(one_less);
+        self.input = self.input_less(station);
         self.output = Some(product);
         true
     }
@@ -378,6 +419,30 @@ mod tests {
             ItemId::Torch,
         ] {
             assert_eq!(fuel_ticks(item), None, "{item:?}");
+        }
+    }
+
+    #[test]
+    fn a_still_distils_only_a_full_batch_and_takes_the_whole_batch() {
+        let stills = &content().crafting.distilling;
+        assert!(!stills.is_empty(), "the game distils something");
+        for still in stills {
+            let fuel = Some(stack(ItemId::Coal, 64));
+            let short = still.count - 1;
+            let mut waiting = furnace((short > 0).then(|| stack(still.input, short)), fuel, None);
+            for _ in 0..u32::from(COOK_TICKS) * 2 {
+                waiting.tick_as(Station::Still);
+            }
+            assert_eq!(waiting.output, None, "{still:?} short of its batch");
+
+            let extra = 3;
+            let mut distilling = furnace(Some(stack(still.input, still.count + extra)), fuel, None);
+            for _ in 0..COOK_TICKS {
+                distilling.tick_as(Station::Still);
+            }
+            assert_eq!(distilling.output.map(|out| out.item_id), Some(still.output));
+            assert_eq!(distilling.output.map(|out| out.nb), Some(1));
+            assert_eq!(distilling.input.map(|input| input.nb), Some(extra));
         }
     }
 

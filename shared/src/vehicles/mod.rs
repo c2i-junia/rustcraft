@@ -10,6 +10,7 @@
 pub mod aboard;
 pub mod blueprint;
 pub mod building;
+pub mod ergol;
 pub mod fuel;
 pub mod mass;
 pub mod parts;
@@ -175,10 +176,19 @@ pub struct Vehicle {
     pub controls: Controls,
     /// The fuel in its tank, in ticks of a furnace's burning (`fuel`), `fuel::MAX_FUEL` at most.
     pub fuel: f32,
-    /// Whether its driver plays in Creative: it burns no fuel (`fuel`). Set by the server from
-    /// the helm, and sent; not saved.
+    /// Whether its driver plays in Creative: it burns no fuel (`fuel`) nor ergol (`ergol`). Set
+    /// by the server from the helm, and sent; not saved.
     pub free_fuel: bool,
+    /// Whether its landing gear anchored it (`anchored` then too): any throttle lifts it
+    /// (`docs/rfcs/space-living.md`, 5.2).
+    pub gear_held: bool,
+    /// Whether its parachutes are open.
+    pub chute_open: bool,
+    /// The ergol in its tanks (`ergol`), which weighs: `set_ergol`.
+    ergol: f32,
     mass: MassReport,
+    /// Counts the changes of the mass, of the blocks or of the ergol.
+    mass_revision: u64,
     count: usize,
     bounds: Option<(IVec3, IVec3)>,
     /// Counts the changes of the blocks, for what is derived from them (the physics' body).
@@ -203,7 +213,11 @@ impl Vehicle {
             controls: Controls::IDLE,
             fuel: 0.0,
             free_fuel: false,
+            gear_held: false,
+            chute_open: false,
+            ergol: 0.0,
             mass: MassReport::default(),
+            mass_revision: 0,
             count: 0,
             bounds: None,
             revision: 0,
@@ -426,9 +440,34 @@ impl Vehicle {
         self.revision
     }
 
-    /// The mass, centre of mass and inertia of the blocks (`mass::mass_report`).
+    /// The mass, centre of mass and inertia of the blocks and of the ergol in its tanks
+    /// (`mass::mass_report`).
     pub fn mass(&self) -> &MassReport {
         &self.mass
+    }
+
+    /// A number that changes with every change of the mass: of the blocks, or of the ergol.
+    pub fn mass_revision(&self) -> u64 {
+        self.mass_revision
+    }
+
+    /// The ergol in its tanks (`ergol`).
+    pub fn ergol(&self) -> f32 {
+        self.ergol
+    }
+
+    /// Puts `ergol` in its tanks, as much as they hold (`ergol::capacity`), and weighs it again.
+    pub fn set_ergol(&mut self, ergol: f32) {
+        let ergol = ergol.clamp(0.0, ergol::capacity(self));
+        if ergol != self.ergol {
+            self.ergol = ergol;
+            self.weigh();
+        }
+    }
+
+    /// Whether its rocket nozzles have ergol to burn.
+    pub fn has_ergol(&self) -> bool {
+        self.free_fuel || self.ergol > 0.0
     }
 
     /// The world position of the centre of mass.
@@ -520,8 +559,16 @@ impl Vehicle {
                 }
             }
         }
-        self.mass = mass::mass_report(self.blocks());
+        // a tank taken off takes its ergol with it
+        self.ergol = self.ergol.min(ergol::capacity(self));
+        self.weigh();
         self.revision += 1;
+    }
+
+    /// Weighs the blocks and the ergol again.
+    fn weigh(&mut self) {
+        self.mass = mass::mass_report(self.blocks(), self.ergol);
+        self.mass_revision += 1;
     }
 }
 

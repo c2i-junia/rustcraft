@@ -24,6 +24,7 @@
         "rustcraft:disasters",
         "rustcraft:electricity",
         "rustcraft:space_living",
+        "rustcraft:space_ships",
     ],
     enabled_packs: ["abyss", "space"],
     rule_overrides: {},

@@ -475,3 +475,16 @@ kind = { Bool = true }
 rule = "vacuum"
 label = { en = "Vacuum", fr = "Vide" }
 help = { en = "Nobody breathes the open air high up in the sky.", fr = "Personne ne respire l'air libre haut dans le ciel." }
+
+[[modules]]
+id = "rustcraft:space_ships"
+name = { en = "Spaceflight", fr = "Vol spatial" }
+summary = { en = "Rockets: nozzles burning ergol, tanks, the still, the cockpit, the magnetic landing gear and the parachute.", fr = "Les fusées : tuyères brûlant l'ergol, réservoirs, distillateur, cockpit, train magnétique et parachute." }
+files = ["space_ships.ron"]
+features = ["rockets"]
+requires = []
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0

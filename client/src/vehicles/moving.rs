@@ -2,7 +2,9 @@
 //! disc of its blades, turning about its axis as fast as its driver opens the throttle; a wheel
 //! is a disc on each side of its cell, rolling with the ground under it, and the band of its tyre
 //! between them, which needs no turning to look rolling. The grid's mesh leaves
-//! their cells out (`mesh::mesh_vehicles`), so that they do not show as still blocks too.
+//! their cells out (`mesh::mesh_vehicles`), so that they do not show as still blocks too. A
+//! parachute's block stays in the grid's mesh, and its canopy spreads over it while it is open
+//! (`Canopy`).
 
 use std::f32::consts::TAU;
 
@@ -22,6 +24,22 @@ const WHEEL_RADIUS: f32 = 0.5;
 const WHEEL_HALF_WIDTH: f32 = 0.4;
 /// The radius of a wheel's tyre band, just inside its discs so that their rims show.
 const TYRE_RADIUS: f32 = 0.47;
+/// The side of an open canopy, how far past its block it spreads, and how fast it opens and
+/// folds, a share a second.
+const CANOPY_SIDE: f32 = 4.0;
+const CANOPY_HEIGHT: f32 = 2.5;
+const CANOPY_SPEED: f32 = 3.0;
+
+/// The canopy of a parachute, a child of the vehicle's entity: spread while the vehicle's
+/// parachutes are open (`Vehicle::chute_open`), folded to nothing otherwise.
+#[derive(Component, Debug)]
+pub struct Canopy {
+    vehicle: VehicleId,
+    /// How far it is open, from 0 to 1.
+    open: f32,
+    /// Its place when open, in grid coordinates.
+    spread: Transform,
+}
 
 /// A part of a vehicle drawn moving, a child of the vehicle's entity.
 #[derive(Component, Debug)]
@@ -53,6 +71,8 @@ pub struct MovingLooks {
     /// The band of a wheel's tyre, along Y, closing the gap between its discs.
     tyre: Handle<Mesh>,
     rubber: Handle<StandardMaterial>,
+    canopy: Handle<Mesh>,
+    cloth: Handle<StandardMaterial>,
 }
 
 impl MovingLooks {
@@ -79,6 +99,8 @@ impl MovingLooks {
             propeller: material("VehiclePropeller"),
             wheel: material("VehicleWheel"),
             tyre: meshes.add(Cylinder::new(TYRE_RADIUS, 2.0 * WHEEL_HALF_WIDTH)),
+            canopy: meshes.add(Cuboid::new(CANOPY_SIDE, 0.2, CANOPY_SIDE)),
+            cloth: material("VehicleParachute"),
             // the rim of the wheel's texture
             rubber: materials.add(StandardMaterial {
                 base_color: Color::srgb_u8(49, 49, 52),
@@ -110,6 +132,31 @@ pub fn spawn_moving_parts(
     commands: &mut Commands,
 ) -> Vec<Entity> {
     let mut spawned = Vec::new();
+    let chutes = parts_of(vehicle.blocks())
+        .into_iter()
+        .filter(|part| part.kind == PartKind::Parachute);
+    for chute in chutes {
+        let up = chute.facing.as_vec3();
+        let spread = Transform::from_translation(chute.centre() + up * CANOPY_HEIGHT)
+            .with_rotation(Quat::from_rotation_arc(Vec3::Y, up));
+        spawned.push(
+            commands
+                .spawn((
+                    Name::new("Vehicle canopy"),
+                    Canopy {
+                        vehicle: id,
+                        open: 0.0,
+                        spread,
+                    },
+                    spread.with_scale(Vec3::ZERO),
+                    Visibility::Inherited,
+                    Mesh3d(looks.canopy.clone()),
+                    MeshMaterial3d(looks.cloth.clone()),
+                    ChildOf(root),
+                ))
+                .id(),
+        );
+    }
     for part in moving_parts(vehicle) {
         let axis = part.facing.as_vec3();
         if part.kind == PartKind::Wheel {
@@ -183,6 +230,35 @@ pub(super) fn turn_moving_parts(
         };
         part.angle = (part.angle + part.speed * dt).rem_euclid(TAU);
         transform.rotation = part.rotation();
+    }
+}
+
+/// Spreads the canopies of the vehicles whose parachutes are open, and folds the others.
+pub(super) fn open_canopies(
+    time: Res<Time<Real>>,
+    world: Res<ClientWorldMap>,
+    mut canopies: Query<(&mut Canopy, &mut Transform)>,
+) {
+    let dt = time.delta_secs();
+    for (mut canopy, mut transform) in &mut canopies {
+        let open = world
+            .blocks
+            .vehicles()
+            .get(canopy.vehicle)
+            .is_some_and(|vehicle| vehicle.chute_open);
+        let wanted = if open { 1.0 } else { 0.0 };
+        let step = (CANOPY_SPEED * dt).min(1.0);
+        canopy.open += (wanted - canopy.open).clamp(-step, step);
+        // it unfolds from its block
+        let share = canopy.open;
+        *transform = Transform {
+            translation: canopy.spread.translation.lerp(
+                canopy.spread.translation - canopy.spread.up() * CANOPY_HEIGHT,
+                1.0 - share,
+            ),
+            rotation: canopy.spread.rotation,
+            scale: Vec3::splat(share),
+        };
     }
 }
 

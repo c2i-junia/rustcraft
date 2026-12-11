@@ -471,7 +471,8 @@ fn opened(
             | BlockId::InductionFurnace
             | BlockId::LitInductionFurnace
             | BlockId::AirGenerator
-            | BlockId::LitAirGenerator,
+            | BlockId::LitAirGenerator
+            | BlockId::Still,
         ) => Some(InventoryAction::OpenFurnace(position)),
         // the player's own chest, the same from every ender chest (`ENDER_CHEST_PACK`)
         Some(BlockId::EnderChest) => {
@@ -630,6 +631,7 @@ mod tests {
             ),
             (BlockId::AirGenerator, InventoryAction::OpenFurnace(at)),
             (BlockId::LitAirGenerator, InventoryAction::OpenFurnace(at)),
+            (BlockId::Still, InventoryAction::OpenFurnace(at)),
         ] {
             for held in [None, Some(ItemId::Dirt), Some(ItemId::WaterBucket)] {
                 assert_eq!(opened(Some(block), at, held), Some(open), "{block:?}");

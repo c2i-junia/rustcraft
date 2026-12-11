@@ -41,6 +41,16 @@ pub struct Crafting {
     pub smelting: Vec<(ItemId, ItemId)>,
     /// How many ticks each fuel burns, in the order of the files.
     pub fuels: Vec<(ItemId, u16)>,
+    /// What a still makes of each item it distils, in the order of the files.
+    pub distilling: Vec<Distilling>,
+}
+
+/// What a still makes of `count` of an item at once: one `output`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Distilling {
+    pub input: ItemId,
+    pub count: u32,
+    pub output: ItemId,
 }
 
 /// A family of items, which a cell of a recipe may take any of.
@@ -165,6 +175,18 @@ pub(super) struct CraftingDefs {
     pub recipes: Vec<RecipeDef>,
     pub smelting: Vec<(String, String)>,
     pub fuel: Named<FuelDef>,
+    pub distilling: Vec<DistillingDef>,
+}
+
+/// What a still makes in a file: one `out` of `count` (1 by default) of `input`, an item or
+/// each item of a `#tag`.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DistillingDef {
+    pub input: String,
+    #[serde(default, deserialize_with = "present")]
+    pub count: Option<u32>,
+    pub out: String,
 }
 
 /// The names `Crafting` is built against: the items and blocks, the families, and which items
@@ -298,6 +320,7 @@ impl Crafting {
         // each with the file that makes it so
         let mut smelting: Vec<(ItemId, ItemId, &Path)> = Vec::new();
         let mut fuels: Vec<(ItemId, u16, &Path)> = Vec::new();
+        let mut distilling: Vec<(Distilling, &Path)> = Vec::new();
         for (file, defs) in &files {
             for (number, def) in defs.recipes.iter().enumerate() {
                 let recipe = build_recipe(def, &resolver).map_err(|reason| {
@@ -341,6 +364,38 @@ impl Crafting {
                     fuels.push((item, *ticks, file));
                 }
             }
+            for def in &defs.distilling {
+                let input = &def.input;
+                let in_distilling =
+                    |reason: String| fail(file, format!("distilling of \"{input}\": {reason}"));
+                let count = def.count.unwrap_or(1);
+                if count == 0 {
+                    return Err(in_distilling(
+                        "count 0: a still takes 1 item at least".to_string(),
+                    ));
+                }
+                let output = resolver.item("out", &def.out).map_err(in_distilling)?;
+                let ingredient = resolver.ingredient("input", input).map_err(in_distilling)?;
+                for item in members(ingredient) {
+                    if let Some((_, other)) =
+                        distilling.iter().find(|(known, _)| known.input == item)
+                    {
+                        return Err(in_distilling(format!(
+                            "the item {} is also distilled in {}",
+                            name_of(names, item),
+                            other.display()
+                        )));
+                    }
+                    distilling.push((
+                        Distilling {
+                            input: item,
+                            count,
+                            output,
+                        },
+                        file,
+                    ));
+                }
+            }
         }
         crafting.recipes = recipes;
         crafting.smelting = smelting
@@ -351,6 +406,7 @@ impl Crafting {
             .into_iter()
             .map(|(fuel, ticks, _)| (fuel, ticks))
             .collect();
+        crafting.distilling = distilling.into_iter().map(|(still, _)| still).collect();
         Ok(crafting)
     }
 }
@@ -469,6 +525,54 @@ mod tests {
     use super::*;
     use crate::content::Content;
 
+    /// The bug caught: a part of a vehicle, or what a still makes, that only something no
+    /// player can make leads to (the rockets: `docs/rfcs/space-living.md`, Tests). Everything
+    /// else counts as gathered: the drops of the blocks and the mobs are not walked.
+    #[test]
+    fn every_vehicle_part_and_every_still_product_is_made_from_what_is_gathered() {
+        let crafting = &crate::content::content().crafting;
+        let is_part = |item: ItemId| {
+            matches!(item.get_default_type(), crate::world::ItemType::Block(id)
+                if crate::vehicles::parts::PartKind::of(id).is_some())
+        };
+        let wanted: HashSet<ItemId> = ItemId::all()
+            .filter(|item| is_part(*item))
+            .chain(crafting.distilling.iter().map(|still| still.output))
+            .collect();
+        assert!(!wanted.is_empty());
+        let mut reached: HashSet<ItemId> = ItemId::all()
+            .filter(|item| !wanted.contains(item))
+            .collect();
+        loop {
+            let before = reached.len();
+            for recipe in &crafting.recipes {
+                let takes = |cell: &Ingredient| cell.members().iter().any(|m| reached.contains(m));
+                if recipe.cells.iter().flatten().all(takes) {
+                    reached.insert(recipe.output);
+                }
+            }
+            for (input, output) in &crafting.smelting {
+                if reached.contains(input) {
+                    reached.insert(*output);
+                }
+            }
+            for still in &crafting.distilling {
+                if reached.contains(&still.input) {
+                    reached.insert(still.output);
+                }
+            }
+            if reached.len() == before {
+                break;
+            }
+        }
+        let mut never: Vec<ItemId> = wanted
+            .into_iter()
+            .filter(|item| !reached.contains(item))
+            .collect();
+        never.sort_by_key(|item| item.index());
+        assert!(never.is_empty(), "made of nothing reachable: {never:?}");
+    }
+
     #[test]
     fn a_file_adds_recipes_smelting_fuels_and_families_after_those_of_the_game() {
         let game = Content::load(&game_folder()).unwrap().crafting;
@@ -545,10 +649,10 @@ mod tests {
         assert!(!content.same_properties(&Content::load(&game_folder()).unwrap()));
     }
 
-    /// The error of a bad recipe, smelting, fuel or family names the file and the entry, and
+    /// The error of a bad recipe, smelting, fuel, distilling or family names the file and the entry, and
     /// nothing is loaded.
     #[test]
-    fn a_bad_recipe_smelting_fuel_or_tag_is_refused_with_its_file_and_its_entry() {
+    fn a_bad_recipe_smelting_fuel_distilling_or_tag_is_refused_with_its_file_and_its_entry() {
         let cases = [
             (
                 r#"(recipes: [(out: "torch", pattern: ["C"], key: {'C': "cole"})])"#,
@@ -610,6 +714,14 @@ mod tests {
             (
                 r#"(smelting: [("sand", "stone")])"#,
                 "smelting of \"sand\": the item \"sand\" also smelts in",
+            ),
+            (
+                r#"(distilling: [(input: "dirt", count: 0, out: "torch")])"#,
+                "distilling of \"dirt\": count 0",
+            ),
+            (
+                r#"(distilling: [(input: "dirt", out: "torch"), (input: "dirt", out: "stick")])"#,
+                "distilling of \"dirt\": the item \"dirt\" is also distilled in",
             ),
             (r#"(fuel: {"dirt": 0})"#, "fuel \"dirt\": 0 ticks"),
             (

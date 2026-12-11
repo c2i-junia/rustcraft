@@ -186,6 +186,8 @@ pub fn insert(
             is_ingredient(item)
         } else if air {
             false
+        } else if block.id == BlockId::Still {
+            super::furnace::distilling_of(item).is_some()
         } else {
             power != Some(PowerKind::Generator) && smelting_result(item).is_some()
         };

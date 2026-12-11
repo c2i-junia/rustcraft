@@ -1677,6 +1677,7 @@ fn place_block(
             toward
         }
         BlockId::Furnace
+        | BlockId::Still
         | BlockId::Chest
         | BlockId::Door
         | BlockId::Bedroll
