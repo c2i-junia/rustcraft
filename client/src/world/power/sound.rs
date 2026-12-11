@@ -223,23 +223,27 @@ mod tests {
 
     #[test]
     fn the_hum_is_louder_nearer() {
-        assert!(hum_volume(0.0) > hum_volume(4.0));
-        assert!(hum_volume(4.0) > hum_volume(12.0));
-        assert!(hum_volume(12.0) > 0.0);
+        let (near, mid, far) = (0.0, HUM_DISTANCE / 4.0, HUM_DISTANCE * 3.0 / 4.0);
+        assert!(hum_volume(near) > hum_volume(mid));
+        assert!(hum_volume(mid) > hum_volume(far));
+        assert!(hum_volume(far) > 0.0, "heard within its distance");
         assert_eq!(hum_volume(HUM_DISTANCE + 1.0), 0.0);
     }
 
     #[test]
     fn the_swish_is_louder_and_higher_as_the_blades_turn_faster_and_silent_at_rest() {
-        let (still, _) = swish_of(2.0, 0.0);
+        let near = SWISH_DISTANCE / 12.0;
+        let (still, _) = swish_of(near, 0.0);
         assert_eq!(still, 0.0);
-        let (slow, fast) = (swish_of(2.0, 1.0), swish_of(2.0, 3.0));
+        // both below the speed past which it is the same
+        let (slow, fast) = (SWISH_FULL_SPEED / 4.0, SWISH_FULL_SPEED * 3.0 / 4.0);
+        let (slow, fast) = (swish_of(near, slow), swish_of(near, fast));
         assert!(slow.0 > 0.0);
         assert!(fast.0 > slow.0 && fast.1 > slow.1);
         // nearer is louder, out of hearing silent, the pitch the same
-        let far = swish_of(12.0, 3.0);
+        let far = swish_of(SWISH_DISTANCE / 2.0, SWISH_FULL_SPEED * 3.0 / 4.0);
         assert!(far.0 < fast.0 && far.1 == fast.1);
-        assert_eq!(swish_of(SWISH_DISTANCE + 1.0, 3.0).0, 0.0);
+        assert_eq!(swish_of(SWISH_DISTANCE + 1.0, SWISH_FULL_SPEED).0, 0.0);
     }
 
     /// A sound the client cannot load ends at once (`rc_audio`): it is never heard.
