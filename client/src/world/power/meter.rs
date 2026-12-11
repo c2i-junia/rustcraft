@@ -1,5 +1,7 @@
-//! The multimeter: held and aimed at an electrical block within reach, it asks the server what it
-//! reads there (`PowerMsg::Probe`) at once and then every `PROBE_PERIOD_SECS`, and a card at the
+//! The multimeter: held and aimed at an electrical block within reach, of the world or of the
+//! grid of a vehicle (as building aboard aims, `vehicles::building::aims_at_grid`), it asks the
+//! server what it reads there (`PowerMsg::Probe`) at once and then every `PROBE_PERIOD_SECS`,
+//! and a card at the
 //! top right shows the device (its kind, status, rate and charge) and its network (made, asked,
 //! delivered, stored, satisfaction, devices by role), with the last `HISTORY_SECONDS` of what it
 //! made and asked. Nothing shows while a screen is open.
@@ -10,11 +12,13 @@ use bevy::prelude::*;
 use bevy_renet::RenetClient;
 use shared::features::{ids, FeatureCodec};
 use shared::messages::ClientToServerMessage;
+use shared::messages::PlayerFrameInput;
 use shared::players::blocks::INTERACTION_DISTANCE;
-use shared::players::{Inventory, ViewMode};
+use shared::players::{Inventory, Player, ViewMode};
+use shared::vehicles::{aboard::frame_for, building::aims_at_grid, VehicleId};
 use shared::world::power::units::{joules, scaled, watts};
 use shared::world::power::{PowerKind, PowerMsg, PowerReading, PowerStatus, Role};
-use shared::world::{raycast, BlockId, ItemId};
+use shared::world::{raycast, BlockId, ChunkMap, ItemId};
 
 use crate::camera::CameraController;
 use crate::features::feature_enabled;
@@ -104,13 +108,13 @@ pub struct MeterReadings {
 }
 
 impl MeterReadings {
-    /// Keeps `reading`, which came at `now` seconds. The history of another block is forgotten,
-    /// as what is older than `HISTORY_SECONDS`.
+    /// Keeps `reading`, which came at `now` seconds. The history of another block, of the world
+    /// or of a vehicle, is forgotten, as what is older than `HISTORY_SECONDS`.
     pub fn record(&mut self, reading: PowerReading, now: f64) {
         if self
             .last
             .as_ref()
-            .is_some_and(|(last, _)| last.at != reading.at)
+            .is_some_and(|(last, _)| (last.at, last.vehicle) != (reading.at, reading.vehicle))
         {
             self.history.clear();
         }
@@ -153,9 +157,10 @@ pub(super) fn meter_plugin(app: &mut App) {
         );
 }
 
-/// The electrical block the multimeter aims at while its card shows: where it is and what.
+/// The electrical block the multimeter aims at while its card shows: the vehicle whose grid
+/// holds it (none for the world's), where it is and what.
 #[derive(Resource, Default, PartialEq)]
-pub struct MeterAim(pub Option<(IVec3, PowerKind)>);
+pub struct MeterAim(pub Option<(Option<VehicleId>, IVec3, PowerKind)>);
 
 /// Whether the card shows: the multimeter is `held`, `aimed` at an electrical block, and no
 /// screen is open.
@@ -179,11 +184,45 @@ fn forget_readings_off_aim(aim: Res<MeterAim>, mut readings: ResMut<MeterReading
     }
 }
 
+/// The block `player`, whose body is at `position`, aims at with the look `look`, within its
+/// reach: on the grid of the vehicle it is aboard or near when it aims at it nearer than at the
+/// world (`aims_at_grid`), with that vehicle; else in `world`.
+pub fn meter_target(
+    player: &Player,
+    position: Vec3,
+    look: &Transform,
+    world: &ChunkMap,
+    view_mode: ViewMode,
+) -> Option<(Option<VehicleId>, IVec3, BlockId)> {
+    let input = PlayerFrameInput {
+        camera: *look,
+        view_mode,
+        deck_frame: frame_for(player, world),
+        ..Default::default()
+    };
+    let within_reach = |centre: Vec3| centre.distance(position) <= INTERACTION_DISTANCE;
+    if let Some(frame) = aims_at_grid(player, world, &input) {
+        let vehicle = world.vehicles().get(frame.vehicle)?;
+        let local = frame.camera_to_local(look);
+        let hit = raycast::raycast(
+            &vehicle.grid,
+            &local,
+            &frame.pose.to_local(position),
+            view_mode,
+        )?;
+        let centre = frame.pose.to_world(hit.position.as_vec3() + Vec3::splat(0.5));
+        return within_reach(centre).then_some((Some(frame.vehicle), hit.position, hit.block.id));
+    }
+    raycast::raycast(world, look, &position, view_mode)
+        .filter(|hit| within_reach(hit.position.as_vec3() + Vec3::splat(0.5)))
+        .map(|hit| (None, hit.position, hit.block.id))
+}
+
 /// Finds what the multimeter aims at, and asks the server what it reads there: at once on a new
 /// block, then every `PROBE_PERIOD_SECS`.
 #[allow(clippy::too_many_arguments)]
 fn aim_meter(
-    player: Query<&Transform, With<CurrentPlayerMarker>>,
+    player: Query<(&Player, &Transform), With<CurrentPlayerMarker>>,
     camera: Query<&Transform, With<CameraController>>,
     world_map: Res<ClientWorldMap>,
     view_mode: Res<ViewMode>,
@@ -204,22 +243,20 @@ fn aim_meter(
         .single()
         .ok()
         .zip(player.single().ok())
-        .and_then(|(camera, player)| {
+        .and_then(|(camera, (player, body))| {
             let look = view_mode.look(camera);
-            raycast::raycast(&world_map.blocks, &look, &player.translation, *view_mode).filter(
-                |hit| {
-                    let centre = hit.position.as_vec3() + Vec3::splat(0.5);
-                    centre.distance(player.translation) <= INTERACTION_DISTANCE
-                },
-            )
+            meter_target(player, body.translation, &look, &world_map.blocks, *view_mode)
         });
-    let shown = card_shown(held, aimed.as_ref().map(|hit| hit.block.id), *ui_mode);
+    let shown = card_shown(held, aimed.map(|(_, _, block)| block), *ui_mode);
     let at = aimed
         .filter(|_| shown)
-        .and_then(|hit| Some((hit.position, hit.block.id.power()?)));
-    let moved = aim.0.map(|(position, _)| position) != at.map(|(position, _)| position);
+        .and_then(|(vehicle, position, block)| Some((vehicle, position, block.power()?)));
+    let place = |aim: Option<(Option<VehicleId>, IVec3, PowerKind)>| {
+        aim.map(|(vehicle, position, _)| (vehicle, position))
+    };
+    let moved = place(aim.0) != place(at);
     aim.set_if_neq(MeterAim(at));
-    let Some((position, _)) = at else {
+    let Some((vehicle, position, _)) = at else {
         return;
     };
     let now = time.elapsed_secs_f64();
@@ -227,7 +264,11 @@ fn aim_meter(
         return;
     }
     *last_probe = Some(now);
-    match (PowerMsg::Probe { at: position }.encode(), client) {
+    let probe = PowerMsg::Probe {
+        at: position,
+        vehicle,
+    };
+    match (probe.encode(), client) {
         (Ok(msg), Some(mut client)) => {
             client.send_game_message(ClientToServerMessage::Feature(msg));
         }
@@ -556,14 +597,14 @@ fn write_meter_card(
     mut texts: Query<(&MeterText, &mut Text, &mut TextColor)>,
     mut nodes: Query<(&mut Node, AnyOf<(&MeterFill, &MeterPart, &HistoryBar)>)>,
 ) {
-    let Some((at, kind)) = aim.0 else {
+    let Some((vehicle, at, kind)) = aim.0 else {
         return;
     };
     let reading = readings
         .last
         .as_ref()
         .map(|(reading, _)| reading)
-        .filter(|reading| reading.at == at);
+        .filter(|reading| (reading.at, reading.vehicle) == (at, vehicle));
     for (&field, mut text, mut colour) in &mut texts {
         let Some((words, tint)) = words(field, kind, reading) else {
             continue;
@@ -767,6 +808,7 @@ mod tests {
     fn reading(at: IVec3, made: u64) -> PowerReading {
         PowerReading {
             at,
+            vehicle: None,
             device: DeviceReading {
                 kind: PowerKind::Battery,
                 status: PowerStatus::Idle,
@@ -876,7 +918,7 @@ mod tests {
         app.init_resource::<MeterReadings>()
             .add_systems(Update, forget_readings_off_aim);
         let at = IVec3::new(2, 0, 0);
-        let aimed = MeterAim(Some((at, PowerKind::Battery)));
+        let aimed = MeterAim(Some((None, at, PowerKind::Battery)));
         app.insert_resource(aimed);
         app.update();
         let step = f64::from(PROBE_PERIOD_SECS);
@@ -892,11 +934,56 @@ mod tests {
 
         app.insert_resource(MeterAim(None));
         app.update();
-        app.insert_resource(MeterAim(Some((at, PowerKind::Battery))));
+        app.insert_resource(MeterAim(Some((None, at, PowerKind::Battery))));
         app.update();
         let readings = app.world().resource::<MeterReadings>();
         assert!(readings.history.is_empty());
         assert!(readings.last.is_none());
+    }
+
+    /// The bug caught: a multimeter aimed at a battery aboard a ship read the world behind it,
+    /// or nothing.
+    #[test]
+    fn the_multimeter_aims_at_a_block_aboard_nearer_than_the_worlds() {
+        use shared::vehicles::{Vehicle, VehiclePose};
+        use shared::world::{BlockData, BlockDirection};
+        let battery = BlockData::new(BlockId::Battery, BlockDirection::Front);
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15));
+        // a ship's battery the next block ahead (north), near enough to be aimed at as building
+        // aims, a battery of the world behind it
+        let ship = VehicleId(4);
+        let pose = VehiclePose::at(Vec3::new(0.0, 0.0, -2.0));
+        let vehicle = Vehicle::from_blocks([(IVec3::ZERO, battery)], pose);
+        world.vehicles_mut().insert(ship, vehicle);
+        let behind = IVec3::new(0, 0, -5);
+        world.set_block(behind, battery);
+        let position = Vec3::new(0.5, 0.5, 0.5);
+        let player = Player::new(1, "tester".to_string(), position, Transform::default());
+        let look = Transform::from_translation(position)
+            .looking_at(Vec3::new(0.5, 0.5, -10.0), Vec3::Y);
+        let aimed = meter_target(&player, position, &look, &world, ViewMode::FirstPerson);
+        assert_eq!(aimed, Some((Some(ship), IVec3::ZERO, BlockId::Battery)));
+
+        // the ship gone, the world's battery
+        world.vehicles_mut().remove(ship);
+        let aimed = meter_target(&player, position, &look, &world, ViewMode::FirstPerson);
+        assert_eq!(aimed, Some((None, behind, BlockId::Battery)));
+    }
+
+    #[test]
+    fn a_reading_of_a_block_aboard_starts_a_history_apart_from_the_worlds_at_the_same_cell() {
+        let mut readings = MeterReadings::default();
+        let step = f64::from(PROBE_PERIOD_SECS);
+        readings.record(reading(IVec3::ZERO, 1), 0.0);
+        readings.record(
+            PowerReading {
+                vehicle: Some(VehicleId(2)),
+                ..reading(IVec3::ZERO, 2)
+            },
+            step,
+        );
+        let made: Vec<u64> = readings.history.iter().map(|&(_, made, ..)| made).collect();
+        assert_eq!(made, [2]);
     }
 
     #[test]

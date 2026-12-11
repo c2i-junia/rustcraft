@@ -1,7 +1,9 @@
 //! What the local player knows of the mount it rides, over the hotbar: a horse's coat, its
 //! health, the gallop it has left and the charge of its jump; and how to get off, or for a
 //! flying mount's driver, how to fly it. At the helm of a vehicle, its speed, whether its hull
-//! drags on the ground, its height and, out of Creative, its fuel and its ergol; in a cockpit,
+//! drags on the ground, its height, the charge of its batteries if it has any
+//! (`docs/rfcs/electricity-aboard.md`, A8) and, out of Creative, its fuel and its ergol; in a
+//! cockpit,
 //! the flight display adds its vertical speed and the weight felt aboard
 //! (`docs/rfcs/space-living.md`, 5.2).
 
@@ -99,8 +101,8 @@ pub fn mount_text(riding: &Riding, mob: Option<&Mob>) -> String {
 
 /// The line of the driver of `vehicle` in `world`: how fast it goes, whether its hull drags
 /// when `dragging`, how high, in a `cockpit` how fast it climbs and the weight felt in g, the
-/// fuel in its tank and the ergol in its tanks when `fuel_shown` and it has any, and how to
-/// stand up.
+/// charge of its batteries if it has any, the fuel in its tank and the ergol in its tanks when
+/// `fuel_shown` and it has any, and how to stand up.
 pub fn vehicle_text(
     vehicle: &Vehicle,
     world: &ChunkMap,
@@ -126,6 +128,14 @@ pub fn vehicle_text(
             g = g.replace('.', ",");
         }
         parts.push(trf("hud.vehicle.weight", &[("g", &g)]));
+    }
+    // Creative's batteries run out as any
+    if let Some(charge) = vehicle.charge {
+        parts.push(if charge > 0 {
+            trf("hud.vehicle.charge", &[("percent", &charge)])
+        } else {
+            tr("hud.vehicle.no_charge").to_string()
+        });
     }
     let capacity = ergol::capacity(vehicle);
     if fuel_shown && capacity > 0.0 {
@@ -211,6 +221,25 @@ mod tests {
         let horse = mount_text(&riding, None);
         assert!(horse.contains("Breath 100%"), "{horse}");
         assert!(horse.contains("Jump 50%"), "{horse}");
+    }
+
+    /// The bug caught: a pilot never told that the battery aboard runs out, or told of a battery
+    /// a vehicle does not have.
+    #[test]
+    fn the_driver_reads_the_charge_of_the_batteries_aboard_and_none_without_one() {
+        use shared::vehicles::VehiclePose;
+        let world = ChunkMap::default();
+        let mut vehicle = Vehicle::new(VehiclePose::default());
+        let line = |vehicle: &Vehicle| vehicle_text(vehicle, &world, false, true, false);
+        let without = line(&vehicle);
+        vehicle.charge = Some(37);
+        let charged = line(&vehicle);
+        assert!(charged.contains("37"), "{charged}");
+        vehicle.charge = Some(0);
+        let flat = line(&vehicle);
+        assert!(flat.contains(tr("hud.vehicle.no_charge")), "{flat}");
+        assert_ne!(without, charged);
+        assert!(!without.contains(tr("hud.vehicle.no_charge")));
     }
 
     #[test]

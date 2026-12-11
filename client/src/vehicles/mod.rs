@@ -125,6 +125,8 @@ fn apply_vehicle_news(
                 vehicle.set_ergol(motion.ergol as f32);
                 vehicle.gear_held = motion.gear_held;
                 vehicle.chute_open = motion.chute_open;
+                vehicle.charge = motion.charge;
+                vehicle.powered = motion.powered;
                 tracks.push(motion.id, motions.tick, motion, vehicle);
             }
         }
