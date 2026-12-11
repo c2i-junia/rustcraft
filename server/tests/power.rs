@@ -625,6 +625,62 @@ fn a_drill_with_its_chest_full_stops() {
         .all(|stack| stack.item_id == ItemId::Coal)));
 }
 
+/// The stacks lying on the ground.
+fn dropped_stacks(app: &App) -> Vec<ItemStack> {
+    let items = &map(app).dropped_items;
+    items
+        .ids()
+        .into_iter()
+        .filter_map(|id| items.get(id).map(|item| item.stack))
+        .collect()
+}
+
+/// How many of the items `block` drops lie in the chest at `chest` and on the ground.
+fn found_drops_of(app: &App, chest: IVec3, block: BlockId) -> u32 {
+    let drops: Vec<ItemId> = block
+        .get_drop_table()
+        .into_iter()
+        .map(|(_, item, _)| item)
+        .collect();
+    chest_items(app, chest)
+        .into_iter()
+        .chain(dropped_stacks(app))
+        .filter(|stack| drops.contains(&stack.item_id))
+        .map(|stack| stack.nb)
+        .sum()
+}
+
+#[test]
+fn a_drill_digs_a_door_into_one_door_and_what_a_block_held_falls_with_it() {
+    let mut world_map = drill_world();
+    let chunks = &mut world_map.chunks;
+    let layer = DRILL - IVec3::Y;
+    // a door standing in the column across its first two layers
+    let top = layer + IVec3::X;
+    let bottom = top - IVec3::Y;
+    chunks.set_block(bottom, BlockData::new(BlockId::Door, BlockDirection::Front));
+    chunks.set_block(top, BlockData::new(BlockId::DoorTop, BlockDirection::Front));
+    // a torch standing on a cell of its first layer, outside the column
+    let torch = layer + IVec3::new(-1, 1, -1);
+    chunks.set_block(torch, BlockData::new(BlockId::Torch, BlockDirection::Front));
+    let mut app = tick_app(world_map, 1);
+
+    let below = |app: &App| {
+        block_at(app, layer - IVec3::Y).map(|block| block.id) == Some(BlockId::DrillPipe)
+    };
+    assert!(until(&mut app, 4000, below), "both layers dug");
+    let chest = DRILL + IVec3::Y;
+    assert_eq!(found_drops_of(&app, chest, BlockId::DoorTop), 1, "one door");
+    for half in [top, bottom] {
+        assert!(
+            block_at(&app, half).is_none_or(|block| block.id.door().is_none()),
+            "no half of it left"
+        );
+    }
+    assert_eq!(block_at(&app, torch), None, "the torch fell with its block");
+    assert!(found_drops_of(&app, chest, BlockId::Torch) > 0);
+}
+
 #[test]
 fn a_drill_stops_at_a_liquid() {
     let mut world_map = drill_world();

@@ -1150,6 +1150,39 @@ fn break_block(
     }
     let contents = world_map.take_container(position);
     let furnace = world_map.take_furnace(position);
+    remove_broken_block(world_map, position, &block);
+    let mut broken = vec![BrokenBlock {
+        position,
+        block: block.id,
+        contents,
+        furnace,
+        harvested,
+    }];
+    // A hoe of reaping reaps the ripe crops around a ripe crop it breaks
+    if is_ripe_crop(block.id) {
+        let reaping = player
+            .inventory
+            .inner
+            .get(&action.hotbar_slot)
+            .map_or(0, |hoe| hoe.enchantment_level(Enchantment::Reaping));
+        broken.extend(reap_around(world_map, position, reaping as i32));
+    }
+    for (next, held) in fall_held_blocks(world_map, position) {
+        broken.push(BrokenBlock {
+            position: next,
+            block: held.id,
+            contents: None,
+            furnace: None,
+            harvested: held.id.is_harvested_by(None),
+        });
+    }
+    Ok(broken)
+}
+
+/// Takes away `block`, broken at `position`, as a player breaks it, but for what it holds and
+/// drops: a plant of the sea leaves the water it grew in, and the other half of a canvas, a bed
+/// or a door goes with it, dropping nothing, so that it drops once.
+pub fn remove_broken_block(world_map: &mut ChunkMap, position: IVec3, block: &BlockData) {
     world_map.remove_block(position);
     // A plant of the sea leaves the water it grew in
     if block.id.is_submerged() {
@@ -1168,7 +1201,7 @@ fn break_block(
         }
     }
     // The other half of a bed goes with it, and drops nothing: the bed drops once
-    if let Some(other) = bed_other_half(position, &block, |at| world_map.get_block(at).copied()) {
+    if let Some(other) = bed_other_half(position, block, |at| world_map.get_block(at).copied()) {
         world_map.remove_block(other);
     }
     // The other half of a door goes with it
@@ -1181,23 +1214,12 @@ fn break_block(
             world_map.remove_block(other);
         }
     }
-    let mut broken = vec![BrokenBlock {
-        position,
-        block: block.id,
-        contents,
-        furnace,
-        harvested,
-    }];
-    // A hoe of reaping reaps the ripe crops around a ripe crop it breaks
-    if is_ripe_crop(block.id) {
-        let reaping = player
-            .inventory
-            .inner
-            .get(&action.hotbar_slot)
-            .map_or(0, |hoe| hoe.enchantment_level(Enchantment::Reaping));
-        broken.extend(reap_around(world_map, position, reaping as i32));
-    }
-    // The torches it held fall with it: the one on top of it and those on its sides
+}
+
+/// The torches the block broken at `position` held fall with it: the one on top of it and those
+/// on its sides, taken away and returned, with where they stood, to drop.
+pub fn fall_held_blocks(world_map: &mut ChunkMap, position: IVec3) -> Vec<(IVec3, BlockData)> {
+    let mut fallen = Vec::new();
     for step in [IVec3::Y, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
         let next = position + step;
         let Some(held) = world_map.get_block(next).copied() else {
@@ -1205,16 +1227,10 @@ fn break_block(
         };
         if held.support(next) == Some(position) {
             world_map.remove_block(next);
-            broken.push(BrokenBlock {
-                position: next,
-                block: held.id,
-                contents: None,
-                furnace: None,
-                harvested: held.id.is_harvested_by(None),
-            });
+            fallen.push((next, held));
         }
     }
-    Ok(broken)
+    fallen
 }
 
 /// Uses the aimed block, if a right click with the held item changes it: a door, a bush of ripe

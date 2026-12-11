@@ -38,6 +38,7 @@ use super::world::{
     SKY_REFRESH_TICKS,
 };
 use super::{state, PowerCell, PowerKind, PowerStatus};
+use crate::players::blocks::{fall_held_blocks, remove_broken_block};
 use crate::world::ticks::sees_sky;
 use crate::world::{
     fuel_ticks, signal, splitmix64, BlockData, BlockId, ChunkMap, Furnace, Station, WeatherKind,
@@ -802,19 +803,22 @@ fn dig(
         if cell.work >= cost {
             cell.work = 0;
             let found = world.get_block(at).copied();
+            // as a player breaks it: its other half goes with it, and what it held falls
+            let mut dug = Vec::new();
+            if let Some(found) = found {
+                remove_broken_block(world, at, &found);
+                dug.push((at, found));
+                dug.extend(fall_held_blocks(world, at));
+            }
             if at.x == pos.x && at.z == pos.z {
                 let pipe = BlockData::new(BlockId::DrillPipe, crate::world::BlockDirection::Front);
                 world.set_block(at, pipe);
-            } else {
-                world.remove_block(at);
             }
-            if let Some(found) = found {
-                effects.dug.push(Dug {
-                    drill: pos,
-                    at,
-                    block: found,
-                });
-            }
+            effects.dug.extend(dug.into_iter().map(|(at, block)| Dug {
+                drill: pos,
+                at,
+                block,
+            }));
         }
     }
     cell.depth = drill::depth_of(pos, drill::layer_from(world, pos, cell.depth));
