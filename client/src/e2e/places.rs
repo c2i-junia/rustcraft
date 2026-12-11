@@ -614,10 +614,27 @@ pub(super) fn enter_as(
     hour: Option<f32>,
     edit: impl FnOnce(&mut Player),
 ) -> Harness {
+    enter_as_with(name, seed, packs, render, hour, &[], edit)
+}
+
+/// As `enter_as`, the game folder also holding `files`, each a name and its text (the
+/// `interface.ron` of a game in French).
+pub(super) fn enter_as_with(
+    name: &str,
+    seed: u32,
+    packs: &[String],
+    render: u32,
+    hour: Option<f32>,
+    files: &[(&str, &str)],
+    edit: impl FnOnce(&mut Player),
+) -> Harness {
     let noon = 10 * DAY_DURATION_IN_TICKS + NOON_IN_DAY;
     let start = hour.map_or(noon, |hour| tick_at(hour, noon));
-    let folder = GameFolder::new();
+    let mut folder = GameFolder::new();
     copy_mods(packs, &folder.path().join(TEST_PACKS_FOLDER));
+    for (file, text) in files {
+        folder = folder.with_file(file, text);
+    }
     let folder = folder
         .with_file("video.ron", &format!("(render_distance: {render})"))
         .with_seeded_world(name, seed, start, Duration::ZERO)
