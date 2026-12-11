@@ -23,8 +23,9 @@ use bevy_renet::RenetServer;
 use shared::features::FeatureCodec;
 use shared::messages::{FeatureMessage, FullChatMessage, PlayerId, ServerToClientMessage};
 use shared::world::world_edit::{
-    is_filled, may_put, EditBox, EditKind, EditNews, EditOrder, EditRefusal, Fill, Mask, Material,
-    Shape, MAX_EDIT_CELLS, MAX_MATERIAL_BLOCKS, MAX_STACK,
+    is_blueprint_name, is_filled, may_put, EditBox, EditKind, EditNews, EditOrder, EditRefusal,
+    Fill, Mask, Material, Shape, MAX_BLUEPRINT_BYTES, MAX_EDIT_CELLS, MAX_MATERIAL_BLOCKS,
+    MAX_STACK,
 };
 use shared::world::{global_block_to_chunk_pos, BlockData, ChunkMap};
 use shared::{GameServerConfig, CHUNK_SIZE};
@@ -37,7 +38,10 @@ use crate::network::dispatcher::FeatureSet;
 use crate::network::extensions::SendGameMessageExtension;
 use crate::network::permissions::Permissions;
 use crate::world::data::{SentChunks, ServerWorldMap};
-use crate::world::saved_map::{Placement, SavedMap};
+use crate::world::saved_map::{Placement, SavedMap, MAP_CELLS};
+
+// a blueprint, read as a saved map, is pasted as one edit
+const _: () = assert!(MAP_CELLS <= MAX_EDIT_CELLS);
 
 /// The work of the edits in a world tick, for all of them together: a cell gone through costs
 /// 1, a cell changed `CHANGE_COST` more.
@@ -239,8 +243,19 @@ pub struct WorldEdits {
     jobs: VecDeque<Job>,
     histories: HashMap<PlayerId, History>,
     clipboards: HashMap<PlayerId, Arc<SavedMap>>,
+    /// The blueprint each author is sending in parts, until its last part.
+    uploads: HashMap<PlayerId, Upload>,
     /// What each player was last told of its access, and the ticks since.
     told: HashMap<PlayerId, (bool, u32)>,
+}
+
+/// A blueprint coming in parts (`EditOrder::LoadBlueprint`): its name, the parts it comes in,
+/// the next one expected, and the text of those received.
+struct Upload {
+    name: String,
+    parts: u16,
+    next: u16,
+    text: String,
 }
 
 /// An edit done, for the log and the chat.
@@ -300,9 +315,72 @@ fn placed_box(placement: &Placement) -> EditBox {
 }
 
 impl WorldEdits {
-    /// Takes an order of `author`, run on the next tick.
+    /// Takes an order of `author`, run on the next tick. A blueprint sent in parts is one order,
+    /// taken with its last part.
     pub fn order(&mut self, author: PlayerId, order: EditOrder, origin: Origin) {
+        let order = match order {
+            EditOrder::LoadBlueprint {
+                name,
+                part,
+                parts,
+                text,
+            } if parts > 1 => match self.join(author, name, part, parts, text) {
+                Some(whole) => whole,
+                None => return,
+            },
+            order => order,
+        };
         self.orders.push((author, order, origin));
+    }
+
+    /// Adds a part of a blueprint to the author's: the whole blueprint as one order with its last
+    /// part, or one that is refused should a part come out of turn or the whole be too large.
+    fn join(
+        &mut self,
+        author: PlayerId,
+        name: String,
+        part: u16,
+        parts: u16,
+        text: String,
+    ) -> Option<EditOrder> {
+        if part == 0 {
+            let upload = Upload {
+                name: name.clone(),
+                parts,
+                next: 0,
+                text: String::new(),
+            };
+            self.uploads.insert(author, upload);
+        }
+        let in_turn = self.uploads.get(&author).is_some_and(|upload| {
+            upload.name == name
+                && upload.parts == parts
+                && upload.next == part
+                && upload.text.len() + text.len() <= MAX_BLUEPRINT_BYTES
+        });
+        if !in_turn {
+            self.uploads.remove(&author);
+            // no part 0 of 0 is ever sent: refused as a bad blueprint
+            return Some(EditOrder::LoadBlueprint {
+                name,
+                part: 0,
+                parts: 0,
+                text: String::new(),
+            });
+        }
+        let upload = self.uploads.get_mut(&author)?;
+        upload.text.push_str(&text);
+        upload.next += 1;
+        if upload.next < parts {
+            return None;
+        }
+        let upload = self.uploads.remove(&author)?;
+        Some(EditOrder::LoadBlueprint {
+            name: upload.name,
+            part: 0,
+            parts: 1,
+            text: upload.text,
+        })
     }
 
     /// Forgets the orders, edits under way and clipboards of the players no longer here; their
@@ -312,6 +390,7 @@ impl WorldEdits {
         self.jobs.retain(|job| here(job.author));
         self.histories.retain(|id, _| here(*id));
         self.clipboards.retain(|id, _| here(*id));
+        self.uploads.retain(|id, _| here(*id));
         self.told.retain(|id, _| here(*id));
     }
 
@@ -590,6 +669,47 @@ impl WorldEdits {
                 ));
                 Ok(Some(job))
             }
+            EditOrder::SaveBlueprint { name, area } => {
+                fits(&area)?;
+                if !is_blueprint_name(&name) {
+                    return Err(EditRefusal::BadBlueprint);
+                }
+                if !loaded(chunks, area) {
+                    return Err(EditRefusal::NotLoaded);
+                }
+                let map = SavedMap::capture(chunks, area.min, area.max)
+                    .map_err(|_| EditRefusal::NotLoaded)?;
+                let text = map.to_ron();
+                outcome
+                    .news
+                    .push((author, EditNews::Blueprint { name, text }, origin));
+                Ok(None)
+            }
+            EditOrder::LoadBlueprint {
+                name,
+                part,
+                parts,
+                text,
+            } => {
+                // whole, as `order` joins the parts
+                let whole = (part, parts) == (0, 1);
+                if !whole || text.len() > MAX_BLUEPRINT_BYTES || !is_blueprint_name(&name) {
+                    return Err(EditRefusal::BadBlueprint);
+                }
+                let (map, missing) = SavedMap::parse_lenient(&text).map_err(|err| {
+                    debug!("Blueprint {name} of {author}: {err}");
+                    EditRefusal::BadBlueprint
+                })?;
+                let size = map.size;
+                self.clipboards.insert(author, Arc::new(map));
+                let news = EditNews::BlueprintLoaded {
+                    name,
+                    size,
+                    missing,
+                };
+                outcome.news.push((author, news, origin));
+                Ok(None)
+            }
             EditOrder::Undo => {
                 let record = self
                     .histories
@@ -688,6 +808,18 @@ pub fn may_edit(
     })
 }
 
+/// `may_edit`, from the resources of `world`.
+fn may_edit_in(world: &World, id: PlayerId) -> bool {
+    match (
+        world.get_resource::<ServerLobby>(),
+        world.get_resource::<Permissions>(),
+        world.get_resource::<GameServerConfig>(),
+    ) {
+        (Some(lobby), Some(permissions), Some(config)) => may_edit(id, lobby, permissions, config),
+        _ => false,
+    }
+}
+
 fn send(server: &mut RenetServer, id: PlayerId, news: &EditNews) {
     match news.encode() {
         Ok(msg) => server.send_game_message(id, ServerToClientMessage::Feature(msg)),
@@ -723,8 +855,13 @@ pub fn chat_answer(news: &EditNews) -> Option<String> {
             EditRefusal::EmptyClipboard => "The clipboard is empty".to_string(),
             EditRefusal::Busy => "Too many edits are waiting".to_string(),
             EditRefusal::WrongStack => "A stack takes 1 to 64 copies along an axis".to_string(),
+            EditRefusal::BadBlueprint => "That blueprint cannot be read".to_string(),
         },
-        EditNews::Access(_) | EditNews::Working { .. } | EditNews::Clipboard { .. } => {
+        EditNews::Access(_)
+        | EditNews::Working { .. }
+        | EditNews::Clipboard { .. }
+        | EditNews::Blueprint { .. }
+        | EditNews::BlueprintLoaded { .. } => {
             return None;
         }
     };
@@ -833,7 +970,14 @@ impl ServerModule for WorldEditModule {
             return false;
         }
         match EditOrder::decode(msg) {
-            Ok(order) => {
+            Ok(mut order) => {
+                // the parts of a blueprint are kept until the last one for operators only
+                if let EditOrder::LoadBlueprint { parts, text, .. } = &mut order {
+                    if !may_edit_in(world, client_id) {
+                        *parts = 0;
+                        *text = String::new();
+                    }
+                }
                 if let Some(mut world_map) = world.get_resource_mut::<ServerWorldMap>() {
                     world_map.world_edit.order(client_id, order, Origin::Tool);
                 }

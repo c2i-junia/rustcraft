@@ -36,6 +36,17 @@ Les lettres sont celles qu’imprime votre clavier : sur un clavier AZERTY, **Al
 
 Creuser et vider suivent la forme mais en vident toujours tout l’intérieur.
 
+## Les plans
+
+Un plan est une construction gardée dans un fichier à vous, que vous pouvez poser dans n’importe quel autre monde : un autre de vos mondes, ou un serveur où vous êtes opérateur.
+
+- Sélectionnez la construction (**Alt** et deux clics), puis **Alt+P** ouvre vos plans. Tapez un nom et appuyez sur **Entrée** : la sélection est gardée telle quelle, blocs tournés comme ils sont, air compris. Le presse-papiers ne change pas.
+- Dans un autre monde, **Alt+P**, puis **Poser** à côté d’un plan : il suit votre visée en orange comme un collage, la molette le tourne et un clic droit le pose, autant de fois que vous voulez. **Alt+Z** le reprend.
+- Un plan est un fichier du dossier *blueprints* du dossier du jeu, son nom pour nom de fichier : copiez-le pour le donner à un ami, qui le met dans le sien. C’est aussi une carte sauvegardée, qu’un pack peut poser depuis son dossier *maps*.
+- Les blocs que le monde d’arrivée n’a pas (ceux d’un pack qui lui manque) restent vides, et le jeu les nomme. Les coffres sont posés vides, et seuls les blocs sont gardés.
+
+**Supprimer** demande confirmation avant d’effacer un plan pour de bon.
+
 ## Annuler et rétablir
 
 **Alt+Z** annule votre dernière édition, **Alt+Y** la refait. Le serveur garde vos 32 dernières éditions tant que vous restez dans le monde ; chaque opérateur n’annule que les siennes. Une grande édition se pose en quelques secondes : le panneau montre son avancement, et vos ordres suivants l’attendent.

@@ -42,10 +42,12 @@ stacks or aims at the selection (`Architect::takes_the_wheel`).
 
 One feature message, `rustcraft:world_edit` (`shared/src/world/world_edit.rs`): the client sends
 `EditOrder` (`Fill { area, shape, fill, material, mask }`, `Copy { area, cut }`,
-`Paste { at, turns, skip_air }`, `Stack { area, step, count }`, `Undo`, `Redo`); the server
-answers `EditNews` (`Access`, `Working { done, total }`, `Done { kind, changed, undo, redo }`,
-`Clipboard { size }`, `Refused(EditRefusal)`). The shapes and fills are computed the same on
-both sides (`is_filled`): the client draws what the server will lay.
+`Paste { at, turns, skip_air }`, `Stack { area, step, count }`, `Undo`, `Redo`,
+`SaveBlueprint { name, area }`, `LoadBlueprint { name, part, parts, text }`); the server answers
+`EditNews` (`Access`, `Working { done, total }`, `Done { kind, changed, undo, redo }`,
+`Clipboard { size }`, `Blueprint { name, text }`, `BlueprintLoaded { name, size, missing }`,
+`Refused(EditRefusal)`). The shapes and fills are computed the same on both sides
+(`is_filled`): the client draws what the server will lay.
 
 ## The server
 
@@ -71,10 +73,33 @@ changes stage (`world_edit_access_system`, `world_edit_system`):
   a new edit clears the redo.
 - **Clipboard**: a copy is a `SavedMap` (the capture of `/savemap`), pasted through `Placement`
   with its quarter turns, so maps and clipboards share one format.
+- **Blueprints**: `SaveBlueprint` captures a box as a copy does, without touching the clipboard,
+  and sends its `to_ron` text back. `LoadBlueprint` comes in parts of at most
+  `BLUEPRINT_PART_BYTES` (512 KiB: a client's message is of 1 MiB at most), which
+  `WorldEdits::order` joins, in turn, into one order with the last part, `MAX_BLUEPRINT_BYTES`
+  (32 MiB) at most; the parts of a player who may not edit are not kept
+  (`handle_feature_message`). The whole is read by `SavedMap::parse_lenient`, which lays air for
+  the blocks this content lacks and names them, into the clipboard.
+
+## Blueprints
+
+The second study ("Plans de l'Architecte") asked for builds kept and moved between worlds. A
+blueprint lives with the player, not with a world: one file per blueprint in the folder
+`blueprints` of the game folder (`client/src/world_edit/library.rs`), its name as its file name
+(`is_blueprint_name`: letters of any language, digits, spaces, `-`, `_`, apostrophes), its text
+that of a saved map, so that a pack can place it from its `maps/`. In a page, the files are
+entries of `localStorage` (`storage::files_in`).
+
+Alt+P opens the library: a name field that saves the selection, then the blueprints by name with
+their size (read from the text, `library::size_in`), Place and Delete (asked first). The client
+keeps only the text of a blueprint it asked for (`Architect::saving`): a server writes no other
+file. Place sends the parts one a frame (`library::Outbox`), so that the player's other messages
+are not held back, and the mode pastes the blueprint once it is the clipboard.
 
 ## Not in v1
 
-Brushes (sculpt, smooth, raise, paint), terrain-aware tools, schematics saved to disk and moved
-between worlds, the clipboard kept across sessions, a menu of materials with weights, mirror and
-rotate on other axes, a remote selection by coordinates, and undo saved with the world. The study
-orders them in waves after this one.
+Brushes (sculpt, smooth, raise, paint), terrain-aware tools, the clipboard kept across sessions,
+a menu of materials with weights, mirror and rotate on other axes, a remote selection by
+coordinates, and undo saved with the world. The study orders them in waves after this one. For
+the blueprints: thumbnails, a library of the server or of the account, files dropped on the
+window, and other games' schematics.

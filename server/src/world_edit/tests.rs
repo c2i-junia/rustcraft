@@ -1,5 +1,5 @@
 use super::*;
-use shared::world::world_edit::filled_cells;
+use shared::world::world_edit::{blueprint_parts, filled_cells, BLUEPRINT_PART_BYTES};
 use shared::world::{BlockDirection, BlockId, Chunk};
 
 const ALICE: PlayerId = 7;
@@ -478,6 +478,228 @@ fn too_many_orders_waiting_are_refused_as_busy() {
     assert_eq!(busy, 2);
 }
 
+/// A small build on the floor of `chunks`: glass, sand, a stair turned and water, in a box of
+/// 4 × 3 × 3 from `origin`, air elsewhere in it.
+fn build(chunks: &mut ChunkMap, origin: IVec3) -> EditBox {
+    chunks.set_block(origin, block("glass"));
+    chunks.set_block(origin + IVec3::new(3, 0, 2), block("sand"));
+    let stairs = BlockId::all().find(|id| id.is_stairs()).unwrap();
+    chunks.set_block(
+        origin + IVec3::new(1, 1, 1),
+        BlockData::new(stairs, BlockDirection::Right),
+    );
+    let water = BlockData {
+        level: 3,
+        ..block("water")
+    };
+    chunks.set_block(origin + IVec3::new(2, 2, 0), water);
+    EditBox::new(origin, origin + IVec3::new(3, 2, 2))
+}
+
+/// The text of the blueprint `name` that `edits` writes from `area`.
+fn saved(edits: &mut WorldEdits, chunks: &mut ChunkMap, name: &str, area: EditBox) -> String {
+    let name = name.to_string();
+    edits.order(
+        ALICE,
+        EditOrder::SaveBlueprint {
+            name: name.clone(),
+            area,
+        },
+        Origin::Tool,
+    );
+    run(edits, chunks)
+        .into_iter()
+        .find_map(|news| match news {
+            EditNews::Blueprint { name: of, text } if of == name => Some(text),
+            _ => None,
+        })
+        .expect("the text of the blueprint")
+}
+
+/// Sends the blueprint `text` in parts and runs the edits: the news.
+fn load(edits: &mut WorldEdits, chunks: &mut ChunkMap, name: &str, text: &str) -> Vec<EditNews> {
+    for order in blueprint_parts(name, text) {
+        edits.order(ALICE, order, Origin::Tool);
+    }
+    run(edits, chunks)
+}
+
+#[test]
+fn a_blueprint_saved_in_one_world_is_laid_block_for_block_in_another() {
+    let mut first = world();
+    let origin = IVec3::new(-10, 8, -10);
+    let area = build(&mut first, origin);
+    let mut edits = WorldEdits::default();
+    // the clipboard holds something else, which saving leaves as it is
+    let copied = EditBox::new(IVec3::ZERO, IVec3::ONE);
+    edits.order(
+        ALICE,
+        EditOrder::Copy {
+            area: copied,
+            cut: false,
+        },
+        Origin::Tool,
+    );
+    run(&mut edits, &mut first);
+    let text = saved(&mut edits, &mut first, "Tour de garde", area);
+    assert_eq!(edits.clipboards[&ALICE].size, copied.size());
+
+    // another world, of another server
+    let mut second = world();
+    let before = second.clone();
+    let mut there = WorldEdits::default();
+    let news = load(&mut there, &mut second, "Tour de garde", &text);
+    let loaded = EditNews::BlueprintLoaded {
+        name: "Tour de garde".into(),
+        size: area.size(),
+        missing: Vec::new(),
+    };
+    assert!(news.contains(&loaded), "{news:?}");
+    let at = IVec3::new(6, 8, 4);
+    there.order(
+        ALICE,
+        EditOrder::Paste {
+            at,
+            turns: 0,
+            skip_air: false,
+        },
+        Origin::Tool,
+    );
+    run(&mut there, &mut second);
+    for local in filled_cells(
+        Shape::Cuboid,
+        Fill::Solid,
+        &EditBox::new(IVec3::ZERO, area.size() - 1),
+    ) {
+        assert_eq!(
+            second.get_block(at + local),
+            first.get_block(origin + local),
+            "{local}"
+        );
+    }
+    // and taken back as any paste
+    there.order(ALICE, EditOrder::Undo, Origin::Tool);
+    run(&mut there, &mut second);
+    let pasted = EditBox::new(at, at + area.size() - 1);
+    assert_eq!(blocks_of(&second, pasted), blocks_of(&before, pasted));
+}
+
+#[test]
+fn a_blueprint_larger_than_a_message_comes_in_parts_and_is_read_whole() {
+    let mut chunks = world();
+    // a box varied enough that its text needs several parts
+    let area = EditBox::new(IVec3::new(-30, 0, -30), IVec3::new(29, 40, 29));
+    for at in filled_cells(Shape::Cuboid, Fill::Solid, &area) {
+        let even = (at.x + at.y + at.z).rem_euclid(2) == 0;
+        chunks.set_block(at, block(if even { "glass" } else { "sand" }));
+    }
+    let mut edits = WorldEdits::default();
+    let text = saved(&mut edits, &mut chunks, "Damier", area);
+    assert!(
+        blueprint_parts("Damier", &text).len() > 1,
+        "{} bytes",
+        text.len()
+    );
+    let news = load(&mut edits, &mut chunks, "Damier", &text);
+    assert!(news.iter().any(
+        |news| matches!(news, EditNews::BlueprintLoaded { size, .. } if *size == area.size())
+    ));
+    assert_eq!(
+        edits.clipboards[&ALICE].as_ref(),
+        &SavedMap::parse(&text).unwrap()
+    );
+}
+
+#[test]
+fn a_blueprint_with_blocks_this_world_lacks_is_laid_without_them_and_names_them() {
+    let mut chunks = world();
+    let origin = IVec3::new(-10, 8, -10);
+    let area = build(&mut chunks, origin);
+    let mut edits = WorldEdits::default();
+    let text = saved(&mut edits, &mut chunks, "Tour", area).replace("\"glass\"", "\"moonrock\"");
+    let news = load(&mut edits, &mut chunks, "Tour", &text);
+    let loaded = EditNews::BlueprintLoaded {
+        name: "Tour".into(),
+        size: area.size(),
+        missing: vec!["moonrock".into()],
+    };
+    assert!(news.contains(&loaded), "{news:?}");
+    let map = &edits.clipboards[&ALICE];
+    assert_eq!(map.cell(IVec3::ZERO), None);
+    assert_eq!(map.cell(IVec3::new(3, 0, 2)), Some(block("sand")));
+}
+
+#[test]
+fn a_wrong_blueprint_is_refused_and_the_clipboard_kept() {
+    let mut chunks = world();
+    let area = build(&mut chunks, IVec3::new(-10, 8, -10));
+    let mut edits = WorldEdits::default();
+    edits.order(ALICE, EditOrder::Copy { area, cut: false }, Origin::Tool);
+    run(&mut edits, &mut chunks);
+    let text = saved(&mut edits, &mut chunks, "Tour", area);
+    let refused = EditNews::Refused(EditRefusal::BadBlueprint);
+
+    let too_large = " ".repeat(MAX_BLUEPRINT_BYTES + 1);
+    let broken = text.replace("cells", "cels");
+    for (name, text) in [
+        ("Tour", too_large.as_str()),
+        ("Tour", &broken),
+        ("../x", &text),
+    ] {
+        let news = load(&mut edits, &mut chunks, name, text);
+        assert_eq!(news, vec![refused.clone()], "{name}");
+    }
+    // parts out of turn: a part missing, then a part of another blueprint
+    let parts = blueprint_parts("Tour", &too_large);
+    let other = blueprint_parts("Autre", &" ".repeat(BLUEPRINT_PART_BYTES + 1));
+    for wrong in [&parts[2], &other[1]] {
+        edits.order(ALICE, parts[0].clone(), Origin::Tool);
+        edits.order(ALICE, wrong.clone(), Origin::Tool);
+        assert_eq!(run(&mut edits, &mut chunks), vec![refused.clone()]);
+    }
+    assert_eq!(edits.clipboards[&ALICE].size, area.size());
+    // a name that is no file name is not written either
+    edits.order(
+        ALICE,
+        EditOrder::SaveBlueprint {
+            name: "a/b".into(),
+            area,
+        },
+        Origin::Tool,
+    );
+    assert_eq!(run(&mut edits, &mut chunks), vec![refused]);
+}
+
+#[test]
+fn only_an_operator_saves_or_loads_a_blueprint() {
+    let mut chunks = world();
+    let area = build(&mut chunks, IVec3::new(-10, 8, -10));
+    let mut edits = WorldEdits::default();
+    let text = saved(&mut edits, &mut chunks, "Tour", area);
+    let mut news = Vec::new();
+    edits.order(
+        BOB,
+        EditOrder::SaveBlueprint {
+            name: "Tour".into(),
+            area,
+        },
+        Origin::Tool,
+    );
+    for order in blueprint_parts("Tour", &text) {
+        edits.order(BOB, order, Origin::Tool);
+    }
+    for _ in 0..4 {
+        let outcome = edits.tick(&mut chunks, |id| id != BOB, u64::MAX, never);
+        news.extend(outcome.news.into_iter().map(|(_, news, _)| news));
+    }
+    let refused = EditNews::Refused(EditRefusal::NotOperator);
+    assert!(
+        !news.is_empty() && news.iter().all(|news| *news == refused),
+        "{news:?}"
+    );
+    assert!(!edits.clipboards.contains_key(&BOB));
+}
+
 #[test]
 fn every_outcome_told_in_the_chat_has_words() {
     let refusals = [
@@ -490,6 +712,7 @@ fn every_outcome_told_in_the_chat_has_words() {
         EditRefusal::EmptyClipboard,
         EditRefusal::Busy,
         EditRefusal::WrongStack,
+        EditRefusal::BadBlueprint,
     ];
     for refusal in refusals {
         assert!(chat_answer(&EditNews::Refused(refusal)).is_some_and(|words| !words.is_empty()));
@@ -570,4 +793,73 @@ fn bench_world_edit_the_largest_fill_and_its_undo() {
             start.elapsed().as_secs_f64() * 1000.0 / f64::from(ticks),
         );
     }
+}
+
+/// What a blueprint weighs and costs, from a house to the largest box, in the jungle of the seed
+/// 42 (giant trees, a river), and for the most varied box there is: a checkerboard of two blocks.
+/// `cargo test` skips it; run it in release:
+///
+/// ```sh
+/// cargo test -p server --release --no-default-features bench_world_edit_blueprints -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "benchmark: run in release"]
+fn bench_world_edit_blueprints_from_a_house_to_the_largest_box() {
+    use crate::world::generation::WorldGenerator;
+    use std::time::Instant;
+    let generator = WorldGenerator::new(42);
+    let jungle = IVec3::new(-77, 4, -5);
+    let mut chunks = ChunkMap::default();
+    for x in -5..=5 {
+        for y in 2..=9 {
+            for z in -5..=5 {
+                let at = IVec3::new(jungle.x + x, y, jungle.z + z);
+                chunks.insert_chunk(at, generator.generate_chunk(at));
+            }
+        }
+    }
+    let centre = jungle * CHUNK_SIZE + IVec3::splat(CHUNK_SIZE / 2);
+    let measure = |what: &str, chunks: &ChunkMap, min: IVec3, side: i32| {
+        let start = Instant::now();
+        let map = SavedMap::capture(chunks, min, min + IVec3::splat(side - 1)).unwrap();
+        let captured = start.elapsed();
+        let start = Instant::now();
+        let text = map.to_ron();
+        let written = start.elapsed();
+        let start = Instant::now();
+        let (read, _) = SavedMap::parse_lenient(&text).unwrap();
+        let parsed = start.elapsed();
+        assert_eq!(read, map);
+        let news = EditNews::Blueprint {
+            name: "Bench".into(),
+            text: text.clone(),
+        };
+        let message = ServerToClientMessage::Feature(news.encode().unwrap());
+        let wire = shared::game_message_to_payload(message).len();
+        println!(
+            "{what}: {side}³, {} blocks, text {:.1} KiB, {:.1} KiB on the network, {} parts up, \
+             captured {:.1} ms, written {:.1} ms, read {:.1} ms",
+            map.blocks(),
+            text.len() as f64 / 1024.0,
+            wire as f64 / 1024.0,
+            blueprint_parts("Bench", &text).len(),
+            captured.as_secs_f64() * 1000.0,
+            written.as_secs_f64() * 1000.0,
+            parsed.as_secs_f64() * 1000.0,
+        );
+    };
+    for (what, side, low) in [("house", 16, 60), ("hall", 64, 54), ("largest", 128, 32)] {
+        let min = IVec3::new(centre.x - side / 2, low, centre.z - side / 2);
+        measure(what, &chunks, min, side);
+    }
+    let min = IVec3::new(centre.x - 64, 32, centre.z - 64);
+    for at in filled_cells(
+        Shape::Cuboid,
+        Fill::Solid,
+        &EditBox::new(min, min + IVec3::splat(127)),
+    ) {
+        let even = (at.x + at.y + at.z).rem_euclid(2) == 0;
+        chunks.set_block(at, block(if even { "glass" } else { "sand" }));
+    }
+    measure("checkerboard", &chunks, min, 128);
 }

@@ -226,6 +226,7 @@ fn hints(key_map: &KeyMap) -> [Vec<(String, &'static str)>; 2] {
         ("Alt+S/H/M".into(), "world_edit.hint.settings"),
         ("Alt+B".into(), "world_edit.hint.mix"),
         ("Alt+A".into(), "world_edit.hint.air"),
+        ("Alt+P".into(), "world_edit.hint.blueprints"),
         ("Alt+Z/Y".into(), "world_edit.hint.history"),
         ("Alt+Q".into(), "world_edit.hint.deselect"),
     ];
@@ -365,8 +366,7 @@ fn mask_key(mask: Mask) -> &'static str {
 }
 
 /// "12 × 4 × 30".
-fn size_words(area: &EditBox) -> String {
-    let size = area.size();
+pub(super) fn size_words(size: IVec3) -> String {
     format!("{} × {} × {}", size.x, size.y, size.z)
 }
 
@@ -388,7 +388,10 @@ fn line_words(architect: &Architect, line: Line) -> String {
         Line::Selection => match &architect.selection {
             Some(area) => trf(
                 "world_edit.hud.selection",
-                &[("size", &size_words(area)), ("count", &area.volume())],
+                &[
+                    ("size", &size_words(area.size())),
+                    ("count", &area.volume()),
+                ],
             ),
             None => tr("world_edit.hud.no_selection").to_string(),
         },
@@ -490,7 +493,7 @@ fn write_measure(
     };
     visibility.set_if_neq(Visibility::Inherited);
     let cells = area.volume();
-    let mut words = format!("{} · {cells}", size_words(&area));
+    let mut words = format!("{} · {cells}", size_words(area.size()));
     if cells > MAX_EDIT_CELLS {
         words = format!("{words} · {}", tr("world_edit.too_large"));
     }

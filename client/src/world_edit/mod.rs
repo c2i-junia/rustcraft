@@ -8,12 +8,15 @@
 //! the aim meets them. Alt and a letter, as the player's layout prints it, acts on the selection:
 //! Z undo, Y redo, F fill, D (or Delete) clear, R replace the block aimed at, C copy, X cut,
 //! V paste, E stack, S the shape, H the fill, M the mask, B the hotbar mix, A the air of a paste,
-//! Q drop the selection. The mode takes the mouse buttons and those keys from the game while it
-//! is on (`take_input`): nothing is broken, placed or used with them.
+//! P the blueprints (`library`), Q drop the selection. The mode takes the mouse buttons and those
+//! keys from the game while it is on (`take_input`): nothing is broken, placed or used with them.
 
 mod gesture;
+mod library;
 mod view;
 
+#[cfg(test)]
+pub(crate) use library::Library;
 #[cfg(test)]
 pub(crate) use view::ArchitectPanel;
 
@@ -35,6 +38,7 @@ use shared::world::world_edit::{
 use shared::world::{
     aim_ray, raycast_far, BlockData, BlockDirection, FaceDirectionExt, ItemType, RaycastResponse,
 };
+use shared::GameFolderPaths;
 
 use self::gesture::{
     aimed_side, dominant_step, paste_area, stack_copies, Drawing, Tool, PLANE_REACH,
@@ -105,6 +109,10 @@ pub struct Architect {
     pub ghosts: Vec<EditBox>,
     /// Whether the wheel is the mode's this frame, not the hotbar's.
     wheel: bool,
+    /// Whether the library of the blueprints was asked for (Alt+P).
+    library: bool,
+    /// The blueprints asked of the server to be kept, by name, until their text comes.
+    saving: Vec<String>,
 }
 
 impl Architect {
@@ -134,7 +142,7 @@ struct Taken {
 pub fn world_edit_plugin(app: &mut App) {
     app.init_resource::<Architect>()
         .init_resource::<Taken>()
-        .add_plugins(view::view_plugin)
+        .add_plugins((view::view_plugin, library::library_plugin))
         .add_systems(OnExit(GameState::Game), reset)
         .add_systems(
             PreUpdate,
@@ -227,10 +235,12 @@ fn take_input(
     }
 }
 
-/// Reads what the server tells of the edits: the access, the progress, the outcomes.
+/// Reads what the server tells of the edits: the access, the progress, the outcomes, and the
+/// blueprints, kept or loaded.
 fn receive_news(
     mut incoming: MessageReader<IncomingFeatureMessage>,
     mut architect: ResMut<Architect>,
+    paths: Res<GameFolderPaths>,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -269,6 +279,46 @@ fn receive_news(
                 architect.clipboard = Some(size);
                 None
             }
+            EditNews::Blueprint { name, text } => {
+                // only a blueprint asked for: a server writes no other file of the player
+                let Some(asked) = architect.saving.iter().position(|asked| *asked == name) else {
+                    continue;
+                };
+                architect.saving.remove(asked);
+                let told = match library::keep(&library::folder(&paths), &name, &text) {
+                    Ok(()) => (
+                        trf("world_edit.blueprints.saved", &[("name", &name)]),
+                        ToastKind::Info,
+                    ),
+                    Err(error) => (
+                        trf(
+                            "world_edit.blueprints.not_saved",
+                            &[("name", &name), ("error", &error)],
+                        ),
+                        ToastKind::Error,
+                    ),
+                };
+                show_toast(&mut commands, &told.0, told.1, load_font(&assets));
+                None
+            }
+            EditNews::BlueprintLoaded {
+                name,
+                size,
+                missing,
+            } => {
+                architect.clipboard = Some(size);
+                architect.drawing = None;
+                architect.mode = Mode::Paste { turns: 0 };
+                let words = trf("world_edit.blueprints.loaded", &[("name", &name)]);
+                show_toast(&mut commands, &words, ToastKind::Info, load_font(&assets));
+                (!missing.is_empty()).then(|| {
+                    let words = trf(
+                        "world_edit.blueprints.missing",
+                        &[("count", &missing.len()), ("names", &missing.join(", "))],
+                    );
+                    (words, ToastKind::Error)
+                })
+            }
             EditNews::Refused(refusal) => Some((refusal_words(refusal), ToastKind::Error)),
         };
         // An order of the chat is answered in the chat
@@ -306,6 +356,7 @@ fn refusal_words(refusal: EditRefusal) -> String {
         EditRefusal::EmptyClipboard => tr("world_edit.refused.empty_clipboard").to_string(),
         EditRefusal::Busy => tr("world_edit.refused.busy").to_string(),
         EditRefusal::WrongStack => tr("world_edit.refused.wrong_stack").to_string(),
+        EditRefusal::BadBlueprint => tr("world_edit.refused.bad_blueprint").to_string(),
     }
 }
 
@@ -640,6 +691,7 @@ fn letter_order(
             }
             'b' => architect.mix = !architect.mix,
             'a' => architect.skip_air = !architect.skip_air,
+            'p' => architect.library = true,
             'q' => {
                 architect.selection = None;
                 architect.drawing = None;

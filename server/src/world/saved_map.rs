@@ -94,6 +94,16 @@ impl SavedMap {
     /// The map the RON `text` writes, or why it is not one: a block the content does not have,
     /// a size, a run or a mark out of bounds.
     pub fn parse(text: &str) -> Result<Self, String> {
+        Self::read(text, false).map(|(map, _)| map)
+    }
+
+    /// `parse`, but a block the content does not have is air: the map, and the names of the
+    /// blocks it left out. A blueprint made in a world of other packs is laid so.
+    pub fn parse_lenient(text: &str) -> Result<(Self, Vec<String>), String> {
+        Self::read(text, true)
+    }
+
+    fn read(text: &str, lenient: bool) -> Result<(Self, Vec<String>), String> {
         let file: MapFile = ron::from_str(text).map_err(|err| err.to_string())?;
         if file.version != VERSION {
             return Err(format!(
@@ -105,30 +115,40 @@ impl SavedMap {
         let volume = volume(size).ok_or_else(|| {
             format!("a size of {size} is not 1 to {MAP_CELLS} cells, at least 1 on each axis")
         })?;
-        let palette = file
-            .palette
-            .iter()
-            .map(|entry| {
-                let id = content()
-                    .block_named(&entry.block)
-                    .ok_or_else(|| format!("no block is named {}", entry.block))?;
-                Ok(BlockData {
-                    level: entry.level,
-                    ..BlockData::new(id, entry.facing)
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        if palette.len() >= usize::from(u16::MAX) {
+        if file.palette.len() >= usize::from(u16::MAX) {
             return Err("more than 65 534 blocks in the palette".to_string());
+        }
+        // what each cell of the file is in the map's palette: 0 for air, and for a block the
+        // content does not have when lenient
+        let mut palette = Vec::new();
+        let mut cell_of = vec![0u16];
+        let mut missing: Vec<String> = Vec::new();
+        for entry in &file.palette {
+            match content().block_named(&entry.block) {
+                Some(id) => {
+                    palette.push(BlockData {
+                        level: entry.level,
+                        ..BlockData::new(id, entry.facing)
+                    });
+                    cell_of.push(palette.len() as u16);
+                }
+                None if lenient => {
+                    if !missing.contains(&entry.block) {
+                        missing.push(entry.block.clone());
+                    }
+                    cell_of.push(0);
+                }
+                None => return Err(format!("no block is named {}", entry.block)),
+            }
         }
         let mut cells = Vec::with_capacity(volume as usize);
         for (count, cell) in file.cells {
-            if usize::from(cell) > palette.len() {
+            let Some(&cell) = cell_of.get(usize::from(cell)) else {
                 return Err(format!(
                     "the cell {cell} is past the {} blocks of the palette",
-                    palette.len()
+                    file.palette.len()
                 ));
-            }
+            };
             if cells.len() as u64 + u64::from(count) > volume {
                 return Err(format!(
                     "the runs hold more than the {volume} cells of the box"
@@ -150,12 +170,13 @@ impl SavedMap {
             }
             marks.insert(name, at);
         }
-        Ok(Self {
+        let map = Self {
             size,
             palette,
             cells,
             marks,
-        })
+        };
+        Ok((map, missing))
     }
 
     /// The cells of the box from `min` to `max` (both included, in any order) of `chunks`, or
@@ -700,6 +721,25 @@ mod tests {
         assert!(
             SavedMap::parse("(version: 2, size: (1, 1, 1), palette: [], cells: [(1, 0)])").is_err()
         );
+    }
+
+    #[test]
+    fn a_lenient_read_lays_air_for_the_blocks_this_content_lacks_and_names_them() {
+        let text = "(version: 1, size: (3, 1, 1), palette: [(block: \"moonrock\"), \
+                    (block: \"stone\"), (block: \"moonrock\")], cells: [(1, 1), (1, 2), (1, 3)])";
+        assert!(SavedMap::parse(text).is_err());
+        let (map, missing) = SavedMap::parse_lenient(text).unwrap();
+        assert_eq!(missing, vec!["moonrock".to_string()]);
+        assert_eq!(map.cell(IVec3::new(0, 0, 0)), None);
+        assert_eq!(map.cell(IVec3::new(1, 0, 0)), Some(block("stone")));
+        assert_eq!(map.cell(IVec3::new(2, 0, 0)), None);
+        // what it kept is written back without what it left out
+        let (again, missing) = SavedMap::parse_lenient(&map.to_ron()).unwrap();
+        assert_eq!((again, missing), (map, Vec::new()));
+        // a cell past the palette is still refused
+        let past =
+            "(version: 1, size: (1, 1, 1), palette: [(block: \"moonrock\")], cells: [(1, 2)])";
+        assert!(SavedMap::parse_lenient(past).is_err());
     }
 
     #[test]

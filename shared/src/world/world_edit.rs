@@ -6,6 +6,11 @@
 //!
 //! This module holds what both sides agree on: the box, the shapes drawn in it, the blocks put
 //! there, which cells may change, and the messages of the feature `rustcraft:world_edit`.
+//!
+//! A blueprint is a box of blocks the player keeps in a file of its own, the text of a saved map
+//! (`server::world::saved_map`): the server writes it from the world (`SaveBlueprint`) and reads
+//! it into the clipboard (`LoadBlueprint`), the client keeps it in the game folder, so that it
+//! goes from one world to another.
 
 use bevy::math::IVec3;
 use serde::{Deserialize, Serialize};
@@ -22,6 +27,15 @@ pub const MAX_EDIT_CELLS: u64 = 1 << 21;
 pub const MAX_STACK: u16 = 64;
 /// The most blocks a material mixes.
 pub const MAX_MATERIAL_BLOCKS: usize = 9;
+/// The most bytes of a blueprint's text: more than the text of the most varied box of
+/// `MAX_EDIT_CELLS` cells.
+pub const MAX_BLUEPRINT_BYTES: usize = 32 << 20;
+/// The most characters of a blueprint's name.
+pub const BLUEPRINT_NAME_CHARS: usize = 48;
+/// The most bytes of the text of a blueprint in one message: a client's messages are of 1 MiB at
+/// most (`MAX_CLIENT_MESSAGE_SIZE`), so a larger blueprint is sent in parts.
+pub const BLUEPRINT_PART_BYTES: usize = 512 << 10;
+const _: () = assert!(BLUEPRINT_PART_BYTES * 2 <= crate::MAX_CLIENT_MESSAGE_SIZE);
 
 /// A box of cells, both corners included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +305,17 @@ pub enum EditOrder {
     Undo,
     /// Does again the last edit taken back.
     Redo,
+    /// Writes the blocks of `area` as a blueprint named `name`, sent back to be kept
+    /// (`EditNews::Blueprint`); the clipboard stays as it is.
+    SaveBlueprint { name: String, area: EditBox },
+    /// Puts the blueprint `name` in the author's clipboard (`EditNews::BlueprintLoaded`): `text`
+    /// is the `part`-th of the `parts` parts of its file's text, in order (`blueprint_parts`).
+    LoadBlueprint {
+        name: String,
+        part: u16,
+        parts: u16,
+        text: String,
+    },
 }
 
 /// What an edit was, for the words of its outcome.
@@ -327,6 +352,9 @@ pub enum EditRefusal {
     Busy,
     /// A stack of no copy, too many, or toward no axis.
     WrongStack,
+    /// A blueprint that is no saved map, or holds more than `MAX_BLUEPRINT_BYTES` or
+    /// `MAX_EDIT_CELLS`.
+    BadBlueprint,
 }
 
 /// What the server tells the client of its edits.
@@ -351,6 +379,18 @@ pub enum EditNews {
     Clipboard {
         size: IVec3,
     },
+    /// The blueprint `name` written from the world, to keep: the text of its file.
+    Blueprint {
+        name: String,
+        text: String,
+    },
+    /// The blueprint `name` is the clipboard now, a box of `size`; its cells of the blocks
+    /// named in `missing`, which this world does not have, are air.
+    BlueprintLoaded {
+        name: String,
+        size: IVec3,
+        missing: Vec<String>,
+    },
     Refused(EditRefusal),
 }
 
@@ -366,6 +406,48 @@ impl FeatureCodec for EditNews {
 /// looking `facing` would.
 pub fn block_facing(id: BlockId, facing: BlockDirection) -> BlockData {
     BlockData::new(id, facing)
+}
+
+/// Whether `name` may name a blueprint, its file being `<name>.ron`: 1 to
+/// `BLUEPRINT_NAME_CHARS` letters (of any language), digits, spaces, `-`, `_` and apostrophes,
+/// with no space at either end.
+pub fn is_blueprint_name(name: &str) -> bool {
+    let chars = name.chars().count();
+    (1..=BLUEPRINT_NAME_CHARS).contains(&chars)
+        && name.trim() == name
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '\'' | '’'))
+}
+
+/// The orders that load the blueprint `name` whose file says `text`: its text in parts of at
+/// most `BLUEPRINT_PART_BYTES`, cut between characters.
+pub fn blueprint_parts(name: &str, text: &str) -> Vec<EditOrder> {
+    let mut pieces = Vec::new();
+    let mut rest = text;
+    loop {
+        let mut end = rest.len().min(BLUEPRINT_PART_BYTES);
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        let (piece, after) = rest.split_at(end);
+        pieces.push(piece);
+        rest = after;
+        if rest.is_empty() {
+            break;
+        }
+    }
+    let parts = pieces.len() as u16;
+    pieces
+        .into_iter()
+        .enumerate()
+        .map(|(part, piece)| EditOrder::LoadBlueprint {
+            name: name.to_string(),
+            part: part as u16,
+            parts,
+            text: piece.to_string(),
+        })
+        .collect()
 }
 
 /// Whether an edit may put `block`: a block of the content that fits in one cell.
@@ -532,5 +614,47 @@ mod tests {
             redo: 0,
         };
         assert_eq!(EditNews::decode(&news.encode().unwrap()).unwrap(), news);
+    }
+
+    #[test]
+    fn a_blueprint_name_is_a_plain_file_name_in_any_language() {
+        for name in ["Tour de garde", "église_2", "l'arène-nord", "l’île", "城"] {
+            assert!(is_blueprint_name(name), "{name}");
+        }
+        let long = "a".repeat(BLUEPRINT_NAME_CHARS + 1);
+        for name in [
+            "", " tour", "tour ", "../tour", "a/b", "a\\b", "tour.ron", "a:b", &long,
+        ] {
+            assert!(!is_blueprint_name(name), "{name}");
+        }
+        // counted in characters, not in bytes
+        assert!(is_blueprint_name(&"é".repeat(BLUEPRINT_NAME_CHARS)));
+    }
+
+    #[test]
+    fn a_blueprint_goes_in_parts_that_fit_a_message_and_join_back_whole() {
+        // characters of 1, 2 and 3 bytes, so that a cut falls inside one
+        let text: String = "aé€".repeat(BLUEPRINT_PART_BYTES / 2);
+        let orders = blueprint_parts("Tour", &text);
+        assert!(orders.len() > 1);
+        let mut joined = String::new();
+        for (index, order) in orders.iter().enumerate() {
+            let EditOrder::LoadBlueprint {
+                name,
+                part,
+                parts,
+                text,
+            } = order
+            else {
+                panic!("not a part of a blueprint");
+            };
+            assert_eq!((name.as_str(), usize::from(*part)), ("Tour", index));
+            assert_eq!(usize::from(*parts), orders.len());
+            assert!(text.len() <= BLUEPRINT_PART_BYTES);
+            assert!(order.encode().unwrap().payload.len() < crate::MAX_CLIENT_MESSAGE_SIZE);
+            joined.push_str(text);
+        }
+        assert_eq!(joined, text);
+        assert_eq!(blueprint_parts("Tour", "()").len(), 1);
     }
 }

@@ -36,6 +36,17 @@ The letters are those your keyboard prints: on an AZERTY keyboard, **Alt+Z** is 
 
 Carving and clearing take the shape but always empty the whole of it.
 
+## Blueprints
+
+A blueprint is a build kept in a file of your own, which you can lay in any other world: another of your worlds, or a server where you are an operator.
+
+- Select the build (**Alt** and two clicks), then **Alt+P** opens your blueprints. Type a name and press **Enter**: the selection is saved as it is, blocks turned as they stand, air included. The clipboard does not change.
+- In another world, **Alt+P**, then **Place** beside a blueprint: it follows your aim in orange as a paste does, the wheel turns it and a right click lays it, as many times as you like. **Alt+Z** takes it back.
+- A blueprint is a file of the folder *blueprints* of the game folder, its name as its file name: copy it to share it with a friend, who puts it in theirs. It is also a saved map, which a pack can place from its folder *maps*.
+- Blocks the world you lay it in does not have (those of a pack it lacks) are left empty, and the game names them. Chests are laid empty, and nothing but blocks is kept.
+
+**Delete** asks before removing a blueprint for good.
+
 ## Undo and redo
 
 **Alt+Z** takes back your last edit, **Alt+Y** does it again. The server keeps your last 32 edits while you stay in the world; each operator undoes only their own. A large edit is laid over a few seconds: the panel shows how far it has gone, and your next orders wait for it.

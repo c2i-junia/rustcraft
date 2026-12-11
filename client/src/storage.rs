@@ -51,6 +51,23 @@ mod desktop {
     pub fn exists(path: &Path) -> bool {
         path.exists()
     }
+
+    /// The names of the files in the folder `dir`: none when there is no such folder.
+    pub fn files_in(dir: &Path) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect()
+    }
+
+    /// Makes the folder `dir`, and those above it, as `fs::create_dir_all`.
+    pub fn create_dir_all(dir: &Path) -> io::Result<()> {
+        fs::create_dir_all(dir)
+    }
 }
 
 /// The files of the game folder in a page: the entries of its `localStorage`.
@@ -87,6 +104,16 @@ mod web {
         fn remove(&self, key: &str) -> io::Result<()> {
             Self::storage()?.remove_item(key).map_err(js_error)
         }
+
+        fn keys(&self) -> io::Result<Vec<String>> {
+            let storage = Self::storage()?;
+            let count = storage.length().map_err(js_error)?;
+            let mut keys = Vec::new();
+            for index in 0..count {
+                keys.extend(storage.key(index).map_err(js_error)?);
+            }
+            Ok(keys)
+        }
     }
 
     fn js_error(error: JsValue) -> io::Error {
@@ -117,6 +144,16 @@ mod web {
     /// Whether there is something at `path`.
     pub fn exists(path: &Path) -> bool {
         page::exists(&LocalStorage, path)
+    }
+
+    /// The names of the files in the folder `dir`: the entries under its path.
+    pub fn files_in(dir: &Path) -> Vec<String> {
+        page::files_in(&LocalStorage, dir).unwrap_or_default()
+    }
+
+    /// Nothing to make: a page's folders are only the paths of its entries.
+    pub fn create_dir_all(_dir: &Path) -> io::Result<()> {
+        Ok(())
     }
 
     /// Asks the browser to keep the page's storage when it runs short of space
@@ -152,6 +189,7 @@ mod page {
         fn get(&self, key: &str) -> io::Result<Option<String>>;
         fn set(&self, key: &str, value: &str) -> io::Result<()>;
         fn remove(&self, key: &str) -> io::Result<()>;
+        fn keys(&self) -> io::Result<Vec<String>>;
     }
 
     /// The key of the file at `path` of the game folder: its path, with `/` between its parts,
@@ -191,6 +229,19 @@ mod page {
 
     pub(super) fn exists(entries: &impl Entries, path: &Path) -> bool {
         matches!(entries.get(&key(path)), Ok(Some(_)))
+    }
+
+    /// The names of the files in the folder `dir`, not those of the folders in it.
+    pub(super) fn files_in(entries: &impl Entries, dir: &Path) -> io::Result<Vec<String>> {
+        let prefix = format!("{}/", key(dir));
+        Ok(entries
+            .keys()?
+            .into_iter()
+            .filter_map(|key| {
+                let name = key.strip_prefix(&prefix)?;
+                (!name.is_empty() && !name.contains('/')).then(|| name.to_string())
+            })
+            .collect())
     }
 }
 
@@ -235,6 +286,11 @@ mod tests {
             self.check()?;
             self.entries.borrow_mut().remove(key);
             Ok(())
+        }
+
+        fn keys(&self) -> io::Result<Vec<String>> {
+            self.check()?;
+            Ok(self.entries.borrow().keys().cloned().collect())
         }
     }
 
@@ -341,5 +397,28 @@ mod tests {
         }
         let unique: std::collections::HashSet<_> = keys.iter().collect();
         assert_eq!(unique.len(), keys.len());
+    }
+
+    #[test]
+    fn a_folder_lists_its_files_and_not_those_beside_or_below_it_on_both() {
+        let map = Map::default();
+        let folder = in_page("blueprints");
+        for file in [
+            "blueprints/Tour.ron",
+            "blueprints/old/Pont.ron",
+            "blueprints.ron",
+        ] {
+            page::write(&map, &in_page(file), b"()").unwrap();
+        }
+        assert_eq!(page::files_in(&map, &folder).unwrap(), vec!["Tour.ron"]);
+        assert!(page::files_in(&map, &in_page("photos")).unwrap().is_empty());
+
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("blueprints");
+        assert!(files_in(&folder).is_empty());
+        create_dir_all(&folder.join("old")).unwrap();
+        write(&folder.join("Tour.ron"), "()").unwrap();
+        write(&dir.path().join("blueprints.ron"), "()").unwrap();
+        assert_eq!(files_in(&folder), vec!["Tour.ron"]);
     }
 }
