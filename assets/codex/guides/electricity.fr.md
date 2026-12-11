@@ -150,7 +150,7 @@ Tiens un [[Multimeter|multimètre]] et vise un bloc électrique à portée : une
 | Pas de vent | Une éolienne au niveau de la mer ou plus bas. |
 | Bloqué | Une éolienne dont le disque contient un bloc, ou le disque d’une autre éolienne. |
 | Pas d’eau | Une roue à aubes sans eau qui coule ou qui tombe autour de son axe. |
-| Plein | Une batterie qui contient tout ce qu’elle peut ; une foreuse dont les conteneurs sont pleins ; un [[AirRegenerator|régénérateur d’air]] dont la pièce est pleine d’air. |
+| Plein | Une batterie qui contient tout ce qu’elle peut ; une foreuse dont les conteneurs sont pleins ; un [[AirRegenerator|régénérateur d’air]] dont la pièce est pleine d’air ; une [[ShoreSocket|borne de quai]] dont le vaisseau n’en prend plus. |
 | Noyé | Une foreuse arrivée à de l’eau, de la lave ou un bloc sous l’eau. |
 | Bloc incassable | Une foreuse arrivée à un bloc que rien ne casse. |
 | Bute sur un contenant | Une foreuse arrivée à un bloc qui contient quelque chose. |
@@ -161,9 +161,11 @@ Tiens un [[Multimeter|multimètre]] et vise un bloc électrique à portée : une
 | Ouvert | Un disjoncteur ouvert. |
 | Non relié | Elle ne touche aucun autre bloc électrique. |
 | Réseau trop grand | Son réseau dépasse la limite : rien n’y circule. |
-| Pas sur un véhicule | Une éolienne, une roue à aubes, un paratonnerre, une foreuse, une bobine Tesla, un four à induction ou un régénérateur d’air sur un véhicule : il lui faut le monde autour de lui, et il n’y fait rien. |
+| Pas sur un véhicule | Une éolienne, une roue à aubes, un paratonnerre, une foreuse, une bobine Tesla, un four à induction, un régénérateur d’air ou une borne de quai sur un véhicule : il lui faut le monde autour de lui, et il n’y fait rien. |
 | Interdit par une règle | Une foreuse dans un monde dont la règle *drilling* est coupée. |
 | Pas étanche | Un [[AirRegenerator|régénérateur d’air]] qui ne souffle dans aucune pièce étanche : muré, à l’air libre, ou dans une pièce percée. Il ne demande aucune puissance. |
+| Seulement sur un véhicule | Une [[ShipPlug|prise de bord]], un [[ElectricMotor|moteur électrique]] ou un [[IonThruster|propulseur ionique]] dans le monde : il ne marche que sur un véhicule, et ne fait rien ici. |
+| Débranché | Une [[ShipPlug|prise de bord]] dont la face avant ne s’appuie contre aucune [[ShoreSocket|borne de quai]], ou une borne contre laquelle aucune prise ne s’appuie. Une prise n’est branchée que tant que son véhicule est au repos : ancré, ou presque immobile. |
 
 ## Bon à savoir
 

@@ -34,7 +34,8 @@
 //! Aboard a vehicle (`aboard`, `docs/rfcs/electricity-aboard.md`), a panel reads the world's sky
 //! above the vehicle and leans with it, a generator burns the vehicle's tank (lit while it
 //! gives), and the devices that need the world around them do nothing and say so
-//! (`PowerKind::works_aboard`). A panel in the Void gives `VOID_SUN_FACTOR` times its noon
+//! (`PowerKind::works_aboard`); in the world, so do the devices of vehicles
+//! (`PowerKind::works_in_world`). A panel in the Void gives `VOID_SUN_FACTOR` times its noon
 //! power, by night and in any weather, aboard or not.
 
 use std::collections::{HashMap, VecDeque};
@@ -500,20 +501,34 @@ pub(super) fn settle_too_big(world: &mut ChunkMap, net: &mut Net, tick: u64) {
     }
 }
 
-/// A device of the world only, aboard (`PowerKind::works_aboard`): it shows itself at rest, and
-/// says why.
-fn rest_aboard(
+/// Why the device `block` does nothing where it stands, if it does nothing there: a device of
+/// the world only aboard (`PowerKind::works_aboard`), or one of vehicles in the world
+/// (`PowerKind::works_in_world`).
+fn out_of_place(block: &BlockData, aboard: bool) -> Option<PowerStatus> {
+    let kind = block.id.power()?;
+    if aboard && !kind.works_aboard() {
+        Some(PowerStatus::NotOnVehicles)
+    } else if !aboard && !kind.works_in_world() {
+        Some(PowerStatus::OnlyOnVehicles)
+    } else {
+        None
+    }
+}
+
+/// A device out of its place (`out_of_place`): it shows itself at rest, and says `why`.
+fn rest(
     world: &mut ChunkMap,
     devices: &mut HashMap<IVec3, DeviceState>,
     pos: IVec3,
     block: BlockData,
+    why: PowerStatus,
 ) {
     match block.id.power() {
         Some(PowerKind::Induction) => swap(world, pos, block, BlockId::InductionFurnace),
         Some(PowerKind::Drill) => set_state(world, pos, block, state::WORKING, false),
         _ => {}
     }
-    record(devices, pos, PowerStatus::NotOnVehicles, 0);
+    record(devices, pos, why, 0);
 }
 
 /// One tick of `net`: what its devices offer, want, take and give, the balance, and what each
@@ -539,8 +554,8 @@ pub(super) fn step_net(
         let Some(block) = device(world, pos) else {
             continue;
         };
-        if aboard.is_some() && block.id.power().is_some_and(|kind| !kind.works_aboard()) {
-            rest_aboard(world, devices, pos, block);
+        if let Some(why) = out_of_place(&block, aboard.is_some()) {
+            rest(world, devices, pos, block, why);
             continue;
         }
         let stopped = stopped(world, pos);
@@ -602,8 +617,8 @@ pub(super) fn step_net(
         let Some(block) = device(world, pos) else {
             continue;
         };
-        if aboard.is_some() && block.id.power().is_some_and(|kind| !kind.works_aboard()) {
-            rest_aboard(world, devices, pos, block);
+        if let Some(why) = out_of_place(&block, aboard.is_some()) {
+            rest(world, devices, pos, block, why);
             continue;
         }
         let stopped = stopped(world, pos);
@@ -2373,5 +2388,34 @@ mod tests {
         // the gauges beside them read them again
         run.ticks(1);
         assert!(run.effects.gauges.contains(&empty));
+    }
+
+    /// The bug caught: a device of vehicles in the world (an electric motor, an ion thruster, a
+    /// ship plug) that says it idles or is not connected, as if something it could do waited,
+    /// or that moves energy.
+    #[test]
+    fn every_device_of_vehicles_says_so_in_the_world_and_moves_nothing() {
+        let vehicles_only: Vec<BlockId> = BlockId::ENGINE
+            .into_iter()
+            .filter(|id| id.power().is_some_and(|kind| !kind.works_in_world()))
+            .collect();
+        assert!(vehicles_only.contains(&BlockId::ElectricMotor));
+        let half = props(BlockId::Battery).capacity / 2;
+        let alone = IVec3::new(8, 0, 0);
+        for id in vehicles_only {
+            // beside a battery half full, which neither charges nor gives, and alone
+            let mut world = world();
+            put(&mut world, IVec3::ZERO, id);
+            put(&mut world, IVec3::X, BlockId::Battery);
+            set_energy(&mut world, IVec3::X, half);
+            put(&mut world, alone, id);
+            let mut run = Run::new(world);
+            run.ticks(20);
+            for at in [IVec3::ZERO, alone] {
+                let status = run.sim.status(at);
+                assert_eq!(status, Some(PowerStatus::OnlyOnVehicles), "{id:?} at {at}");
+            }
+            assert_eq!(energy(&run.world, IVec3::X), half, "{id:?}");
+        }
     }
 }

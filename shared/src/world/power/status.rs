@@ -47,11 +47,17 @@ pub enum PowerStatus {
     ForbiddenByRule,
     /// An air regenerator that breathes into no sealed room.
     NotSealed,
+    /// A device of vehicles (a ship plug, an electric motor, an ion thruster) in the world,
+    /// where it does nothing (`PowerKind::works_in_world`).
+    OnlyOnVehicles,
+    /// A ship plug whose front rests against no shore socket, or a socket no plug rests against
+    /// (`docs/rfcs/electricity-aboard.md`, A11).
+    Unplugged,
 }
 
 impl PowerStatus {
     /// Every status, in the order of their declaration.
-    pub const ALL: [PowerStatus; 24] = [
+    pub const ALL: [PowerStatus; 26] = [
         Self::Working,
         Self::Idle,
         Self::Starved,
@@ -76,6 +82,8 @@ impl PowerStatus {
         Self::NotOnVehicles,
         Self::ForbiddenByRule,
         Self::NotSealed,
+        Self::OnlyOnVehicles,
+        Self::Unplugged,
     ];
 
     /// The key of its name in the lang files: `power.status.<snake_case>`.
@@ -105,6 +113,8 @@ impl PowerStatus {
             Self::NotOnVehicles => "power.status.not_on_vehicles",
             Self::ForbiddenByRule => "power.status.forbidden_by_rule",
             Self::NotSealed => "power.status.not_sealed",
+            Self::OnlyOnVehicles => "power.status.only_on_vehicles",
+            Self::Unplugged => "power.status.unplugged",
         }
     }
 }

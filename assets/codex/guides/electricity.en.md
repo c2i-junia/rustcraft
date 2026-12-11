@@ -150,7 +150,7 @@ Hold a [[Multimeter]] and aim at an electrical block within reach: a card at the
 | No wind | A wind turbine at the height of the sea or lower. |
 | Blocked | A wind turbine whose disk holds a block, or the disk of another turbine. |
 | No water | A water wheel with no flowing or falling water around its axle. |
-| Full | A battery that holds all it can; a drill whose containers are full; an [[AirRegenerator|air regenerator]] whose room is full of air. |
+| Full | A battery that holds all it can; a drill whose containers are full; an [[AirRegenerator|air regenerator]] whose room is full of air; a [[ShoreSocket|shore socket]] whose ship takes no more. |
 | Flooded | A drill that reached water, lava or a block under water. |
 | Unbreakable block | A drill that reached a block nothing breaks. |
 | Hit a container | A drill that reached a block that holds something. |
@@ -161,9 +161,11 @@ Hold a [[Multimeter]] and aim at an electrical block within reach: a card at the
 | Open | An open breaker. |
 | Not connected | It touches no other electrical block. |
 | Network too big | Its network is past the limit: nothing flows. |
-| Not on vehicles | A wind turbine, a water wheel, a lightning rod, a drill, a Tesla coil, an induction furnace or an air regenerator on a vehicle: it needs the world around it, and does nothing there. |
+| Not on vehicles | A wind turbine, a water wheel, a lightning rod, a drill, a Tesla coil, an induction furnace, an air regenerator or a shore socket on a vehicle: it needs the world around it, and does nothing there. |
 | Forbidden by a rule | A drill in a world whose rule *drilling* is off. |
 | Not sealed | An [[AirRegenerator|air regenerator]] that breathes into no sealed room: walled in, under the open air, or in a room with a hole. It asks for no power. |
+| Only on vehicles | A [[ShipPlug|ship plug]], an [[ElectricMotor|electric motor]] or an [[IonThruster|ion thruster]] in the world: it works on a vehicle only, and does nothing here. |
+| Unplugged | A [[ShipPlug|ship plug]] whose front rests against no [[ShoreSocket|shore socket]], or a socket no plug rests against. A plug is plugged in only while its vehicle rests: anchored, or nearly still. |
 
 ## Good to know
 

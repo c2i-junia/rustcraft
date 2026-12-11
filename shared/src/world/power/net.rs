@@ -450,6 +450,9 @@ impl PowerSim {
         if self.aboard && !kind.works_aboard() {
             return Some(PowerStatus::NotOnVehicles);
         }
+        if !self.aboard && !kind.works_in_world() {
+            return Some(PowerStatus::OnlyOnVehicles);
+        }
         let net = self.nets.get(&id)?;
         if net.too_big {
             return Some(PowerStatus::NetworkTooBig);

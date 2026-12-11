@@ -99,9 +99,15 @@ impl PowerKind {
         )
     }
 
+    /// Whether it works in the world: all but the devices of vehicles (a ship plug, an electric
+    /// motor, an ion thruster), which say `PowerStatus::OnlyOnVehicles` there and do nothing.
+    pub fn works_in_world(self) -> bool {
+        !matches!(self, Self::Plug | Self::Motor | Self::IonThruster)
+    }
+
     /// Whether a block of it is turned toward the player who places it, as a furnace: it has a
     /// front (bars, a fire, a lever, a regenerator's vent, which breathes into the room of the
-    /// player), or a rotor or a wheel that must face the wind or the water.
+    /// player, a socket's outlet), or a rotor or a wheel that must face the wind or the water.
     pub fn faces_placer(self) -> bool {
         matches!(
             self,
