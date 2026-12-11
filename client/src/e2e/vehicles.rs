@@ -1,6 +1,7 @@
 //! The vehicles in a game (`crate::vehicles`, `docs/rfcs/vehicles.md`): a vehicle launched
 //! with `/vehicle spawn` is told to the client, meshed and drawn; a player dropped on its deck
-//! boards it on both sides, and stays aboard without its prediction being corrected away.
+//! boards it on both sides, and stays aboard without its prediction being corrected away; the
+//! driver of one with a battery reads its charge.
 
 use accesskit::Role;
 use bevy::prelude::*;
@@ -14,8 +15,10 @@ use super::locator::Locator as L;
 use super::mobs::{look_at, right_click};
 use super::seed::GameFolder;
 use crate::constants::VIDEO_SETTINGS_PATH;
+use crate::i18n::{tr, trf};
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
+use crate::ui::hud::mount::MountLine;
 use crate::vehicles::VehicleMeshes;
 use crate::world::ClientWorldMap;
 
@@ -264,6 +267,12 @@ fn take_the_helm(h: &mut Harness, id: VehicleId) {
         );
     }
     h.frames(10);
+    sit_at_the_helm(h, id);
+}
+
+/// Seats the player, standing aboard the vehicle `id` within reach of its helm, at the helm as
+/// a player does: a right click on it. Then looks ahead with the vehicle.
+fn sit_at_the_helm(h: &mut Harness, id: VehicleId) {
     // a vehicle settling on a slope may move the helm under the aim: clicked again
     for attempt in 0.. {
         let (helm, forward) = helm_and_forward(h.world(), id);
@@ -550,4 +559,73 @@ fn a_car_dragging_its_hull() {
     h.frames(30);
     h.snapshot("dragging-third-person");
     h.key_up(KeyCode::KeyW);
+}
+
+/// A raft of planks with a battery on its deck, behind the helm.
+const WITH_A_BATTERY: &str = r#"(
+    palette: {
+        'P': "oak_planks",
+        'C': "vehicle_core",
+        'H': "vehicle_helm@north",
+        'B': "battery",
+    },
+    layers: [
+        ["PPPPP", "PPPPP", "PPPPP", "PPCPP", "PPPPP", "PPPPP", "PPPPP"],
+        [".....", "..H..", ".....", ".....", ".....", "..B..", "....."],
+    ],
+    origin: (2, 0, 3),
+)"#;
+
+/// What the driver's line says of the charge of the vehicle `id`, as the client knows it: none
+/// before the server told it.
+fn charge_said(w: &World, id: VehicleId) -> Option<String> {
+    let world = w.resource::<ClientWorldMap>();
+    let charge = world.blocks.vehicles().get(id)?.charge?;
+    Some(if charge > 0 {
+        trf("hud.vehicle.charge", &[("percent", &charge)])
+    } else {
+        tr("hud.vehicle.no_charge").to_string()
+    })
+}
+
+/// The driver's line over the hotbar.
+fn mount_line(w: &World) -> String {
+    w.try_query_filtered::<&Text, With<MountLine>>()
+        .and_then(|mut lines| lines.single(w).ok().map(|line| line.0.clone()))
+        .unwrap_or_default()
+}
+
+/// The bugs caught: the driver of a vehicle with a battery never told its charge
+/// (`docs/rfcs/electricity-aboard.md`, A8), the charge not reaching the client, or a line that
+/// leaves the screen or covers the HUD.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_driver_of_a_vehicle_with_a_battery_reads_its_charge() {
+    let mut h = world_for_a_drive(GameMode::Creative);
+    let blueprints = h.folder().join("blueprints");
+    std::fs::create_dir_all(&blueprints).unwrap();
+    std::fs::write(blueprints.join("battery_deck.ron"), WITH_A_BATTERY).unwrap();
+    let id = launch(&mut h, "battery_deck");
+    h.wait_until("its charge told", SERVER, |w| charge_said(w, id).is_some());
+    // dropped over the middle of its deck, as in the boarding test, then a click on the helm
+    let above = {
+        let world = h.world().resource::<ClientWorldMap>();
+        let deck = world.blocks.vehicles().get(id).expect("the deck drawn");
+        let (lo, hi) = deck.world_box().expect("its blocks");
+        ((lo + hi) / 2.0).with_y(hi.y + 2.0)
+    };
+    h.command(&format!("/tp {} {} {}", above.x, above.y, above.z));
+    h.wait_until("aboard", SERVER, |w| {
+        let player = local_player(w);
+        player.on_ground && player.deck.is_some_and(|deck| deck.vehicle == id)
+    });
+    h.frames(10);
+    sit_at_the_helm(&mut h, id);
+    h.wait_until("the charge on the driver's line", SERVER, |w| {
+        charge_said(w, id).is_some_and(|said| mount_line(w).contains(&said))
+    });
+    assert!(h.is_visible(&L::marker::<MountLine>()));
+    h.frames(2);
+    h.assert_layout_sane();
+    h.snapshot("battery-charge");
 }
