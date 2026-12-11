@@ -136,11 +136,14 @@ fn placement(ears: Option<(Vec3, Vec3)>, at: Vec3) -> Placement {
 /// Starts the voices whose sound is loaded. A voice whose samples are not decoded yet plays from
 /// its file, which is opened on the async compute pool: reading its container and readying its
 /// codec took up to 17 ms of a frame on the main thread. Its sink is there at once, and what is
-/// set on it holds once it plays.
+/// set on it holds once it plays. One whose file cannot load is over at once, as `end_voices`
+/// ends a voice played to its end: a one-shot of a sound the game lacks would otherwise wait for
+/// good, counted among those playing (`playback::MAX_PLAYING`).
 #[allow(clippy::type_complexity)]
 pub fn start_voices(
     mut commands: Commands,
     mixer: Option<Res<Mixer>>,
+    asset_server: Res<AssetServer>,
     files: Res<Assets<AudioSource>>,
     decoded: Res<Assets<DecodedSound>>,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
@@ -161,7 +164,12 @@ pub fn start_voices(
         let (feed, from_file): (Box<dyn Feed>, _) = match (decoded, files.get(&voice.file)) {
             (Some(decoded), _) => (Box::new(decoded.clone()), false),
             (None, Some(file)) => (Box::new(file.clone()), true),
-            (None, None) => continue,
+            (None, None) => {
+                if asset_server.load_state(&voice.file).is_failed() {
+                    end(&mut commands, entity, settings.mode);
+                }
+                continue;
+            }
         };
         let volume = if settings.muted {
             0.0
@@ -213,20 +221,24 @@ fn place_voices(
 /// Despawns the voices played to their end, or takes their sound off, as their mode says.
 fn end_voices(mut commands: Commands, voices: Query<(Entity, &VoiceSink, &PlaybackSettings)>) {
     for (entity, sink, settings) in &voices {
-        if !sink.empty() {
-            continue;
+        if sink.empty() {
+            end(&mut commands, entity, settings.mode);
         }
-        match settings.mode {
-            PlaybackMode::Despawn => {
-                commands.entity(entity).try_despawn();
-            }
-            PlaybackMode::Remove => {
-                commands
-                    .entity(entity)
-                    .remove::<(Voice, VoiceSink, PlaybackSettings)>();
-            }
-            PlaybackMode::Once | PlaybackMode::Loop => {}
+    }
+}
+
+/// Ends the voice of `entity`, played in `mode`: despawns it, or takes its sound off.
+fn end(commands: &mut Commands, entity: Entity, mode: PlaybackMode) {
+    match mode {
+        PlaybackMode::Despawn => {
+            commands.entity(entity).try_despawn();
         }
+        PlaybackMode::Remove => {
+            commands
+                .entity(entity)
+                .remove::<(Voice, VoiceSink, PlaybackSettings)>();
+        }
+        PlaybackMode::Once | PlaybackMode::Loop => {}
     }
 }
 
@@ -422,6 +434,36 @@ mod tests {
 
         app.world_mut().despawn(voice);
         assert!(control.is_stopped());
+    }
+
+    /// A one-shot whose file never loads (a sound the server names that the game lacks) goes,
+    /// rather than wait for good among the `MAX_PLAYING` it counts toward.
+    #[test]
+    fn a_one_shot_whose_file_cannot_load_goes_and_holds_no_slot() {
+        let (mut app, _) = app();
+        let missing = app
+            .world()
+            .resource::<AssetServer>()
+            .load::<AudioSource>("sounds/no_such_sound.ogg");
+        let voice = app
+            .world_mut()
+            .spawn((
+                Voice::new(missing, Bus::Effects),
+                PlaybackSettings::DESPAWN.with_spatial(true),
+                Transform::from_xyz(8.0, 0.0, 0.0),
+                crate::playback::OneShot,
+            ))
+            .id();
+        let mut one_shots = app
+            .world_mut()
+            .query_filtered::<(), With<crate::playback::OneShot>>();
+        // the load fails on another thread: a few frames
+        let gone = (0..2_000).any(|_| {
+            app.update();
+            app.world().get_entity(voice).is_err()
+        });
+        assert!(gone, "still waiting for its file");
+        assert_eq!(one_shots.iter(app.world()).count(), 0);
     }
 
     #[test]
