@@ -418,6 +418,12 @@ pub enum Sound {
     VehicleEngine,
     /// The propellers of a vehicle turning: a loop, faster and louder with its throttle.
     VehiclePropeller,
+    /// The electric motors of a vehicle driving: a whine, looped, louder with their drive and
+    /// higher with its speed (`docs/rfcs/electricity-aboard.md`, A9).
+    VehicleMotor,
+    /// The ion thrusters of a vehicle pushing: a thin hiss, looped, louder and higher with their
+    /// push (A10).
+    IonThruster,
     /// A vehicle crashing: blocks torn off it (`VehicleNews::Torn`).
     VehicleCrash,
     // Space living (`docs/rfcs/space-living.md`)
@@ -701,6 +707,8 @@ impl Sound {
                 Sound::MagnetClank,
                 Sound::VehicleEngine,
                 Sound::VehiclePropeller,
+                Sound::VehicleMotor,
+                Sound::IonThruster,
                 Sound::VehicleCrash,
                 Sound::BottleAlarm,
                 Sound::AirHiss,
@@ -909,6 +917,8 @@ impl Sound {
             Sound::MagnetClank => one("player/magnet_clank"),
             Sound::VehicleEngine => one("vehicle/engine"),
             Sound::VehiclePropeller => one("vehicle/propeller"),
+            Sound::VehicleMotor => one("vehicle/motor"),
+            Sound::IonThruster => one("vehicle/ion_thruster"),
             Sound::VehicleCrash => one("vehicle/crash"),
             Sound::BottleAlarm => one("player/bottle_alarm"),
             Sound::AirHiss => one("player/air_hiss"),

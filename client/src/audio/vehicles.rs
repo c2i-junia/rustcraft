@@ -2,15 +2,18 @@
 //! channel of the effects: the engine, the propellers and the thrusters (and, louder, the
 //! rocket nozzles, on the thrusters' loop) of the vehicles at work
 //! near the local player, the loudest of each heard, louder and higher with its throttle; an
-//! engine idling under its driver; the wind past the vehicle the player is aboard, with its
-//! speed. And the crash of the blocks an impact tears off (`VehicleNews::Torn`).
+//! engine idling under its driver; the whine of the electric motors driving, higher as the
+//! vehicle goes faster, and the hiss of the ion thrusters pushing, both only while the power
+//! aboard feeds them (`docs/rfcs/electricity-aboard.md`, A9, A10); the wind past the vehicle
+//! the player is aboard, with its speed. And the crash of the blocks an impact tears off
+//! (`VehicleNews::Torn`).
 
 use bevy::audio::Volume;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use shared::messages::vehicle::VehicleNews;
 use shared::players::Player;
-use shared::vehicles::parts::{parts_of, PartKind};
+use shared::vehicles::parts::{parts_of, Part, PartKind};
 use shared::vehicles::{aboard::helm_of, Vehicle, VehicleId};
 
 use super::mix::Bus;
@@ -21,7 +24,7 @@ use super::voices::{Voice, VoiceSink};
 use super::weather::{ease, sink_gain};
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
-use crate::vehicles::VehicleNewsSeen;
+use crate::vehicles::{forward_of, thruster_throttle, VehicleNewsSeen};
 use crate::world::ClientWorldMap;
 
 /// How far a vehicle at work is heard, in blocks from its box.
@@ -34,6 +37,15 @@ const PROPELLER_FULL: f32 = 0.6;
 const THRUSTER_FULL: f32 = 0.8;
 /// The volume of the rocket nozzles at full throttle: their roar is the thrusters', louder.
 const NOZZLE_FULL: f32 = 1.0;
+/// The volume of the electric motors at full drive, softer than an engine, and how fast their
+/// whine plays at rest and at `WHINE_SPEED` blocks/s or faster: it rises as the vehicle speeds
+/// up.
+const MOTOR_FULL: f32 = 0.6;
+const WHINE_SPEED: f32 = 20.0;
+const WHINE_SLOWEST: f32 = 0.7;
+const WHINE_FASTEST: f32 = 1.6;
+/// The volume of the ion thrusters at full push: a thin hiss, softer than a thruster's flame.
+const ION_FULL: f32 = 0.5;
 /// The speed of the vehicle the player is aboard, in blocks/s, at which its wind is loudest,
 /// and that volume.
 const WIND_SPEED: f32 = 40.0;
@@ -48,17 +60,28 @@ enum Hum {
     Engine,
     Propeller,
     Thruster,
+    Motor,
+    Ion,
     Wind,
 }
 
 impl Hum {
-    const ALL: [Self; 4] = [Self::Engine, Self::Propeller, Self::Thruster, Self::Wind];
+    const ALL: [Self; 6] = [
+        Self::Engine,
+        Self::Propeller,
+        Self::Thruster,
+        Self::Motor,
+        Self::Ion,
+        Self::Wind,
+    ];
 
     fn sound(self) -> Sound {
         match self {
             Self::Engine => Sound::VehicleEngine,
             Self::Propeller => Sound::VehiclePropeller,
             Self::Thruster => Sound::RocketRoar,
+            Self::Motor => Sound::VehicleMotor,
+            Self::Ion => Sound::IonThruster,
             Self::Wind => Sound::Wind,
         }
     }
@@ -73,13 +96,18 @@ struct VehicleHum {
 }
 
 /// The parts of a vehicle that are heard, read again when its blocks change.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Heard {
     revision: u64,
     engines: bool,
     propellers: bool,
     thrusters: bool,
     nozzles: bool,
+    motors: bool,
+    /// Its ion thrusters, each heard as its jet is drawn, and the vehicle's forward they read
+    /// their control by (`vehicles::thruster_throttle`).
+    ions: Vec<Part>,
+    forward: Vec3,
 }
 
 impl Heard {
@@ -92,6 +120,13 @@ impl Heard {
             propellers: has(PartKind::Propeller),
             thrusters: has(PartKind::Thruster),
             nozzles: has(PartKind::Nozzle),
+            motors: has(PartKind::Motor),
+            ions: parts
+                .iter()
+                .filter(|part| part.kind == PartKind::IonThruster)
+                .copied()
+                .collect(),
+            forward: forward_of(&parts),
         }
     }
 }
@@ -106,7 +141,7 @@ pub fn vehicle_sound_plugin(app: &mut App) {
 }
 
 /// The throttle of a vehicle: the most its driver asks of any control, none unless `fed` (with
-/// fuel, or with ergol for its nozzles).
+/// fuel, with ergol for its nozzles, or powered for its electric motors).
 fn throttle(vehicle: &Vehicle, fed: bool) -> f32 {
     if !fed {
         return 0.0;
@@ -128,7 +163,9 @@ fn hum_of(hum: Hum, heard: &Heard, throttle: f32, driven: bool, nearness: f32) -
             ENGINE_IDLE + (ENGINE_FULL - ENGINE_IDLE) * throttle
         }
         Hum::Engine if heard.engines && driven => ENGINE_IDLE,
-        Hum::Propeller if heard.propellers && heard.engines => PROPELLER_FULL * throttle,
+        Hum::Propeller if heard.propellers && (heard.engines || heard.motors) => {
+            PROPELLER_FULL * throttle
+        }
         Hum::Thruster if heard.thrusters => THRUSTER_FULL * throttle,
         _ => 0.0,
     };
@@ -143,10 +180,79 @@ fn roar_of(throttle: f32, nearness: f32) -> (f32, f32) {
     )
 }
 
+/// The volume and the speed of the whine of electric motors driven at `drive`, on a vehicle
+/// going at `speed` blocks/s, heard at `nearness`: silent while they do not drive, higher as the
+/// vehicle goes faster.
+fn whine_of(drive: f32, speed: f32, nearness: f32) -> (f32, f32) {
+    let share = (speed / WHINE_SPEED).clamp(0.0, 1.0);
+    (
+        MOTOR_FULL * drive * nearness * nearness,
+        WHINE_SLOWEST + (WHINE_FASTEST - WHINE_SLOWEST) * share,
+    )
+}
+
+/// How hard the ion thrusters of a vehicle of `heard` parts push: the most any reads of its
+/// control, as its jet is drawn (`vehicles::thruster_throttle`), none unless the power aboard
+/// feeds them (`Vehicle::powered`).
+fn ion_push(vehicle: &Vehicle, heard: &Heard) -> f32 {
+    heard
+        .ions
+        .iter()
+        .map(|ion| thruster_throttle(vehicle, heard.forward, ion, vehicle.powered))
+        .fold(0.0, f32::max)
+}
+
+/// The volume and the speed of the hiss of ion thrusters pushing at `push`, heard at `nearness`.
+fn hiss_of(push: f32, nearness: f32) -> (f32, f32) {
+    (
+        ION_FULL * push * nearness * nearness,
+        SLOWEST + (FASTEST - SLOWEST) * push,
+    )
+}
+
 /// The volume of the wind past a vehicle going at `speed` blocks/s, for a player aboard.
 fn wind_of(speed: f32) -> f32 {
     let share = (speed / WIND_SPEED).clamp(0., 1.);
     WIND_FULL * share * share
+}
+
+/// The volume and the speed of each loop of the parts of `vehicle` (`heard`), `driven` by the
+/// local player, heard at `nearness`.
+fn loops_of(
+    vehicle: &Vehicle,
+    heard: &Heard,
+    driven: bool,
+    nearness: f32,
+) -> [(Hum, (f32, f32)); 5] {
+    let burning = throttle(vehicle, vehicle.has_fuel());
+    let roaring =
+        (heard.nozzles).then(|| roar_of(throttle(vehicle, vehicle.has_ergol()), nearness));
+    // the electric motors drive only while the power aboard feeds them
+    let electric = if heard.motors {
+        throttle(vehicle, vehicle.powered)
+    } else {
+        0.0
+    };
+    [
+        Hum::Engine,
+        Hum::Propeller,
+        Hum::Thruster,
+        Hum::Motor,
+        Hum::Ion,
+    ]
+    .map(|hum| {
+        let (mut volume, mut speed) = match hum {
+            Hum::Motor => whine_of(electric, vehicle.velocity.length(), nearness),
+            Hum::Ion => hiss_of(ion_push(vehicle, heard), nearness),
+            // turned by the engines burning or the motors fed
+            Hum::Propeller => hum_of(hum, heard, burning.max(electric), driven, nearness),
+            _ => hum_of(hum, heard, burning, driven, nearness),
+        };
+        if let Some(roar) = roaring.filter(|roar| hum == Hum::Thruster && roar.0 > volume) {
+            (volume, speed) = roar;
+        }
+        (hum, (volume, speed))
+    })
 }
 
 /// Spawns the loops paused and silent, once: they are kept from a world to the next.
@@ -218,15 +324,7 @@ fn play_hums(
                     }
                 })
                 .or_insert_with(|| Heard::of(vehicle));
-            let burning = throttle(vehicle, vehicle.has_fuel());
-            let roaring =
-                (parts.nozzles).then(|| roar_of(throttle(vehicle, vehicle.has_ergol()), nearness));
-            for hum in [Hum::Engine, Hum::Propeller, Hum::Thruster] {
-                let (mut volume, mut speed) =
-                    hum_of(hum, parts, burning, driven == Some(id), nearness);
-                if let Some(roar) = roaring.filter(|roar| hum == Hum::Thruster && roar.0 > volume) {
-                    (volume, speed) = roar;
-                }
+            for (hum, (volume, speed)) in loops_of(vehicle, parts, driven == Some(id), nearness) {
                 let target = targets.entry(hum).or_insert((0.0, SLOWEST));
                 if volume > target.0 {
                     *target = (volume, speed);
@@ -275,16 +373,100 @@ fn crash_sounds(mut news: MessageReader<VehicleNewsSeen>, mut sounds: MessageWri
 
 #[cfg(test)]
 mod tests {
+    use shared::vehicles::parts::facing_block;
+    use shared::vehicles::{Controls, VehiclePose};
+    use shared::world::BlockId;
+
     use super::*;
 
     fn heard() -> Heard {
         Heard {
-            revision: 0,
             engines: true,
             propellers: true,
-            thrusters: false,
-            nozzles: false,
+            ..Heard::default()
         }
+    }
+
+    /// A vehicle of `parts`, each facing +Z (an ion thruster so pushes forward), its driver
+    /// asking it forward, and what is heard of it.
+    fn driven_forward(parts: &[BlockId]) -> (Vehicle, Heard) {
+        let blocks = parts
+            .iter()
+            .enumerate()
+            .map(|(k, &id)| (IVec3::X * k as i32, facing_block(id, IVec3::Z)));
+        let mut vehicle = Vehicle::from_blocks(blocks, VehiclePose::at(Vec3::ZERO));
+        vehicle.controls = Controls {
+            forward: 1.0,
+            ..Controls::IDLE
+        };
+        let heard = Heard::of(&vehicle);
+        (vehicle, heard)
+    }
+
+    /// The volume and the speed of the loop `hum` of `vehicle`, heard beside it.
+    fn loop_of(vehicle: &Vehicle, heard: &Heard, driven: bool, hum: Hum) -> (f32, f32) {
+        loops_of(vehicle, heard, driven, 1.0)
+            .into_iter()
+            .find(|&(of, _)| of == hum)
+            .map(|(_, heard)| heard)
+            .unwrap()
+    }
+
+    /// The bugs caught: a motor heard out of power or at rest, or rumbling as a fuel engine.
+    #[test]
+    fn an_electric_motor_whines_only_driving_on_power_and_higher_as_it_goes_faster() {
+        let (mut vehicle, heard) = driven_forward(&[BlockId::ElectricMotor]);
+        vehicle.powered = true;
+        let (slow, slow_pitch) = loop_of(&vehicle, &heard, true, Hum::Motor);
+        assert!(slow > 0.0, "driving on power");
+        assert_eq!(loop_of(&vehicle, &heard, true, Hum::Engine).0, 0.0);
+        vehicle.velocity = Vec3::NEG_Z * WHINE_SPEED / 2.0;
+        let (fast, fast_pitch) = loop_of(&vehicle, &heard, true, Hum::Motor);
+        assert!(fast > 0.0 && fast_pitch > slow_pitch);
+
+        vehicle.powered = false;
+        assert_eq!(
+            loop_of(&vehicle, &heard, true, Hum::Motor).0,
+            0.0,
+            "unpowered"
+        );
+        vehicle.powered = true;
+        vehicle.controls = Controls::IDLE;
+        assert_eq!(loop_of(&vehicle, &heard, true, Hum::Motor).0, 0.0, "idle");
+    }
+
+    #[test]
+    fn a_propeller_turned_by_a_motor_is_heard_only_on_power() {
+        let (mut vehicle, heard) =
+            driven_forward(&[BlockId::ElectricMotor, BlockId::VehiclePropeller]);
+        vehicle.powered = true;
+        assert!(loop_of(&vehicle, &heard, false, Hum::Propeller).0 > 0.0);
+        vehicle.powered = false;
+        assert_eq!(loop_of(&vehicle, &heard, false, Hum::Propeller).0, 0.0);
+    }
+
+    /// The bug caught: an ion thruster heard while its jet is not drawn.
+    #[test]
+    fn an_ion_thruster_hisses_only_while_it_fires_on_power() {
+        let (mut vehicle, heard) = driven_forward(&[BlockId::IonThruster]);
+        vehicle.powered = true;
+        assert!(loop_of(&vehicle, &heard, false, Hum::Ion).0 > 0.0, "firing");
+        vehicle.powered = false;
+        assert_eq!(
+            loop_of(&vehicle, &heard, false, Hum::Ion).0,
+            0.0,
+            "unpowered"
+        );
+        vehicle.powered = true;
+        vehicle.controls = Controls::IDLE;
+        assert_eq!(
+            loop_of(&vehicle, &heard, false, Hum::Ion).0,
+            0.0,
+            "not firing"
+        );
+        // the electric loops are not a fuel thruster's
+        vehicle.controls.forward = 1.0;
+        assert_eq!(loop_of(&vehicle, &heard, false, Hum::Thruster).0, 0.0);
     }
 
     #[test]

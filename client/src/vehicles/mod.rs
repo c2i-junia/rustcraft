@@ -27,6 +27,7 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState};
 use crate::world::ClientWorldMap;
 
+pub(crate) use effects::{forward_of, thruster_throttle};
 pub use mesh::{VehicleMeshes, VehicleRoot};
 pub use track::VehicleTracks;
 

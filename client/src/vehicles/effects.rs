@@ -120,14 +120,9 @@ impl Sources {
             .filter(|cell| vehicle.block(*cell - IVec3::Y).is_none())
             .collect();
         keel.sort_by_key(|cell| cell.to_array());
-        let forward = parts
-            .iter()
-            .find(|part| part.kind == PartKind::Helm)
-            .filter(|helm| helm.side.y == 0 && helm.side != IVec3::ZERO)
-            .map_or(Vec3::NEG_Z, |helm| helm.side.as_vec3());
         Self {
             revision: vehicle.revision(),
-            forward,
+            forward: forward_of(&parts),
             engines: kind(PartKind::Engine),
             thrusters: kind(PartKind::Thruster),
             nozzles: kind(PartKind::Nozzle),
@@ -136,6 +131,15 @@ impl Sources {
             keel,
         }
     }
+}
+
+/// A vehicle's forward, in grid axes, from its `parts`: its helm's facing, else `-Z`.
+pub(crate) fn forward_of(parts: &[Part]) -> Vec3 {
+    parts
+        .iter()
+        .find(|part| part.kind == PartKind::Helm)
+        .filter(|helm| helm.side.y == 0 && helm.side != IVec3::ZERO)
+        .map_or(Vec3::NEG_Z, |helm| helm.side.as_vec3())
 }
 
 /// How many particles to throw this frame at `rate` a second: the whole ones, and one more by
@@ -326,8 +330,14 @@ pub fn throw_particles(
 
 /// The throttle a thruster, a rocket nozzle or an ion thruster reads, `forward` being the
 /// vehicle's forward in grid axes: its push away from its nozzle, as the server reads it
-/// (`server::vehicles::forces`), from the control of the way it pushes; none unless `fed`.
-fn thruster_throttle(vehicle: &Vehicle, forward: Vec3, thruster: &Part, fed: bool) -> f32 {
+/// (`server::vehicles::forces`), from the control of the way it pushes; none unless `fed`. Its
+/// sound reads it too (`audio::vehicles`).
+pub(crate) fn thruster_throttle(
+    vehicle: &Vehicle,
+    forward: Vec3,
+    thruster: &Part,
+    fed: bool,
+) -> f32 {
     if !fed {
         return 0.0;
     }
