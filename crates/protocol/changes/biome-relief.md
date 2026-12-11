@@ -1,0 +1,1 @@
+Biome relief: `BiomeDef` gains `relief` (`Relief`: amplitude, offset, and optional plateau, canyons, terraces, dunes and spires), which shapes the height of the land the client computes for its columns as the server does.

@@ -10,6 +10,7 @@
 //! The server sends the frozen definitions to each client that joins (`Biomes::defs`), which
 //! builds the same `Biomes` from them: both find the same biome for every column.
 
+pub mod relief;
 pub mod tree;
 pub mod vanilla;
 
@@ -19,6 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::world::{BlockId, MobKind};
+pub use relief::{Canyons, Carve, Dunes, Plateau, Relief, Spires, Terraces};
 pub use tree::{Branches, Crown, TreeShape};
 
 /// The start of the keys of the biomes of the base game, which a bare name stands for.
@@ -419,6 +421,10 @@ pub struct BiomeDef {
     pub sub_biomes: Vec<(String, f64)>,
     pub border: Option<BorderRule>,
     pub ground: Ground,
+    /// How it shapes the height of its land, blended with the reliefs of the biomes around
+    /// (`TerrainNoises`); the default changes nothing.
+    #[serde(default)]
+    pub relief: Relief,
     pub flora: Flora,
     pub herds: Vec<Herd>,
     pub look: BiomeLook,
@@ -442,6 +448,7 @@ impl BiomeDef {
             sub_biomes: Vec::new(),
             border: None,
             ground: Ground::default(),
+            relief: Relief::default(),
             flora: Flora::default(),
             herds: Vec::new(),
             look: BiomeLook::default(),
@@ -543,6 +550,12 @@ impl Biomes {
             }
             if !(def.weight.is_finite() && def.weight > 0.0) {
                 return Err(format!("{} has a weight that is not positive", def.key));
+            }
+            if let Err(flaw) = crate::world::terrain::relief_fits(&def.relief) {
+                return Err(format!(
+                    "{} has a relief that does not fit: {flaw}",
+                    def.key
+                ));
             }
         }
         let by_key: HashMap<String, BiomeId> = defs

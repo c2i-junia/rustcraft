@@ -447,6 +447,15 @@ its default:
                 slope: "gravel",             // none; the ground of steep faces, over itself
                 bands: (from: 70, blocks: ["clay", "terracotta"]),   // none; see below
             ),
+            relief: (                        // the land as it is: none of the operators; see below
+                amplitude: 1.0,              // how far the land rises and sinks around its base height, from 0
+                offset: 0.0,                 // blocks the land is lifted by (sunk, below 0)
+                plateau: (from: 72.0, height: 92.0),   // none; land above `from` onto tables at `height`, not below `from`
+                canyons: (depth: 16.0, width: 24.0),   // none; valleys about `width` blocks wide (2 or more), `depth` deep
+                terraces: (step: 6.0, sharpness: 0.8), // none; steps of `step` blocks (1 or more), sharpness within 0 and 1
+                dunes: (height: 20.0, wavelength: 64.0),   // none; ridges across the wind, wavelength 8 or more
+                spires: (chance: 0.3, height: 40.0, radius: 6.0),   // none; a tower per square of 4 * radius blocks by chance, radius within 1 and 32
+            ),
             flora: (
                 flowers: 0.0,                // chances per column, within 0 and 1
                 tall_grass: 0.05,            // a number, or (edge, heart): growing from its border inward
@@ -471,6 +480,25 @@ neighbours. Its depth and strata together go 32 blocks deep at most. `bands` str
 from the height `from` up (at least the lowest ground, 16), one layer of each block in turn,
 repeated, as the walls of a canyon: under the surface of every column above the sea, the rock
 included, and at the surface of the steep faces, while a flat top keeps its own surface.
+
+The relief shapes the height the noises give a column of land, before the rivers, the lakes
+and the sea carve it, by its operators in this order: `amplitude` scales the land around its
+base height (that of a flat land before its hills; below 1 toward a flat swamp) and `offset`
+lifts it; `plateau` pulls the land above `from` onto tables at `height`, which keep a fifth of
+the land's rise, over cliffs of `height - from` blocks (both equal: flattened from there up);
+`canyons` cut valleys along winding lines, their floors 2 blocks above the sea at the lowest;
+`terraces` step the land above the sea, from a smooth slope (`sharpness` 0) to flat treads between
+steep risers (1); `dunes` lay ridges of sand across the wind of the world, rising gently and
+falling steeply, their crests bent and of uneven heights; `spires` stand towers, round with three
+lobes, of 0.6 to 1 times their height and radius, wholly inside their square. Each column blends
+the reliefs of the biomes around it, picked every 16 blocks by the climate (with their borders and
+sub-biomes, not the rivers nor the altitude variants, whose relief is never used), over 48 blocks
+across a border: a relief rises there as a slope, never a wall. The reliefs fade out where a
+mountain range rises, which keeps its shape. A column's altitude variant goes by the lower of
+its height and the one it would have without the reliefs: a plateau or a spire keeps its biome,
+however high, while the steep faces of either take the `slope` of the ground (and are bare stone
+from the mountains' height). The check refuses a relief that could raise a column above the
+highest ground (183) or sink it below the lowest (16, with the roughness of the beds).
 
 A biome is defined once in the files of a folder. A pack that defines a biome of the base game
 (or of a pack read before it) replaces its whole definition, in its place: write it out from

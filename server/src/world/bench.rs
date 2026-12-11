@@ -163,6 +163,125 @@ fn generation_around(name: &str, centre: IVec3) {
     }
 }
 
+/// The Atlas biomes, a relief given to each biome of the land a climate picks, in turn each
+/// operator: what the reliefs cost where every biome has one.
+fn atlas_with_reliefs() -> std::sync::Arc<shared::world::Biomes> {
+    use shared::world::{tags, Biomes, Canyons, Dunes, Plateau, Relief, Spires, Terraces};
+    let reliefs = [
+        Relief {
+            dunes: Some(Dunes {
+                height: 16.0,
+                wavelength: 64.0,
+            }),
+            ..Relief::default()
+        },
+        Relief {
+            plateau: Some(Plateau {
+                from: 72.0,
+                height: 90.0,
+            }),
+            ..Relief::default()
+        },
+        Relief {
+            spires: Some(Spires {
+                chance: 0.4,
+                height: 40.0,
+                radius: 6.0,
+            }),
+            ..Relief::default()
+        },
+        Relief {
+            canyons: Some(Canyons {
+                depth: 16.0,
+                width: 24.0,
+            }),
+            terraces: Some(Terraces {
+                step: 6.0,
+                sharpness: 0.8,
+            }),
+            ..Relief::default()
+        },
+        Relief {
+            amplitude: 0.4,
+            offset: -3.0,
+            ..Relief::default()
+        },
+    ];
+    let mut defs = Biomes::atlas().defs().to_vec();
+    let land = defs
+        .iter_mut()
+        .filter(|def| !def.climate.is_empty())
+        .filter(|def| !def.has_tag(tags::OCEAN) && !def.has_tag(tags::RIVER));
+    for (def, relief) in land.zip(reliefs.iter().cycle()) {
+        def.relief = relief.clone();
+    }
+    std::sync::Arc::new(Biomes::from_defs(defs).unwrap())
+}
+
+/// What the reliefs of the biomes cost: the chunks of `bench_generation` made by one generator,
+/// as the server makes them, then the shapes of the columns alone, by chunk column (the server)
+/// and one at a time (the client's lighting, the mods), for the Atlas biomes as they are and
+/// with a relief on every biome of the land (`atlas_with_reliefs`). Each measure is the median of
+/// `RUNS`, the two sets taking turns.
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_relief_generation() {
+    use shared::world::{Biomes, TerrainNoises, WorldGenSettings};
+    const RUNS: usize = 3;
+    let settings = WorldGenSettings::default();
+    let sets = [
+        ("atlas", Biomes::atlas()),
+        ("reliefs", atlas_with_reliefs()),
+    ];
+    let mut measures: HashMap<(&str, &str), Vec<f64>> = HashMap::new();
+    let chunks = cube_around(PLAYER_CHUNK, BENCH_RADIUS);
+    let origin = PLAYER_CHUNK.xz() * CHUNK_SIZE;
+    for _ in 0..RUNS {
+        for (name, biomes) in &sets {
+            let generator = WorldGenerator::with(SEED, &settings, biomes.clone());
+            let start = Instant::now();
+            for &chunk_pos in &chunks {
+                black_box(generator.generate_chunk(chunk_pos));
+            }
+            let per_chunk = micros(start) / chunks.len() as f64;
+            measures.entry((name, "chunk")).or_default().push(per_chunk);
+
+            let terrain = TerrainNoises::with(SEED, &settings, biomes.clone());
+            let side = 32;
+            let start = Instant::now();
+            for j in 0..side {
+                for i in 0..side {
+                    let corner = origin + IVec2::new(i, j) * CHUNK_SIZE;
+                    black_box(terrain.column_shapes((corner.x, corner.y), CHUNK_SIZE, CHUNK_SIZE));
+                }
+            }
+            let per_area = micros(start) / (side * side) as f64;
+            measures.entry((name, "area")).or_default().push(per_area);
+
+            let terrain = TerrainNoises::with(SEED, &settings, biomes.clone());
+            let start = Instant::now();
+            for z in 0..128 {
+                for x in 0..128 {
+                    black_box(terrain.column_shape(origin.x + x, origin.y + z));
+                }
+            }
+            let per_column = micros(start) * 1e3 / (128.0 * 128.0);
+            measures
+                .entry((name, "column"))
+                .or_default()
+                .push(per_column);
+        }
+    }
+    for (name, _) in &sets {
+        println!(
+            "{name:8} chunk {:7.1} µs, shapes of a chunk column {:6.1} µs, one column {:6.0} ns",
+            median(measures[&(*name, "chunk")].clone()),
+            median(measures[&(*name, "area")].clone()),
+            median(measures[&(*name, "column")].clone()),
+        );
+    }
+}
+
 /// One tick of the broadcast for one player who already has every chunk: the work done for
 /// each player on every tick while nobody moves.
 #[test]

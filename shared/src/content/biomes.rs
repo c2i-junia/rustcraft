@@ -10,6 +10,7 @@
 //!             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
 //!             tags: ["hot", "dry"],
 //!             ground: (surface: "sand", sub_surface: "sand"),
+//!             relief: (dunes: (height: 8.0, wavelength: 48.0)),
 //!             flora: (cacti: 0.01),
 //!             herds: [(mob: "goat", chance: 0.02, size: (2, 3))],
 //!             look: (colormap: (1.0, 0.0), precipitation: None, map_colour: (230, 210, 140)),
@@ -36,9 +37,10 @@ use super::files::{content_name_flaw, present, Kind, Named, Names};
 use super::trees::key_of;
 use super::ContentError;
 use crate::world::{
-    Bands, BiomeDef, BiomeLook, Biomes, BorderRule, Chance, ClimateBox, Flora, Ground, Herd, Patch,
-    Precipitation, Span, Stratum, Tree, TreeShape, VillageStyle, BASE_NAMESPACE, DEEPEST_GROUND,
-    LOWEST_SURFACE, SUB_SURFACE_DEPTH,
+    relief_fits, Bands, BiomeDef, BiomeLook, Biomes, BorderRule, Canyons, Chance, ClimateBox,
+    Dunes, Flora, Ground, Herd, Patch, Plateau, Precipitation, Relief, Span, Spires, Stratum,
+    Terraces, Tree, TreeShape, VillageStyle, BASE_NAMESPACE, DEEPEST_GROUND, LOWEST_SURFACE,
+    SUB_SURFACE_DEPTH,
 };
 
 /// A biome in a file. What it leaves out is `BiomeDef::new`'s: a biome of grass over dirt,
@@ -70,6 +72,8 @@ pub(super) struct BiomeFileDef {
     pub border: Option<BorderDef>,
     #[serde(default)]
     pub ground: GroundDef,
+    #[serde(default)]
+    pub relief: ReliefDef,
     #[serde(default)]
     pub flora: FloraDef,
     #[serde(default)]
@@ -251,6 +255,116 @@ impl GroundDef {
     }
 }
 
+/// A `Relief`: none of its operators by default, the land as it is.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct ReliefDef {
+    pub amplitude: f64,
+    pub offset: f64,
+    #[serde(deserialize_with = "present")]
+    pub plateau: Option<PlateauDef>,
+    #[serde(deserialize_with = "present")]
+    pub canyons: Option<CanyonsDef>,
+    #[serde(deserialize_with = "present")]
+    pub terraces: Option<TerracesDef>,
+    #[serde(deserialize_with = "present")]
+    pub dunes: Option<DunesDef>,
+    #[serde(deserialize_with = "present")]
+    pub spires: Option<SpiresDef>,
+}
+
+impl Default for ReliefDef {
+    fn default() -> Self {
+        let relief = Relief::default();
+        Self {
+            amplitude: relief.amplitude,
+            offset: relief.offset,
+            plateau: None,
+            canyons: None,
+            terraces: None,
+            dunes: None,
+            spires: None,
+        }
+    }
+}
+
+/// A `Plateau`.
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PlateauDef {
+    pub from: f64,
+    pub height: f64,
+}
+
+/// `Canyons`.
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CanyonsDef {
+    pub depth: f64,
+    pub width: f64,
+}
+
+/// `Terraces`.
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TerracesDef {
+    pub step: f64,
+    pub sharpness: f64,
+}
+
+/// `Dunes`.
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DunesDef {
+    pub height: f64,
+    pub wavelength: f64,
+}
+
+/// `Spires`.
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SpiresDef {
+    pub chance: f64,
+    pub height: f64,
+    pub radius: f64,
+}
+
+impl ReliefDef {
+    /// The relief, refused when its numbers make none or when it could raise or sink a column
+    /// beyond the bounds of the ground.
+    fn build(self) -> Result<Relief, String> {
+        let relief = Relief {
+            amplitude: self.amplitude,
+            offset: self.offset,
+            plateau: self
+                .plateau
+                .map(|PlateauDef { from, height }| Plateau { from, height }),
+            canyons: self
+                .canyons
+                .map(|CanyonsDef { depth, width }| Canyons { depth, width }),
+            terraces: self
+                .terraces
+                .map(|TerracesDef { step, sharpness }| Terraces { step, sharpness }),
+            dunes: self
+                .dunes
+                .map(|DunesDef { height, wavelength }| Dunes { height, wavelength }),
+            spires: self.spires.map(
+                |SpiresDef {
+                     chance,
+                     height,
+                     radius,
+                 }| Spires {
+                    chance,
+                    height,
+                    radius,
+                },
+            ),
+        };
+        relief_fits(&relief).map_err(|reason| format!("relief: {reason}"))?;
+        Ok(relief)
+    }
+}
+
 /// A `Chance`: one number for the same chance everywhere in the biome, or `(edge, heart)`.
 #[derive(Deserialize, Debug, Clone, Copy)]
 #[serde(untagged)]
@@ -427,6 +541,7 @@ impl BiomeFileDef {
             })
             .transpose()?;
         let ground = self.ground.build(names)?;
+        let relief = self.relief.build()?;
         let flora = Flora {
             flowers: chance("flora: flowers", self.flora.flowers)?,
             tall_grass: grows("flora: tall_grass", self.flora.tall_grass)?,
@@ -492,6 +607,7 @@ impl BiomeFileDef {
             sub_biomes,
             border,
             ground,
+            relief,
             flora,
             herds,
             look: BiomeLook {
@@ -693,6 +809,25 @@ mod tests {
                 biome("badlands", r#"ground: (slope: "gravle")"#),
                 r#"biome "badlands": ground: slope: no block is named "gravle""#,
             ),
+            (
+                biome("badlands", "relief: (offset: 150.0)"),
+                r#"biome "badlands": relief: it may raise the land to"#,
+            ),
+            (
+                biome("badlands", "relief: (amplitude: 0.2, offset: -50.0)"),
+                r#"biome "badlands": relief: it may sink the land to"#,
+            ),
+            (
+                biome(
+                    "badlands",
+                    "relief: (terraces: (step: 0.5, sharpness: 0.5))",
+                ),
+                r#"biome "badlands": relief: terraces: step 0.5"#,
+            ),
+            (
+                biome("badlands", "relief: (dunes: (height: 4.0))"),
+                r#"biome "badlands""#,
+            ),
             (biome("plains", ""), r#"biome "plains" is also defined in"#),
             (
                 biome("rustcraft:badlands", ""),
@@ -751,6 +886,39 @@ mod tests {
             ..crate::world::Ground::of(ground.surface, ground.sub_surface)
         };
         assert_eq!(*ground, neutral);
+    }
+
+    #[test]
+    fn a_relief_reads_each_of_its_operators_and_none_is_the_land_as_it_is() {
+        let file = biome(
+            "test_mesa",
+            "relief: (
+                amplitude: 0.8, offset: 4,
+                plateau: (from: 70, height: 88),
+                canyons: (depth: 16, width: 20),
+                terraces: (step: 5, sharpness: 0.8),
+                dunes: (height: 6, wavelength: 40),
+                spires: (chance: 0.2, height: 30, radius: 5),
+            )",
+        );
+        let folder = game_folder_with(&file);
+        let content = Content::load(folder.path()).unwrap();
+        let find = |key: &str| content.biomes.iter().find(|def| def.key == key).unwrap();
+        let relief = &find("rustcraft:test_mesa").relief;
+        assert!(relief.amplitude < 1.0 && relief.offset > 0.0);
+        assert!(relief.plateau.is_some() && relief.canyons.is_some());
+        assert!(relief.terraces.is_some() && relief.dunes.is_some() && relief.spires.is_some());
+        // a biome that says none keeps the land as it is
+        let file = biome("test_meadow", "");
+        let folder = game_folder_with(&file);
+        let content = Content::load(folder.path()).unwrap();
+        assert!(content
+            .biomes
+            .iter()
+            .find(|def| def.key == "rustcraft:test_meadow")
+            .unwrap()
+            .relief
+            .is_neutral());
     }
 
     #[test]
