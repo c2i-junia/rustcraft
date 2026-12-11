@@ -517,7 +517,9 @@ fn burn(
 
 /// Turns into air for the room `id` what the air regenerator at `pos` was delivered, and notes
 /// in its cell whether the room takes more, for the next tick's want, and the room's air, as a
-/// generator keeps it in its furnace. In no sealed room, it keeps what it holds.
+/// generator keeps it in its furnace. In no sealed room, it keeps the energy it holds; the air
+/// it kept is gone only when its room was found open, and kept when none was found this tick
+/// (walled in, its vent's chunk not loaded, the fills of the tick used up).
 fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<RoomId>) {
     let Some(before) = chunks.power_cell(pos).copied() else {
         return;
@@ -526,11 +528,9 @@ fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<R
         .get_block(pos)
         .map_or(0, |block| block.id.power_props().rate);
     let mut cell = before;
-    let room = id
-        .and_then(|id| rooms.rooms.get_mut(&id))
-        .filter(|room| room.sealed);
+    let room = id.and_then(|id| rooms.rooms.get_mut(&id));
     match room {
-        Some(room) => {
+        Some(room) if room.sealed => {
             let cells = room.cells.len() as f32;
             if room.fresh {
                 room.air = room.air.max(f32::from(cell.depth)).min(cells);
@@ -544,10 +544,11 @@ fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<R
             found.mark(&mut cell);
             cell.depth = room.air.round() as u16;
         }
-        None => {
+        Some(_) => {
             RegenRoom::NotSealed.mark(&mut cell);
             cell.depth = 0;
         }
+        None => RegenRoom::NotSealed.mark(&mut cell),
     }
     if cell != before {
         if let Some(stored) = chunks.power_cell_mut(pos) {
@@ -854,7 +855,45 @@ mod tests {
         assert!(rooms.room_at(beyond).is_some_and(|room| room.sealed));
     }
 
+    use shared::world::global_block_to_chunk_pos;
+    use shared::world::power::regen::REGEN_AIR_PER_TICK;
     use shared::world::power::{PowerCell, PowerContext, PowerSim, PowerStatus};
+
+    /// A second of ticks: what a regenerator takes at most to find its room and ask, or a room
+    /// to be found again.
+    const SOON: u32 = TICKS_PER_SECOND as u32;
+
+    /// The most ticks `regenerators` fed regenerators take to fill a room of `cells` cells, and
+    /// a second more to find it and start.
+    fn ticks_to_fill(cells: usize, regenerators: usize) -> u32 {
+        (cells as f32 / (REGEN_AIR_PER_TICK * regenerators as f32)).ceil() as u32 + SOON
+    }
+
+    /// An air regenerator at `at` facing `facing`, and from the cell under it down the full
+    /// batteries that give it its rate: their positions.
+    fn regenerator(chunks: &mut ChunkMap, at: IVec3, facing: BlockDirection) -> Vec<IVec3> {
+        chunks.set_block(at, BlockData::new(BlockId::AirRegenerator, facing));
+        chunks.insert_power_cell(at, PowerCell::default());
+        let battery = BlockId::Battery.power_props();
+        let count = BlockId::AirRegenerator
+            .power_props()
+            .rate
+            .div_ceil(battery.rate);
+        (1..=count as i32)
+            .map(|down| {
+                let pos = at - IVec3::Y * down;
+                put(chunks, pos, BlockId::Battery);
+                chunks.insert_power_cell(
+                    pos,
+                    PowerCell {
+                        energy: battery.capacity,
+                        ..PowerCell::default()
+                    },
+                );
+                pos
+            })
+            .collect()
+    }
 
     /// The power networks and the rooms of a world, ticked as the server does: the power step,
     /// then the rooms, each tick's block changes forgotten after it.
@@ -863,6 +902,8 @@ mod tests {
         rooms: Rooms,
         sim: PowerSim,
         tick: u64,
+        /// The batteries filled again before each tick: a network that gives all it is asked.
+        fed: Vec<IVec3>,
     }
 
     impl Powered {
@@ -876,13 +917,31 @@ mod tests {
                 rooms: Rooms::default(),
                 sim,
                 tick: 0,
+                fed: Vec::new(),
             }
+        }
+
+        /// Runs until `done`, at most `most` ticks: whether it came.
+        fn until(&mut self, most: u32, done: impl Fn(&Self) -> bool) -> bool {
+            for _ in 0..most {
+                if done(self) {
+                    return true;
+                }
+                self.run(1);
+            }
+            done(self)
         }
 
         fn run(&mut self, ticks: u32) {
             for _ in 0..ticks {
                 self.tick += 1;
                 let chunks = &mut self.world_map.chunks;
+                let capacity = BlockId::Battery.power_props().capacity;
+                for &pos in &self.fed {
+                    if let Some(cell) = chunks.power_cell_mut(pos) {
+                        cell.energy = capacity;
+                    }
+                }
                 let changed: Vec<IVec3> = chunks.changed_blocks().collect();
                 for pos in changed {
                     self.sim.notify(chunks, pos);
@@ -1030,5 +1089,64 @@ mod tests {
         box_.rooms = Rooms::default();
         box_.run(1);
         assert!(box_.air() >= air - 1.0, "{} < {air}", box_.air());
+    }
+
+    /// A station across two chunks: a box of stone whose cells from x = 16 lie in the next
+    /// chunk along +X.
+    const STATION_MIN: IVec3 = IVec3::new(8, VOID + 10, 0);
+    const STATION_MAX: IVec3 = IVec3::new(24, VOID + 14, 8);
+
+    /// The station with a fed air regenerator at `at`, its vent toward +X, run until its room
+    /// is full.
+    fn full_station(at: IVec3) -> Powered {
+        let mut world_map = world(STATION_MIN, STATION_MAX);
+        let fed = regenerator(&mut world_map.chunks, at, BlockDirection::Right);
+        let mut station = Powered::new(world_map);
+        station.fed = fed;
+        let vent = at + IVec3::X;
+        station.run(1);
+        let cells = station
+            .rooms
+            .room_at(vent)
+            .expect("the regenerator's room is kept")
+            .cells
+            .len();
+        assert!(station.until(ticks_to_fill(cells, 1), |station| {
+            station.rooms.pressurised_at(vent.as_vec3())
+        }));
+        station
+    }
+
+    /// The server restarts while the chunk `far` is not loaded yet: the rooms are found again
+    /// without it for a few ticks, then it loads.
+    fn restart_without(station: &mut Powered, far: IVec3) {
+        station.rooms = Rooms::default();
+        let chunk = station
+            .world_map
+            .chunks
+            .remove_chunk(far)
+            .expect("the chunk is loaded");
+        station.run(2);
+        station.world_map.chunks.insert_chunk(far, chunk);
+    }
+
+    #[test]
+    fn a_regenerator_whose_vent_is_in_a_chunk_not_loaded_keeps_its_rooms_air() {
+        // at the edge of its chunk, its vent in the next one, which loads after it
+        let at = IVec3::new(15, STATION_MIN.y + 1, 4);
+        let vent = at + IVec3::X;
+        let far = global_block_to_chunk_pos(&vent);
+        assert_ne!(far, global_block_to_chunk_pos(&at));
+        let mut station = full_station(at);
+        restart_without(&mut station, far);
+        assert!(station.until(SOON, |station| station
+            .rooms
+            .room_at(vent)
+            .is_some_and(|room| room.sealed)));
+        assert!(
+            station.rooms.pressurised_at(vent.as_vec3()),
+            "found again with the air it had: {:?}",
+            station.rooms.room_at(vent).map(|room| room.air)
+        );
     }
 }
