@@ -463,6 +463,12 @@ fn mj(energy: u64) -> i64 {
     i64::try_from(energy).unwrap_or(i64::MAX)
 }
 
+/// The progress an induction furnace shows, over `INDUCTION_COOK_TICKS`, with `work` done of an
+/// item that costs `cost`, more than 0.
+fn cook_of(work: u64, cost: u64) -> u16 {
+    (u128::from(work.min(cost)) * u128::from(INDUCTION_COOK_TICKS) / u128::from(cost)) as u16
+}
+
 /// The induction furnace at `pos` that wanted `want` got `got`: its work goes on, an item made
 /// once its cost is spent; it loses its progress when it has nothing it can smelt. Lit while it
 /// gets energy.
@@ -475,12 +481,16 @@ fn induce(world: &mut ChunkMap, pos: IVec3, block: BlockData, want: u64, got: u6
     let cell = world.power_cell(pos).copied().unwrap_or_default();
     let mut work = cell.work;
     if cost > 0 && furnace.can_make(Station::Induction) {
+        // the dialog sets the cook back when another input is put in: that one starts afresh,
+        // as in a furnace
+        if furnace.cook != cook_of(work, cost) {
+            work = 0;
+        }
         work += got;
         if work >= cost && furnace.make_one(Station::Induction) {
             work -= cost;
         }
-        furnace.cook = (u128::from(work.min(cost)) * u128::from(INDUCTION_COOK_TICKS)
-            / u128::from(cost)) as u16;
+        furnace.cook = cook_of(work, cost);
     } else {
         work = 0;
         furnace.cook = 0;
@@ -515,7 +525,7 @@ mod tests {
     use crate::world::power::msg::READING_TICKS;
     use crate::world::power::{NetReading, PowerProps, PowerReading, PowerSim};
     use crate::world::signal::state as signal_state;
-    use crate::world::{BlockDirection, ItemId, ItemStack};
+    use crate::world::{smelting_result, BlockDirection, ItemId, ItemStack};
 
     /// An empty world whose chunks span the blocks -16..48 along x and -16..16 along y and z.
     fn world() -> ChunkMap {
@@ -1117,6 +1127,51 @@ mod tests {
         assert_eq!(read.device.kind, PowerKind::Breaker);
         assert_eq!(read.device.status, PowerStatus::Open);
         assert_eq!(read.net, None);
+    }
+
+    #[test]
+    fn another_input_in_an_induction_furnace_starts_from_nothing() {
+        let sand_makes = smelting_result(ItemId::Sand).unwrap();
+        let other = ItemId::all()
+            .find(|&item| smelting_result(item).is_some_and(|made| made != sand_makes))
+            .expect("two inputs that smelt into two things");
+        let mut world = generator_and_battery(8);
+        world.remove_block(BATTERY);
+        put(&mut world, BATTERY, BlockId::InductionFurnace);
+        world.furnace_mut(BATTERY).unwrap().input = Some(stack(other, 4));
+        let mut run = Run::new(world);
+        // most of an item cooked
+        let most = INDUCTION_COOK_TICKS * 9 / 10;
+        for _ in 0..10 * u64::from(INDUCTION_COOK_TICKS) {
+            if furnace(&run.world, BATTERY).cook >= most {
+                break;
+            }
+            run.ticks(1);
+        }
+        assert!(furnace(&run.world, BATTERY).cook >= most);
+        assert_eq!(furnace(&run.world, BATTERY).output, None);
+
+        // swapped for sand in the dialog, which starts the cook again (`lend_furnace`)
+        let swapped = run.world.furnace_mut(BATTERY).unwrap();
+        swapped.input = Some(stack(ItemId::Sand, 4));
+        swapped.cook = 0;
+        // the sand takes the whole cost of an item, at full power at most
+        let induction = props(BlockId::InductionFurnace);
+        let whole = induction.cost.div_ceil(induction.rate);
+        run.ticks(whole - 1);
+        assert_eq!(
+            furnace(&run.world, BATTERY).output,
+            None,
+            "made of what the other input had cooked"
+        );
+        for _ in 0..10 * whole {
+            if furnace(&run.world, BATTERY).output.is_some() {
+                break;
+            }
+            run.ticks(1);
+        }
+        let made = furnace(&run.world, BATTERY).output.map(|s| s.item_id);
+        assert_eq!(made, Some(sand_makes));
     }
 
     #[test]
