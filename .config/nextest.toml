@@ -29,9 +29,10 @@ retries = 2
 
 # The tests of the menus and widgets, whose clients draw only screens of UI: one place each. A
 # setting takes the first override that sets it, so this one comes before the two places of the
-# other end-to-end tests below.
+# other end-to-end tests below. Modules that also enter a 3D world (`settings`, `solo`, `multi`,
+# `account`) stay on two places.
 [[profile.default.overrides]]
-filter = "test(/^e2e::(widgets|settings|main_menu|solo|multi|account|hosted|locator|input)::/)"
+filter = "test(/^e2e::(widgets|main_menu|hosted|locator|input)::/)"
 threads-required = 1
 
 # A test of `e2e` runs clients that draw with lavapipe on threads of their own: it takes two

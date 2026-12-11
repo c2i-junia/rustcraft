@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bevy::audio::{AudioSinkPlayback, GlobalVolume, PlaybackMode, Volume};
 use bevy::prelude::*;
-use bevy::tasks::AsyncComputeTaskPool;
+use bevy::tasks::IoTaskPool;
 use bevy::transform::TransformSystems;
 
 use super::decoded::DecodedSound;
@@ -187,7 +187,7 @@ pub fn start_voices(
         };
         if from_file {
             let mixer = Mixer::clone(&mixer);
-            AsyncComputeTaskPool::get()
+            IoTaskPool::get()
                 .spawn(async move { mixer.play(start()) })
                 .detach();
         } else {
