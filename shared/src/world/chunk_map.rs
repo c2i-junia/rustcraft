@@ -227,7 +227,10 @@ impl ChunkMap {
 
     /// Adds a chunk, replacing the one already at `chunk_pos`. This is not a block change.
     pub fn insert_chunk(&mut self, chunk_pos: IVec3, chunk: Chunk) {
-        for log in [&mut self.loaded, &mut self.power_loaded].into_iter().flatten() {
+        for log in [&mut self.loaded, &mut self.power_loaded]
+            .into_iter()
+            .flatten()
+        {
             log.push(chunk_pos);
         }
         let mut bound = self.crystals.remove(&chunk_pos).is_some();
@@ -1570,7 +1573,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn a_power_cell_goes_with_its_block_and_stays_through_a_lit_swap() {
         let pos = IVec3::new(1, 2, 3);
@@ -1586,9 +1588,17 @@ mod tests {
         assert_eq!(map.power_cell(IVec3::new(4, 4, 4)), None);
 
         map.set_block(pos, block(BlockId::LitCombustionGenerator));
-        assert_eq!(map.power_cell(pos), Some(&charged), "lit, it keeps its state");
+        assert_eq!(
+            map.power_cell(pos),
+            Some(&charged),
+            "lit, it keeps its state"
+        );
         map.set_block(pos, block(BlockId::Battery));
-        assert_eq!(map.power_cell(pos), None, "another kind starts from nothing");
+        assert_eq!(
+            map.power_cell(pos),
+            None,
+            "another kind starts from nothing"
+        );
         map.insert_power_cell(pos, charged);
         map.set_block(pos, block(BlockId::Stone));
         assert_eq!(map.power_cell(pos), None);

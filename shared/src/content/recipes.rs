@@ -495,7 +495,12 @@ mod tests {
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name < "extra.ron")
             })
-            .map(|path| std::fs::read_to_string(path).unwrap().matches("(out: ").count())
+            .map(|path| {
+                std::fs::read_to_string(path)
+                    .unwrap()
+                    .matches("(out: ")
+                    .count()
+            })
             .sum();
         assert_eq!(crafting.recipes.len(), game.recipes.len() + 2);
         assert_eq!(crafting.recipes[..at], game.recipes[..at]);

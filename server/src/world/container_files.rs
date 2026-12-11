@@ -14,8 +14,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use shared::{
     decode_stored_limited, encode_stored,
     world::{
-        power::PowerCell, to_global_pos, BlockId, Chunk, ChunkMap, Container, Furnace,
-        CHEST_SLOTS,
+        power::PowerCell, to_global_pos, BlockId, Chunk, ChunkMap, Container, Furnace, CHEST_SLOTS,
     },
     CHUNK_SIZE,
 };

@@ -62,7 +62,12 @@ impl PowerKind {
     pub fn holds_cell(self) -> bool {
         matches!(
             self,
-            Self::Battery | Self::Generator | Self::Induction | Self::Drill | Self::Tesla | Self::Rod
+            Self::Battery
+                | Self::Generator
+                | Self::Induction
+                | Self::Drill
+                | Self::Tesla
+                | Self::Rod
         )
     }
 }
@@ -141,7 +146,10 @@ mod tests {
 
     #[test]
     fn every_engine_block_of_power_has_a_kind_and_an_item_or_a_variant_that_has_one() {
-        for id in BlockId::ENGINE.into_iter().filter(|id| id.power().is_some()) {
+        for id in BlockId::ENGINE
+            .into_iter()
+            .filter(|id| id.power().is_some())
+        {
             // the lit and hot variants drop their base block's item
             let item = id.get_drop_table().first().map(|(_, item, _)| *item);
             let placed = item.map(|item| item.get_default_type());
@@ -158,7 +166,10 @@ mod tests {
             level,
             ..BlockData::new(id, BlockDirection::Front)
         };
-        for id in BlockId::ENGINE.into_iter().filter(|id| id.power().is_some()) {
+        for id in BlockId::ENGINE
+            .into_iter()
+            .filter(|id| id.power().is_some())
+        {
             assert!(conducts(&block(id, 0)), "{id:?}");
         }
         assert!(!conducts(&block(BlockId::Breaker, state::MANUAL_OPEN)));
@@ -183,14 +194,23 @@ mod tests {
     fn a_cable_reaches_every_power_block_an_open_breaker_too_and_nothing_else() {
         let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(16));
         let at = IVec3::ZERO;
-        world.set_block(at, BlockData::new(BlockId::PowerCable, BlockDirection::Front));
+        world.set_block(
+            at,
+            BlockData::new(BlockId::PowerCable, BlockDirection::Front),
+        );
         let open = BlockData {
             level: state::MANUAL_OPEN,
             ..BlockData::new(BlockId::Breaker, BlockDirection::Front)
         };
         world.set_block(IVec3::X, open);
-        world.set_block(IVec3::Y, BlockData::new(BlockId::Battery, BlockDirection::Front));
-        world.set_block(IVec3::Z, BlockData::new(BlockId::Stone, BlockDirection::Front));
+        world.set_block(
+            IVec3::Y,
+            BlockData::new(BlockId::Battery, BlockDirection::Front),
+        );
+        world.set_block(
+            IVec3::Z,
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
         assert!(cable_reaches(&world, at, IVec3::X), "an open breaker");
         assert!(cable_reaches(&world, at, IVec3::Y));
         assert!(!cable_reaches(&world, at, IVec3::Z), "stone");

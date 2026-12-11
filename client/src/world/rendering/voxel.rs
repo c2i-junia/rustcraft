@@ -1734,7 +1734,9 @@ mod tests {
         use shared::world::power::state;
         use shared::world::ItemId;
         let textures = shared::paths::source_assets().join("graphics/base_textures");
-        let power_blocks = BlockId::ENGINE.into_iter().filter(|id| id.power().is_some());
+        let power_blocks = BlockId::ENGINE
+            .into_iter()
+            .filter(|id| id.power().is_some());
         for id in power_blocks {
             for level in 0..state::LEVELS {
                 let block = BlockData {
@@ -1788,7 +1790,10 @@ mod tests {
             };
             // the front of the unturned shape is its face toward -Z
             let shape = VoxelShape::create_from_block(&block);
-            let front = shape.faces.iter().find(|face| face.normals[0] == [0., 0., -1.]);
+            let front = shape
+                .faces
+                .iter()
+                .find(|face| face.normals[0] == [0., 0., -1.]);
             front.unwrap().texture.clone()
         };
         let fronts = (0..=state::BARS).map(front).collect::<Vec<_>>();
@@ -1800,7 +1805,10 @@ mod tests {
             .iter()
             .collect::<std::collections::HashSet<_>>();
         assert!(most >= 1 && distinct.len() == most + 1, "{fronts:?}");
-        assert!(fronts[most..].iter().all(|f| *f == fronts[most]), "{fronts:?}");
+        assert!(
+            fronts[most..].iter().all(|f| *f == fronts[most]),
+            "{fronts:?}"
+        );
     }
 
     #[test]

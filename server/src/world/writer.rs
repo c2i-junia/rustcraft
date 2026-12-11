@@ -666,9 +666,7 @@ mod tests {
         );
 
         assert!(write_job(tmp.path(), job(&[IVec3::X])).is_complete());
-        assert!(read_containers::<PowerCell>(&power_dir)
-            .unwrap()
-            .is_empty());
+        assert!(read_containers::<PowerCell>(&power_dir).unwrap().is_empty());
     }
 
     #[test]
