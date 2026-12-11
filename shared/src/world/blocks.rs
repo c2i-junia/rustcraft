@@ -619,6 +619,15 @@ engine_blocks! {
     DrillPipe,
     /// Strikes the hostile mobs near it with an arc, with power.
     TeslaCoil,
+    // Space living: the rooms (`rooms`, `docs/rfcs/space-living.md`)
+    /// Burns ice into the air of the room it stands in.
+    AirGenerator,
+    /// An air generator burning.
+    LitAirGenerator,
+    /// Moves the air of the room behind it to the room in front while the signal powers it.
+    AirPump,
+    /// Sets the respawn point of who uses it beside it, anywhere, at any hour.
+    RespawnBeacon,
 }
 
 impl BlockId {
@@ -1192,13 +1201,14 @@ impl BlockId {
         matches!(self.behaviour(), Behaviour::Furnace { .. })
     }
 
-    /// Whether this block holds a `Furnace`: a furnace, lit or out, an alembic, or a combustion
+    /// Whether this block holds a `Furnace`: a furnace, lit or out, an alembic, a combustion
     /// generator (its fuel) or an induction furnace (its input and output), lit or out
-    /// (`power`).
+    /// (`power`), or an air generator, lit or out (its fuel, `rooms`).
     pub fn holds_furnace(&self) -> bool {
         use super::power::PowerKind;
         self.is_furnace()
             || *self == Self::Alembic
+            || super::rooms::is_air_generator(*self)
             || matches!(
                 self.power(),
                 Some(PowerKind::Generator | PowerKind::Induction)

@@ -311,10 +311,12 @@ fn container_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> 
         || in_reach(pos, BlockId::Funnel)
 }
 
-/// Whether `pos` holds a furnace, lit or out, an alembic, a combustion generator or an induction
-/// furnace, lit or out, `in_reach`: all open alike.
+/// Whether `pos` holds a furnace, lit or out, an alembic, a combustion generator, an induction
+/// furnace or an air generator, lit or out, `in_reach`: all open alike.
 fn furnace_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bool {
     [
+        BlockId::AirGenerator,
+        BlockId::LitAirGenerator,
         BlockId::Furnace,
         BlockId::LitFurnace,
         BlockId::Alembic,
@@ -362,6 +364,9 @@ pub enum OpenContents<'a> {
     Generator(&'a mut Furnace),
     /// The `Furnace` of an induction furnace: it has no fuel.
     Induction(&'a mut Furnace),
+    /// The `Furnace` of an air generator: only its fuel slot is used, which takes ice
+    /// (`rooms::air_fuel_ticks`).
+    AirGenerator(&'a mut Furnace),
 }
 
 impl<'a> OpenContents<'a> {
@@ -370,6 +375,9 @@ impl<'a> OpenContents<'a> {
     pub fn of_furnace(id: Option<BlockId>, furnace: &'a mut Furnace) -> Self {
         match (id, id.and_then(BlockId::power)) {
             (Some(BlockId::Alembic), _) => Self::Alembic(furnace),
+            (Some(id), _) if crate::world::rooms::is_air_generator(id) => {
+                Self::AirGenerator(furnace)
+            }
             (_, Some(PowerKind::Generator)) => Self::Generator(furnace),
             (_, Some(PowerKind::Induction)) => Self::Induction(furnace),
             _ => Self::Furnace(furnace),
@@ -735,6 +743,15 @@ fn with_lent<T>(
             inventory.power_lent = Some(PowerKind::Generator);
             let applied = lend_furnace(inventory, furnace, Lent::Generator, apply);
             inventory.power_lent = None;
+            applied
+        }
+        Some(OpenContents::AirGenerator(furnace)) if inventory.open_furnace.is_some() => {
+            // a generator's slots, which burn ice
+            inventory.power_lent = Some(PowerKind::Generator);
+            inventory.air_lent = true;
+            let applied = lend_furnace(inventory, furnace, Lent::Generator, apply);
+            inventory.power_lent = None;
+            inventory.air_lent = false;
             applied
         }
         Some(OpenContents::Induction(furnace)) if inventory.open_furnace.is_some() => {
@@ -1248,7 +1265,7 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
             }
             Lent::Alembic => Some(vec![slot..slot]),
             // A generator takes only its fuel, an induction furnace only what it smelts
-            Lent::Generator if fuel_ticks(stack.item_id).is_some() => {
+            Lent::Generator if burns_in_lent(inventory, stack.item_id) => {
                 Some(vec![FURNACE_FUEL_SLOT..FURNACE_OUTPUT_SLOT])
             }
             Lent::Induction if smelting_result(stack.item_id).is_some() => {
@@ -1716,6 +1733,16 @@ fn anvil_slot_for(inventory: &Inventory, stack: &ItemStack) -> Option<Range<u32>
     }
 }
 
+/// Whether `item` burns in the furnace lent to `inventory`: ice in an air generator's
+/// (`rooms::air_fuel_ticks`), a furnace fuel in any other.
+fn burns_in_lent(inventory: &Inventory, item: ItemId) -> bool {
+    if inventory.air_lent {
+        crate::world::rooms::air_fuel_ticks(item).is_some()
+    } else {
+        fuel_ticks(item).is_some()
+    }
+}
+
 /// Whether `item` may be put into `slot` of `inventory`: the output of a furnace takes nothing,
 /// that of an alembic a vial, their fuel slot only a fuel, an induction furnace's nothing, a
 /// generator's input nothing, an armour slot only its piece, an accessory slot only an
@@ -1725,7 +1752,7 @@ fn takes(inventory: &Inventory, slot: u32, item: ItemId) -> bool {
     match slot {
         FURNACE_OUTPUT_SLOT => inventory.alembic_lent && item.is_vial(),
         FURNACE_FUEL_SLOT => {
-            inventory.power_lent != Some(PowerKind::Induction) && fuel_ticks(item).is_some()
+            inventory.power_lent != Some(PowerKind::Induction) && burns_in_lent(inventory, item)
         }
         FURNACE_INPUT_SLOT if inventory.power_lent == Some(PowerKind::Generator) => false,
         ENGRAVING_SLOT => item.is_enchantable(),
@@ -1898,6 +1925,20 @@ fn right_click_slot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fuel_slot_of_an_air_generator_takes_ice_and_not_a_furnace_fuel() {
+        let mut inventory = Inventory::new();
+        inventory.power_lent = Some(PowerKind::Generator);
+        inventory.air_lent = true;
+        assert!(takes(&inventory, FURNACE_FUEL_SLOT, ItemId::Ice));
+        assert!(!takes(&inventory, FURNACE_FUEL_SLOT, ItemId::Coal));
+        assert!(!takes(&inventory, FURNACE_INPUT_SLOT, ItemId::Ice));
+        // a combustion generator's takes coal, not ice
+        inventory.air_lent = false;
+        assert!(takes(&inventory, FURNACE_FUEL_SLOT, ItemId::Coal));
+        assert!(!takes(&inventory, FURNACE_FUEL_SLOT, ItemId::Ice));
+    }
     use crate::world::{
         grid_slot, BlockData, BlockDirection, BlockId, ChunkMap, Furnace, RecipeView,
     };

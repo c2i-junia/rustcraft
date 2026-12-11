@@ -15,14 +15,14 @@ pub fn tick_furnaces_system(mut world_map: ResMut<ServerWorldMap>) {
 /// player who has it open. Its block is a `LitFurnace` while it burns and a `Furnace` otherwise,
 /// turned as it was: the clients learn it lit or went out from the block updates. An alembic
 /// distils instead (`alchemy`), and stays an alembic. The furnaces of the electrical devices (a
-/// generator's fuel, an induction furnace's items) are the power networks' (`super::power`).
+/// generator's fuel, an induction furnace's items) are the power networks' (`super::power`), and
+/// those of the air generators the rooms' (`super::rooms`).
 fn tick_furnaces(chunks: &mut ChunkMap) {
     let positions: Vec<IVec3> = chunks.furnace_positions().collect();
     for pos in positions {
-        if chunks
-            .get_block(pos)
-            .is_some_and(|block| block.id.power().is_some())
-        {
+        if chunks.get_block(pos).is_some_and(|block| {
+            block.id.power().is_some() || shared::world::rooms::is_air_generator(block.id)
+        }) {
             continue;
         }
         let Some(mut furnace) = chunks.furnace(pos).cloned() else {

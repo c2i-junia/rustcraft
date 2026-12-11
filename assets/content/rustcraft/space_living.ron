@@ -2,14 +2,26 @@
 // up in the vault, and nobody breathes it in the void (the world rule `vacuum`). The space suit's
 // four pieces, worn together, carry a bottle of five minutes of air
 // (`shared/src/players/air.rs`); each guards less than iron (`shared/src/players/armour.rs`).
-// Everything here is made from what the ground gives. The textures are drawn by
-// `tools/assetgen/generate_space_living.py`.
+// The sealed rooms hold air (`server/src/world/rooms.rs`): the air generator burns ice into the
+// room it stands in, the air pump moves air from the room behind it to the room in front while the
+// signal powers it, and the respawn beacon sets a respawn point anywhere. Everything here is made
+// from what the ground gives. The textures are drawn by `tools/assetgen/generate_space_living.py`.
 (
+    blocks: {
+        "air_generator": (hardness: 3.5, tools: [Pickaxe], usable: true, faces: (sides: "AirGenerator", top: "AirGeneratorTop", bottom: "FurnaceBottom", front: "AirGeneratorFront")),
+        // An air generator burning: it drops the generator
+        "lit_air_generator": (like: "air_generator", light: 13, drops: [(1, "air_generator", 1)], faces: (sides: "AirGenerator", top: "AirGeneratorTop", bottom: "FurnaceBottom", front: "AirGeneratorFrontLit")),
+        "air_pump": (hardness: 3.5, tools: [Pickaxe], faces: (all: "AirPump", front: "AirPumpFront", back: "AirPumpBack")),
+        "respawn_beacon": (hardness: 3.5, tools: [Pickaxe], usable: true, light: 10, faces: (all: "RespawnBeacon", top: "RespawnBeaconTop")),
+    },
     items: {
         "space_helmet": (stack: 1, durability: 110, category: Tools, default_type: Tool(wear: 0)),
         "space_suit": (stack: 1, durability: 160, category: Tools, default_type: Tool(wear: 0)),
         "space_trousers": (stack: 1, durability: 150, category: Tools, default_type: Tool(wear: 0)),
         "space_boots": (stack: 1, durability: 130, category: Tools, default_type: Tool(wear: 0)),
+        "air_generator": (category: Stations),
+        "air_pump": (category: Stations),
+        "respawn_beacon": (category: Stations),
     },
     recipes: [
         // a glass visor in a copper ring, and the wool of the hood
@@ -17,5 +29,11 @@
         (out: "space_suit", pattern: ["L L", "WIW", "WCW"], key: {'L': "leather", 'W': "#wool", 'I': "iron_ingot", 'C': "copper_ingot"}),
         (out: "space_trousers", pattern: ["WIW", "W W", "L L"], key: {'W': "#wool", 'I': "iron_ingot", 'L': "leather"}),
         (out: "space_boots", pattern: ["C C", "W W", "L L"], key: {'C': "copper_ingot", 'W': "#wool", 'L': "leather"}),
+        // a furnace that melts the ice behind a glass window, in a copper case
+        (out: "air_generator", pattern: ["CGC", "IFI", "CIC"], key: {'C': "copper_ingot", 'G': "glass", 'I': "iron_ingot", 'F': "furnace"}),
+        // a fan of iron in a copper case
+        (out: "air_pump", pattern: ["CIC", "I I", "CIC"], key: {'C': "copper_ingot", 'I': "iron_ingot"}),
+        // a lantern under glass on an iron foot, a crystal at its heart
+        (out: "respawn_beacon", pattern: ["GLG", "GSG", "III"], key: {'G': "glass", 'L': "lantern", 'S': "crystal_shard", 'I': "iron_ingot"}),
     ],
 )

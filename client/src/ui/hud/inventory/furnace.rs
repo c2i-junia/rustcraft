@@ -6,16 +6,19 @@
 //!
 //! An alembic opens the same section; a combustion generator only its flame and its fuel slot;
 //! an induction furnace all but its fuel slot, a bolt where the flame was, which shows how much
-//! of the power it asks for it gets (`FurnaceKind`).
+//! of the power it asks for it gets (`FurnaceKind`). An air generator shows its flame and its
+//! fuel slot, and a line on the room it breathes into: its cells and its pressure, or that it is
+//! not sealed (`RoomLine`).
 
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::*;
 use shared::players::inventory::{FURNACE_FUEL_SLOT, FURNACE_INPUT_SLOT, FURNACE_OUTPUT_SLOT};
 use shared::players::Inventory;
 use shared::world::power::PowerKind;
-use shared::world::{BlockId, Furnace, Station};
+use shared::world::rooms::{fill, generator_cell, is_air_generator};
+use shared::world::{BlockId, ChunkMap, Furnace, Station};
 
 use super::setup::icon;
 use super::{FurnaceRow, InventoryCell};
@@ -28,6 +31,7 @@ pub const FURNACE_TITLE: &str = "furnace.title";
 pub const ALEMBIC_TITLE: &str = "alembic.title";
 pub const GENERATOR_TITLE: &str = "power.generator.title";
 pub const INDUCTION_TITLE: &str = "power.induction.title";
+pub const AIR_GENERATOR_TITLE: &str = "air_generator.title";
 
 /// What the block of an open furnace is, which sets the title, the slots and the gauges of its
 /// section.
@@ -40,6 +44,9 @@ pub enum FurnaceKind {
     Generator,
     /// An induction furnace, which smelts on electricity and has no fuel.
     Induction,
+    /// An air generator, which only burns its ice into the air of its room
+    /// (`shared::world::rooms`).
+    AirGenerator,
 }
 
 impl FurnaceKind {
@@ -50,6 +57,7 @@ impl FurnaceKind {
             .map(|block| block.id);
         match (id, id.and_then(BlockId::power)) {
             (Some(BlockId::Alembic), _) => Self::Alembic,
+            (Some(id), _) if is_air_generator(id) => Self::AirGenerator,
             (_, Some(PowerKind::Generator)) => Self::Generator,
             (_, Some(PowerKind::Induction)) => Self::Induction,
             _ => Self::Furnace,
@@ -63,6 +71,7 @@ impl FurnaceKind {
             Self::Alembic => ALEMBIC_TITLE,
             Self::Generator => GENERATOR_TITLE,
             Self::Induction => INDUCTION_TITLE,
+            Self::AirGenerator => AIR_GENERATOR_TITLE,
         }
     }
 
@@ -71,7 +80,7 @@ impl FurnaceKind {
         match self {
             Self::Alembic => Station::Alembic,
             Self::Induction => Station::Induction,
-            Self::Furnace | Self::Generator => Station::Furnace,
+            Self::Furnace | Self::Generator | Self::AirGenerator => Station::Furnace,
         }
     }
 
@@ -79,7 +88,7 @@ impl FurnaceKind {
     /// furnace all but its fuel.
     fn shows_slot(self, slot: u32) -> bool {
         match self {
-            Self::Generator => slot == FURNACE_FUEL_SLOT,
+            Self::Generator | Self::AirGenerator => slot == FURNACE_FUEL_SLOT,
             Self::Induction => slot != FURNACE_FUEL_SLOT,
             Self::Furnace | Self::Alembic => true,
         }
@@ -89,7 +98,7 @@ impl FurnaceKind {
     /// furnace, the flame alone for a generator.
     fn shows_gauge(self, gauge: FurnaceGauge) -> bool {
         match self {
-            Self::Generator => gauge == FurnaceGauge::Flame,
+            Self::Generator | Self::AirGenerator => gauge == FurnaceGauge::Flame,
             Self::Induction => gauge != FurnaceGauge::Flame,
             Self::Furnace | Self::Alembic => gauge != FurnaceGauge::Bolt,
         }
@@ -310,7 +319,93 @@ pub(super) fn spawn_furnace_row(
                     height: px(output_size()),
                     ..slot_node()
                 });
+            row.spawn((
+                RoomLine,
+                Text::new(""),
+                TextFont {
+                    font: font.clone().into(),
+                    font_size: px(theme::font_s()).into(),
+                    ..default()
+                },
+                TextColor(theme::muted()),
+                Node {
+                    display: Display::None,
+                    max_width: px(4.0 * SLOT_SIZE),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
         });
+}
+
+/// The line of an open air generator on the room it breathes into, beside its fuel.
+#[derive(Component)]
+pub struct RoomLine;
+
+/// The frames between two fills of the room of an open air generator: a fill reads up to 4 096
+/// cells.
+const ROOM_FRAMES: u32 = 15;
+
+/// What the line of an air generator at `at` says of its room in `chunks`, whose air it holds
+/// in `furnace` (`Furnace::cook`, sent by the server): walled in, under the open air that is
+/// breathed, not sealed, or its cells and its pressure.
+pub fn room_line(chunks: &ChunkMap, at: IVec3, furnace: &Furnace) -> String {
+    let Some(cell) = generator_cell(chunks, at) else {
+        return tr("air_generator.walled").to_string();
+    };
+    if chunks.breathable_air_at(cell.y as f32 + 0.5) {
+        return tr("air_generator.open_air").to_string();
+    }
+    let room = fill(chunks, cell);
+    if !room.sealed {
+        return tr("air_generator.not_sealed").to_string();
+    }
+    let cells = room.cells.len().max(1);
+    let pressure = (f32::from(furnace.cook) / cells as f32 * 100.0)
+        .round()
+        .min(100.0) as u32;
+    trf(
+        "air_generator.room",
+        &[("cells", &cells), ("pressure", &pressure)],
+    )
+}
+
+/// Shows the line on its room of the air generator open, filled again every `ROOM_FRAMES`
+/// frames; hides it for any other furnace.
+pub fn display_room_line_system(
+    inventory: Res<Inventory>,
+    world_map: Res<ClientWorldMap>,
+    mut lines: Query<(&mut Text, &mut Node), With<RoomLine>>,
+    mut frames: Local<u32>,
+) {
+    let open = inventory
+        .open_furnace
+        .filter(|&at| FurnaceKind::of(Some(&world_map), at) == FurnaceKind::AirGenerator);
+    for (_, mut node) in &mut lines {
+        let wanted = if open.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != wanted {
+            node.display = wanted;
+        }
+    }
+    let Some(at) = open else {
+        *frames = 0;
+        return;
+    };
+    *frames = frames.wrapping_add(1);
+    if *frames % ROOM_FRAMES != 1 {
+        return;
+    }
+    let furnace = world_map.blocks.furnace(at).cloned().unwrap_or_default();
+    let line = room_line(&world_map.blocks, at, &furnace);
+    for (mut text, _) in &mut lines {
+        if text.0 != line {
+            text.0 = line.clone();
+        }
+    }
 }
 
 /// Draws the gauges of the open furnace as the server last sent it, and tells their values in
@@ -466,6 +561,7 @@ mod tests {
             (BlockId::Alembic, K::Alembic),
             (BlockId::LitCombustionGenerator, K::Generator),
             (BlockId::InductionFurnace, K::Induction),
+            (BlockId::LitAirGenerator, K::AirGenerator),
         ] {
             world_map.blocks.fill_box(at, at, id);
             assert_eq!(K::of(Some(&world_map), at), kind, "{id:?}");

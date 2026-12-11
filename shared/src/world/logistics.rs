@@ -177,17 +177,23 @@ pub fn insert(
     let item = stack.item_id;
     let alembic = block.id == BlockId::Alembic;
     let power = block.id.power();
+    // an air generator burns ice, nothing else, at its side
+    let air = super::rooms::is_air_generator(block.id);
     let fits = |slot: &Option<ItemStack>| room_in(std::slice::from_ref(slot), &stack) > 0;
     // 0: the input, 1: the fuel, 2: the output
     let target = if from_above {
         let takes = if alembic {
             is_ingredient(item)
+        } else if air {
+            false
         } else {
             power != Some(PowerKind::Generator) && smelting_result(item).is_some()
         };
         (takes && fits(&furnace.input)).then_some(0)
     } else if power == Some(PowerKind::Induction) {
         None
+    } else if air {
+        (super::rooms::air_fuel_ticks(item).is_some() && fits(&furnace.fuel)).then_some(1)
     } else if fuel_ticks(item).is_some() && fits(&furnace.fuel) {
         Some(1)
     } else if alembic && item.is_vial() && furnace.output.is_none() {
@@ -235,7 +241,10 @@ pub fn extract_one(
         let container = world.container_mut(pos)?;
         return take_one(&mut container.slots[index]);
     }
-    if !block.id.holds_furnace() || block.id.power() == Some(PowerKind::Generator) {
+    if !block.id.holds_furnace()
+        || block.id.power() == Some(PowerKind::Generator)
+        || super::rooms::is_air_generator(block.id)
+    {
         return None;
     }
     let furnace = world.furnace(pos)?;

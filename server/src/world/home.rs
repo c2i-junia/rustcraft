@@ -140,15 +140,23 @@ impl Unrest {
     }
 }
 
+/// What a player who uses a respawn beacon where the air cannot be breathed is told, its
+/// respawn point set all the same.
+pub const NO_AIR_HERE: &str = "No air here";
+
 /// What a player who clicks a bed where the air cannot be breathed is told.
 pub const NO_AIR_TO_SLEEP: &str = "You cannot sleep here: there is no air to breathe";
 
-/// Whether the air over the block `pos` can be breathed, with the rule `vacuum`
-/// (`simulation::breath_at`).
-pub fn air_breathed_at(world_map: &ServerWorldMap, vacuum: bool, pos: IVec3) -> bool {
+/// Whether the air over the block `pos` can be breathed, with the rule `vacuum` and the rooms
+/// `rooms` (`rooms::breathable_at`).
+pub fn air_breathed_at(
+    world_map: &ServerWorldMap,
+    vacuum: bool,
+    rooms: Option<&super::rooms::Rooms>,
+    pos: IVec3,
+) -> bool {
     let over = pos.as_vec3() + Vec3::new(0.5, 1.5, 0.5);
-    super::simulation::breath_at(&world_map.chunks, vacuum, over)
-        != shared::players::air::Breath::Vacuum
+    super::rooms::breathable_at(&world_map.chunks, vacuum, rooms, over)
 }
 
 /// Whether `id` may lie down in the bed whose foot is `foot`, at a time of rest (`may_rest`).
@@ -187,13 +195,15 @@ pub fn respawn_position(world_map: &ServerWorldMap, player: &Player) -> Vec3 {
         return world_map.spawn;
     };
     let chunk = shared::world::global_block_to_chunk_pos(&pos);
+    let block = world_map.chunks.get_block(pos).map(|b| b.id);
     let gone = world_map.chunks.is_chunk_loaded(chunk)
-        && !world_map
-            .chunks
-            .get_block(pos)
-            .is_some_and(|b| b.id.is_bedroll());
+        && !block.is_some_and(|id| id.is_bedroll() || id == BlockId::RespawnBeacon);
     if gone {
         return world_map.spawn;
+    }
+    // on top of a respawn beacon
+    if block == Some(BlockId::RespawnBeacon) {
+        return pos.as_vec3() + Vec3::new(0.5, 1.025 + player.height / 2.0, 0.5);
     }
     pos.as_vec3()
         + Vec3::new(
@@ -352,12 +362,14 @@ pub fn home_system(
     mut time: ResMut<ServerTime>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    (mut weather, mods, rules): (
+    (mut weather, mods, rules, rooms): (
         Option<ResMut<ServerWeather>>,
         Option<Res<Mods>>,
         Option<Res<shared::world::WorldRules>>,
+        Option<Res<super::rooms::Rooms>>,
     ),
 ) {
+    let rooms = rooms.as_deref();
     let vacuum = super::rules::rules_of(rules.as_deref()).vacuum;
     let world_map = world_map.as_mut();
     let mut notices = std::mem::take(&mut world_map.home.notices);
@@ -383,9 +395,26 @@ pub fn home_system(
         if player.sleeping.is_some() {
             continue;
         }
+        // a respawn beacon sets the respawn point on it, anywhere, at any hour, and says when
+        // there is no air to breathe there
+        if block.id == BlockId::RespawnBeacon {
+            let name = player.name.clone();
+            let mut notice = String::new();
+            if world_map.places.bedrolls.insert(name, pos) != Some(pos) {
+                world_map.places.save(world_map.saved.as_deref());
+                notice.push_str("Respawn point set. ");
+            }
+            if !air_breathed_at(world_map, vacuum, rooms, pos) {
+                notice.push_str(NO_AIR_HERE);
+            }
+            if !notice.is_empty() {
+                notices.push((id, notice.trim_end().to_string()));
+            }
+            continue;
+        }
         let foot = bed_foot(pos, &block, |at| world_map.chunks.get_block(at).copied());
         // where the air cannot be breathed, the bed is no home
-        if !air_breathed_at(world_map, vacuum, foot) {
+        if !air_breathed_at(world_map, vacuum, rooms, foot) {
             notices.push((id, NO_AIR_TO_SLEEP.to_string()));
             continue;
         }
@@ -717,6 +746,36 @@ mod tests {
             );
             assert_eq!(asleep(&world, 1), !vacuum, "vacuum {vacuum}");
         }
+    }
+
+    #[test]
+    fn a_respawn_beacon_in_the_vacuum_sets_the_home_by_day_until_it_is_broken() {
+        let day = DAY_DURATION_IN_TICKS / 2 + 10;
+        let mut world = bedroom(&[1], day);
+        let beacon = FOOT + IVec3::new(3, 0, 0);
+        {
+            let mut world_map = world.resource_mut::<ServerWorldMap>();
+            world_map.chunks.set_block(
+                beacon,
+                BlockData::new(BlockId::RespawnBeacon, BlockDirection::Front),
+            );
+            // a vault whose void lies below the beacon
+            let vault = shared::world::Vault::new(FOOT.y - 100, FOOT.y - 50).unwrap();
+            world_map.chunks.set_vault(Some(vault));
+        }
+        world.insert_resource(shared::world::WorldRules::default());
+        sleep(&mut world, 1, beacon);
+        let world_map = world.resource::<ServerWorldMap>();
+        assert_eq!(world_map.places.bedrolls["sleeper 1"], beacon);
+        assert!(!asleep(&world, 1), "nobody lies down on a beacon");
+        // the player comes back on top of it, and at the spawn once it is broken
+        let back = respawn_position(world_map, &world_map.players[&1]);
+        assert!(back.y > beacon.y as f32 + 1.0);
+        assert!(back.distance(beacon.as_vec3()) < 3.0);
+        let mut world_map = world.resource_mut::<ServerWorldMap>();
+        world_map.chunks.remove_block(beacon);
+        let back = respawn_position(&world_map, &world_map.players[&1]);
+        assert_eq!(back, world_map.spawn);
     }
 
     #[test]

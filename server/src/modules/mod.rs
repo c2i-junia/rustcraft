@@ -193,6 +193,17 @@ official_module! {
 }
 
 official_module! {
+    /// The sealed rooms and their air, the air generators and the pumps
+    /// (`crate::world::rooms`); breathing in the vacuum is the rule `vacuum`'s.
+    SpaceLivingModule {
+        id: "space_living",
+        feature: Some(ids::SPACE_LIVING),
+        sets: [Rooms],
+        depends_on: [],
+    }
+}
+
+official_module! {
     /// The natural disasters an operator unleashes with `/disaster`.
     DisastersModule {
         id: "disasters",
@@ -217,6 +228,7 @@ pub fn official_modules() -> Vec<Arc<dyn ServerModule>> {
         Arc::new(BotsModule),
         Arc::new(GhostsModule),
         Arc::new(DisastersModule),
+        Arc::new(SpaceLivingModule),
         Arc::new(crate::photos::PhotosModule),
         Arc::new(crate::world_edit::WorldEditModule),
         Arc::new(crate::world::power::PowerModule),

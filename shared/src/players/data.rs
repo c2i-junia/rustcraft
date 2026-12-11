@@ -75,6 +75,10 @@ pub struct Inventory {
     /// sent nor saved.
     #[serde(skip)]
     pub power_lent: Option<PowerKind>,
+    /// Whether the furnace lent to the inventory is an air generator's, whose fuel slot takes
+    /// ice (`inventory::OpenContents::AirGenerator`). Never sent nor saved.
+    #[serde(skip)]
+    pub air_lent: bool,
     /// The harness buckles the player used, each a distinct item: each opens one more passive
     /// accessory slot for good (`Inventory::open_passives`). Saved and sent with the inventory,
     /// kept at death. Saves from before them have none.
@@ -110,6 +114,7 @@ impl Inventory {
             open_pack: None,
             alembic_lent: false,
             power_lent: None,
+            air_lent: false,
             buckles: Vec::new(),
             loan: None,
             in_creative: false,

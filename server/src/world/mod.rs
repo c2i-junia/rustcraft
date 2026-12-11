@@ -32,6 +32,7 @@ pub mod portals;
 pub mod power;
 pub mod private_chests;
 pub mod progress;
+pub mod rooms;
 pub mod rules;
 pub mod save;
 pub mod saved_map;

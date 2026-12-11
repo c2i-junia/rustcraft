@@ -1245,6 +1245,15 @@ kind = "texture"
 note = "also writes two sounds, whose Vorbis bytes differ at each run"
 outputs = [
     "assets/graphics/armour/Space.png",
+    "assets/graphics/base_textures/blocks/AirGenerator.png",
+    "assets/graphics/base_textures/blocks/AirGeneratorFront.png",
+    "assets/graphics/base_textures/blocks/AirGeneratorFrontLit.png",
+    "assets/graphics/base_textures/blocks/AirGeneratorTop.png",
+    "assets/graphics/base_textures/blocks/AirPump.png",
+    "assets/graphics/base_textures/blocks/AirPumpBack.png",
+    "assets/graphics/base_textures/blocks/AirPumpFront.png",
+    "assets/graphics/base_textures/blocks/RespawnBeacon.png",
+    "assets/graphics/base_textures/blocks/RespawnBeaconTop.png",
     "assets/graphics/base_textures/items/SpaceBoots.png",
     "assets/graphics/base_textures/items/SpaceHelmet.png",
     "assets/graphics/base_textures/items/SpaceSuit.png",

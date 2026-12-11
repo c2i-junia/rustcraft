@@ -222,7 +222,7 @@ pub struct BlockInteractions {
     pub spawned: Vec<SpawnedMob>,
     /// The full bucket a player filled and had no room for: the server drops it.
     pub dropped: Vec<ItemStack>,
-    /// The signs a player reads, and the bedrolls it lies on.
+    /// The signs a player reads, and the bedrolls it lies on or the respawn beacons it uses.
     pub signs: Vec<IVec3>,
     pub bedrolls: Vec<IVec3>,
     /// The frames of maps the player clicked, to put the held map on or take the one there.
@@ -1344,6 +1344,8 @@ fn use_block(
     match (block.id, held) {
         (BlockId::Sign, _) => signs.push(pos),
         (id, _) if id.is_bedroll() => bedrolls.push(pos),
+        // a respawn beacon sets the respawn point as a bed does (`server::world::home`)
+        (BlockId::RespawnBeacon, _) => bedrolls.push(pos),
         (id, _) if sitting::is_seat(id) => {
             if !sitting::sit(player, pos, block.direction) {
                 return false;
@@ -2665,6 +2667,7 @@ mod tests {
             (ItemId::Furnace, BlockId::Furnace),
             (ItemId::CombustionGenerator, BlockId::CombustionGenerator),
             (ItemId::InductionFurnace, BlockId::InductionFurnace),
+            (ItemId::AirGenerator, BlockId::AirGenerator),
         ] {
             let mut world = ChunkMap::with_loaded_region(IVec3::new(0, 0, -1), IVec3::new(0, 0, 0));
             let position = Vec3::new(0.5, 0.5, 2.5);

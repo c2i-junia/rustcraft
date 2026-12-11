@@ -771,6 +771,13 @@ SpaceSuit,
 SpaceTrousers,
 /// The boots of the space suit.
 SpaceBoots,
+// Space living: the rooms (`docs/rfcs/space-living.md`)
+/// Places its block, `BlockId::AirGenerator`.
+AirGenerator,
+/// Places its block, `BlockId::AirPump`.
+AirPump,
+/// Places its block, `BlockId::RespawnBeacon`.
+RespawnBeacon,
 }
 
 impl ItemId {

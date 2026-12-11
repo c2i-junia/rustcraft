@@ -21,12 +21,14 @@ use shared::{
         ticks::TickContext,
         ticks::RANDOM_TICKS_PER_SECTION,
         world_position_to_chunk_position, BlockData, BlockId, ChunkMap, ToolKind, WeatherKind,
+        WorldRules,
     },
     CHUNK_SIZE,
 };
 
 use super::data::ServerWorldMap;
 use super::generation::sapling_tree;
+use super::rooms::Rooms;
 use super::weather::ServerWeather;
 use crate::mods::Mods;
 
@@ -57,7 +59,13 @@ pub fn block_ticks_system(
     mut world_map: ResMut<ServerWorldMap>,
     weather: Res<ServerWeather>,
     mods: Option<Res<Mods>>,
+    (rules, rooms): (Option<Res<WorldRules>>, Option<Res<Rooms>>),
 ) {
+    let vacuum = super::rules::rules_of(rules.as_deref()).vacuum;
+    let rooms = rooms.as_deref();
+    let breathes = |chunks: &ChunkMap, pos: IVec3| {
+        super::rooms::breathable_at(chunks, vacuum, rooms, pos.as_vec3() + Vec3::splat(0.5))
+    };
     let context = TickContext {
         raining: weather.kind != WeatherKind::Clear,
     };
@@ -75,6 +83,7 @@ pub fn block_ticks_system(
         chunks,
         players,
         radius,
+        breathes,
         (&context, (scripted, mod_ticks)),
         &mut rand::thread_rng(),
     );
@@ -168,6 +177,11 @@ fn acts_on_random_tick(id: BlockId) -> bool {
         || next_stage(id).is_some()
 }
 
+/// Whether a random tick grows the plant `id`: a crop, a berry bush or a sapling.
+fn grows(id: BlockId) -> bool {
+    id == BlockId::BerryBush || is_sapling(id) || next_stage(id).is_some()
+}
+
 /// Grows the tree of the sapling at `pos`, unless its trunk has no room. It takes no block but
 /// the sapling.
 pub(crate) fn grow_tree(chunks: &mut ChunkMap, pos: IVec3, sapling: BlockId, seed: u32) {
@@ -195,14 +209,15 @@ fn is_fire(chunks: &ChunkMap, pos: IVec3) -> bool {
 
 impl BlockTicks {
     /// One tick: schedules the fires lit since the last one, gives the random ticks, then ticks
-    /// up to `MAX_FIRE_UPDATES` of the fires whose time has come. The cells of the random ticks
-    /// whose block is `scripted` go to `queued` with their block. Returns the leaves of the
-    /// apple trees an apple falls from.
+    /// up to `MAX_FIRE_UPDATES` of the fires whose time has come. A plant grows only where it
+    /// `breathes` (`rooms`). The cells of the random ticks whose block is `scripted` go to
+    /// `queued` with their block. Returns the leaves of the apple trees an apple falls from.
     fn tick(
         &mut self,
         chunks: &mut ChunkMap,
         players: &HashMap<PlayerId, Player>,
         radius: impl Fn(PlayerId) -> i32,
+        breathes: impl Fn(&ChunkMap, IVec3) -> bool,
         (context, (scripted, queued)): (
             &TickContext,
             (impl Fn(BlockId) -> bool, &mut Vec<(IVec3, BlockId)>),
@@ -245,6 +260,10 @@ impl BlockTicks {
                 };
                 if scripted(block.id) {
                     queued.push((pos, block.id));
+                }
+                // a crop, a berry bush or a sapling grows only where the air can be breathed
+                if grows(block.id) && !breathes(chunks, pos) {
+                    continue;
                 }
                 if block.id == BlockId::Fire {
                     // a fire found here is ticked on its schedule, never twice
@@ -397,6 +416,7 @@ mod tests {
             &mut world,
             &players,
             |_| SIMULATION_DISTANCE,
+            |_: &ChunkMap, _| true,
             (&TickContext::default(), (|_| false, &mut queued)),
             &mut rng,
         );
@@ -407,6 +427,7 @@ mod tests {
             &mut world,
             &players,
             |_| SIMULATION_DISTANCE,
+            |_: &ChunkMap, _| true,
             (
                 &TickContext::default(),
                 (|id| id == BlockId::Stone, &mut queued),
@@ -431,6 +452,7 @@ mod tests {
                 &mut world,
                 &players,
                 |_| SIMULATION_DISTANCE,
+                |_: &ChunkMap, _| true,
                 (&TickContext::default(), (|_| false, &mut Vec::new())),
                 &mut rng,
             ));
@@ -448,6 +470,7 @@ mod tests {
                 world,
                 &players,
                 |_| SIMULATION_DISTANCE,
+                |_: &ChunkMap, _| true,
                 (&TickContext::default(), (|_| false, &mut Vec::new())),
                 rng,
             );
@@ -525,6 +548,7 @@ mod tests {
                 world,
                 &players,
                 |_| SIMULATION_DISTANCE,
+                |_: &ChunkMap, _| true,
                 (&context, (|_| false, &mut Vec::new())),
                 &mut rng,
             );
@@ -662,5 +686,93 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn rye_grows_in_a_pressurised_greenhouse_in_the_void_and_not_beside_it() {
+        use crate::world::rooms::{breathable_at, tick_rooms};
+        use shared::world::{Furnace, ItemId, ItemStack, Vault};
+        // the whole floor up in the void: its open air cannot be breathed
+        let mut world_map = ServerWorldMap {
+            chunks: floor(),
+            ..Default::default()
+        };
+        world_map.chunks.set_vault(Vault::new(-300, -100));
+        let inside = field(
+            &mut world_map.chunks,
+            BlockId::RyeSprout,
+            IVec3::new(32, 0, 32),
+        );
+        let outside = field(
+            &mut world_map.chunks,
+            BlockId::RyeSprout,
+            IVec3::new(32, 0, 56),
+        );
+        // a greenhouse of glass over the first field, the stone floor under it, and an air
+        // generator burning ice in it
+        let (min, max) = (IVec3::new(31, 0, 31), IVec3::new(47, 3, 47));
+        for x in min.x..=max.x {
+            for y in min.y..=max.y {
+                for z in min.z..=max.z {
+                    let pos = IVec3::new(x, y, z);
+                    let wall = x == min.x || x == max.x || z == min.z || z == max.z || y == max.y;
+                    if wall {
+                        world_map
+                            .chunks
+                            .set_block(pos, BlockData::new(BlockId::Glass, BlockDirection::Front));
+                    }
+                }
+            }
+        }
+        let generator = IVec3::new(33, 1, 33);
+        world_map.chunks.set_block(
+            generator,
+            BlockData::new(BlockId::AirGenerator, BlockDirection::Front),
+        );
+        world_map.chunks.insert_furnace(
+            generator,
+            Furnace {
+                fuel: Some(ItemStack {
+                    item_id: ItemId::Ice,
+                    item_type: ItemId::Ice.get_default_type(),
+                    nb: 16,
+                }),
+                ..Default::default()
+            },
+        );
+        world_map.players = player_at(Vec3::new(40.0, 4.0, 52.0));
+        world_map.chunks.take_changed_blocks();
+        let mut rooms = Rooms::default();
+        let mut ticks = BlockTicks::default();
+        let mut rng = StdRng::seed_from_u64(5);
+        for tick in 0..3000 {
+            tick_rooms(&mut rooms, &mut world_map, tick % 20 == 0);
+            let ServerWorldMap {
+                chunks, players, ..
+            } = &mut world_map;
+            let breathes = |chunks: &ChunkMap, pos: IVec3| {
+                breathable_at(chunks, true, Some(&rooms), pos.as_vec3() + Vec3::splat(0.5))
+            };
+            ticks.tick(
+                chunks,
+                players,
+                |_| SIMULATION_DISTANCE,
+                breathes,
+                (&TickContext::default(), (|_| false, &mut Vec::new())),
+                &mut rng,
+            );
+            chunks.take_changed_blocks();
+        }
+        assert!(rooms.pressurised_at(Vec3::new(40.5, 2.5, 40.5)));
+        let grown = |cells: &[IVec3]| {
+            cells
+                .iter()
+                .filter(|&&pos| {
+                    world_map.chunks.get_block(pos).map(|b| b.id) != Some(BlockId::RyeSprout)
+                })
+                .count()
+        };
+        assert!(grown(&inside) > 0, "the rye of the greenhouse grows");
+        assert_eq!(grown(&outside), 0, "the rye in the void does not");
     }
 }

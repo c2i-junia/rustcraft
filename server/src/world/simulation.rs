@@ -1236,25 +1236,36 @@ pub fn tick_damage_timers_system(mut world_map: ResMut<ServerWorldMap>) {
     }
 }
 
-/// Each player breathes for a tick: it loses air while its eyes are in a liquid, and drowns
-/// with none left. Runs once the inputs of the tick moved the players.
-pub fn breathe_system(mut world_map: ResMut<ServerWorldMap>, rules: Option<Res<WorldRules>>) {
+/// Each player breathes for a tick: it loses air while its eyes are in a liquid or in the
+/// vacuum, and drowns or suffocates with none left. Runs once the inputs of the tick moved the
+/// players; the rooms it breathes in are those of the last tick (`rooms`).
+pub fn breathe_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    rules: Option<Res<WorldRules>>,
+    rooms: Option<Res<super::rooms::Rooms>>,
+) {
     let vacuum = super::rules::rules_of(rules.as_deref()).vacuum;
     let ServerWorldMap {
         chunks, players, ..
     } = &mut *world_map;
     for player in players.values_mut() {
-        let breath = breath_at(chunks, vacuum, player.eye_position());
+        let breath = breath_at(chunks, vacuum, rooms.as_deref(), player.eye_position());
         player.breathe(breath);
     }
 }
 
 /// What eyes at `eyes` breathe: a liquid, or with the rule `vacuum` on (`WorldRules::vacuum`)
-/// nothing where the open air is too thin (`ChunkMap::breathable_air_at`), else air.
-pub fn breath_at(chunks: &ChunkMap, vacuum: bool, eyes: Vec3) -> Breath {
+/// nothing where the open air is too thin (`ChunkMap::breathable_air_at`) out of a pressurised
+/// room of `rooms`, else air.
+pub fn breath_at(
+    chunks: &ChunkMap,
+    vacuum: bool,
+    rooms: Option<&super::rooms::Rooms>,
+    eyes: Vec3,
+) -> Breath {
     if eye_in_liquid(chunks, eyes) {
         Breath::Liquid
-    } else if vacuum && !chunks.breathable_air_at(eyes.y) {
+    } else if !super::rooms::breathable_at(chunks, vacuum, rooms, eyes) {
         Breath::Vacuum
     } else {
         Breath::Air
@@ -1663,12 +1674,12 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..100 {
-            player.breathe(breath_at(&chunks, true, player.eye_position()));
+            player.breathe(breath_at(&chunks, true, None, player.eye_position()));
         }
         assert!(player.air < MAX_AIR);
         let short = player.air;
         player.position.y = (vault.fade_bottom - 10) as f32;
-        player.breathe(breath_at(&chunks, true, player.eye_position()));
+        player.breathe(breath_at(&chunks, true, None, player.eye_position()));
         assert!(player.air > short);
     }
 

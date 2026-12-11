@@ -81,6 +81,7 @@ pub fn setup_resources_and_events(app: &mut App) {
         .init_resource::<world::chest_lids::ChestLids>()
         .init_resource::<world::signal::Signal>()
         .init_resource::<world::power::Power>()
+        .init_resource::<world::rooms::Rooms>()
         .init_resource::<world::logistics::Logistics>()
         .init_resource::<Locator>()
         // a dedicated server replaces them with those of its files (`init::run`)
@@ -223,6 +224,8 @@ pub enum FeatureSet {
     Vehicles,
     /// The operators' edits of the world (`crate::world_edit`).
     WorldEdit,
+    /// The sealed rooms and their air (`world::rooms`).
+    Rooms,
 }
 
 /// Registers the systems of a tick in `FixedUpdate`, in the order of `ServerSet`. The loop of
@@ -409,6 +412,9 @@ pub fn register_systems(app: &mut App) {
                 (
                     world::portals::remove_unfit_portals_system.in_set(FeatureSet::Portals),
                     world::ziplines::cut_ziplines_system.in_set(FeatureSet::Ziplines),
+                    // the rooms the blocks changed of the tick cut, join or open, and their air,
+                    // which the players breathe at the next tick
+                    world::rooms::rooms_system.in_set(FeatureSet::Rooms),
                 )
                     .chain()
                     .in_set(SimulateStage::AfterBlockChanges),
@@ -587,7 +593,7 @@ pub fn register_systems(app: &mut App) {
 /// world's `ActiveFeatures`, its systems do not run. The sets of no module, or whose moves the
 /// world rules turn off (`ActiveFeatures::apply_module_gates_to_rules`), always run.
 #[cfg(test)]
-pub const FEATURE_MODULES: [(FeatureSet, &str); 15] = [
+pub const FEATURE_MODULES: [(FeatureSet, &str); 16] = [
     (FeatureSet::Survival, ids::SURVIVAL),
     (FeatureSet::Spells, ids::MAGIC),
     (FeatureSet::Ether, ids::MAGIC),
@@ -603,6 +609,7 @@ pub const FEATURE_MODULES: [(FeatureSet, &str); 15] = [
     (FeatureSet::Combat, ids::COMBAT),
     (FeatureSet::Disasters, ids::DISASTERS),
     (FeatureSet::Power, ids::ELECTRICITY),
+    (FeatureSet::Rooms, ids::SPACE_LIVING),
 ];
 
 /// Gives each set of `FEATURE_MODULES` the condition that its module is on, through the

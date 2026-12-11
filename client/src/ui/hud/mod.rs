@@ -256,7 +256,7 @@ pub fn hud_plugin(app: &mut App) {
                     (show_armour_outlines, show_accessory_slots),
                     clear_grid_ghost,
                     show_grid_ghost,
-                    display_furnace_system,
+                    (display_furnace_system, display_room_line_system),
                     display_engraving,
                     spawn_anvil_name_field,
                     display_anvil,
