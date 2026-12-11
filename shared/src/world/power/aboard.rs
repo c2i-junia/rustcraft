@@ -482,6 +482,23 @@ mod tests {
         assert_eq!(ride.status(IVec3::Y), Some(PowerStatus::Idle));
     }
 
+    /// The bug caught: the energy left in the buffer of a plug unplugged, lost to its ship.
+    /// It is energy aboard: the plug gives it, and says it is unplugged.
+    #[test]
+    fn an_unplugged_plug_gives_what_its_buffer_holds_and_says_so() {
+        let mut ride = shore_ride();
+        let buffer = ride.energy(PLUG);
+        let charged = ride.charged_in(10);
+        assert!(charged > 0, "its battery charged");
+        assert_eq!(
+            ride.vehicle.fuel,
+            crate::vehicles::fuel::MAX_FUEL,
+            "from the buffer"
+        );
+        assert_eq!(buffer - ride.energy(PLUG), charged, "none made or lost");
+        assert_eq!(ride.status(PLUG), Some(PowerStatus::Unplugged));
+    }
+
     /// The bug caught: a generator aboard lit only on the ticks it gave, so that a drive that
     /// came and went made it blink, and told its vehicle's blocks again every tick.
     #[test]

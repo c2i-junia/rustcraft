@@ -22,11 +22,13 @@
 //! - An electric motor or an ion thruster aboard a vehicle wants its rated power times what the
 //!   vehicle's physics asked of it (`Aboard::asked`), nothing in the world; what it gets, as a
 //!   share of its rated power, goes back to the physics (`PowerEffects::fed`).
-//! - A ship plug aboard offers what its buffer holds (`PowerCell::energy`), up to its rate, while
-//!   it is plugged into a shore socket (`Aboard::plugged`), and spends only what its network
-//!   used, as a generator burns; its network uses it before its generators burn (`balance`). A
-//!   shore socket asks the room of its plug's buffer, up to its rate (`PowerContext::sockets`);
-//!   what it gets goes into that buffer (`PowerEffects::socketed`). Both show that energy flows (`state::LIVE`) by the rule of the cables.
+//! - A ship plug aboard offers what its buffer holds (`PowerCell::energy`), up to its rate, and
+//!   spends only what its network used, as a generator burns; its network uses it before its
+//!   generators burn (`balance`). Unplugged from its shore socket (`Aboard::plugged`), it still
+//!   gives what is left in its buffer, and says so. A shore socket asks the room of its plug's
+//!   buffer, up to its rate (`PowerContext::sockets`); what it gets goes into that buffer
+//!   (`PowerEffects::socketed`). Both show that energy flows (`state::LIVE`) by the rule of the
+//!   cables.
 //! - A Tesla coil charges its buffer up to its capacity at its rate; full, and its countdown
 //!   (`PowerCell::timer`) out, it is ready (`PowerEffects::tesla_ready`): the server looks for
 //!   what it strikes, and sets the countdown again.
@@ -614,12 +616,12 @@ pub(super) fn step_net(
                 free.push((pos, around, sun));
                 supply.free.push(offer);
             }
-            // what the shore put in its buffer, while plugged; kept for it until the balance
-            // says what its network used
+            // what the shore put in its buffer, plugged or no longer: energy aboard; kept for it
+            // until the balance says what its network used
             Some(PowerKind::Plug) => {
                 let plugged = aboard.is_some_and(|aboard| aboard.plugged.contains(&pos));
                 let buffer = world.power_cell(pos).map_or(0, |cell| cell.energy);
-                let offer = if plugged && !stopped {
+                let offer = if !stopped {
                     block.id.power_props().rate.min(buffer)
                 } else {
                     0
@@ -2551,7 +2553,7 @@ mod tests {
 
     /// The bug caught: a device of vehicles in the world (an electric motor, an ion thruster, a
     /// ship plug) that says it idles or is not connected, as if something it could do waited,
-    /// or that moves energy.
+    /// or that moves energy, a plug's buffer full given away included.
     #[test]
     fn every_device_of_vehicles_says_so_in_the_world_and_moves_nothing() {
         let vehicles_only: Vec<BlockId> = BlockId::ENGINE
@@ -2562,17 +2564,27 @@ mod tests {
         let half = props(BlockId::Battery).capacity / 2;
         let alone = IVec3::new(8, 0, 0);
         for id in vehicles_only {
-            // beside a battery half full, which neither charges nor gives, and alone
+            // beside a battery half full, which neither charges nor gives, and alone, what it
+            // holds full
             let mut world = world();
             put(&mut world, IVec3::ZERO, id);
             put(&mut world, IVec3::X, BlockId::Battery);
             set_energy(&mut world, IVec3::X, half);
             put(&mut world, alone, id);
+            let held = props(id).capacity;
+            for at in [IVec3::ZERO, alone] {
+                if id.holds_power_cell() {
+                    set_energy(&mut world, at, held);
+                }
+            }
             let mut run = Run::new(world);
             run.ticks(20);
             for at in [IVec3::ZERO, alone] {
                 let status = run.sim.status(at);
                 assert_eq!(status, Some(PowerStatus::OnlyOnVehicles), "{id:?} at {at}");
+                if id.holds_power_cell() {
+                    assert_eq!(energy(&run.world, at), held, "{id:?} at {at}");
+                }
             }
             assert_eq!(energy(&run.world, IVec3::X), half, "{id:?}");
         }
