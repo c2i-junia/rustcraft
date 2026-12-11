@@ -35,8 +35,9 @@ const SWISH_VOLUME: f32 = 0.5;
 const SWISH_FULL_SPEED: f32 = 4.0;
 const SWISH_SLOWEST: f32 = 0.6;
 const SWISH_FASTEST: f32 = 1.2;
-/// The arc of a Tesla coil, and how loud.
-pub const ZAP_SOUND: &str = "power/zap";
+/// The arc of a Tesla coil, a family of sounds of which only a few play at once
+/// (`rc_audio::playback::Family`), and how loud.
+pub use crate::audio::playback::ZAP_SOUND;
 pub const ZAP_VOLUME: f32 = 0.7;
 
 /// The hum of the machine at `cell`, its volume eased toward its target.

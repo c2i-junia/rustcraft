@@ -102,6 +102,9 @@ const BLAST_REACH: f32 = 32.0;
 /// The name of the sound of a blast (`world::tnt`).
 const BLAST_SOUND: &str = "tnt/explode";
 
+/// The name of the sound of a Tesla coil's arc (the client's `world::power`).
+pub const ZAP_SOUND: &str = "power/zap";
+
 /// A sound played once, heard from a place: those `MAX_PLAYING` counts.
 #[derive(Component)]
 pub struct OneShot;
@@ -122,6 +125,8 @@ pub enum Family {
     /// What creatures of one kind say: two of a kind at most.
     Creature(MobKind),
     Blast,
+    /// The arcs of the Tesla coils.
+    Zap,
 }
 
 impl Family {
@@ -144,7 +149,11 @@ impl Family {
     }
 
     fn of_name(name: &str) -> Option<Self> {
-        (name == BLAST_SOUND).then_some(Self::Blast)
+        match name {
+            BLAST_SOUND => Some(Self::Blast),
+            ZAP_SOUND => Some(Self::Zap),
+            _ => None,
+        }
     }
 
     /// The most of the family that play at once.
@@ -656,5 +665,24 @@ mod tests {
             .collect();
         xs.sort_by(f32::total_cmp);
         assert_eq!(xs, [0.0, 1.0, 2.0]);
+    }
+
+    #[test]
+    fn a_burst_of_zaps_plays_its_nearest_few() {
+        let mut app = app();
+        app.add_message::<PlayNamedSound>()
+            .init_resource::<NamedSounds>()
+            .add_systems(Update, play_named_sounds);
+        let zap = Family::of_name(ZAP_SOUND).expect("the zaps are a family");
+        for x in 0..zap.cap() * 4 {
+            app.world_mut().write_message(PlayNamedSound {
+                name: ZAP_SOUND.to_string(),
+                at: Some(Vec3::new(x as f32, 0.0, 0.0)),
+                volume: 1.0,
+                pitch: None,
+            });
+        }
+        app.update();
+        assert_eq!(started(&mut app), zap.cap());
     }
 }
