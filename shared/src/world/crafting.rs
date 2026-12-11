@@ -927,8 +927,18 @@ mod tests {
         }
         // each item a recipe of the files of the base game makes is made by a listed recipe
         // (those a family writes for each of its members, `{c}_wool`, are checked by the families)
-        let outputs: std::collections::HashSet<ItemId> =
-            all.iter().map(|recipe| recipe.output.item_id).collect();
+        // (and those a still distils, whose recipes say `out:` too)
+        let outputs: std::collections::HashSet<ItemId> = all
+            .iter()
+            .map(|recipe| recipe.output.item_id)
+            .chain(
+                crate::content::content()
+                    .crafting
+                    .distilling
+                    .iter()
+                    .map(|still| still.output),
+            )
+            .collect();
         let base = crate::content::folder(&crate::paths::source_assets());
         let mut outs = 0;
         for file in ron_files(&base) {

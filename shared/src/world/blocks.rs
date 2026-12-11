@@ -1984,6 +1984,7 @@ mod tests {
                 | BlockId::PolishedBasalt
                 | BlockId::Magma
                 | BlockId::Alembic
+                | BlockId::Still
                 | BlockId::PressurePlate
                 | BlockId::Ram
                 | BlockId::GrapplingRam
