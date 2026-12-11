@@ -1,15 +1,30 @@
 //! Electricity through the integrated server: a device placed like a player does, read with the
-//! multimeter, and a wind turbine's rotor drawn.
+//! multimeter; a wind turbine's rotor drawn; and the whole chain, a generator given coal through
+//! its dialog, whose cables the client sees go live and whose battery it sees fill.
 
 use bevy::input::keyboard::KeyCode;
-use shared::world::ItemId;
+use bevy::prelude::*;
+use shared::players::Player;
+use shared::world::power::state;
+use shared::world::{BlockData, BlockId, ItemId};
 
-use super::game::{enter_world, place_ahead, slot};
-use super::harness::SERVER;
+use super::game::{enter_world, hold_click, place_ahead, slot};
+use super::harness::{SCREEN, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
+use crate::player::CurrentPlayerMarker;
+use crate::ui::hud::hotbar::Hotbar;
+use crate::ui::hud::GENERATOR_TITLE;
 use crate::world::power::meter::MeterCard;
 use crate::world::power::rotors::RotorTurning;
+use crate::world::ClientWorldMap;
+
+/// A command of the probe's mod (`GameFolder::with_probe`): clears a box north of its author over
+/// a stone floor, and lays there, 3 blocks north of its feet and at their height, a row from
+/// west to east: a combustion generator, three power cables and a battery.
+const PLANT: &str = "/probe fill -3 0 -5 3 3 -1 air -3 -1 -5 3 -1 -1 stone \
+                     -2 0 -3 -2 0 -3 combustion_generator -1 0 -3 1 0 -3 power_cable \
+                     2 0 -3 2 0 -3 battery";
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
@@ -59,4 +74,70 @@ fn a_wind_turbine_placed_gets_its_rotor() {
         w.try_query::<&RotorTurning>()
             .is_some_and(|mut rotors| rotors.iter(w).any(|turning| turning.rotor.at == at))
     });
+}
+
+/// The block at `at`, as the client knows it.
+fn block_at(w: &World, at: IVec3) -> Option<BlockData> {
+    w.resource::<ClientWorldMap>().blocks.get_block(at).copied()
+}
+
+fn feet(w: &World) -> IVec3 {
+    let mut players = w
+        .try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
+        .unwrap();
+    players.single(w).unwrap().position.floor().as_ivec3()
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn coal_put_in_a_generator_makes_its_cables_live_and_fills_its_battery() {
+    let folder = GameFolder::new()
+        .with_peaceful_world("Plant")
+        .with_items("Plant", "Tester", &[(9, ItemId::Coal, 8)])
+        .with_probe();
+    let mut h = enter_world(folder, "Plant");
+    h.wait_until("the coal", SERVER, |w| slot(w, 9) == Some((ItemId::Coal, 8)));
+    h.wait_until("the player on the ground", SERVER, |w| {
+        let mut players = w
+            .try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
+            .unwrap();
+        players.single(w).is_ok_and(|player| player.on_ground)
+    });
+    let feet = feet(h.world());
+    h.command(PLANT);
+    let generator = feet + IVec3::new(-2, 0, -3);
+    let cables: Vec<IVec3> = (-1..=1).map(|x| feet + IVec3::new(x, 0, -3)).collect();
+    let battery = feet + IVec3::new(2, 0, -3);
+    h.wait_until("the row of the plant", SERVER, |w| {
+        let id = |at| block_at(w, at).map(|block| block.id);
+        id(generator) == Some(BlockId::CombustionGenerator)
+            && cables.iter().all(|&at| id(at) == Some(BlockId::PowerCable))
+            && id(battery) == Some(BlockId::Battery)
+    });
+    let level = |w: &World, at: IVec3| block_at(w, at).map_or(0, |block| block.level);
+    assert!(cables.iter().all(|&at| level(h.world(), at) & state::LIVE == 0));
+    assert_eq!(level(h.world(), battery) & state::BARS, 0);
+
+    // The coal shift-clicked from the generator's dialog goes to its fuel: it burns
+    h.aim_at(generator.as_vec3() + Vec3::new(0.5, 0.5, 1.0), generator);
+    hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
+    h.wait_for(&L::lang(GENERATOR_TITLE), SCREEN);
+    h.key_down(KeyCode::ShiftLeft);
+    h.click(&L::cell(9));
+    h.key_up(KeyCode::ShiftLeft);
+    h.wait_until("the generator lit", SERVER, |w| {
+        block_at(w, generator).is_some_and(|block| block.id == BlockId::LitCombustionGenerator)
+    });
+    h.press(KeyCode::KeyE);
+    assert!(!h.is_visible(&L::lang(GENERATOR_TITLE)));
+
+    // Its cables go live, and its battery shows a bar once it holds enough
+    h.wait_until("the cables live", SERVER, |w| {
+        cables.iter().all(|&at| level(w, at) & state::LIVE != 0)
+    });
+    h.wait_until("a bar on the battery", SERVER, |w| {
+        level(w, battery) & state::BARS > 0
+    });
+    h.frames(2);
+    h.snapshot("generator_cables_battery");
 }
