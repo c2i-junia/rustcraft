@@ -178,8 +178,9 @@ through it):
 ## Items
 
 Every block has an item of its name, **implicit**: it places the block, stacks to 64, and is in
-the category `Blocks`. Write an `items` entry only to change that or to make an item that is
-no block:
+the category `Blocks`. The top of a door, and a door, a trapdoor or a gate open, have none: the
+item of their `palette` places them. Write an `items` entry only to change that or to make an item
+that is no block:
 
 ```ron
 (

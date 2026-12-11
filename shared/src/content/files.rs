@@ -22,7 +22,7 @@
 //!
 //! Each block and each item is defined in one file only; the file names carry no meaning.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -244,13 +244,21 @@ impl Content {
             None => BlockId::ENGINE.into_iter().map(engine_name).collect(),
         };
         let new_blocks = number_new("block", &mut block_names, block_defs())?;
-        // the item of each block only the files define, then the items only they define
+        // the item of each block only the files define, but the states of one (the top of a door,
+        // an open gate), which its item places, then the items only they define
         let mut item_names: Vec<String> = match previous {
             Some(previous) => previous.item_names.clone(),
             None => ItemId::ENGINE.into_iter().map(engine_item_name).collect(),
         };
         let engine_blocks = &block_names[..BlockId::ENGINE.len()];
-        let block_items = block_defs().filter(|(name, _)| !engine_blocks.contains(name));
+        let states: HashSet<&String> = files
+            .iter()
+            .flat_map(|(_, defs)| &defs.blocks.0)
+            .filter(|(name, def)| def.is_state_of_another(name))
+            .map(|(name, _)| name)
+            .collect();
+        let block_items = block_defs()
+            .filter(|(name, _)| !engine_blocks.contains(name) && !states.contains(name));
         let item_defs = files
             .iter()
             .flat_map(|(path, defs)| defs.items.0.iter().map(move |(name, _)| (name, path)));
@@ -1173,6 +1181,21 @@ fn default_drops(name: &str, names: &Names) -> Vec<(u32, ItemId, u32)> {
 }
 
 impl BlockDef {
+    /// Whether the block `name` is the top of a door, or a door, a trapdoor or a gate open, which
+    /// the item of another block places: it has no item of its own.
+    fn is_state_of_another(&self, name: &str) -> bool {
+        self.palette.as_ref().is_some_and(|palette| {
+            let state = matches!(
+                palette.form,
+                Form::Door { top: true, .. }
+                    | Form::Door { open: true, .. }
+                    | Form::Trapdoor { open: true }
+                    | Form::FenceGate { open: true }
+            );
+            state && palette.item != name
+        })
+    }
+
     /// The properties of the block `name` this definition gives.
     pub fn build(self, name: &str, names: &Names) -> Result<BlockProps, String> {
         let Self {
@@ -2490,6 +2513,24 @@ pub(super) mod tests {
                 .contains("block \"debug\" is defined in no file"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn the_top_of_a_door_and_what_stands_open_have_no_item_of_their_own() {
+        let content = Content::load(&game_folder()).unwrap();
+        for (name, block) in content.block_names.iter().zip(&content.blocks) {
+            let Some(palette) = block.palette else {
+                continue;
+            };
+            let state = matches!(
+                palette.form,
+                Form::Door { top: true, .. }
+                    | Form::Door { open: true, .. }
+                    | Form::Trapdoor { open: true }
+                    | Form::FenceGate { open: true }
+            );
+            assert_eq!(content.item_named(name).is_none(), state, "{name}");
+        }
     }
 
     #[test]
