@@ -8,8 +8,10 @@
 //! most `MAX_FILLS_PER_TICK` fills a tick, the rest wait). A room found again keeps its air,
 //! shared by its cells when it was cut in two; two rooms joined add up theirs; a room no longer
 //! sealed leaks: its air goes out, a hiss is heard at the breach and the dropped items in it are
-//! pushed toward it for a second. Then the generators burn their ice into the air of their
-//! rooms, the air regenerators turn into air the power their networks delivered them this tick
+//! pushed toward it for a second. A room whose fill goes into a chunk not loaded is not known:
+//! kept with its air, it leaks none and nobody breathes in it, and it is filled again once that
+//! chunk loads. Then the generators burn their ice into the air of their rooms, the air
+//! regenerators turn into air the power their networks delivered them this tick
 //! (`shared::world::power::regen`), and the pumps the signal powers move air from behind them
 //! to in front.
 //!
@@ -54,11 +56,21 @@ pub struct Room {
     pub sealed: bool,
     /// Cells' worth of air, up to the cells of a sealed room; none in a room open to the void.
     pub air: f32,
-    /// Found anew this tick, out of no room kept: its air is that its generators saved.
+    /// Found anew this tick, out of no room known: its air is that its generators saved.
     fresh: bool,
+    /// The chunk not loaded its fill went into, if it did: whether it is sealed is not known
+    /// until that chunk loads, when it is filled again. Not sealed meanwhile, it keeps the air
+    /// it had, leaks none, takes none from its machines (which keep what they saved) and none
+    /// from its pumps.
+    unloaded: Option<IVec3>,
 }
 
 impl Room {
+    /// Whether its fill ended in loaded chunks: it is sealed or open for sure.
+    fn known(&self) -> bool {
+        self.unloaded.is_none()
+    }
+
     /// Its air over its cells: 1 when it is full.
     pub fn pressure(&self) -> f32 {
         if self.cells.is_empty() {
@@ -158,8 +170,9 @@ impl Rooms {
 
     /// Fills the rooms from `seeds`, taking in the rooms `old` (already taken out) and every room
     /// a fill reaches: each new room gets the air of the old ones by the cells it took of
-    /// them. A room that opened with air leaks toward the first of `changes` beside it, or
-    /// where its fill went out. Returns the fills made.
+    /// them. A room that opened with air leaks toward the first of `changes` beside it; one whose
+    /// fill went into a chunk not loaded is not known yet (`Room::unloaded`) and leaks nothing.
+    /// Returns the fills made.
     fn refill(
         &mut self,
         chunks: &ChunkMap,
@@ -215,14 +228,17 @@ impl Rooms {
                     room.air * shared as f32 / room.cells.len() as f32
                 })
                 .sum();
-            let fresh = old.is_empty();
-            if part.sealed {
+            let fresh = !old.iter().any(Room::known);
+            if part.sealed || part.breach.is_some() {
                 let air = air.min(cells.len() as f32);
                 self.keep(Room {
                     cells,
-                    sealed: true,
+                    sealed: part.sealed,
                     air,
                     fresh,
+                    unloaded: part
+                        .breach
+                        .map(|at| shared::world::global_block_to_chunk_pos(&at)),
                 });
                 continue;
             }
@@ -234,7 +250,6 @@ impl Rooms {
                     .iter()
                     .copied()
                     .find(beside)
-                    .or(part.breach)
                     .unwrap_or(part.cells[0]);
                 let breach = breach.as_vec3() + Vec3::splat(0.5);
                 self.hisses.push(breach);
@@ -249,6 +264,7 @@ impl Rooms {
                 sealed: false,
                 air: 0.0,
                 fresh,
+                unloaded: None,
             });
         }
         fills
@@ -337,6 +353,19 @@ pub fn tick_rooms(rooms: &mut Rooms, world_map: &mut ServerWorldMap, check_unloa
         for id in gone {
             rooms.take(id);
         }
+    }
+    // the rooms not known whose chunk loaded since, filled again
+    let loaded: Vec<RoomId> = rooms
+        .rooms
+        .iter()
+        .filter(|(_, room)| {
+            room.unloaded
+                .is_some_and(|chunk| chunks.is_chunk_loaded(chunk))
+        })
+        .map(|(&id, _)| id)
+        .collect();
+    for id in loaded {
+        rooms.stale.entry(id).or_default();
     }
     let mut budget = MAX_FILLS_PER_TICK;
     // the stale rooms first, in a fixed order
@@ -428,9 +457,10 @@ pub fn tick_rooms(rooms: &mut Rooms, world_map: &mut ServerWorldMap, check_unloa
         }
     }
 
-    // the open rooms nothing holds are forgotten, and the sealed ones left without air
+    // the open rooms nothing holds are forgotten, and the sealed or not known ones left without
+    // air
     rooms.rooms.retain(|id, room| {
-        let kept = anchored.contains(id) || (room.sealed && room.air > 0.0);
+        let kept = anchored.contains(id) || ((room.sealed || !room.known()) && room.air > 0.0);
         if !kept {
             for cell in &room.cells {
                 rooms.by_cell.remove(cell);
@@ -461,7 +491,9 @@ fn burn(
     };
     let before = furnace.clone();
     let open_air = cell.is_none_or(|cell| chunks.breathable_air_at(cell.y as f32 + 0.5));
-    let room = id.and_then(|id| rooms.rooms.get_mut(&id));
+    let room = id
+        .and_then(|id| rooms.rooms.get_mut(&id))
+        .filter(|room| room.known());
     let wants = match &room {
         Some(room) => !open_air && !(room.sealed && room.pressurised()),
         None => false,
@@ -497,7 +529,7 @@ fn burn(
             0
         };
     } else if furnace.burn_left > 0 {
-        // walled in, or its room not found yet: it burns on for nothing
+        // walled in, or its room not found or not known yet: it burns on for nothing
         furnace.burn_left -= 1;
     }
     if furnace != before {
@@ -519,7 +551,8 @@ fn burn(
 /// in its cell whether the room takes more, for the next tick's want, and the room's air, as a
 /// generator keeps it in its furnace. In no sealed room, it keeps the energy it holds; the air
 /// it kept is gone only when its room was found open, and kept when none was found this tick
-/// (walled in, its vent's chunk not loaded, the fills of the tick used up).
+/// (walled in, its vent's chunk not loaded, the fills of the tick used up) or the one found is
+/// not known (`Room::unloaded`).
 fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<RoomId>) {
     let Some(before) = chunks.power_cell(pos).copied() else {
         return;
@@ -528,7 +561,9 @@ fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<R
         .get_block(pos)
         .map_or(0, |block| block.id.power_props().rate);
     let mut cell = before;
-    let room = id.and_then(|id| rooms.rooms.get_mut(&id));
+    let room = id
+        .and_then(|id| rooms.rooms.get_mut(&id))
+        .filter(|room| room.known());
     match room {
         Some(room) if room.sealed => {
             let cells = room.cells.len() as f32;
@@ -558,7 +593,8 @@ fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<R
 }
 
 /// Moves `AIR_PER_TICK` of air from the room `from` to the room `to`, as much as `from` holds
-/// and a sealed `to` has room for; into a room open to the void it is lost.
+/// and a sealed `to` has room for; into a room open to the void it is lost. Nothing to or from a
+/// room not known.
 fn pump(rooms: &mut Rooms, from: Option<RoomId>, to: Option<RoomId>) {
     let (Some(from), Some(to)) = (from, to) else {
         return;
@@ -566,11 +602,11 @@ fn pump(rooms: &mut Rooms, from: Option<RoomId>, to: Option<RoomId>) {
     if from == to {
         return;
     }
-    let Some(source) = rooms.rooms.get(&from) else {
+    let Some(source) = rooms.rooms.get(&from).filter(|room| room.known()) else {
         return;
     };
     let mut moved = AIR_PER_TICK.min(source.air);
-    let Some(target) = rooms.rooms.get_mut(&to) else {
+    let Some(target) = rooms.rooms.get_mut(&to).filter(|room| room.known()) else {
         return;
     };
     if target.sealed {
@@ -1147,6 +1183,36 @@ mod tests {
             station.rooms.pressurised_at(vent.as_vec3()),
             "found again with the air it had: {:?}",
             station.rooms.room_at(vent).map(|room| room.air)
+        );
+    }
+
+    #[test]
+    fn a_room_cut_by_a_chunk_not_loaded_is_found_with_its_air_once_the_chunk_loads() {
+        // the regenerator and a player in the first chunk, the room going on into the next
+        let at = IVec3::new(9, STATION_MIN.y + 1, 4);
+        let mut station = full_station(at);
+        let far = global_block_to_chunk_pos(&(STATION_MAX - IVec3::ONE));
+        assert_ne!(far, global_block_to_chunk_pos(&at));
+        let cell = IVec3::new(12, STATION_MIN.y + 2, 4);
+        let mut player = shared::players::Player::new(
+            1,
+            "visitor".into(),
+            cell.as_vec3() + Vec3::new(0.5, -1.0, 0.5),
+            Transform::default(),
+        );
+        player.position = cell.as_vec3() + Vec3::new(0.5, -0.6, 0.5);
+        let eyes = player.eye_position();
+        station.world_map.players.insert(1, player);
+        restart_without(&mut station, far);
+        assert!(station.until(SOON, |station| station
+            .rooms
+            .room_at(cell)
+            .is_some_and(|room| room.sealed)));
+        let breathes = breathable_at(&station.world_map.chunks, true, Some(&station.rooms), eyes);
+        assert!(
+            breathes,
+            "found again with the air it had: {:?}",
+            station.rooms.room_at(cell).map(|room| room.air)
         );
     }
 }
