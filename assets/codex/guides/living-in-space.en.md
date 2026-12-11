@@ -44,25 +44,38 @@ Build a small room between two doors, one to the base and one to the void, and p
 A rocket is a [[guide:vehicles|vehicle]] that leaves the ground. Up in the Voûte the air stops carrying wings, propellers, balloons and thrusters; in the Void only rocket nozzles push.
 
 - The [[RocketNozzle|rocket nozzle]] pushes away from its mouth, twice as hard as a thruster, in the air and in the Void. It burns [[Ergol|ergol]].
+- The [[ManeuveringThruster|maneuvering thruster]] is a small nozzle, a quarter as strong: on the sides of a ship, it pushes it aside, up, down or back.
 - [[ErgolTank|Ergol tanks]] hold the ergol: right-click one with ergol to pour it in. Ergol weighs: a full rocket is heavier than an empty one, and one too heavy does not leave its pad.
 - Ergol is distilled at the [[Still|still]], which works as a furnace: coal, charcoal or four kelp give one ergol.
-- The [[VehicleCockpit|cockpit]] is a helm under glass: its pilot breathes, the suit's bottle fills, and the line over the hotbar adds the climb, the weight felt in g and the ergol left.
+- The [[VehicleCockpit|cockpit]] is a helm under glass: its pilot breathes, the suit's bottle fills and its instruments tell the climb, the weight felt in g and the ergol left.
 - The [[LandingGear|magnetic landing gear]] holds the ship where it touches down: land gently, let go of the controls, and after half a second it clanks fast, on the ground, on the Pâle or on a rock. Any throttle frees it.
 - The [[VehicleParachute|parachute]] opens by itself when the ship falls fast through the air, and slows it down. It does nothing in the Void.
 - The speed of any vehicle stops at 60 blocks a second.
 
 Place a part against a floor and it faces up, against a ceiling and it faces down: nozzles go under the rocket, their mouths down.
 
+## Flying in space
+
+Where the world hardly weighs any more, the helm of a ship with a [[VehicleGyroscope|gyroscope]] flies another way. The keys of the ship are in the settings of the controls.
+
+- **The mouse turns the ship**: you look where its nose goes, and it follows. Two keys roll it. Hold the free look key to look around without turning it.
+- **The movement keys push it**: ahead, back and aside; Jump pushes it up, Sprint down. Nothing slows a ship in the Void: it goes on once you let go.
+- **The dampeners** do the braking: where you ask nothing, the jets stop the ship. Turn them off to drift without burning ergol.
+- **The lock** takes the body nearest to the middle of your view: the Earth, a planet or another ship. The dampeners then match its course: let go of everything, and you hang still beside it. The same key lets it go.
+- **The instruments**, at the bottom right, show your ship and how hard its jets push each way, its speed beside its reference, its distance and its ergol. In the view, the green ring is where you go, the red one where you come from.
+- A ship goes only the ways its jets push. Give it some on each side; the gyroscope holds it straight, even when they are not in its middle.
+
 ## The Sparrow
 
-The Sparrow is a first rocket that flies. In Creative, */vehicle spawn sparrow* launches one full of ergol. To build it, from the bottom up:
+The Sparrow is a first rocket that flies every way. In Creative, */vehicle spawn sparrow* launches one full of ergol, the best model to build your own:
 
-1. Four nozzles, mouths down, in a cross, with landing gear at the four corners.
-2. On them, a vehicle core in the middle, four ergol tanks around it and iron blocks at the corners.
-3. A layer of iron with a gyroscope in the middle, which keeps it upright.
-4. On top, the cockpit, two parachutes beside it and glass in front and behind.
+1. Six nozzles, mouths down, around the middle, with landing gear at the four corners.
+2. On them, the vehicle core, a pod of three ergol tanks on each side and two gyroscopes, which hold it straight.
+3. At the ends of the pods, two nozzles that push it ahead and two that brake it.
+4. Maneuvering thrusters on both sides and on top, to go aside and down.
+5. At the nose, the cockpit behind its glass, and steps at the stern to reach it.
 
-Fill the tanks, sit in the cockpit, lift the anchor and hold Jump to climb. A full Sparrow reaches the Void with ergol to spare: let go of Jump and drift, steer toward the Pâle, and come down gently on its gear.
+Fill the tanks, sit in the cockpit, lift the anchor and hold Jump to climb. In space, lock the Pâle, push ahead, brake in time, and come down gently on the gear.
 
 ## Good to know
 

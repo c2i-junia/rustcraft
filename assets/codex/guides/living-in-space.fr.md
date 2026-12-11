@@ -44,25 +44,38 @@ Construisez une petite pièce entre deux portes, l’une vers la base, l’autre
 Une fusée est un [[guide:vehicles|véhicule]] qui quitte le sol. Dans la Voûte, l’air cesse de porter les ailes, les hélices, les ballons et les propulseurs ; dans le Vide, seules les tuyères poussent.
 
 - La [[RocketNozzle|tuyère]] pousse à l’opposé de sa bouche, deux fois plus fort qu’un propulseur, dans l’air comme dans le Vide. Elle brûle de l’[[Ergol|ergol]].
+- Le [[ManeuveringThruster|propulseur de manœuvre]] est une petite tuyère, quatre fois moins forte : sur les côtés d’un vaisseau, il le pousse de côté, en haut, en bas ou en arrière.
 - Les [[ErgolTank|réservoirs d’ergol]] le contiennent : clic droit avec de l’ergol pour le verser. L’ergol pèse : une fusée pleine est plus lourde qu’une vide, et une trop lourde ne quitte pas son pas de tir.
 - L’ergol se distille au [[Still|distillateur]], qui marche comme un four : charbon, charbon de bois ou quatre varechs donnent un ergol.
-- Le [[VehicleCockpit|cockpit]] est un poste de pilotage sous verre : son pilote respire, la bouteille du scaphandre se remplit, et la ligne au-dessus de la barre d’objets ajoute la montée, le poids ressenti en g et l’ergol restant.
+- Le [[VehicleCockpit|cockpit]] est un poste de pilotage sous verre : son pilote respire, la bouteille du scaphandre se remplit et ses instruments disent la montée, le poids ressenti en g et l’ergol restant.
 - Le [[LandingGear|train magnétique]] tient le vaisseau là où il se pose : posez-vous doucement, lâchez les commandes, et au bout d’une demi-seconde il s’accroche avec un claquement, au sol, sur la Pâle ou sur un rocher. Toute poussée le libère.
 - Le [[VehicleParachute|parachute]] s’ouvre tout seul quand le vaisseau tombe vite dans l’air, et le freine. Il ne sert à rien dans le Vide.
 - Aucun véhicule ne dépasse 60 blocs par seconde.
 
 Posée contre un sol, une pièce regarde vers le haut ; contre un plafond, vers le bas : les tuyères se mettent sous la fusée, bouche en bas.
 
+## Voler dans l’espace
+
+Là où le monde ne pèse presque plus, le poste de pilotage d’un vaisseau doté d’un [[VehicleGyroscope|gyroscope]] se conduit autrement. Les touches du vaisseau sont dans les réglages des commandes.
+
+- **La souris tourne le vaisseau** : vous regardez où va son nez, et il suit. Deux touches le font rouler. Tenez la touche du regard libre pour regarder autour de vous sans le tourner.
+- **Les touches de déplacement le poussent** : en avant, en arrière et de côté ; Saut le pousse vers le haut, Courir vers le bas. Rien ne ralentit un vaisseau dans le Vide : il continue quand vous lâchez tout.
+- **Les amortisseurs** freinent pour vous : là où vous ne demandez rien, les tuyères arrêtent le vaisseau. Coupez-les pour dériver sans brûler d’ergol.
+- **Le verrouillage** prend le corps le plus proche du milieu de la vue : la Terre, une planète ou un autre vaisseau. Les amortisseurs suivent alors sa course : lâchez tout, et vous restez immobile à côté de lui. La même touche le libère.
+- **Les instruments**, en bas à droite, montrent votre vaisseau et la force de ses tuyères dans chaque sens, sa vitesse par rapport à sa référence, sa distance et son ergol. Dans la vue, l’anneau vert est là où vous allez, le rouge là d’où vous venez.
+- Un vaisseau ne va que dans les sens où ses tuyères le poussent. Donnez-lui-en de chaque côté ; le gyroscope le tient droit, même quand elles ne sont pas en son milieu.
+
 ## Le Moineau
 
-Le Moineau est une première fusée qui vole. En créatif, */vehicle spawn sparrow* en lance un plein d’ergol. Pour le construire, de bas en haut :
+Le Moineau est une première fusée qui vole dans tous les sens. En créatif, */vehicle spawn sparrow* en lance un plein d’ergol, le meilleur modèle pour construire le vôtre :
 
-1. Quatre tuyères, bouche en bas, en croix, avec un train magnétique aux quatre coins.
-2. Dessus, un cœur de véhicule au milieu, quatre réservoirs d’ergol autour et des blocs de fer aux coins.
-3. Une couche de fer avec un gyroscope au milieu, qui la tient droite.
-4. En haut, le cockpit, deux parachutes à ses côtés et du verre devant et derrière.
+1. Six tuyères, bouche en bas, autour du milieu, avec un train magnétique aux quatre coins.
+2. Dessus, le cœur de véhicule, une nacelle de trois réservoirs d’ergol de chaque côté et deux gyroscopes, qui le tiennent droit.
+3. Au bout des nacelles, deux tuyères qui le poussent en avant et deux qui le freinent.
+4. Des propulseurs de manœuvre sur les deux côtés et sur le dessus, pour aller de côté et descendre.
+5. Au nez, le cockpit derrière son verre, et des marches à la poupe pour y monter.
 
-Remplissez les réservoirs, asseyez-vous dans le cockpit, levez l’ancre et tenez Saut pour monter. Un Moineau plein atteint le Vide avec de l’ergol de reste : lâchez Saut et dérivez, mettez le cap sur la Pâle, et posez-vous doucement sur le train.
+Remplissez les réservoirs, asseyez-vous dans le cockpit, levez l’ancre et tenez Saut pour monter. Dans l’espace, verrouillez la Pâle, poussez en avant, freinez à temps, et posez-vous doucement sur le train.
 
 ## Bon à savoir
 
