@@ -134,6 +134,7 @@ A field left out takes its default:
 | `sapling`, `soil: [..]`, `toggled`, `top`, `hardens` | Block or item names for leaves, plants, doors and gates, concrete | none |
 | `palette: (form, base, item)` | A slab, stairs, door, trapdoor or gate of a base block (`Form`) | none |
 | `ambience: "sound"` | A loop the block is heard by, `assets/sounds/<sound>.ogg` (`"waterfall"`): the client counts these blocks in each chunk it draws and plays the loop from their middle, from up to 4 of the nearest such chunks within 64 blocks, louder the nearer and the more blocks; the loops of one sound together are no louder than the loudest of them. A liquid is heard where it falls only (water: `"waterfall"`) | none |
+| `power: (watts, capacity, cost)` | What an electrical block makes, draws or stores (`docs/rfcs/electricity.md`): `watts` in W (a generator's output, a machine's or a battery's draw; a water wheel's per point of water), `capacity` in kJ (a battery's, a Tesla coil's buffer, a rod's strike), `cost` in kJ (of one item smelted, of one block drilled). Each field is optional; a `like` block takes the power of the one it copies | the kind's default |
 
 `like` is the way to make a variant:
 

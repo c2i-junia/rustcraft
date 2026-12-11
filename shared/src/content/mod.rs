@@ -22,6 +22,7 @@ pub use blocks::BlockProps;
 pub use experiences::{builtin_experiences, load_experiences, ExperiencePreset};
 pub use families::Replaced;
 pub use files::{canonical_name, split_namespace, ContentError, NewName, BASE_NAMESPACE};
+pub(crate) use files::present;
 pub use items::{DisplayName, ItemProps};
 pub use look::{Behaviour, BlockFlags, Look, Shape, Sway, Tint};
 pub use manifest::{

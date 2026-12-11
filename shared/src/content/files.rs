@@ -43,6 +43,7 @@ use super::{
 use crate::players::accessories::Accessory;
 use crate::players::effects::EffectKind;
 use crate::utils::{pascal_case, snake_case};
+use crate::world::power::{specs::props_of, PowerDef};
 use crate::world::{
     BlockHitbox, BlockId, BlockTransparency, Form, ItemCategory, ItemId, ItemType, MobKind,
     Palette, RequiredTool, Tool, ToolKind,
@@ -1015,6 +1016,10 @@ pub(super) struct BlockDef {
     /// The loop the block is heard by, `sounds/<name>.ogg`. None by default.
     #[serde(default, deserialize_with = "present")]
     pub ambience: Option<String>,
+    /// `power: (watts, capacity, cost)`: what an electrical block makes, draws or stores, in W
+    /// and kJ (`world::power::specs`). By default its kind's.
+    #[serde(default, deserialize_with = "present")]
+    pub power: Option<PowerDef>,
 }
 
 /// The textures of the faces of a block, each by its name in the textures: `all` for every
@@ -1187,6 +1192,7 @@ impl BlockDef {
             tint,
             sway,
             ambience,
+            power,
         } = self;
         names.block("name", name)?;
         let own = pascal_case(name);
@@ -1274,6 +1280,7 @@ impl BlockDef {
                 sway: sway.unwrap_or_default(),
             },
             ambience,
+            power: power.as_ref().map(props_of).transpose()?,
         })
     }
 }
@@ -1320,6 +1327,7 @@ impl Texts for BlockDef {
             tint: _,
             sway: _,
             ambience,
+            power: _,
         } = self;
         name.texts(each);
         like.texts(each);
@@ -1399,6 +1407,7 @@ impl BlockDef {
             tint,
             sway,
             ambience,
+            power,
         } = self;
         BlockDef {
             name,
@@ -1439,6 +1448,7 @@ impl BlockDef {
             tint: tint.or(base.tint),
             sway: sway.or(base.sway),
             ambience: ambience.or_else(|| base.ambience.clone()),
+            power: power.or(base.power),
         }
     }
 }
@@ -1701,7 +1711,8 @@ impl<'de> Deserialize<'de> for Ident {
     }
 }
 
-pub(super) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+/// An optional field written plainly: `watts: 400`, not `watts: Some(400)`.
+pub(crate) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)

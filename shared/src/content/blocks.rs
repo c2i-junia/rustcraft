@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{content, Behaviour, BlockFlags, Look};
+use crate::world::power::PowerProps;
 use crate::world::{
     BlockHitbox, BlockId, BlockTransparency, ItemId, Palette, RequiredTool, ToolKind,
 };
@@ -51,6 +52,9 @@ pub struct BlockProps {
     pub hardens: Option<BlockId>,
     /// `BlockId::look`.
     pub look: Look,
+    /// What an electrical block makes, draws or stores, as its content gives it
+    /// (`BlockId::power_props`).
+    pub power: Option<PowerProps>,
     /// The loop the block is heard by, as the sounds of the assets name it: `waterfall` is
     /// `sounds/waterfall.ogg`. The client plays it from where such blocks are.
     pub ambience: Option<String>,

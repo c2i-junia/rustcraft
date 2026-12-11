@@ -2,29 +2,31 @@
 // machines they run. What each block does is the engine's (`shared/src/world/power/`), which also
 // draws the cable, the pole, the breaker, the battery's bars, the solar panel, the rod, the drill
 // pipe and the Tesla coil in their state: the faces below are those of their icons and of the
-// blocks the engine does not draw.
+// blocks the engine does not draw. `power: (watts, capacity, cost)` is what a block makes, draws
+// or stores: W, kJ, kJ (`docs/rfcs/electricity.md`); a water wheel's watts are per point of water,
+// a rod's capacity is a strike's.
 (
     blocks: {
         "power_cable": (look: Decoration, hardness: 0.5, collision: None, outline: Aabb((min: (0.375, 0.375, 0.375), max: (0.625, 0.625, 0.625))), faces: (all: "PowerCable")),
         "power_pole": (look: Decoration, hardness: 1.5, tools: [Axe], collision: Aabb((min: (0.375, 0, 0.375), max: (0.625, 1, 0.625))), faces: (all: "PowerPole")),
         "breaker": (hardness: 3.5, tools: [Pickaxe], usable: true, faces: (all: "Breaker", front: "BreakerFront")),
-        "combustion_generator": (hardness: 3.5, tools: [Pickaxe], usable: true, faces: (sides: "CombustionGenerator", top: "CombustionGeneratorTop", bottom: "FurnaceBottom", front: "CombustionGeneratorFront")),
+        "combustion_generator": (hardness: 3.5, tools: [Pickaxe], usable: true, power: (watts: 1500), faces: (sides: "CombustionGenerator", top: "CombustionGeneratorTop", bottom: "FurnaceBottom", front: "CombustionGeneratorFront")),
         // A generator burning: it drops the generator
         "lit_combustion_generator": (like: "combustion_generator", light: 13, drops: [(1, "combustion_generator", 1)], faces: (sides: "CombustionGenerator", top: "CombustionGeneratorTop", bottom: "FurnaceBottom", front: "CombustionGeneratorFrontLit")),
-        "solar_panel": (look: Decoration, hardness: 3.5, tools: [Pickaxe], collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), faces: (all: "SolarPanelSide", top: "SolarPanel")),
-        "wind_turbine": (hardness: 3.5, tools: [Pickaxe], faces: (all: "WindTurbine", front: "WindTurbineFront")),
-        "water_wheel": (hardness: 3.5, tools: [Axe], faces: (all: "WaterWheel", front: "WaterWheelFront", back: "WaterWheelFront")),
-        "lightning_rod": (look: Decoration, hardness: 1.5, tools: [Pickaxe], collision: Aabb((min: (0.4375, 0, 0.4375), max: (0.5625, 1, 0.5625))), faces: (all: "LightningRod")),
+        "solar_panel": (look: Decoration, hardness: 3.5, tools: [Pickaxe], collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), power: (watts: 150), faces: (all: "SolarPanelSide", top: "SolarPanel")),
+        "wind_turbine": (hardness: 3.5, tools: [Pickaxe], power: (watts: 1200), faces: (all: "WindTurbine", front: "WindTurbineFront")),
+        "water_wheel": (hardness: 3.5, tools: [Axe], power: (watts: 80), faces: (all: "WaterWheel", front: "WaterWheelFront", back: "WaterWheelFront")),
+        "lightning_rod": (look: Decoration, hardness: 1.5, tools: [Pickaxe], collision: Aabb((min: (0.4375, 0, 0.4375), max: (0.5625, 1, 0.5625))), power: (capacity: 500), faces: (all: "LightningRod")),
         // A rod just struck, glowing for a few seconds: it drops the rod
         "hot_lightning_rod": (like: "lightning_rod", light: 10, drops: [(1, "lightning_rod", 1)], faces: (all: "HotLightningRod")),
-        "battery": (hardness: 3.5, tools: [Pickaxe], faces: (all: "Battery", top: "BatteryTop", front: "BatteryFront0")),
-        "induction_furnace": (hardness: 3.5, tools: [Pickaxe], usable: true, faces: (sides: "InductionFurnace", top: "InductionFurnaceTop", bottom: "InductionFurnaceTop", front: "InductionFurnaceFront")),
+        "battery": (hardness: 3.5, tools: [Pickaxe], power: (watts: 2000, capacity: 400), faces: (all: "Battery", top: "BatteryTop", front: "BatteryFront0")),
+        "induction_furnace": (hardness: 3.5, tools: [Pickaxe], usable: true, power: (watts: 800, cost: 4), faces: (sides: "InductionFurnace", top: "InductionFurnaceTop", bottom: "InductionFurnaceTop", front: "InductionFurnaceFront")),
         // An induction furnace at work: it drops the furnace
         "lit_induction_furnace": (like: "induction_furnace", light: 13, drops: [(1, "induction_furnace", 1)], faces: (sides: "InductionFurnace", top: "InductionFurnaceTop", bottom: "InductionFurnaceTop", front: "InductionFurnaceFrontLit")),
-        "drill": (hardness: 3.5, tools: [Pickaxe], faces: (all: "Drill", top: "DrillTop", bottom: "DrillBottom")),
+        "drill": (hardness: 3.5, tools: [Pickaxe], power: (watts: 2000, cost: 1), faces: (all: "Drill", top: "DrillTop", bottom: "DrillBottom")),
         // The pipe a drill lays down its hole, which the drill takes back when broken: no item
         "drill_pipe": (look: Decoration, hardness: 2.0, tools: [Pickaxe], drops: [], collision: Aabb((min: (0.3125, 0, 0.3125), max: (0.6875, 1, 0.6875))), faces: (all: "DrillPipe")),
-        "tesla_coil": (look: Decoration, hardness: 3.5, tools: [Pickaxe], faces: (all: "TeslaCoil", top: "TeslaCoilTop", bottom: "TeslaCoilBase")),
+        "tesla_coil": (look: Decoration, hardness: 3.5, tools: [Pickaxe], power: (watts: 2000, capacity: 2), faces: (all: "TeslaCoil", top: "TeslaCoilTop", bottom: "TeslaCoilBase")),
     },
     items: {
         "power_cable": (category: Stations),
