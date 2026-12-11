@@ -2,13 +2,15 @@
 //! put back (`restore`) and done again from what `restore` kept in turn.
 
 use bevy::math::IVec3;
+use shared::world::power::PowerCell;
 use shared::world::{
     global_block_to_chunk_pos, to_local_pos, BlockData, ChunkMap, Container, Furnace,
 };
 use shared::CHUNK_SIZE;
 
-/// The cells an edit changed in one chunk, with what they held before: their blocks, and the
-/// contents of the chests and furnaces it took away.
+/// The cells an edit changed in one chunk, with what they held before: their blocks, the
+/// contents of the chests and furnaces it took away, and the states of its electrical devices
+/// (a battery's charge).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChunkRecord {
     pub chunk: IVec3,
@@ -17,6 +19,7 @@ pub struct ChunkRecord {
     cells: Vec<(u16, Option<BlockData>)>,
     containers: Vec<(u16, Container)>,
     furnaces: Vec<(u16, Furnace)>,
+    power_cells: Vec<(u16, PowerCell)>,
 }
 
 impl ChunkRecord {
@@ -55,8 +58,8 @@ fn plain(block: Option<&BlockData>) -> Option<BlockData> {
     })
 }
 
-/// Puts `to` at `at`, first noting in `record` what was there (`before`), with what a chest or a
-/// furnace there held.
+/// Puts `to` at `at`, first noting in `record` what was there (`before`), with what a chest, a
+/// furnace or an electrical device there held.
 fn put(
     chunks: &mut ChunkMap,
     record: &mut ChunkRecord,
@@ -71,6 +74,9 @@ fn put(
     }
     if let Some(furnace) = chunks.furnace(at) {
         record.furnaces.push((index, furnace.clone()));
+    }
+    if let Some(&cell) = chunks.power_cell(at) {
+        record.power_cells.push((index, cell));
     }
     match to {
         Some(block) => chunks.set_block(at, block),
@@ -131,6 +137,7 @@ pub fn restore(chunks: &mut ChunkMap, record: ChunkRecord) -> ChunkRecord {
         cells,
         containers,
         furnaces,
+        power_cells,
     } = record;
     let mut again = ChunkRecord::new(chunk);
     if !chunks.is_chunk_loaded(chunk) {
@@ -142,12 +149,15 @@ pub fn restore(chunks: &mut ChunkMap, record: ChunkRecord) -> ChunkRecord {
         let now = plain(chunks.get_block(at));
         put(chunks, &mut again, at, now, before);
     }
-    // What the chests and the furnaces held, once their blocks are back
+    // What the chests, the furnaces and the electrical devices held, once their blocks are back
     for (index, container) in containers {
         chunks.insert_container(corner + local_of(index), container);
     }
     for (index, furnace) in furnaces {
         chunks.insert_furnace(corner + local_of(index), furnace);
+    }
+    for (index, cell) in power_cells {
+        chunks.insert_power_cell(corner + local_of(index), cell);
     }
     again
 }
@@ -263,6 +273,29 @@ mod tests {
         restore(&mut chunks, record);
         assert_eq!(chunks.get_block(at).map(|block| block.id), Some(chest));
         assert_eq!(chunks.container(at), Some(&contents));
+    }
+
+    #[test]
+    fn a_battery_taken_away_by_an_edit_gets_its_charge_back_when_it_is_restored() {
+        let mut chunks = world();
+        let at = IVec3::new(4, 9, 4);
+        let battery = BlockId::all()
+            .find(|id| id.holds_power_cell() && id.name().is_some())
+            .expect("an electrical block that keeps a state in the content");
+        chunks.set_block(at, BlockData::new(battery, BlockDirection::Front));
+        let cell = PowerCell {
+            energy: 12_345,
+            work: 67,
+            depth: 3,
+            timer: 9,
+        };
+        chunks.insert_power_cell(at, cell);
+
+        let record = apply_box(&mut chunks, at, at, |_, _| Some(None));
+        assert!(chunks.power_cell(at).is_none() && chunks.get_block(at).is_none());
+        restore(&mut chunks, record);
+        assert_eq!(chunks.get_block(at).map(|block| block.id), Some(battery));
+        assert_eq!(chunks.power_cell(at), Some(&cell));
     }
 
     #[test]
