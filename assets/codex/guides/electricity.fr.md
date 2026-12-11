@@ -159,6 +159,7 @@ Tiens un [[Multimeter|multimètre]] et vise un bloc électrique à portée : une
 | Ouvert | Un disjoncteur ouvert. |
 | Non relié | Elle ne touche aucun autre bloc électrique. |
 | Réseau trop grand | Son réseau dépasse la limite : rien n’y circule. |
+| Pas sur un véhicule | Une éolienne, une roue à aubes, un paratonnerre, une foreuse, une bobine Tesla ou un four à induction sur un véhicule : il lui faut le monde autour de lui, et il n’y fait rien. |
 
 ## Bon à savoir
 

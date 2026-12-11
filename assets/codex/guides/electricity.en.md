@@ -159,6 +159,7 @@ Hold a [[Multimeter]] and aim at an electrical block within reach: a card at the
 | Open | An open breaker. |
 | Not connected | It touches no other electrical block. |
 | Network too big | Its network is past the limit: nothing flows. |
+| Not on vehicles | A wind turbine, a water wheel, a lightning rod, a drill, a Tesla coil or an induction furnace on a vehicle: it needs the world around it, and does nothing there. |
 
 ## Good to know
 
