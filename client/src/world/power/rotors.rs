@@ -1,0 +1,554 @@
+//! The rotors of the wind turbines and the wheels of the water wheels (`docs/rfcs/electricity.md`,
+//! D7): the client draws them as entities near the camera, turning at a speed it reads itself
+//! from the same pure functions as the server (`shared::world::power::world`): the wind of the
+//! weather, the tick and the place, and the water around a wheel. No message makes one turn.
+//!
+//! At most `MAX_ROTORS`, the nearest within `ROTOR_DISTANCE` of the camera, found again every
+//! `SCAN_SECONDS` or at once when a turbine or a wheel is placed or broken, looking only in the
+//! chunks whose palette may hold one. What each reads of the blocks around it (whether its rotor's
+//! disk is free, the water around its wheel) is read again at each scan, and at once when a block
+//! near it changes. Blades turning fast are drawn as a blurred disk.
+
+use std::collections::HashMap;
+use std::f32::consts::TAU;
+
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use shared::features::ids;
+use shared::world::power::world::{
+    rotor_blocked, water_score, wind_factor, MAX_WATER_SCORE, ROTOR_RADIUS,
+};
+use shared::world::power::PowerKind;
+use shared::world::{global_block_to_chunk_pos, BlockData, ChunkMap, WeatherKind};
+use shared::CHUNK_SIZE;
+
+use crate::camera::CameraController;
+use crate::features::feature_enabled;
+use crate::state::{GameSet, GameState};
+use crate::world::time::ClientTime;
+use crate::world::weather::ClientWeather;
+use crate::world::{BlockChanged, ClientWorldMap};
+
+/// How far from the camera the rotors are drawn, in blocks, and how many at most, the nearest.
+pub const ROTOR_DISTANCE: f32 = 96.0;
+pub const MAX_ROTORS: usize = 64;
+/// How often the rotors near the camera are looked for again, in seconds.
+const SCAN_SECONDS: f32 = 1.0;
+
+/// How fast blades turn in the whole wind (a `wind_factor` of 1), and a wheel in all the water
+/// it can take (`MAX_WATER_SCORE`), in radians a second.
+const BLADES_SPEED: f32 = 3.0;
+const WHEEL_SPEED: f32 = 2.0;
+/// Past this speed, in radians a second, blades are drawn as a blurred disk: in a storm.
+const BLUR_SPEED: f32 = 3.6;
+/// How long a rotor takes to reach most of a new speed, in seconds: it slows down and speeds up,
+/// never stops or starts at once.
+const EASE_SECONDS: f32 = 0.8;
+
+/// A blade: from the hub to past the rim of the cells of the disk the server keeps free.
+const BLADE_LENGTH: f32 = ROTOR_RADIUS as f32 + 0.3;
+const BLADE_WIDTH: f32 = 0.35;
+const BLADE_THICKNESS: f32 = 0.06;
+/// The hub, a cube, and the shaft from the nacelle's face to it.
+const HUB: f32 = 0.3;
+const SHAFT: f32 = 0.12;
+/// A paddle of a wheel: from the axle's block to the rim, as deep as the block along the axle.
+const WHEEL_RADIUS: f32 = 1.5;
+const PADDLE_DEPTH: f32 = 0.85;
+const PADDLE_THICKNESS: f32 = 0.1;
+const PADDLES: usize = 8;
+
+const BLADE_WHITE: Color = Color::srgb(0.9, 0.91, 0.93);
+const BLUR_WHITE: Color = Color::srgba(0.9, 0.91, 0.93, 0.3);
+const OAK: Color = Color::srgb(0.6, 0.45, 0.27);
+
+/// What turns: a wind turbine's blades, or a water wheel's paddles, with what it read around it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RotorKind {
+    /// Whether another block or another rotor takes the blades' room (`world::rotor_blocked`).
+    Blades { blocked: bool },
+    /// The points of the water around the wheel (`world::water_score`).
+    Paddles { water: u32 },
+}
+
+/// The rotor of the turbine or the wheel at `at`, turned toward `facing`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rotor {
+    pub at: IVec3,
+    pub facing: IVec3,
+    pub kind: RotorKind,
+}
+
+impl Rotor {
+    /// The rotor of `block` at `at`, if it is a turbine or a wheel, with what it reads around it
+    /// in `world`.
+    pub fn read(world: &ChunkMap, at: IVec3, block: &BlockData) -> Option<Self> {
+        let facing = block.direction.offset();
+        let kind = match block.id.power()? {
+            PowerKind::Wind => RotorKind::Blades {
+                blocked: rotor_blocked(world, at, facing),
+            },
+            PowerKind::WaterWheel => RotorKind::Paddles {
+                water: water_score(world, at, facing),
+            },
+            _ => return None,
+        };
+        Some(Self { at, facing, kind })
+    }
+
+    /// Whether a block changed at `pos` may change what it reads: one in the room of its blades
+    /// or of another turbine's next to them, or around its wheel.
+    fn reaches(&self, pos: IVec3) -> bool {
+        let (centre, reach) = match self.kind {
+            RotorKind::Blades { .. } => (self.at + self.facing, 2 * ROTOR_RADIUS + 2),
+            RotorKind::Paddles { .. } => (self.at, 1),
+        };
+        (pos - centre).abs().max_element() <= reach
+    }
+
+    /// Where it turns about: the centre of the cell ahead of a turbine, of a wheel's axle.
+    fn centre(&self) -> Vec3 {
+        let cell = match self.kind {
+            RotorKind::Blades { .. } => self.at + self.facing,
+            RotorKind::Paddles { .. } => self.at,
+        };
+        cell.as_vec3() + Vec3::splat(0.5)
+    }
+
+    /// Whether `other` is drawn as it is: the same kind of rotor, at the same place, turned
+    /// the same way.
+    fn drawn_as(&self, other: &Rotor) -> bool {
+        self.at == other.at
+            && self.facing == other.facing
+            && std::mem::discriminant(&self.kind) == std::mem::discriminant(&other.kind)
+    }
+}
+
+/// How fast `rotor` turns in `weather` at the world tick `tick`, in radians a second: blades with
+/// the wind at their height (`wind_factor`), not at all when blocked; paddles with the water.
+pub fn rotor_speed(rotor: &Rotor, weather: WeatherKind, tick: u64) -> f32 {
+    match rotor.kind {
+        RotorKind::Blades { blocked: true } => 0.0,
+        RotorKind::Blades { blocked: false } => BLADES_SPEED * wind_factor(rotor.at, weather, tick),
+        RotorKind::Paddles { water } => {
+            WHEEL_SPEED * water.min(MAX_WATER_SCORE) as f32 / MAX_WATER_SCORE as f32
+        }
+    }
+}
+
+/// Whether a block of `id` has a rotor.
+fn has_rotor(block: &BlockData) -> bool {
+    matches!(
+        block.id.power(),
+        Some(PowerKind::Wind | PowerKind::WaterWheel)
+    )
+}
+
+/// The rotors of `world` within `radius` blocks of `eye`, the nearest first, `most` at most, with
+/// what each reads around it. Looks only in the chunks about `eye` whose palette may hold one.
+pub fn nearest_rotors(world: &ChunkMap, eye: Vec3, radius: f32, most: usize) -> Vec<Rotor> {
+    let reach = (radius / CHUNK_SIZE as f32).ceil() as i32;
+    let centre = global_block_to_chunk_pos(&eye.floor().as_ivec3());
+    let mut found: Vec<(f32, IVec3, BlockData)> = Vec::new();
+    for x in -reach..=reach {
+        for y in -reach..=reach {
+            for z in -reach..=reach {
+                let chunk_pos = centre + IVec3::new(x, y, z);
+                let Some(chunk) = world
+                    .chunk(chunk_pos)
+                    .filter(|chunk| chunk.may_hold(|block| block.is_some_and(has_rotor)))
+                else {
+                    continue;
+                };
+                let base = chunk_pos * CHUNK_SIZE;
+                for (local, block) in chunk.iter().filter(|(_, block)| has_rotor(block)) {
+                    let at = base + local;
+                    let distance = (at.as_vec3() + 0.5).distance(eye);
+                    if distance <= radius {
+                        found.push((distance, at, *block));
+                    }
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.truncate(most);
+    found
+        .into_iter()
+        .filter_map(|(_, at, block)| Rotor::read(world, at, &block))
+        .collect()
+}
+
+/// The rotors near the camera, the nearest first: `MAX_ROTORS` at most, within
+/// `ROTOR_DISTANCE`.
+#[derive(Resource, Default, Debug)]
+pub struct NearRotors(pub Vec<Rotor>);
+
+/// The meshes and the materials of the rotors, shared by all.
+#[derive(Resource)]
+struct RotorLooks {
+    hub: Handle<Mesh>,
+    blades: Handle<Mesh>,
+    blur: Handle<Mesh>,
+    paddles: Handle<Mesh>,
+    white: Handle<StandardMaterial>,
+    blur_white: Handle<StandardMaterial>,
+    oak: Handle<StandardMaterial>,
+}
+
+/// A rotor near the camera, and how it turns: its angle and its speed, eased toward
+/// `rotor_speed`.
+#[derive(Component, Debug)]
+pub struct RotorTurning {
+    pub rotor: Rotor,
+    angle: f32,
+    speed: f32,
+    /// A turbine's blades and their blur, one shown at a time.
+    blades: Option<(Entity, Entity)>,
+}
+
+pub(super) fn rotors_plugin(app: &mut App) {
+    app.init_resource::<NearRotors>()
+        .add_systems(Startup, setup_looks)
+        // the rotors go with the game: found again on coming back
+        .add_systems(OnExit(GameState::Game), |mut near: ResMut<NearRotors>| {
+            near.0.clear()
+        })
+        .add_systems(
+            Update,
+            (find_rotors, sync_rotors, turn_rotors)
+                .chain()
+                .after(GameSet::Camera)
+                .run_if(in_state(GameState::Game))
+                .run_if(feature_enabled(ids::ELECTRICITY)),
+        );
+}
+
+fn setup_looks(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let plain = |color: Color| StandardMaterial {
+        base_color: color,
+        perceptual_roughness: 0.8,
+        ..default()
+    };
+    commands.insert_resource(RotorLooks {
+        hub: meshes.add(hub_mesh()),
+        blades: meshes.add(blades_mesh()),
+        blur: meshes.add(
+            Mesh::from(Cylinder::new(BLADE_LENGTH, BLADE_THICKNESS))
+                .rotated_by(Quat::from_rotation_x(TAU / 4.0)),
+        ),
+        paddles: meshes.add(paddles_mesh()),
+        white: materials.add(plain(BLADE_WHITE)),
+        blur_white: materials.add(StandardMaterial {
+            alpha_mode: AlphaMode::Blend,
+            double_sided: true,
+            cull_mode: None,
+            ..plain(BLUR_WHITE)
+        }),
+        oak: materials.add(plain(OAK)),
+    });
+}
+
+/// The meshes of `cuboids`, each `(size, centre)` turned by `turn`, as one.
+fn merged(cuboids: impl IntoIterator<Item = (Vec3, Vec3, Quat)>) -> Mesh {
+    let mut mesh: Option<Mesh> = None;
+    for (size, centre, turn) in cuboids {
+        let part = Mesh::from(Cuboid::from_size(size))
+            .translated_by(centre)
+            .rotated_by(turn);
+        match &mut mesh {
+            Some(mesh) => {
+                mesh.merge(&part).expect("cuboids share their attributes");
+            }
+            None => mesh = Some(part),
+        }
+    }
+    mesh.expect("a rotor has parts")
+}
+
+/// A turbine's hub, and its shaft back to the nacelle's face, along −Z (the rotor faces +Z).
+fn hub_mesh() -> Mesh {
+    merged([
+        (Vec3::splat(HUB), Vec3::ZERO, Quat::IDENTITY),
+        (
+            Vec3::new(SHAFT, SHAFT, 0.5),
+            Vec3::new(0.0, 0.0, -0.25),
+            Quat::IDENTITY,
+        ),
+    ])
+}
+
+/// Three blades across Z, a third of a turn apart.
+fn blades_mesh() -> Mesh {
+    merged((0..3).map(|k| {
+        (
+            Vec3::new(BLADE_WIDTH, BLADE_LENGTH, BLADE_THICKNESS),
+            Vec3::Y * BLADE_LENGTH / 2.0,
+            Quat::from_rotation_z(k as f32 * TAU / 3.0),
+        )
+    }))
+}
+
+/// Eight paddles across Z, from the axle's block to the rim, as deep as the block along Z.
+fn paddles_mesh() -> Mesh {
+    let length = WHEEL_RADIUS - 0.5;
+    merged((0..PADDLES).map(|k| {
+        (
+            Vec3::new(PADDLE_THICKNESS, length, PADDLE_DEPTH),
+            Vec3::Y * (0.5 + length / 2.0),
+            Quat::from_rotation_z(k as f32 * TAU / PADDLES as f32),
+        )
+    }))
+}
+
+/// The turn that brings +Z, the axle of a rotor's meshes, onto `facing`.
+fn facing_turn(facing: IVec3) -> Quat {
+    Quat::from_rotation_arc(Vec3::Z, facing.as_vec3().normalize_or(Vec3::Z))
+}
+
+/// Looks for the rotors near the camera again every `SCAN_SECONDS`, or at once when a turbine or
+/// a wheel was placed or broken; between, a rotor near a block that changed reads its
+/// surroundings again.
+fn find_rotors(
+    time: Res<Time>,
+    mut since: Local<f32>,
+    mut changed: MessageReader<BlockChanged>,
+    world: Res<ClientWorldMap>,
+    camera: Query<&GlobalTransform, With<CameraController>>,
+    mut near: ResMut<NearRotors>,
+) {
+    *since += time.delta_secs();
+    let mut scan = *since >= SCAN_SECONDS;
+    let mut touched = Vec::new();
+    for change in changed.read() {
+        let rotor = |block: Option<BlockData>| block.is_some_and(|block| has_rotor(&block));
+        scan |= rotor(change.before) || rotor(change.after);
+        touched.push(change.position);
+    }
+    if !scan {
+        let mut rotors = near.0.clone();
+        let mut fresh = false;
+        for rotor in &mut rotors {
+            if !touched.iter().any(|&pos| rotor.reaches(pos)) {
+                continue;
+            }
+            let read = world
+                .blocks
+                .get_block(rotor.at)
+                .and_then(|block| Rotor::read(&world.blocks, rotor.at, block));
+            if let Some(read) = read.filter(|read| read != rotor) {
+                *rotor = read;
+                fresh = true;
+            }
+        }
+        if fresh {
+            near.0 = rotors;
+        }
+        return;
+    }
+    let Ok(camera) = camera.single() else {
+        return;
+    };
+    *since = 0.0;
+    shared::perf_scope!("client.power.rotors.find");
+    let found = nearest_rotors(
+        &world.blocks,
+        camera.translation(),
+        ROTOR_DISTANCE,
+        MAX_ROTORS,
+    );
+    if near.0 != found {
+        near.0 = found;
+    }
+}
+
+/// Gives each rotor near the camera its entity, and takes away those of the others.
+fn sync_rotors(
+    mut commands: Commands,
+    near: Res<NearRotors>,
+    looks: Res<RotorLooks>,
+    mut shown: Query<(Entity, &mut RotorTurning)>,
+) {
+    if !near.is_changed() {
+        return;
+    }
+    let mut wanted: HashMap<IVec3, Rotor> = near.0.iter().map(|r| (r.at, *r)).collect();
+    for (entity, mut turning) in &mut shown {
+        match wanted.remove(&turning.rotor.at) {
+            // what it reads changed only: it turns on
+            Some(rotor) if rotor.drawn_as(&turning.rotor) => turning.rotor = rotor,
+            Some(rotor) => {
+                commands.entity(entity).despawn();
+                wanted.insert(rotor.at, rotor);
+            }
+            None => commands.entity(entity).despawn(),
+        }
+    }
+    for rotor in wanted.into_values() {
+        let transform =
+            Transform::from_translation(rotor.centre()).with_rotation(facing_turn(rotor.facing));
+        match rotor.kind {
+            RotorKind::Blades { .. } => {
+                let blades = commands
+                    .spawn((
+                        Mesh3d(looks.blades.clone()),
+                        MeshMaterial3d(looks.white.clone()),
+                    ))
+                    .id();
+                let blur = commands
+                    .spawn((
+                        Mesh3d(looks.blur.clone()),
+                        MeshMaterial3d(looks.blur_white.clone()),
+                        Visibility::Hidden,
+                        NotShadowCaster,
+                    ))
+                    .id();
+                commands
+                    .spawn((
+                        Name::new("Wind turbine rotor"),
+                        RotorTurning {
+                            rotor,
+                            angle: 0.0,
+                            speed: 0.0,
+                            blades: Some((blades, blur)),
+                        },
+                        Mesh3d(looks.hub.clone()),
+                        MeshMaterial3d(looks.white.clone()),
+                        transform,
+                        DespawnOnExit(GameState::Game),
+                    ))
+                    .add_children(&[blades, blur]);
+            }
+            RotorKind::Paddles { .. } => {
+                commands.spawn((
+                    Name::new("Water wheel"),
+                    RotorTurning {
+                        rotor,
+                        angle: 0.0,
+                        speed: 0.0,
+                        blades: None,
+                    },
+                    Mesh3d(looks.paddles.clone()),
+                    MeshMaterial3d(looks.oak.clone()),
+                    transform,
+                    DespawnOnExit(GameState::Game),
+                ));
+            }
+        }
+    }
+}
+
+/// Turns each rotor at its speed, eased toward what the wind or the water gives it now, and
+/// blurs blades turning fast.
+fn turn_rotors(
+    time: Res<Time>,
+    weather: Option<Res<ClientWeather>>,
+    clock: Option<Res<ClientTime>>,
+    mut rotors: Query<(&mut RotorTurning, &mut Transform)>,
+    mut parts: Query<&mut Visibility>,
+) {
+    let dt = time.delta_secs();
+    let ease = 1.0 - (-dt / EASE_SECONDS).exp();
+    let weather = weather.map_or(WeatherKind::Clear, |weather| weather.kind);
+    let tick = clock.map_or(0, |clock| clock.0);
+    for (mut turning, mut transform) in &mut rotors {
+        let target = rotor_speed(&turning.rotor, weather, tick);
+        turning.speed += (target - turning.speed) * ease;
+        turning.angle = (turning.angle + turning.speed * dt).rem_euclid(TAU);
+        transform.rotation =
+            facing_turn(turning.rotor.facing) * Quat::from_rotation_z(turning.angle);
+        let Some((blades, blur)) = turning.blades else {
+            continue;
+        };
+        let blurred = turning.speed > BLUR_SPEED;
+        for (part, shown) in [(blades, !blurred), (blur, blurred)] {
+            if let Ok(mut visibility) = parts.get_mut(part) {
+                let wanted = if shown {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                visibility.set_if_neq(wanted);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::world::power::world::WIND_FULL_HEIGHT;
+    use shared::world::{BlockDirection, BlockId, SEA_LEVEL};
+
+    #[test]
+    fn a_rotor_turns_faster_in_a_storm_and_not_at_all_when_blocked() {
+        let at = IVec3::new(3, SEA_LEVEL + WIND_FULL_HEIGHT, -8);
+        let free = Rotor {
+            at,
+            facing: IVec3::NEG_Z,
+            kind: RotorKind::Blades { blocked: false },
+        };
+        let blocked = Rotor {
+            kind: RotorKind::Blades { blocked: true },
+            ..free
+        };
+        for tick in [0, 300, 12_345] {
+            let clear = rotor_speed(&free, WeatherKind::Clear, tick);
+            assert!(clear > 0.0);
+            assert!(rotor_speed(&free, WeatherKind::Thunder, tick) > clear);
+            assert_eq!(rotor_speed(&blocked, WeatherKind::Thunder, tick), 0.0);
+        }
+        // a wheel turns with its water, and not at all without
+        let wheel = |water| Rotor {
+            kind: RotorKind::Paddles { water },
+            ..free
+        };
+        assert_eq!(rotor_speed(&wheel(0), WeatherKind::Clear, 0), 0.0);
+        assert!(
+            rotor_speed(&wheel(MAX_WATER_SCORE), WeatherKind::Clear, 0)
+                > rotor_speed(&wheel(1), WeatherKind::Clear, 0)
+        );
+    }
+
+    #[test]
+    fn the_rotors_near_the_camera_are_found_the_nearest_first_with_what_they_read() {
+        let high = SEA_LEVEL + WIND_FULL_HEIGHT;
+        let mut world = ChunkMap::with_loaded_region(
+            IVec3::new(-64, high - 16, -16),
+            IVec3::new(63, high + 15, 15),
+        );
+        let eye = Vec3::new(0.5, high as f32 + 0.5, 0.5);
+        let north = BlockDirection::Front;
+        let near = IVec3::new(10, high, 0);
+        let blocked = IVec3::new(-20, high, 0);
+        let wheel = IVec3::new(30, high, 0);
+        for at in [near, blocked] {
+            world.set_block(at, BlockData::new(BlockId::WindTurbine, north));
+        }
+        world.set_block(wheel, BlockData::new(BlockId::WaterWheel, north));
+        world.set_block(
+            blocked + north.offset(),
+            BlockData::new(BlockId::Stone, north),
+        );
+        // beyond the radius
+        world.set_block(
+            IVec3::new(60, high, 0),
+            BlockData::new(BlockId::WindTurbine, north),
+        );
+
+        let found = nearest_rotors(&world, eye, 40.0, MAX_ROTORS);
+        let at: Vec<IVec3> = found.iter().map(|rotor| rotor.at).collect();
+        assert_eq!(at, [near, blocked, wheel]);
+        assert_eq!(found[0].kind, RotorKind::Blades { blocked: false });
+        assert_eq!(found[1].kind, RotorKind::Blades { blocked: true });
+        assert_eq!(found[2].kind, RotorKind::Paddles { water: 0 });
+        assert_eq!(found[0].facing, north.offset());
+        // the nearest only
+        let nearest = nearest_rotors(&world, eye, 40.0, 1);
+        assert_eq!(nearest, found[..1]);
+    }
+}

@@ -1,7 +1,9 @@
 //! Electricity as a client sees it (`docs/rfcs/electricity.md`): what the server tells of the
-//! power networks (`PowerMsg`), and the multimeter's card (`meter`).
+//! power networks (`PowerMsg`), the multimeter's card (`meter`), and the rotors of the wind
+//! turbines and the water wheels (`rotors`).
 
 pub mod meter;
+pub mod rotors;
 
 use bevy::prelude::*;
 use shared::features::{ids, FeatureCodec};
@@ -13,13 +15,14 @@ use crate::state::{GameSet, GameState};
 use meter::MeterReadings;
 
 pub fn power_plugin(app: &mut App) {
-    app.add_plugins(meter::meter_plugin).add_systems(
-        Update,
-        receive_power_messages
-            .after(GameSet::UiMode)
-            .run_if(in_state(GameState::Game))
-            .run_if(feature_enabled(ids::ELECTRICITY)),
-    );
+    app.add_plugins((meter::meter_plugin, rotors::rotors_plugin))
+        .add_systems(
+            Update,
+            receive_power_messages
+                .after(GameSet::UiMode)
+                .run_if(in_state(GameState::Game))
+                .run_if(feature_enabled(ids::ELECTRICITY)),
+        );
 }
 
 /// Reads what the server tells of the power networks.

@@ -1,5 +1,5 @@
 //! Electricity through the integrated server: a device placed like a player does, read with the
-//! multimeter.
+//! multimeter, and a wind turbine's rotor drawn.
 
 use bevy::input::keyboard::KeyCode;
 use shared::world::ItemId;
@@ -9,6 +9,7 @@ use super::harness::SERVER;
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::world::power::meter::MeterCard;
+use crate::world::power::rotors::RotorTurning;
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
@@ -39,4 +40,23 @@ fn a_multimeter_aimed_at_a_battery_shows_its_card() {
     h.frames(2);
     h.assert_layout_sane();
     h.snapshot("multimeter_card");
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_wind_turbine_placed_gets_its_rotor() {
+    let folder = GameFolder::new().with_world("Mill").with_items(
+        "Mill",
+        "Tester",
+        &[(0, ItemId::WindTurbine, 1)],
+    );
+    let mut h = enter_world(folder, "Mill");
+    h.wait_until("the saved inventory", SERVER, |w| {
+        slot(w, 0) == Some((ItemId::WindTurbine, 1))
+    });
+    let at = place_ahead(&mut h);
+    h.wait_until("its rotor", SERVER, |w| {
+        w.try_query::<&RotorTurning>()
+            .is_some_and(|mut rotors| rotors.iter(w).any(|turning| turning.rotor.at == at))
+    });
 }
