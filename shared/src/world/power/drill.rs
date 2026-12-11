@@ -283,9 +283,10 @@ mod tests {
         assert!(hardness(hard) > hardness(soft));
         assert!(cost(props, &block(hard)) > cost(props, &block(soft)));
         // a block of no hardness costs the drill's own cost, and none costs less
-        let flower = BlockId::Dandelion;
-        assert_eq!(hardness(flower), 0.0);
-        assert_eq!(cost(props, &block(flower)), props.cost);
+        let soft_as_air = BlockId::all()
+            .find(|id| id.get_hardness() == Some(0.0))
+            .expect("a block broken at once");
+        assert_eq!(cost(props, &block(soft_as_air)), props.cost);
         assert!(cost(props, &block(soft)) > props.cost);
     }
 
@@ -330,13 +331,29 @@ mod tests {
             level: crate::world::liquid::MAX_FLOW_LEVEL / 2,
             ..block(BlockId::Water)
         };
+        // a plant of the sea, standing in water; and a block a tool breaks but no blast does
+        let submerged = BlockId::all()
+            .find(|id| id.is_submerged())
+            .expect("a plant of the sea");
+        let blast_proof = BlockId::all()
+            .find(|id| {
+                id.get_hardness().is_some()
+                    && id.blast_resistance().is_none()
+                    && !id.is_container()
+                    && !id.holds_furnace()
+                    && !id.holds_power_cell()
+                    && !id.is_submerged()
+                    && id.get_visibility() != BlockTransparency::Liquid
+                    && *id != BlockId::DrillPipe
+            })
+            .expect("a block no blast breaks");
         let refused = [
             (block(BlockId::Water), PowerStatus::Flooded),
             (flowing, PowerStatus::Flooded),
             (block(BlockId::Lava), PowerStatus::Flooded),
-            (block(BlockId::Kelp), PowerStatus::Flooded),
+            (block(submerged), PowerStatus::Flooded),
             (block(BlockId::Bedrock), PowerStatus::Unbreakable),
-            (block(BlockId::Obsidian), PowerStatus::Unbreakable),
+            (block(blast_proof), PowerStatus::Unbreakable),
             (block(BlockId::Chest), PowerStatus::HitContainer),
             (block(BlockId::Barrel), PowerStatus::HitContainer),
             (block(BlockId::Furnace), PowerStatus::HitContainer),
