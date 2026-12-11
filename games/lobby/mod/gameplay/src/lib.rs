@@ -70,12 +70,18 @@ const PAD_SAFE_TICKS: u64 = 60;
 const HOST_REACH: f32 = 0.5;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "home.official";
-/// The usage of `/play`: the games are listed in the side panel and over the islets. And that of
-/// `/crystal`.
+/// The usage of `/play` in its answers: the games are listed in the side panel, over the islets
+/// and by the chat (`play_choices`). And that of `/crystal`.
 const PLAY_USAGE: &str = "/play <game>";
 const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
 /// The pads `dress` dresses a tick, two messages each, well under the host's quota of a tick.
 const PADS_DRESSED_PER_TICK: usize = 24;
+
+/// The usage `/play` is registered with, which names every game: the chat suggests them from it.
+fn play_choices() -> String {
+    let games: Vec<&str> = ISLETS.iter().map(|islet| islet.game).collect();
+    format!("/play <{}>", games.join("|"))
+}
 
 /// The answer of a command used wrong: its usage, in the language of each client.
 fn usage(usage: &str) -> String {
@@ -985,7 +991,7 @@ impl Gameplay for Lobby {
         reg.on_network();
         reg.on_chat();
         reg.every(1);
-        reg.command_for_all("play", PLAY_USAGE);
+        reg.command_for_all("play", &play_choices());
         reg.command("crystal", CRYSTAL_USAGE);
         for (kind, _, _) in hosts() {
             reg.on_use_mob(kind);

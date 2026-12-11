@@ -4918,7 +4918,11 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         TestServer::start_network_lobby(hub.trust.clone(), lobby, &hub_api.url);
 
     // Alex arrives in adventure at the spawn, its profile and the games in its side panel
-    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    let mut alex = hub.connect(&server, &hub.certificate_of(ALEX, "Alex"));
+    let commands = alex.wait_for("AuthRegisterResponse", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(response) => Some(response.mod_names.clone()),
+        _ => None,
+    });
     in_adventure_at(&mut alex, LOBBY_SPAWN);
     // it stands on the island the worldgen laid over the void
     let idle: &[NetworkAction] = &[];
@@ -4936,10 +4940,20 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         lines.contains(&line("lobby.sidebar.wins", &["3", "5"])),
         "{lines:?}"
     );
-    sidebar_with(
+    let lines = sidebar_with(
         &mut alex,
         &line("lobby.sidebar.game", &["floor", "floor.name", "7"]),
     );
+    // the chat suggests each game of the panel after /play
+    let completion = shared::commands::complete("/play ", &commands).unwrap();
+    let games = lines
+        .iter()
+        .filter_map(|line| shared::markup::parse_lang_line(line))
+        .filter(|(key, _)| *key == "lobby.sidebar.game");
+    for (_, args) in games {
+        let suggested = completion.suggestions.iter().any(|s| s.text == args[0]);
+        assert!(suggested, "{} is not suggested: {completion:?}", args[0]);
+    }
 
     // /play: the instance starts, a second ask waits for the answer, then the hub places it
     alex.send(chat_message("/play"));
