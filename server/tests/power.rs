@@ -403,6 +403,93 @@ fn a_line_across_a_pole_whose_chunk_is_not_loaded_carries_nothing() {
     assert!(until(&mut app, 100, |app| energy(app, battery) > 0));
 }
 
+/// A generator burning coal, a cable, a breaker, a cable and a battery in a row along x, and a
+/// lever, off, beside the breaker: the generator, the breaker, the battery and the lever.
+fn breaker_world() -> (ServerWorldMap, [IVec3; 4]) {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    let row = IVec3::new(0, 1, 10);
+    generator(chunks, row, 8);
+    put(chunks, row + IVec3::X, BlockId::PowerCable);
+    let breaker = row + IVec3::X * 2;
+    put(chunks, breaker, BlockId::Breaker);
+    put(chunks, row + IVec3::X * 3, BlockId::PowerCable);
+    let battery = row + IVec3::X * 4;
+    put(chunks, battery, BlockId::Battery);
+    let lever = breaker + IVec3::Z;
+    put(chunks, lever, BlockId::Lever);
+    (world_map, [row, breaker, battery, lever])
+}
+
+/// Uses the block at `at` as a right click does.
+fn use_by_hand(app: &mut App, at: IVec3) {
+    let chunks = chunks_mut(app);
+    let block = *chunks.get_block(at).unwrap();
+    let used = shared::world::power::use_power_block(&block).unwrap();
+    chunks.set_block(at, used);
+}
+
+fn set_lever(app: &mut App, at: IVec3, on: bool) {
+    let chunks = chunks_mut(app);
+    let mut lever = *chunks.get_block(at).unwrap();
+    lever.level = if on { state::ON } else { 0 };
+    chunks.set_block(at, lever);
+}
+
+/// Whether the generator `from` and the battery `to` are in one network, which charges the
+/// battery: after a few ticks to flood the networks again, the battery charges, or it does not.
+fn joined(app: &mut App, from: IVec3, to: IVec3) -> bool {
+    ticks(app, 3);
+    let charged = energy(app, to);
+    ticks(app, 10);
+    let power = app.world().resource::<Power>();
+    let same = power.sim.net_of(from).is_some() && power.sim.net_of(from) == power.sim.net_of(to);
+    assert_eq!(same, energy(app, to) > charged, "one network charges");
+    same
+}
+
+#[test]
+fn a_breaker_opened_by_hand_splits_its_network() {
+    let (world_map, [generator, breaker, battery, _]) = breaker_world();
+    let mut app = tick_app(world_map, 1);
+    assert!(joined(&mut app, generator, battery));
+    use_by_hand(&mut app, breaker);
+    assert!(!joined(&mut app, generator, battery));
+    assert_eq!(
+        status(&app, breaker),
+        None,
+        "an open breaker is in no network"
+    );
+    use_by_hand(&mut app, breaker);
+    assert!(joined(&mut app, generator, battery));
+}
+
+#[test]
+fn a_signal_opens_a_breaker_and_its_loss_closes_it() {
+    let (world_map, [generator, breaker, battery, lever]) = breaker_world();
+    let mut app = tick_app(world_map, 1);
+    assert!(joined(&mut app, generator, battery));
+    set_lever(&mut app, lever, true);
+    assert!(!joined(&mut app, generator, battery));
+    set_lever(&mut app, lever, false);
+    assert!(joined(&mut app, generator, battery));
+}
+
+#[test]
+fn a_breaker_opened_by_hand_stays_open_without_signal() {
+    let (world_map, [generator, breaker, battery, lever]) = breaker_world();
+    let mut app = tick_app(world_map, 1);
+    // opened by the signal, then by hand too: the signal gone, the hand holds it open
+    set_lever(&mut app, lever, true);
+    assert!(!joined(&mut app, generator, battery));
+    use_by_hand(&mut app, breaker);
+    set_lever(&mut app, lever, false);
+    assert!(!joined(&mut app, generator, battery));
+    // closed by hand, with no signal
+    use_by_hand(&mut app, breaker);
+    assert!(joined(&mut app, generator, battery));
+}
+
 #[test]
 fn a_solar_panel_charges_a_battery_by_day_and_not_by_night() {
     use shared::world::signal::daylight;

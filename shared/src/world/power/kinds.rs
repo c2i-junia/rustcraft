@@ -135,6 +135,15 @@ pub fn is_open(level: u8) -> bool {
     level & (state::MANUAL_OPEN | state::SIGNAL_OPEN) != 0
 }
 
+/// What a right click makes of `block`: a breaker opened or closed by hand (`MANUAL_OPEN`),
+/// whatever the signal does to it. None for any other block.
+pub fn use_power_block(block: &BlockData) -> Option<BlockData> {
+    (block.id.power() == Some(PowerKind::Breaker)).then_some(BlockData {
+        level: block.level ^ state::MANUAL_OPEN,
+        ..*block
+    })
+}
+
 /// Whether `block` carries power to the electrical blocks it touches: any of them but an open
 /// breaker.
 pub fn conducts(block: &BlockData) -> bool {

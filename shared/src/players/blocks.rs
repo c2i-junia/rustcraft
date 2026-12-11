@@ -23,6 +23,7 @@ use crate::{
         palette::{double_door_partner, hinged_right_when_placed},
         pearl::PearlThrow,
         power::{
+            self,
             lines::{self, LineRefusal},
             PowerCell, PowerKind,
         },
@@ -1305,6 +1306,10 @@ fn use_block(
         return true;
     }
     if let Some(used) = use_signal_block(&block) {
+        world_map.set_block(pos, used);
+        return true;
+    }
+    if let Some(used) = power::use_power_block(&block) {
         world_map.set_block(pos, used);
         return true;
     }
@@ -4912,6 +4917,25 @@ mod use_tests {
             assert_eq!(id(&world, AT), Some(after), "{block:?}");
             assert!(player.inventory.inner.is_empty(), "{block:?}");
         }
+    }
+
+    #[test]
+    fn a_right_click_opens_and_closes_a_breaker() {
+        use crate::world::power::{is_open, state as power_state};
+        let (mut player, mut world) = facing_a(BlockId::Breaker, None);
+        let level = |world: &ChunkMap| world.get_block(AT).unwrap().level;
+        click(&mut player, &mut world, NetworkAction::RightClick);
+        assert!(is_open(level(&world)));
+        assert_ne!(level(&world) & power_state::MANUAL_OPEN, 0, "by hand");
+        // released, then clicked again
+        let released = PlayerFrameInput {
+            delta_ms: 100,
+            camera: player.camera_transform,
+            ..Default::default()
+        };
+        simulate_player_block_interactions(&mut player, &mut world, &released, CallerType::Server);
+        click(&mut player, &mut world, NetworkAction::RightClick);
+        assert!(!is_open(level(&world)));
     }
 
     #[test]

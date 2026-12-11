@@ -23,7 +23,7 @@ pub mod world;
 pub use cell::PowerCell;
 pub use devices::{battery_fullness, PowerContext, PowerEffects};
 pub use drill::Dug;
-pub use kinds::{cable_reaches, conducts, is_open, state, PowerKind, Role};
+pub use kinds::{cable_reaches, conducts, is_open, state, use_power_block, PowerKind, Role};
 pub use lines::{LineRefusal, PowerLine, PowerLines, LINE_REACH, MAX_LINES_PER_POLE};
 pub use msg::{DeviceReading, NetReading, PowerMsg, PowerReading, POWER_FEATURE};
 pub use net::{Net, NetId, PowerSim, HOT_ROD_TICKS, MAX_NET_NODES, MAX_REBUILD_NODES};

@@ -23,7 +23,7 @@ use super::balance::share;
 use super::devices::{self, battery_fullness, DeviceState, PowerContext, PowerEffects};
 use super::drill;
 use super::msg::{DeviceReading, NetReading, PowerReading, READING_TICKS};
-use super::{conducts, PowerCell, PowerKind, PowerLine, PowerStatus, Role};
+use super::{conducts, state, PowerCell, PowerKind, PowerLine, PowerStatus, Role};
 use crate::world::signal::{self, SIDES};
 use crate::world::ticks::sees_sky;
 use crate::world::{to_global_pos, under_a_veil, BlockData, BlockId, ChunkMap, SkyWell};
@@ -216,6 +216,9 @@ pub struct PowerSim {
     /// The power lines of the world as the networks were last flooded with them, and the
     /// `PowerLines::version` they were at.
     lines_seen: (u64, HashSet<PowerLine>),
+    /// The breakers of the chunks loaded, open or closed: the signal opens them
+    /// (`set_breakers`).
+    breakers: BTreeSet<[i32; 3]>,
 }
 
 impl Default for PowerSim {
@@ -233,6 +236,7 @@ impl Default for PowerSim {
             struck: Vec::new(),
             drills_gone: Vec::new(),
             lines_seen: (0, HashSet::new()),
+            breakers: BTreeSet::new(),
         }
     }
 }
@@ -262,6 +266,10 @@ impl PowerSim {
     /// by the next step (`PowerEffects::drills_gone`): one its network knew, or one whose pipe
     /// hangs under where it stood (its network dissolved, not flooded again yet).
     pub fn notify(&mut self, world: &ChunkMap, pos: IVec3) {
+        // an open breaker is in no network: it is known apart
+        if world.get_block(pos).and_then(|block| block.id.power()) == Some(PowerKind::Breaker) {
+            self.breakers.insert(pos.to_array());
+        }
         let before = self.index.get(&pos).map(|&(_, kind)| kind);
         let now = node_kind(world, pos);
         if now != Some(PowerKind::Drill)
@@ -283,12 +291,16 @@ impl PowerSim {
         if !chunk.may_hold(|block| block.is_some_and(|b| b.id.power().is_some())) {
             return;
         }
-        let nodes: Vec<IVec3> = chunk
+        let nodes: Vec<(IVec3, PowerKind)> = chunk
             .iter()
-            .filter(|(_, block)| block.id.power().is_some())
-            .map(|(local, _)| to_global_pos(&chunk_pos, &local))
+            .filter_map(|(local, block)| {
+                Some((to_global_pos(&chunk_pos, &local), block.id.power()?))
+            })
             .collect();
-        for pos in nodes {
+        for (pos, kind) in nodes {
+            if kind == PowerKind::Breaker {
+                self.breakers.insert(pos.to_array());
+            }
             self.disturb(pos);
         }
     }
@@ -330,6 +342,37 @@ impl PowerSim {
             }
         }
         visited
+    }
+
+    /// Opens each breaker that receives the signal (`SIGNAL_OPEN`), and closes again one that
+    /// no longer does, but for what a hand did (`MANUAL_OPEN`): its networks are flooded again
+    /// at the next rebuild. A breaker gone, or in a chunk no longer loaded, is forgotten, until
+    /// its chunk is loaded again.
+    fn set_breakers(&mut self, world: &mut ChunkMap) {
+        let breakers: Vec<IVec3> = self
+            .breakers
+            .iter()
+            .map(|&at| IVec3::from_array(at))
+            .collect();
+        for pos in breakers {
+            let Some(block) = world
+                .get_block(pos)
+                .copied()
+                .filter(|block| block.id.power() == Some(PowerKind::Breaker))
+            else {
+                self.breakers.remove(&pos.to_array());
+                continue;
+            };
+            let level = if signal::power_at(world, pos) > 0 {
+                block.level | state::SIGNAL_OPEN
+            } else {
+                block.level & !state::SIGNAL_OPEN
+            };
+            if level != block.level {
+                world.set_block(pos, BlockData { level, ..block });
+                self.notify(world, pos);
+            }
+        }
     }
 
     /// Disturbs the poles of the lines strung or taken down since the lines were last seen, in
@@ -422,8 +465,10 @@ impl PowerSim {
     }
 
     /// One tick of every network, in the order of their ids: the balance, and what each device
-    /// does with its share (`devices`). A network too big moves nothing. Then the hot rods cool.
+    /// does with its share (`devices`). A network too big moves nothing. The breakers follow the
+    /// signal first (`set_breakers`); the hot rods cool after.
     pub fn step(&mut self, world: &mut ChunkMap, ctx: &PowerContext) -> PowerEffects {
+        self.set_breakers(world);
         let mut effects = PowerEffects {
             gauges: std::mem::take(&mut self.struck),
             drills_gone: std::mem::take(&mut self.drills_gone),
