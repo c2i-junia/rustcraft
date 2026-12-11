@@ -524,10 +524,11 @@ fn a_signal_opens_a_breaker_and_its_loss_closes_it() {
 fn a_breaker_opened_by_hand_stays_open_without_signal() {
     let (world_map, [generator, breaker, battery, lever]) = breaker_world();
     let mut app = tick_app(world_map, 1);
-    // opened by the signal, then by hand too: the signal gone, the hand holds it open
+    // opened by hand, then by the signal too: the signal gone, the hand holds it open
+    use_by_hand(&mut app, breaker);
+    assert!(!joined(&mut app, generator, battery));
     set_lever(&mut app, lever, true);
     assert!(!joined(&mut app, generator, battery));
-    use_by_hand(&mut app, breaker);
     set_lever(&mut app, lever, false);
     assert!(!joined(&mut app, generator, battery));
     // closed by hand, with no signal

@@ -135,12 +135,17 @@ pub fn is_open(level: u8) -> bool {
     level & (state::MANUAL_OPEN | state::SIGNAL_OPEN) != 0
 }
 
-/// What a right click makes of `block`: a breaker opened or closed by hand (`MANUAL_OPEN`),
-/// whatever the signal does to it. None for any other block.
+/// What a right click makes of `block`: a breaker opened or closed by hand (`MANUAL_OPEN`). While
+/// the signal holds it open, a click only closes it by hand: an opening by hand would not show,
+/// and would keep it open once the signal goes. None for any other block.
 pub fn use_power_block(block: &BlockData) -> Option<BlockData> {
-    (block.id.power() == Some(PowerKind::Breaker)).then_some(BlockData {
-        level: block.level ^ state::MANUAL_OPEN,
-        ..*block
+    (block.id.power() == Some(PowerKind::Breaker)).then(|| {
+        let level = if block.level & state::SIGNAL_OPEN != 0 {
+            block.level & !state::MANUAL_OPEN
+        } else {
+            block.level ^ state::MANUAL_OPEN
+        };
+        BlockData { level, ..*block }
     })
 }
 
@@ -198,6 +203,29 @@ mod tests {
         assert!(!conducts(&block(BlockId::Breaker, state::MANUAL_OPEN)));
         assert!(!conducts(&block(BlockId::Breaker, state::SIGNAL_OPEN)));
         assert!(!conducts(&block(BlockId::Stone, 0)), "not a power block");
+    }
+
+    #[test]
+    fn a_click_on_a_breaker_the_signal_holds_open_leaves_it_closed_once_the_signal_goes() {
+        let breaker = |level: u8| BlockData {
+            level,
+            ..BlockData::new(BlockId::Breaker, BlockDirection::Front)
+        };
+        let ends = |block: BlockData| BlockData {
+            level: block.level & !state::SIGNAL_OPEN,
+            ..block
+        };
+        let clicked = use_power_block(&breaker(state::SIGNAL_OPEN)).unwrap();
+        assert!(is_open(clicked.level), "the signal still holds it");
+        assert!(!is_open(ends(clicked).level));
+        // one opened by hand too is closed by hand
+        let both = state::SIGNAL_OPEN | state::MANUAL_OPEN;
+        let clicked = use_power_block(&breaker(both)).unwrap();
+        assert!(!is_open(ends(clicked).level));
+        // with no signal, a click opens it and another closes it
+        let opened = use_power_block(&breaker(0)).unwrap();
+        assert!(is_open(opened.level));
+        assert!(!is_open(use_power_block(&opened).unwrap().level));
     }
 
     #[test]
