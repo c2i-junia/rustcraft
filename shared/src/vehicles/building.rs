@@ -136,10 +136,13 @@ pub fn interact_on_grid(
         player.position = world_position;
         return Some(BlockInteractions::default());
     }
-    // A wire spool strings no line aboard (`docs/rfcs/electricity-aboard.md`): the press is
-    // spent, as on a pole it may not string
+    // A wire spool strings no line aboard (`docs/rfcs/electricity-aboard.md`): a press on a pole
+    // is spent, as on a pole it may not string; on any other block it does what an empty hand
+    // does
     let holds_spool = held_item(player, action) == Some(crate::world::ItemId::WireSpool);
-    if holds_spool && action.is_pressed(NetworkAction::RightClick) {
+    let on_pole =
+        aimed.is_some_and(|hit| hit.block.id.power() == Some(crate::world::power::PowerKind::Pole));
+    if holds_spool && on_pole && action.is_pressed(NetworkAction::RightClick) {
         player.place_wait_ms = u64::MAX;
         player.position = world_position;
         return Some(BlockInteractions::default());
@@ -310,5 +313,59 @@ mod tests {
         let grid = &world.vehicles().get(id).unwrap().grid;
         assert_eq!(grid.power_lines().iter().count(), 0);
         assert_eq!(player.inventory.inner[&0].nb, 4, "no spool taken");
+    }
+
+    /// The bug caught: a wire spool in the hand aboard spent every right click, whatever it
+    /// aimed at: a breaker aboard could not be turned with it.
+    #[test]
+    fn a_wire_spool_held_aboard_still_turns_a_breaker() {
+        use crate::world::power::is_open;
+        let mut world = ChunkMap::default();
+        let breaker = BlockData::new(BlockId::Breaker, BlockDirection::Front);
+        let vehicle = Vehicle::from_blocks(
+            [(IVec3::ZERO, breaker)],
+            VehiclePose::at(Vec3::new(0.0, 64.0, 0.0)),
+        );
+        let id = VehicleId(1);
+        world.vehicles_mut().insert(id, vehicle);
+        // in front of its south face, looking at it
+        let target = Vec3::new(0.5, 64.5, 0.5);
+        let position = target + Vec3::Z * 2.5;
+        let camera = Transform::from_translation(position).looking_at(target, Vec3::Y);
+        let mut player = Player::new(1, "tester".to_string(), position, camera);
+        player.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: ItemId::WireSpool,
+                item_type: ItemId::WireSpool.get_default_type(),
+                nb: 1,
+            },
+        );
+        let frame = DeckFrame::of(id, world.vehicles().get(id).unwrap());
+        let input = PlayerFrameInput {
+            inputs: [NetworkAction::RightClick].into(),
+            camera,
+            deck_frame: Some(frame),
+            ..Default::default()
+        };
+        interact_on_grid(
+            &mut player,
+            &mut world,
+            &input,
+            frame,
+            |player, grid, action| {
+                simulate_player_block_interactions(player, grid, action, CallerType::Server)
+            },
+        );
+        let turned = world
+            .vehicles()
+            .get(id)
+            .unwrap()
+            .block(IVec3::ZERO)
+            .copied();
+        assert!(
+            turned.is_some_and(|block| is_open(block.level)),
+            "{turned:?}"
+        );
     }
 }
