@@ -1,0 +1,572 @@
+//! The networks of electricity (`docs/rfcs/electricity.md`, "Networks"): the electrical blocks
+//! that touch, through any of their six faces, form a network. A node is a loaded electrical
+//! block, but an open breaker. The sim keeps which network each node is in, and rebuilds only
+//! the networks a change reaches: a node placed, broken or changed in kind (`notify`), a chunk
+//! loaded (`load_chunk`) or gone (`check_unloaded`). A flood visits at most `MAX_REBUILD_NODES`
+//! nodes a tick; the nodes it has not reached yet are in no network, and nothing flows to them.
+//!
+//! Everything runs in a fixed order (sorted seeds, networks by id, lists by position), so that the
+//! same world gives the same networks, in the same order.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+
+use bevy::math::IVec3;
+
+use super::{conducts, PowerKind, PowerStatus, Role};
+use crate::world::{signal::SIDES, to_global_pos, ChunkMap};
+
+/// The id of a network, unique for the life of the sim.
+pub type NetId = u32;
+
+/// The most nodes the floods of one tick start visiting: the seeds left wait for the next tick.
+pub const MAX_REBUILD_NODES: usize = 65_536;
+/// The most nodes of a network: one larger is too big, and nothing flows in it.
+pub const MAX_NET_NODES: usize = 32_768;
+
+/// A network: its nodes, and its devices by role, each list sorted by position (but those of a
+/// network too big, in which nothing flows), and the chunks it spans.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Net {
+    pub nodes: Vec<IVec3>,
+    pub producers: Vec<IVec3>,
+    pub storages: Vec<IVec3>,
+    pub consumers: Vec<IVec3>,
+    pub chunks: BTreeSet<[i32; 3]>,
+    /// Over `MAX_NET_NODES`: it keeps the nodes its floods reached, and moves nothing.
+    pub too_big: bool,
+}
+
+impl Net {
+    /// Adds the node at `pos`, of `kind`, at the end of its lists.
+    fn push(&mut self, pos: IVec3, kind: PowerKind) {
+        self.nodes.push(pos);
+        match kind.role() {
+            Role::Conductor => {}
+            Role::Producer => self.producers.push(pos),
+            Role::Storage => self.storages.push(pos),
+            Role::Consumer => self.consumers.push(pos),
+        }
+        self.chunks
+            .insert(crate::world::global_block_to_chunk_pos(&pos).to_array());
+    }
+
+    /// Moves the nodes of `other` to the end of its lists.
+    fn absorb(&mut self, other: Net) {
+        self.nodes.extend(other.nodes);
+        self.producers.extend(other.producers);
+        self.storages.extend(other.storages);
+        self.consumers.extend(other.consumers);
+        self.chunks.extend(other.chunks);
+    }
+
+    fn sort(&mut self) {
+        for list in [
+            &mut self.nodes,
+            &mut self.producers,
+            &mut self.storages,
+            &mut self.consumers,
+        ] {
+            list.sort_by_key(|pos| (pos.x, pos.y, pos.z));
+        }
+    }
+}
+
+/// What the block at `pos` is as a node: its kind, if it is one.
+fn node_kind(world: &ChunkMap, pos: IVec3) -> Option<PowerKind> {
+    world
+        .get_block(pos)
+        .filter(|block| conducts(block))
+        .and_then(|block| block.id.power())
+}
+
+/// The networks of a world, and their balance each tick (`step`). The server holds one, for
+/// the world it runs.
+#[derive(Debug, Clone)]
+pub struct PowerSim {
+    /// The network of each node, and the kind it was flooded as.
+    index: HashMap<IVec3, (NetId, PowerKind)>,
+    nets: BTreeMap<NetId, Net>,
+    next_id: NetId,
+    /// The positions to flood from: the nodes of the networks dissolved, and the cells around a
+    /// change.
+    seeds: BTreeSet<[i32; 3]>,
+    /// The most nodes the floods of one `rebuild` start visiting.
+    budget: usize,
+    /// The most nodes of a network.
+    cap: usize,
+}
+
+impl Default for PowerSim {
+    fn default() -> Self {
+        Self {
+            index: HashMap::new(),
+            nets: BTreeMap::new(),
+            next_id: 0,
+            seeds: BTreeSet::new(),
+            budget: MAX_REBUILD_NODES,
+            cap: MAX_NET_NODES,
+        }
+    }
+}
+
+impl PowerSim {
+    /// A sim whose rebuilds visit at most `budget` nodes a tick, for the tests.
+    #[cfg(test)]
+    pub(crate) fn with_budget(budget: usize) -> Self {
+        Self {
+            budget,
+            ..Self::default()
+        }
+    }
+
+    /// A sim whose networks hold at most `cap` nodes, for the tests.
+    #[cfg(test)]
+    pub(crate) fn with_cap(cap: usize) -> Self {
+        Self {
+            cap,
+            ..Self::default()
+        }
+    }
+
+    /// The block at `pos` changed: its networks and those around it are flooded again, if it
+    /// became or stopped being a node, or changed kind. A change of its look only (a cable live,
+    /// a battery's bars, a generator lit) rebuilds nothing.
+    pub fn notify(&mut self, world: &ChunkMap, pos: IVec3) {
+        let before = self.index.get(&pos).map(|&(_, kind)| kind);
+        if node_kind(world, pos) == before {
+            return;
+        }
+        self.disturb(pos);
+    }
+
+    /// The chunk at `chunk_pos` was loaded: its nodes join the networks they touch.
+    pub fn load_chunk(&mut self, world: &ChunkMap, chunk_pos: IVec3) {
+        let Some(chunk) = world.chunk(chunk_pos) else {
+            return;
+        };
+        if !chunk.may_hold(|block| block.is_some_and(|b| b.id.power().is_some())) {
+            return;
+        }
+        let nodes: Vec<IVec3> = chunk
+            .iter()
+            .filter(|(_, block)| block.id.power().is_some())
+            .map(|(local, _)| to_global_pos(&chunk_pos, &local))
+            .collect();
+        for pos in nodes {
+            self.disturb(pos);
+        }
+    }
+
+    /// Floods again the networks that span a chunk no longer loaded, from what is left of them.
+    /// The server calls it once a second: there is no hook for a chunk unloaded.
+    pub fn check_unloaded(&mut self, world: &ChunkMap) {
+        let gone: Vec<NetId> = self
+            .nets
+            .iter()
+            .filter(|(_, net)| {
+                net.chunks
+                    .iter()
+                    .any(|&chunk| !world.is_chunk_loaded(IVec3::from_array(chunk)))
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        for id in gone {
+            self.dissolve(id);
+        }
+    }
+
+    /// Floods the networks from the seeds, in order, until `MAX_REBUILD_NODES` nodes were
+    /// visited: a flood started completes. Returns the nodes visited.
+    pub fn rebuild(&mut self, world: &ChunkMap) -> usize {
+        let mut visited = 0;
+        while visited < self.budget {
+            let Some(seed) = self.seeds.pop_first() else {
+                break;
+            };
+            let pos = IVec3::from_array(seed);
+            if self.index.contains_key(&pos) {
+                continue;
+            }
+            if let Some(kind) = node_kind(world, pos) {
+                visited += self.flood(world, pos, kind);
+            }
+        }
+        visited
+    }
+
+    /// The network of the node at `pos`, if it is in one.
+    pub fn net_of(&self, pos: IVec3) -> Option<NetId> {
+        self.index.get(&pos).map(|&(id, _)| id)
+    }
+
+    pub fn net(&self, id: NetId) -> Option<&Net> {
+        self.nets.get(&id)
+    }
+
+    /// The networks, in the order of their ids.
+    pub fn nets(&self) -> impl Iterator<Item = (NetId, &Net)> {
+        self.nets.iter().map(|(&id, net)| (id, net))
+    }
+
+    /// The seeds left to flood from.
+    pub fn pending(&self) -> usize {
+        self.seeds.len()
+    }
+
+    /// What the device at `pos` is doing, or why it does not run, if it is in a network.
+    pub fn status(&self, pos: IVec3) -> Option<PowerStatus> {
+        let &(id, _) = self.index.get(&pos)?;
+        let net = self.nets.get(&id)?;
+        if net.too_big {
+            return Some(PowerStatus::NetworkTooBig);
+        }
+        if net.nodes.len() == 1 {
+            return Some(PowerStatus::NotConnected);
+        }
+        None
+    }
+
+    /// Dissolves the networks of `pos` and its six neighbours, and floods from them again.
+    fn disturb(&mut self, pos: IVec3) {
+        for at in std::iter::once(pos).chain(SIDES.into_iter().map(|step| pos + step)) {
+            if let Some(&(id, _)) = self.index.get(&at) {
+                self.dissolve(id);
+            }
+            self.seeds.insert(at.to_array());
+        }
+    }
+
+    /// Dissolves the network `id`: its nodes are in none until flooded again from them.
+    fn dissolve(&mut self, id: NetId) {
+        let Some(net) = self.nets.remove(&id) else {
+            return;
+        };
+        for pos in net.nodes {
+            self.index.remove(&pos);
+            self.seeds.insert(pos.to_array());
+        }
+    }
+
+    /// Floods a new network from the node at `start`, of `kind`, through the six faces, up to
+    /// the cap: returns the nodes it visited. A network it meets is part of it, and joins it; one
+    /// too big makes it too big, and the two are one network too big, which nothing undoes but a
+    /// change that dissolves it.
+    fn flood(&mut self, world: &ChunkMap, start: IVec3, kind: PowerKind) -> usize {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        let mut net = Net::default();
+        let mut too_big_met = BTreeSet::new();
+        let mut queue = VecDeque::from([start]);
+        self.index.insert(start, (id, kind));
+        net.push(start, kind);
+        while let Some(pos) = queue.pop_front() {
+            for step in SIDES {
+                let next = pos + step;
+                match self.index.get(&next) {
+                    Some(&(other, _)) if other == id => continue,
+                    Some(&(other, _)) => {
+                        if self.nets.get(&other).is_some_and(|net| net.too_big) {
+                            too_big_met.insert(other);
+                            continue;
+                        }
+                        // a network this one touches is the same one
+                        self.dissolve(other);
+                    }
+                    None => {}
+                }
+                let Some(kind) = node_kind(world, next) else {
+                    continue;
+                };
+                if net.nodes.len() >= self.cap {
+                    net.too_big = true;
+                    // the rest is flooded as a network of its own, which meets this one
+                    self.seeds.insert(next.to_array());
+                    continue;
+                }
+                self.index.insert(next, (id, kind));
+                net.push(next, kind);
+                queue.push_back(next);
+            }
+        }
+        let visited = net.nodes.len();
+        let Some(&into) = too_big_met.first() else {
+            net.sort();
+            self.nets.insert(id, net);
+            return visited;
+        };
+        // one network too big, all of whose nodes are dissolved together
+        let mut merged = self.nets.remove(&into).unwrap_or_default();
+        for other in too_big_met.into_iter().skip(1) {
+            if let Some(other) = self.nets.remove(&other) {
+                merged.absorb(other);
+            }
+        }
+        merged.absorb(net);
+        merged.too_big = true;
+        for pos in &merged.nodes {
+            if let Some(entry) = self.index.get_mut(pos) {
+                entry.0 = into;
+            }
+        }
+        self.nets.insert(into, merged);
+        visited
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::power::state;
+    use crate::world::{BlockData, BlockDirection, BlockId};
+
+    /// An empty world whose chunks span the blocks -16..48 along x and -16..16 along y and z.
+    fn world() -> ChunkMap {
+        ChunkMap::with_loaded_region(IVec3::new(-16, -16, -16), IVec3::new(47, 15, 15))
+    }
+
+    fn put(world: &mut ChunkMap, pos: IVec3, id: BlockId) {
+        world.set_block(pos, BlockData::new(id, BlockDirection::Front));
+    }
+
+    /// A sim of `world` with every chunk loaded and every network flooded.
+    fn flooded(world: &ChunkMap, mut sim: PowerSim) -> PowerSim {
+        let mut chunks: Vec<IVec3> = world.chunk_positions().collect();
+        chunks.sort_by_key(|c| (c.x, c.y, c.z));
+        for chunk in chunks {
+            sim.load_chunk(world, chunk);
+        }
+        while sim.pending() > 0 {
+            sim.rebuild(world);
+        }
+        sim
+    }
+
+    /// Cables along x from `from`, `len` of them.
+    fn line(world: &mut ChunkMap, from: IVec3, len: i32) {
+        for x in 0..len {
+            put(world, from + IVec3::X * x, BlockId::PowerCable);
+        }
+    }
+
+    #[test]
+    fn touching_power_blocks_form_one_network_and_apart_two() {
+        let mut world = world();
+        put(&mut world, IVec3::ZERO, BlockId::CombustionGenerator);
+        line(&mut world, IVec3::X, 5);
+        put(&mut world, IVec3::new(6, 0, 0), BlockId::Battery);
+        // up through a face, across a chunk's border
+        put(&mut world, IVec3::new(6, -1, 0), BlockId::InductionFurnace);
+        // apart: a block of air between
+        line(&mut world, IVec3::new(8, 0, 0), 3);
+        let sim = flooded(&world, PowerSim::default());
+
+        let net = sim.net_of(IVec3::ZERO).unwrap();
+        for pos in [IVec3::X, IVec3::new(6, 0, 0), IVec3::new(6, -1, 0)] {
+            assert_eq!(sim.net_of(pos), Some(net), "{pos}");
+        }
+        let apart = sim.net_of(IVec3::new(8, 0, 0)).unwrap();
+        assert_ne!(apart, net);
+        assert_eq!(sim.net_of(IVec3::new(7, 0, 0)), None, "air");
+        let joined = sim.net(net).unwrap();
+        assert_eq!(joined.producers, vec![IVec3::ZERO]);
+        assert_eq!(joined.storages, vec![IVec3::new(6, 0, 0)]);
+        assert_eq!(joined.consumers, vec![IVec3::new(6, -1, 0)]);
+        assert!(joined.chunks.len() > 1, "{:?}", joined.chunks);
+
+        // a cable in the gap joins them
+        let mut sim = sim;
+        put(&mut world, IVec3::new(7, 0, 0), BlockId::PowerCable);
+        sim.notify(&world, IVec3::new(7, 0, 0));
+        sim.rebuild(&world);
+        assert_eq!(sim.net_of(IVec3::ZERO), sim.net_of(IVec3::new(10, 0, 0)));
+        assert!(sim.net_of(IVec3::ZERO).is_some());
+        // and broken, they part again
+        world.remove_block(IVec3::new(3, 0, 0));
+        sim.notify(&world, IVec3::new(3, 0, 0));
+        sim.rebuild(&world);
+        assert_eq!(sim.net_of(IVec3::new(3, 0, 0)), None);
+        assert_ne!(sim.net_of(IVec3::ZERO), sim.net_of(IVec3::new(6, 0, 0)));
+        assert_eq!(sim.net_of(IVec3::new(6, 0, 0)), sim.net_of(IVec3::new(10, 0, 0)));
+    }
+
+    #[test]
+    fn an_open_breaker_splits_a_network() {
+        let mut world = world();
+        line(&mut world, IVec3::ZERO, 3);
+        let breaker = IVec3::new(3, 0, 0);
+        let open = BlockData {
+            level: state::MANUAL_OPEN,
+            ..BlockData::new(BlockId::Breaker, BlockDirection::Front)
+        };
+        world.set_block(breaker, open);
+        line(&mut world, IVec3::new(4, 0, 0), 3);
+        let mut sim = flooded(&world, PowerSim::default());
+        let (left, right) = (sim.net_of(IVec3::ZERO), sim.net_of(IVec3::new(6, 0, 0)));
+        assert!(left.is_some() && right.is_some());
+        assert_ne!(left, right);
+        assert_eq!(sim.net_of(breaker), None, "an open breaker is no node");
+
+        // closed, it joins them
+        put(&mut world, breaker, BlockId::Breaker);
+        sim.notify(&world, breaker);
+        sim.rebuild(&world);
+        assert!(sim.net_of(breaker).is_some());
+        assert_eq!(sim.net_of(IVec3::ZERO), sim.net_of(IVec3::new(6, 0, 0)));
+        // opened by the signal, it parts them again
+        world.set_block(
+            breaker,
+            BlockData {
+                level: state::SIGNAL_OPEN,
+                ..open
+            },
+        );
+        sim.notify(&world, breaker);
+        sim.rebuild(&world);
+        assert_ne!(sim.net_of(IVec3::ZERO), sim.net_of(IVec3::new(6, 0, 0)));
+    }
+
+    #[test]
+    fn a_flood_stops_at_its_budget_and_resumes_the_next_tick() {
+        const SEGMENT: i32 = 4;
+        let budget = 3 * SEGMENT as usize;
+        let mut world = world();
+        // segments of cables with a gap between each, more cables than the budget
+        let segments = 8;
+        for s in 0..segments {
+            line(&mut world, IVec3::new(s * (SEGMENT + 1), 0, 0), SEGMENT);
+        }
+        let mut sim = PowerSim::with_budget(budget);
+        let mut chunks: Vec<IVec3> = world.chunk_positions().collect();
+        chunks.sort_by_key(|c| (c.x, c.y, c.z));
+        for chunk in chunks {
+            sim.load_chunk(&world, chunk);
+        }
+
+        let visited = sim.rebuild(&world);
+        // the budget is checked before each flood, and a flood started completes
+        assert!(visited >= budget && visited < budget + SEGMENT as usize, "{visited}");
+        assert!(sim.pending() > 0);
+        let last = IVec3::new((segments - 1) * (SEGMENT + 1), 0, 0);
+        assert_eq!(sim.net_of(last), None, "not reached yet");
+        let mut ticks = 1;
+        while sim.pending() > 0 {
+            assert!(sim.rebuild(&world) < budget + SEGMENT as usize);
+            ticks += 1;
+            assert!(ticks < 100, "it ends");
+        }
+        assert!(ticks > 1);
+        for s in 0..segments {
+            let first = IVec3::new(s * (SEGMENT + 1), 0, 0);
+            let net = sim.net_of(first).expect("every segment has its network");
+            assert_eq!(sim.net(net).unwrap().nodes.len(), SEGMENT as usize);
+        }
+    }
+
+    #[test]
+    fn a_network_over_the_node_cap_moves_nothing_and_says_so() {
+        let cap = 20;
+        let mut world = world();
+        put(&mut world, IVec3::ZERO, BlockId::CombustionGenerator);
+        line(&mut world, IVec3::X, cap as i32 * 2);
+        let end = IVec3::new(cap as i32 * 2 + 1, 0, 0);
+        put(&mut world, end, BlockId::Battery);
+        let mut sim = flooded(&world, PowerSim::with_cap(cap));
+
+        // every node is in the one network too big
+        let net = sim.net_of(IVec3::ZERO).unwrap();
+        assert!(sim.net(net).unwrap().too_big);
+        assert_eq!(sim.net_of(end), Some(net));
+        assert_eq!(sim.status(IVec3::ZERO), Some(PowerStatus::NetworkTooBig));
+        assert_eq!(sim.status(end), Some(PowerStatus::NetworkTooBig));
+
+        // cut under the cap, each part is a network again
+        let cut = IVec3::new(cap as i32 - 2, 0, 0);
+        world.remove_block(cut);
+        sim.notify(&world, cut);
+        while sim.pending() > 0 {
+            sim.rebuild(&world);
+        }
+        let near = sim.net_of(IVec3::ZERO).unwrap();
+        assert!(!sim.net(near).unwrap().too_big);
+        // the far part is still over the cap
+        assert!(sim.net(sim.net_of(end).unwrap()).unwrap().too_big);
+        let cut = IVec3::new(cap as i32 + 6, 0, 0);
+        world.remove_block(cut);
+        sim.notify(&world, cut);
+        while sim.pending() > 0 {
+            sim.rebuild(&world);
+        }
+        assert!(!sim.net(sim.net_of(end).unwrap()).unwrap().too_big);
+        assert_ne!(sim.status(end), Some(PowerStatus::NetworkTooBig));
+    }
+
+    #[test]
+    fn a_level_change_of_a_cable_does_not_rebuild_its_network() {
+        let mut world = world();
+        put(&mut world, IVec3::ZERO, BlockId::CombustionGenerator);
+        line(&mut world, IVec3::X, 4);
+        put(&mut world, IVec3::new(5, 0, 0), BlockId::Battery);
+        let mut sim = flooded(&world, PowerSim::default());
+        let net = sim.net_of(IVec3::X);
+
+        let live = BlockData {
+            level: state::LIVE,
+            ..BlockData::new(BlockId::PowerCable, BlockDirection::Front)
+        };
+        world.set_block(IVec3::X, live);
+        sim.notify(&world, IVec3::X);
+        // and so does a generator that lights, nor a battery that shows a bar
+        put(&mut world, IVec3::ZERO, BlockId::LitCombustionGenerator);
+        sim.notify(&world, IVec3::ZERO);
+        world.set_block(
+            IVec3::new(5, 0, 0),
+            BlockData {
+                level: 2,
+                ..BlockData::new(BlockId::Battery, BlockDirection::Front)
+            },
+        );
+        sim.notify(&world, IVec3::new(5, 0, 0));
+        assert_eq!(sim.pending(), 0);
+        assert_eq!(sim.net_of(IVec3::X), net);
+        assert_eq!(sim.net_of(IVec3::ZERO), net);
+    }
+
+    #[test]
+    fn a_net_whose_chunk_is_gone_is_rebuilt_from_what_is_left() {
+        let mut world = world();
+        // across the border between the chunks 0 and 1 along x
+        line(&mut world, IVec3::new(10, 0, 0), 12);
+        let mut sim = flooded(&world, PowerSim::default());
+        let whole = sim.net_of(IVec3::new(10, 0, 0)).unwrap();
+        assert_eq!(sim.net_of(IVec3::new(21, 0, 0)), Some(whole));
+
+        world.remove_chunk(IVec3::new(1, 0, 0));
+        sim.check_unloaded(&world);
+        while sim.pending() > 0 {
+            sim.rebuild(&world);
+        }
+        let left = sim.net_of(IVec3::new(10, 0, 0)).expect("what is left");
+        assert_ne!(left, whole);
+        assert_eq!(sim.net(left).unwrap().nodes.len(), 6);
+        assert_eq!(sim.net_of(IVec3::new(16, 0, 0)), None, "gone");
+        assert_eq!(sim.net_of(IVec3::new(21, 0, 0)), None, "gone");
+    }
+
+    #[test]
+    fn the_same_world_gives_the_same_networks() {
+        let mut world = world();
+        put(&mut world, IVec3::ZERO, BlockId::CombustionGenerator);
+        line(&mut world, IVec3::X, 20);
+        line(&mut world, IVec3::new(0, 2, 0), 30);
+        put(&mut world, IVec3::new(5, 1, 0), BlockId::Battery);
+        put(&mut world, IVec3::new(9, 3, 0), BlockId::InductionFurnace);
+        line(&mut world, IVec3::new(-10, 5, 3), 8);
+        let one = flooded(&world, PowerSim::default());
+        let two = flooded(&world.clone(), PowerSim::default());
+        let nets = |sim: &PowerSim| -> Vec<(NetId, Net)> {
+            sim.nets().map(|(id, net)| (id, net.clone())).collect()
+        };
+        assert_eq!(nets(&one), nets(&two));
+        assert!(!nets(&one).is_empty());
+    }
+}
