@@ -1586,6 +1586,39 @@ mod tests {
         assert_eq!(run.sim.status(open), Some(PowerStatus::Idle));
     }
 
+    /// No weather comes through a veil: a rod under one, though near the strike, takes none,
+    /// and the next nearest does.
+    #[test]
+    fn a_rod_under_a_veil_takes_no_strike_and_the_next_nearest_does() {
+        use crate::world::{SkyWell, Veil};
+        use bevy::math::IVec2;
+        let mut world = world();
+        let (veiled, open) = (IVec3::ZERO, IVec3::new(20, 0, 0));
+        for rod in [veiled, open] {
+            put(&mut world, rod, BlockId::LightningRod);
+            put(&mut world, rod + IVec3::Z, BlockId::Battery);
+        }
+        let mut run = Run::new(world);
+        run.ticks(1);
+        // a well about the near rod, the top of its clouds above it
+        let well = SkyWell {
+            min: IVec2::splat(-8),
+            size: IVec2::splat(2),
+            surfaces: vec![-10; 4],
+            veil: Some(Veil {
+                top: 8,
+                bottom: 0,
+                flock: 0,
+            }),
+            zones: Vec::new(),
+        };
+        assert!(crate::world::under_a_veil(std::slice::from_ref(&well), veiled));
+        let at = veiled + IVec3::new(2, 0, 2);
+        let reach = 64.0;
+        assert_eq!(run.sim.nearest_rod(&run.world, at, reach, &[]), Some(veiled));
+        assert_eq!(run.sim.nearest_rod(&run.world, at, reach, &[well]), Some(open));
+    }
+
     #[test]
     fn a_strike_fills_the_batteries_of_its_network_in_proportion_to_their_room() {
         let rod = IVec3::ZERO;

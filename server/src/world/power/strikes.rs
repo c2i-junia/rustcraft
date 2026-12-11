@@ -2,6 +2,7 @@
 //! sees the sky lands on the rod instead, and its energy goes into the batteries of its network.
 
 use bevy::prelude::*;
+use shared::world::SkyWell;
 
 use super::Power;
 use crate::world::data::ServerWorldMap;
@@ -13,9 +14,15 @@ pub const ROD_REACH: f32 = 64.0;
 pub const STRIKE_SOUND: &str = "spells/spark_hit";
 
 /// The rod a strike drawn at `at` lands on instead, if one within `ROD_REACH` of it sees the
-/// sky (`PowerSim::nearest_rod`): that rod takes it (`PowerSim::strike`).
-pub fn rod_takes_strike(map: &mut ServerWorldMap, power: &mut Power, at: IVec3) -> Option<IVec3> {
-    let rod = power.sim.nearest_rod(&map.chunks, at, ROD_REACH)?;
+/// sky under no veil of `wells` (`PowerSim::nearest_rod`): that rod takes it
+/// (`PowerSim::strike`).
+pub fn rod_takes_strike(
+    map: &mut ServerWorldMap,
+    power: &mut Power,
+    at: IVec3,
+    wells: &[SkyWell],
+) -> Option<IVec3> {
+    let rod = power.sim.nearest_rod(&map.chunks, at, ROD_REACH, wells)?;
     let stored = power.sim.strike(&mut map.chunks, rod);
     debug!("The lightning rod at {rod} took a strike: {stored} mJ stored");
     Some(rod)

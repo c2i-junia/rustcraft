@@ -238,7 +238,7 @@ pub fn weather_system(
         // a lightning rod near there takes it, while electricity is on
         match power
             .as_deref_mut()
-            .and_then(|power| rod_takes_strike(&mut world_map, power, at))
+            .and_then(|power| rod_takes_strike(&mut world_map, power, at, &wells))
         {
             Some(rod) => (rod, true),
             None => (at, false),

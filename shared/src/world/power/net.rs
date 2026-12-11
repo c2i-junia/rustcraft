@@ -25,7 +25,7 @@ use super::msg::{DeviceReading, NetReading, PowerReading, READING_TICKS};
 use super::{conducts, PowerCell, PowerKind, PowerStatus, Role};
 use crate::world::signal::{self, SIDES};
 use crate::world::ticks::sees_sky;
-use crate::world::{to_global_pos, BlockData, BlockId, ChunkMap};
+use crate::world::{to_global_pos, under_a_veil, BlockData, BlockId, ChunkMap, SkyWell};
 
 /// The id of a network, unique for the life of the sim.
 pub type NetId = u32;
@@ -401,9 +401,15 @@ impl PowerSim {
     }
 
     /// The lightning rod a strike drawn at `at` lands on: the nearest within `reach` blocks that
-    /// sees the sky and receives no signal, the first by position of two as near; none without
-    /// one.
-    pub fn nearest_rod(&self, world: &ChunkMap, at: IVec3, reach: f32) -> Option<IVec3> {
+    /// sees the sky, is under no veil of `wells` (no weather comes through one) and receives no
+    /// signal, the first by position of two as near; none without one.
+    pub fn nearest_rod(
+        &self,
+        world: &ChunkMap,
+        at: IVec3,
+        reach: f32,
+        wells: &[SkyWell],
+    ) -> Option<IVec3> {
         let mut near: Vec<(f32, IVec3)> = self
             .rods
             .iter()
@@ -417,6 +423,7 @@ impl PowerSim {
                 .get_block(rod)
                 .is_some_and(|block| block.id.power() == Some(PowerKind::Rod))
                 && sees_sky(world, rod)
+                && !under_a_veil(wells, rod)
                 && signal::power_at(world, rod) == 0
         })
     }

@@ -365,7 +365,7 @@ fn strike(app: &mut App, at: IVec3) -> Option<IVec3> {
     app.world_mut()
         .resource_scope(|world, mut power: Mut<Power>| {
             let mut map = world.resource_mut::<ServerWorldMap>();
-            rod_takes_strike(&mut map, &mut power, at)
+            rod_takes_strike(&mut map, &mut power, at, &[])
         })
 }
 
