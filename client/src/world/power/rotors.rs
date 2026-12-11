@@ -106,11 +106,12 @@ impl Rotor {
 
     /// The cube of the blocks whose change may change what it reads, as its centre and its
     /// half side: the room of its blades and of another turbine's next to them, or around its
-    /// wheel, the blocks that give it the signal among them.
+    /// wheel; and the blocks that give it the signal, up to two blocks away (a lever on a block
+    /// beside it, `signal::power_at`).
     fn reach(&self) -> (IVec3, i32) {
         match self.kind {
             RotorKind::Blades { .. } => (self.at + self.facing, 2 * ROTOR_RADIUS + 2),
-            RotorKind::Paddles { .. } => (self.at, 1),
+            RotorKind::Paddles { .. } => (self.at, 2),
         }
     }
 
@@ -609,6 +610,34 @@ mod tests {
         }
         assert_eq!(speed(&world, turbine), 0.0);
         assert_eq!(speed(&world, wheel), 0.0);
+    }
+
+    /// A lever fixed on a block beside a wheel gives it the signal from two blocks away: a
+    /// change there makes the wheel read again whether it is stopped.
+    #[test]
+    fn a_wheel_reads_again_when_a_lever_two_blocks_away_changes() {
+        use shared::world::signal::state::{ON, ON_WALL};
+        let high = SEA_LEVEL + WIND_FULL_HEIGHT;
+        let mut world = ChunkMap::with_loaded_region(
+            IVec3::new(-16, high - 16, -16),
+            IVec3::new(15, high + 15, 15),
+        );
+        let north = BlockDirection::Front;
+        let wheel = IVec3::new(0, high, 0);
+        world.set_block(wheel, BlockData::new(BlockId::WaterWheel, north));
+        world.set_block(wheel - IVec3::X, BlockData::new(BlockId::Stone, north));
+        let read = |world: &ChunkMap| Rotor::read(world, wheel, world.get_block(wheel).unwrap());
+        let known = read(&world).unwrap();
+        assert!(!known.stopped);
+        // on the west side of the stone, facing east into it
+        let lever = IVec3::new(-2, 0, 0) + wheel;
+        let on_wall = BlockData {
+            level: ON | ON_WALL,
+            ..BlockData::new(BlockId::Lever, BlockDirection::Right)
+        };
+        world.set_block(lever, on_wall);
+        assert!(read(&world).unwrap().stopped);
+        assert!(known.reaches(lever));
     }
 
     #[test]
