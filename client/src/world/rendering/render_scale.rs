@@ -93,11 +93,19 @@ pub(crate) fn view_image(size: UVec2) -> Image {
 /// Points the player's camera at the image of the render scale, or back at the window, as the
 /// setting and the size of the window say, with the camera that stretches the image over the
 /// window made or removed along.
+///
+/// Bevy's `camera_system` does not see a camera's target change: it reads the size of the target
+/// again only when the window, the image or the projection changes. The projection is marked
+/// changed with the target, or the camera, back in the window, would keep the size of the image,
+/// and the interface be laid out over it.
 #[allow(clippy::too_many_arguments)]
 fn apply_render_scale(
     graphics: Res<GraphicsSettings>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut players: Query<&mut RenderTarget, (With<Camera3d>, With<CameraController>)>,
+    mut players: Query<
+        (&mut RenderTarget, &mut Projection),
+        (With<Camera3d>, With<CameraController>),
+    >,
     stretching: Query<Entity, With<ScaledViewCamera>>,
     mut pictures: Query<(Entity, &mut Sprite), With<ScaledViewPicture>>,
     view: Option<ResMut<ScaledView>>,
@@ -110,8 +118,9 @@ fn apply_render_scale(
     let wanted = scaled_size(window.physical_size(), graphics.render_scale);
     let Some(size) = wanted else {
         if view.is_some() {
-            for mut target in &mut players {
+            for (mut target, mut projection) in &mut players {
                 *target = RenderTarget::Window(bevy::window::WindowRef::Primary);
+                projection.set_changed();
             }
             forget(&stretching, &pictures, &mut commands);
         }
@@ -129,10 +138,11 @@ fn apply_render_scale(
             image
         }
     };
-    for mut target in &mut players {
+    for (mut target, mut projection) in &mut players {
         let drawn = matches!(&*target, RenderTarget::Image(at) if at.handle == image);
         if !drawn {
             *target = RenderTarget::Image(image.clone().into());
+            projection.set_changed();
         }
     }
     if stretching.is_empty() {
@@ -306,5 +316,50 @@ mod tests {
         ));
         assert_eq!(stretching(&mut app), 0);
         assert!(app.world().get_resource::<ScaledView>().is_none());
+    }
+
+    /// Bevy lays the interface out over the size the camera holds for its target: the window's
+    /// again as soon as the camera draws into it again, though the window did not change.
+    #[test]
+    fn the_camera_takes_the_size_of_its_new_target_in_the_same_frame() {
+        use bevy::camera::CameraUpdateSystems;
+        use bevy::render::{camera::camera_system, texture::ManualTextureViews};
+        use bevy::state::app::StatesPlugin;
+        use bevy::window::{WindowCreated, WindowResized, WindowScaleFactorChanged};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_resource::<ManualTextureViews>()
+            .add_message::<WindowCreated>()
+            .add_message::<WindowResized>()
+            .add_message::<WindowScaleFactorChanged>()
+            .insert_state(GameState::Game)
+            .insert_resource(GraphicsSettings {
+                render_scale: 100,
+                ..default()
+            })
+            .add_plugins(render_scale_plugin)
+            .add_systems(PostUpdate, camera_system.in_set(CameraUpdateSystems));
+        let mut window = Window::default();
+        window.resolution.set_physical_resolution(800, 600);
+        app.world_mut().spawn((window, PrimaryWindow));
+        let camera = app
+            .world_mut()
+            .spawn((Camera3d::default(), CameraController::default()))
+            .id();
+        app.update();
+        for (render_scale, size) in [
+            (100, UVec2::new(800, 600)),
+            (50, UVec2::new(400, 300)),
+            (75, UVec2::new(600, 450)),
+            (100, UVec2::new(800, 600)),
+        ] {
+            app.world_mut()
+                .resource_mut::<GraphicsSettings>()
+                .render_scale = render_scale;
+            app.update();
+            let seen = app.world().get::<Camera>(camera).unwrap();
+            assert_eq!(seen.physical_target_size(), Some(size), "{render_scale} %");
+        }
     }
 }
