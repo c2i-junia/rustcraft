@@ -62,7 +62,8 @@ pub fn spawn_mount_line(mut commands: Commands, assets: Res<AssetServer>) {
         Name::new(tr("hud.mount")),
         Node {
             position_type: PositionType::Absolute,
-            bottom: px(clear_of_the_bars()),
+            // over the messages of the action bar too, which are over the name of the item
+            bottom: px(clear_of_the_bars() + item_name_band()),
             left: px(0.),
             right: px(0.),
             justify_content: JustifyContent::Center,
