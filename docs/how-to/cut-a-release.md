@@ -97,7 +97,9 @@ run. A version published is not taken back: release the next patch.
 
 ## The nightly
 
-Nothing to do by hand. Each night `nightly.yml`:
+Nothing to do by hand. `nightly.yml` starts at the end of each run of the CI on `main`, and at
+03:17 UTC for a day without a push (GitHub starts a schedule hours late, or never: it is only the
+fallback). Once a day (UTC), the first start that finds no nightly of that day:
 
 1. takes the newest commit of `main` whose CI (`ci.yml`) is green, and stops there when it is the
    nightly already. `main` itself may be ahead: a commit still being tested, or red, waits;

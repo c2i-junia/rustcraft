@@ -1,15 +1,23 @@
 name: Nightly
 
-# The nightly channel (docs/how-to/cut-a-release.md): each night, the newest commit of main whose CI
-# is green, when it is not the one published already, becomes the pre-release `nightly` (archives for
-# Linux and Windows) and the server image `:nightly`.
+# The nightly channel (docs/how-to/cut-a-release.md): once a day (UTC), the newest commit of main
+# whose CI is green, when it is not the one published already, becomes the pre-release `nightly`
+# (archives for Linux and Windows) and the server image `:nightly`.
+#
+# GitHub starts a schedule late, by hours, or never (none started on 2026-12-11), mostly at the top
+# of the hour: so the end of each CI run of main starts it too, and the first start of a day that
+# finds no nightly of that day builds it. The schedule is the fallback of a day without a push.
 #
 # By hand (Actions > Nightly > Run workflow): on main, the same, even for the commit published
 # already; on another branch, its archives as artifacts of the run, and nothing is published. With
 # `rollback`, on main, the nightly before the current one comes back, and nothing is built.
 on:
   schedule:
-    - cron: '0 3 * * *'
+    - cron: '17 3 * * *'
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       rollback:
@@ -63,9 +71,18 @@ jobs:
         fi
         published=$(gh api "repos/{owner}/{repo}/git/matching-refs/tags/nightly" \
           --jq '.[] | select(.ref == "refs/tags/nightly") | .object.sha')
-        if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$green" = "$published" ]; then
-          echo "::notice::${green:0:7}, the newest commit whose CI is green, is the nightly already"
-          exit 0
+        # Started by hand, it builds; started by the schedule or a run of the CI, once a day
+        if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+          if [ "$green" = "$published" ]; then
+            echo "::notice::${green:0:7}, the newest commit whose CI is green, is the nightly already"
+            exit 0
+          fi
+          # The day is in the title of the release, "Nightly 0.27.0-nightly.20261210"
+          title=$(gh api "repos/{owner}/{repo}/releases/tags/nightly" --jq .name 2>/dev/null || true)
+          if [[ "$title" =~ nightly\.([0-9]{8}) ]] && [ "${BASH_REMATCH[1]}" = "$(date -u +%Y%m%d)" ]; then
+            echo "::notice::The nightly of today is published already: ${green:0:7} waits for tomorrow"
+            exit 0
+          fi
         fi
         echo "commit=$green" >> "$GITHUB_OUTPUT"
 
