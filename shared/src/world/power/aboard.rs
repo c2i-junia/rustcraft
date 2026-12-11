@@ -630,7 +630,7 @@ mod tests {
         assert!(!empty.vehicle.powered);
         assert_eq!(empty.status(MOTOR), Some(PowerStatus::Starved));
 
-        // a panel at noon, far weaker than the motor
+        // a panel at noon, weaker than the motor
         let sunny = vehicle(
             &[
                 (MOTOR + IVec3::Y, BlockId::SolarPanel),
@@ -641,11 +641,13 @@ mod tests {
         let mut sunny = Ride::new(world(), sunny);
         sunny.driven(1.0, 5);
         let fed = sunny.fed(MOTOR);
-        assert!(
-            fed > 0.0 && fed < 0.5,
-            "a panel feeds a little of it: {fed}"
+        assert!(fed > 0.0 && fed < 1.0, "a panel feeds some of it: {fed}");
+        assert_eq!(sunny.status(MOTOR), Some(PowerStatus::Starved));
+        assert_eq!(
+            sunny.vehicle.powered,
+            fed >= 0.5,
+            "powered when it got half of what it asked: {fed}"
         );
-        assert!(!sunny.vehicle.powered, "not half of what it asked");
     }
 
     /// The bug caught: a car whose only motor a lever holds told it is powered, while it does

@@ -192,18 +192,32 @@ mod tests {
         }
     }
 
-    /// The bugs caught: a motor that drives without power or not at all with it, one that
-    /// draws while its car stands idle, and one that burns the tank
-    /// (`docs/rfcs/electricity-aboard.md`, A9).
+    /// `electric_buggy` with a fuel engine in place of its motor and `fuel` in its tank: the
+    /// same car, burning fuel.
+    fn fuel_buggy(fuel: f32, at: Vec3) -> Vehicle {
+        let mut car = electric_buggy(0, at);
+        let engine = BlockData::new(BlockId::VehicleEngine, BlockDirection::Front);
+        car.set_block(BATTERY - IVec3::Y, Some(engine)).unwrap();
+        car.fuel = fuel;
+        car
+    }
+
+    /// The bugs caught: a motor that drives without power or not at all with it, one weaker or
+    /// stronger than the engine it stands for, one that draws while its car stands idle, and
+    /// one that burns the tank (`docs/rfcs/electricity-aboard.md`, A9).
     #[test]
     fn a_motor_drives_a_car_with_a_charged_battery_and_not_with_an_empty_one() {
         let full = BlockId::Battery.power_props().capacity;
         let (charged, empty) = (VehicleId(1), VehicleId(2));
+        let (fuelled, dry) = (VehicleId(3), VehicleId(4));
         let mut chunks = ground();
         let cars = [
-            (charged, electric_buggy(full, Vec3::new(-12.0, 1.5, 0.0))),
-            (empty, electric_buggy(0, Vec3::new(12.0, 1.5, 0.0))),
+            (charged, electric_buggy(full, Vec3::new(-24.0, 1.5, 0.0))),
+            (empty, electric_buggy(0, Vec3::new(-8.0, 1.5, 0.0))),
+            (fuelled, fuel_buggy(MAX_FUEL, Vec3::new(8.0, 1.5, 0.0))),
+            (dry, fuel_buggy(0.0, Vec3::new(24.0, 1.5, 0.0))),
         ];
+        let ids = cars.each_ref().map(|(id, _)| *id);
         for (id, car) in cars {
             chunks.vehicles_mut().insert(id, car);
         }
@@ -211,21 +225,28 @@ mod tests {
         // on its wheels, idle
         run.steps(120);
         assert_eq!(run.battery(charged), full, "idle, the motor draws nothing");
-        let from = [charged, empty].map(|id| run.vehicle(id).centre_of_mass());
-        for id in [charged, empty] {
+        let from = ids.map(|id| run.vehicle(id).centre_of_mass());
+        for id in ids {
             run.chunks.vehicles_mut().get_mut(id).unwrap().controls = Controls {
                 forward: 1.0,
                 ..Controls::IDLE
             };
         }
         run.steps(180);
-        let moved = |id: VehicleId, from: Vec3| run.vehicle(id).centre_of_mass() - from;
-        let (went, stayed) = (moved(charged, from[0]), moved(empty, from[1]));
-        // the helm faces north, -Z
-        assert!(went.z < -5.0, "charged, it drove ahead: {went}");
+        // how far each went ahead: the helm faces north, -Z
+        let ahead = |k: usize| from[k].z - run.vehicle(ids[k]).centre_of_mass().z;
+        let [went, stayed, engine, creep] = [0, 1, 2, 3].map(ahead);
+        assert!(engine > 1.0, "a fuel buggy drives ahead: {engine}");
+        assert!(
+            (went - engine).abs() < 0.1 * engine,
+            "charged, it drove as an engine does: {went} and {engine}"
+        );
         // held ahead with no power, it creeps as a dry fuel buggy does (its hull pitched on its
         // suspension), but is never driven ahead
-        assert!(stayed.z > -0.5, "empty, it was not driven: {stayed}");
+        assert!(
+            (stayed - creep).abs() < 0.1 * engine,
+            "empty, it was not driven: {stayed} and {creep}"
+        );
         assert!(run.battery(charged) < full, "and drew on its battery");
         assert!(run.vehicle(charged).powered);
         assert!(!run.vehicle(empty).powered);
@@ -283,6 +304,46 @@ mod tests {
             "beside a dead motor, the live one gives the drive: {beside} of {alone}"
         );
         assert!(run.vehicle(two).powered);
+    }
+
+    /// The bug caught: the drive asked of the motors over the physics steps between two world
+    /// ticks added up instead of the most of them taken, so that a car drew a multiple of what
+    /// it drove with: through the physics, its battery gives each world tick the drive a step
+    /// asks, at a throttle its motor covers.
+    #[test]
+    fn a_motor_draws_the_drive_a_step_asks_at_each_world_tick() {
+        let full = BlockId::Battery.power_props().capacity;
+        let rate = BlockId::ElectricMotor.power_props().rate;
+        let id = VehicleId(1);
+        let mut chunks = ground();
+        let mut car = electric_buggy(full, Vec3::new(0.0, 1.5, 0.0));
+        car.controls = Controls {
+            forward: 0.2,
+            ..Controls::IDLE
+        };
+        chunks.vehicles_mut().insert(id, car);
+        let mut run = Run::new(chunks);
+        // under way, its wheels down, the step after a world tick next
+        run.steps(120);
+        run.steps(
+            shared::WORLD_TICK_RATIO
+                - (run.step + shared::WORLD_TICK_RATIO - 1) % shared::WORLD_TICK_RATIO,
+        );
+        let before = run.battery(id);
+        let mut expected = 0;
+        for _ in 0..20 {
+            // a step asks its drive, and the world tick after the steps between takes it
+            run.steps(1);
+            let share = f64::from(run.vehicle(id).drive_asked);
+            assert!(share > 0.0 && share < 1.0, "within one motor: {share}");
+            expected += (rate as f64 * share).round() as u64;
+            run.steps(shared::WORLD_TICK_RATIO - 1);
+        }
+        let drawn = before - run.battery(id);
+        assert!(
+            drawn.abs_diff(expected) * 100 <= expected,
+            "drawn {drawn}, the drive asked {expected}"
+        );
     }
 
     /// The bug caught: a ship far from every player, over chunks not loaded, charged from its
