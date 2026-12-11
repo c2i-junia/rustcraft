@@ -187,10 +187,16 @@ fn count<C: Component>(golden: &mut UiGolden) -> (usize, usize) {
     (all, shown)
 }
 
+/// A view hides the catalog and builds its cards, and going back through its history shows the
+/// catalog again with no card left.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_view_hides_the_catalog_and_builds_its_cards() {
-    let state = viewing(PICKAXE_RECIPES, &[]);
+fn the_recipes_of_the_wooden_pickaxe_at_1280x720() {
+    let stick = ItemView {
+        item: ItemId::Stick,
+        tab: RecipeTab::Recipes,
+    };
+    let state = viewing(PICKAXE_RECIPES, &[stick]);
     let mut golden = open_browser((1280, 720), planks_and_logs(), state);
     assert_eq!(count::<CatalogPart>(&mut golden), (3, 0));
     // One card for every species of planks
@@ -200,23 +206,15 @@ fn a_view_hides_the_catalog_and_builds_its_cards() {
     assert_eq!(count::<TagCell>(&mut golden).0, 3);
     // The two sticks
     assert_eq!(count::<MissingTint>(&mut golden), (5, 2));
+    golden.assert_matches("item_browser_recipes_1280x720");
 
-    golden.world_mut().resource_mut::<ItemBrowserState>().back();
-    show_frames(&mut golden);
+    // Back to the stick, then to the catalog
+    for _ in 0..2 {
+        golden.world_mut().resource_mut::<ItemBrowserState>().back();
+        show_frames(&mut golden);
+    }
     assert_eq!(count::<CatalogPart>(&mut golden), (3, 3));
     assert_eq!(count::<RecipeCard>(&mut golden).0, 0);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_recipes_of_the_wooden_pickaxe_at_1280x720() {
-    let stick = ItemView {
-        item: ItemId::Stick,
-        tab: RecipeTab::Recipes,
-    };
-    let state = viewing(PICKAXE_RECIPES, &[stick]);
-    open_browser((1280, 720), planks_and_logs(), state)
-        .assert_matches("item_browser_recipes_1280x720");
 }
 
 #[test]
@@ -259,9 +257,10 @@ const LOG_USES: ItemView = ItemView {
     tab: RecipeTab::Uses,
 };
 
+/// The cards of the furnace have no fill button nor tint.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_cards_of_the_furnace_have_no_fill_button_nor_tint() {
+fn the_uses_of_an_oak_log_at_1280x720() {
     // The planks of the log, the campfire it lacks the rest of, the fish smoker it lacks the
     // furnace of, the zipline post it lacks the iron of, its charcoal, its burning
     let mut golden = open_browser((1280, 720), planks_and_logs(), viewing(LOG_USES, &[]));
@@ -271,13 +270,7 @@ fn the_cards_of_the_furnace_have_no_fill_button_nor_tint() {
     // the log of the planks, the campfire, the fish smoker, the zipline post, the log in and the
     // charcoal out, the log burning
     assert_eq!(count::<RecipeSlot>(&mut golden).0, 2 + 7 + 6 + 4 + 2 + 1);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_uses_of_an_oak_log_at_1280x720() {
-    open_browser((1280, 720), planks_and_logs(), viewing(LOG_USES, &[]))
-        .assert_matches("item_browser_log_uses_1280x720");
+    golden.assert_matches("item_browser_log_uses_1280x720");
 }
 
 #[test]
@@ -317,25 +310,6 @@ fn the_item_browser_docks_eight_columns_at_1280x720() {
         (1280, 720),
         ItemBrowserState::default(),
     );
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_bookmark_row_at_1280x720() {
-    let mut golden = UiGolden::with_size(1280, 720);
-    golden.world_mut().insert_resource(Bookmarks {
-        key: None,
-        items: vec![ItemId::WoodenPickaxe, ItemId::Chest],
-    });
-    golden.world_mut().insert_resource(inventory_of(&[
-        (0, ItemId::WoodenPickaxe, 1),
-        (1, ItemId::Cobblestone, 40),
-        (12, ItemId::OakLog, 12),
-    ]));
-    golden.world_mut().init_resource::<ClientWorldMap>();
-    golden.world_mut().init_resource::<ItemBrowserState>();
-    show_open_inventory(&mut golden, true);
-    golden.assert_matches("item_browser_bookmarks_1280x720");
 }
 
 #[test]

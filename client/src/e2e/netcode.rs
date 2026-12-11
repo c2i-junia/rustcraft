@@ -25,7 +25,10 @@ use shared::players::{Inventory, Player};
 use shared::world::{
     BlockId, CombatStyle, ItemId, MobAction, MobKind, WorldGenSettings, WorldPreset,
 };
-use shared::{GameFolderPaths, GameServerConfig, NewWorldSettings, REALTIME_TICKS_PER_SECOND};
+use shared::{
+    GameFolderPaths, GameServerConfig, NewWorldSettings, REALTIME_TICKS_PER_SECOND,
+    WORLD_TICKS_PER_SECOND,
+};
 
 use super::game::{aimed_cells, is_block};
 use super::harness::{scaled, Harness, Options, SERVER, STARTUP};
@@ -681,19 +684,20 @@ fn mining_and_bridging_never_rewind_a_crack_resurrect_a_block_nor_give_one_back(
 /// A block placed in the frame the player turns to adventure, a mode the server learns before
 /// the click and the client after it, is predicted, refused by the server and taken back with
 /// its dirt: no ghost is left, and the dirt is never more than the player had. Once the client
-/// knows the mode, a click places nothing at all. With `strict`, at no frame does the client
-/// show both the ghost and its dirt given back.
-fn a_refused_placement_is_taken_back(strict: bool, offset_ticks: usize) {
-    let mut s = Session::start(false);
-    give(&mut s.h, ItemId::Dirt, "dirt", 2);
-    s.lockstep();
+/// knows the mode, a click places nothing at all. At no frame does the client show both the
+/// ghost and its dirt given back. The player of `s`, in survival, holds 2 dirt; the click is in
+/// the phase `phase` of the world ticks, among the real-time ticks.
+fn a_refused_placement_is_taken_back(s: &mut Session, phase: u64) {
     let h = &mut s.h;
     cursor_on_the_game(h);
     select(h, ItemId::Dirt);
     let (_, ghost) = aim_at_the_ground(h, std::f32::consts::PI);
     assert!(!is_block(h.world(), ghost));
-    // the click `offset_ticks` later, in another phase of the world ticks
-    h.frames(offset_ticks);
+    // the click in its phase of the world ticks: the frames up to it are as many in each round
+    let every = REALTIME_TICKS_PER_SECOND / WORLD_TICKS_PER_SECOND;
+    while h.world().resource::<Lockstep>().ticks % every != phase {
+        h.frames(1);
+    }
     h.press(KeyCode::KeyT);
     h.type_text("/gamemode adventure");
     // the frames of Enter take no time: the server runs no tick before the click's, and learns
@@ -718,14 +722,12 @@ fn a_refused_placement_is_taken_back(strict: bool, offset_ticks: usize) {
         shown.iter().any(|(_, drawn)| *drawn),
         "the client predicted the block before it knew the mode"
     );
-    if strict {
-        assert!(
-            shown
-                .iter()
-                .all(|&(left, drawn)| left + u32::from(drawn) <= 2),
-            "dirt given back while its ghost is drawn: {shown:?}"
-        );
-    }
+    assert!(
+        shown
+            .iter()
+            .all(|&(left, drawn)| left + u32::from(drawn) <= 2),
+        "dirt given back while its ghost is drawn: {shown:?}"
+    );
     h.wait_until("the ghost taken back", SERVER, |w| {
         block(w, ghost).is_none()
             && count(w, ItemId::Dirt) == 2
@@ -748,20 +750,24 @@ fn a_refused_placement_is_taken_back(strict: bool, offset_ticks: usize) {
     }
 }
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_placement_refused_by_a_mode_the_client_did_not_know_yet_leaves_no_ghost() {
-    a_refused_placement_is_taken_back(false, 0);
-}
-
 /// The server restates the cell of a refused click at the real-time tick that acknowledges it
 /// (`broadcast_block_changes_system`): at no frame does the client show the dirt given back by
-/// that acknowledgement beside the ghost, whatever the phase of the world ticks.
+/// that acknowledgement beside the ghost, whatever the phase of the world ticks. One session
+/// for every phase, the player back in survival between them.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_refused_placement_never_shows_its_dirt_given_back_beside_its_ghost() {
-    for offset_ticks in 0..3 {
-        a_refused_placement_is_taken_back(true, offset_ticks);
+    let mut s = Session::start(false);
+    give(&mut s.h, ItemId::Dirt, "dirt", 2);
+    s.lockstep();
+    for phase in 0..REALTIME_TICKS_PER_SECOND / WORLD_TICKS_PER_SECOND {
+        if phase > 0 {
+            s.h.command("/gamemode survival");
+            s.h.wait_until("the player back in survival", SERVER, |w| {
+                me(w).is_some_and(|me| me.game_mode == GameMode::Survival)
+            });
+        }
+        a_refused_placement_is_taken_back(&mut s, phase);
     }
 }
 

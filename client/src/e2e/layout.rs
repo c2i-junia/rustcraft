@@ -322,14 +322,17 @@ mod tests {
     }
 
     /// The checks find a control out of the window, two controls over each other, and a text
-    /// wider than its box.
+    /// wider than its box; then the main screens of the menus, at three resolutions, pass
+    /// `assert_layout_sane`. One client for both.
     #[test]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-    fn a_broken_layout_is_found() {
-        let mut h = Harness::start(GameFolder::new(), Options::default());
+    fn the_menus_are_laid_out_sanely_at_three_resolutions() {
+        let mut h = Harness::start(GameFolder::new().with_world("Layout"), Options::default());
         h.wait_until("the main menu", STARTUP, |w| {
             *w.resource::<State<MenuState>>().get() == MenuState::Main
         });
+
+        // A broken layout is found
         h.frames(2);
         assert_eq!(layout_defects(h.world_mut()), Vec::<String>::new());
         let at = |left: f32, top: f32| Node {
@@ -341,33 +344,39 @@ mod tests {
             ..default()
         };
         let world = h.world_mut();
-        world.spawn((Name::new("Beyond"), Button, TabIndex(0), at(-100.0, 10.0)));
+        let beyond = world
+            .spawn((Name::new("Beyond"), Button, TabIndex(0), at(-100.0, 10.0)))
+            .id();
         // two controls of the same tree; those of two trees are an overlay over a screen
-        world.spawn((
-            Node {
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            children![
-                (Name::new("Under"), Button, TabIndex(0), at(10.0, 100.0)),
-                (Name::new("Over"), Button, TabIndex(0), at(30.0, 110.0)),
-            ],
-        ));
-        world.spawn((
-            Node {
-                width: px(20),
-                ..at(10.0, 200.0)
-            },
-            children![(
-                Text::new("A text far too long for its box"),
+        let overlapping = world
+            .spawn((
                 Node {
-                    flex_shrink: 0.0,
+                    width: percent(100),
+                    height: percent(100),
                     ..default()
                 },
-                TextLayout::no_wrap(),
-            )],
-        ));
+                children![
+                    (Name::new("Under"), Button, TabIndex(0), at(10.0, 100.0)),
+                    (Name::new("Over"), Button, TabIndex(0), at(30.0, 110.0)),
+                ],
+            ))
+            .id();
+        let too_long = world
+            .spawn((
+                Node {
+                    width: px(20),
+                    ..at(10.0, 200.0)
+                },
+                children![(
+                    Text::new("A text far too long for its box"),
+                    Node {
+                        flex_shrink: 0.0,
+                        ..default()
+                    },
+                    TextLayout::no_wrap(),
+                )],
+            ))
+            .id();
         h.frames(3);
         let defects = layout_defects(h.world_mut()).join("\n");
         assert!(
@@ -381,16 +390,11 @@ mod tests {
             "{defects}"
         );
         assert!(defects.contains("text wider than its box"), "{defects}");
-    }
+        for broken in [beyond, overlapping, too_long] {
+            h.world_mut().entity_mut(broken).despawn();
+        }
+        h.frames(2);
 
-    /// The main screens of the menus, at three resolutions, pass `assert_layout_sane`.
-    #[test]
-    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-    fn the_menus_are_laid_out_sanely_at_three_resolutions() {
-        let mut h = Harness::start(GameFolder::new().with_world("Layout"), Options::default());
-        h.wait_until("the main menu", STARTUP, |w| {
-            *w.resource::<State<MenuState>>().get() == MenuState::Main
-        });
         for (width, height) in RESOLUTIONS {
             h.resize(width, height);
             h.check_menu(MenuState::Main);

@@ -134,15 +134,18 @@ fn enter_with(folder: GameFolder, world: &str, options: Options) -> (Harness, En
 /// A client with the shaders `quality` in the world of `e2e::shaders`, as `enter`, and the
 /// views of its lake.
 fn start(quality: ShaderQuality) -> (Harness, Entity, Views) {
-    start_with(Options {
-        shaders: Some(quality),
-        ..Options::default()
-    })
+    start_with(
+        folder(),
+        Options {
+            shaders: Some(quality),
+            ..Options::default()
+        },
+    )
 }
 
-/// `start`, with `options`.
-fn start_with(options: Options) -> (Harness, Entity, Views) {
-    let (h, camera) = enter_with(folder(), "Shaders", options);
+/// `start`, in `folder`, with `options`.
+fn start_with(folder: GameFolder, options: Options) -> (Harness, Entity, Views) {
+    let (h, camera) = enter_with(folder, "Shaders", options);
 
     // The shore of the nearest water to the site, as in `e2e::shaders`
     let map = h.world().resource::<ClientWorldMap>();
@@ -902,11 +905,19 @@ fn snapshot_the_lightning_without_the_shaders() {
 fn no_bolt_is_drawn_for_an_eye_under_water() {
     use crate::world::lightning::render::LIGHTNING_VIEWS_DRAWN;
     use std::sync::atomic::Ordering;
-    let (mut h, camera, v) = start_with(Options {
-        shaders: Some(ShaderQuality::High),
-        count_bolt_views: true,
-        ..Options::default()
-    });
+    // Only the views drawn are counted, no pixel read: a near world and a small screen are
+    // drawn sooner
+    let near_world = folder().with_file("video.ron", "(render_distance: 6)");
+    let (mut h, camera, v) = start_with(
+        near_world,
+        Options {
+            width: 640,
+            height: 360,
+            shaders: Some(ShaderQuality::High),
+            count_bolt_views: true,
+            ..Options::default()
+        },
+    );
     // In the lake, the nearest water to the shore, under its surface
     let map = h.world().resource::<ClientWorldMap>();
     let (x, z) = (v.eye.x as i32, v.eye.z as i32);

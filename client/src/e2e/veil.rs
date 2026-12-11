@@ -7,7 +7,7 @@ use shared::world::{SkyWell, Veil, SKY_WELL_STEP};
 
 use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
 
-use super::game::{enter_world, enter_world_with};
+use super::game::enter_world_with;
 use super::harness::Options;
 use super::seed::GameFolder;
 use super::shaders::looking;
@@ -26,7 +26,7 @@ fn a_sea_is_drawn_over_a_multisampled_view() {
     let folder = GameFolder::new()
         .with_file("video.ron", "(render_distance: 4)")
         .with_world("Veil");
-    let mut h = enter_world(folder, "Veil");
+    let mut h = enter_world_with(folder, "Veil", small_screen());
     let world = h.world_mut();
     let camera = world
         .query_filtered::<Entity, With<CameraController>>()
@@ -74,16 +74,22 @@ fn a_sea_is_drawn_over_a_multisampled_view() {
     );
 }
 
-/// A client in a world of its player, at noon, drawn with `quality`, its camera held by the
+/// A screen of 640 by 360, drawn sooner, for a test that reads the middle of the view. Not for
+/// one that compares the mean brightness of the whole screen: the HUD covers more of a small one.
+fn small_screen() -> Options {
+    Options {
+        width: 640,
+        height: 360,
+        ..Options::default()
+    }
+}
+
+/// A client in a world of its player, at noon, started with `options`, its camera held by the
 /// test; with the player's place.
-fn at_noon(quality: ShaderQuality) -> (super::harness::Harness, Vec3) {
+fn at_noon(options: Options) -> (super::harness::Harness, Vec3) {
     let folder = GameFolder::new()
         .with_file("video.ron", "(render_distance: 6)")
         .with_world("Veil");
-    let options = Options {
-        shaders: Some(quality),
-        ..Options::default()
-    };
     let mut h = enter_world_with(folder, "Veil", options);
     let world = h.world_mut();
     let camera = world
@@ -173,7 +179,10 @@ fn mean_luma(shot: &image::RgbImage) -> f32 {
 #[test]
 #[ignore = "flaky/broken: #233"]
 fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
-    let (mut h, player) = at_noon(ShaderQuality::High);
+    let (mut h, player) = at_noon(Options {
+        shaders: Some(ShaderQuality::High),
+        ..Options::default()
+    });
     let eye = player + Vec3::Y * 30.;
     let ground = player + Vec3::new(0., 0., 40.);
     look(&mut h, eye, ground);
@@ -208,7 +217,10 @@ fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
 /// next).
 #[test]
 fn a_sea_keeps_its_colour_as_the_eye_goes_up_into_it() {
-    let (mut h, player) = at_noon(ShaderQuality::High);
+    let (mut h, player) = at_noon(Options {
+        shaders: Some(ShaderQuality::High),
+        ..small_screen()
+    });
     h.world_mut().insert_resource(veiled_wells(player));
     let colour = |h: &mut super::harness::Harness, y: f32| {
         let eye = player + Vec3::Y * y;
@@ -260,7 +272,10 @@ fn luma_spread(shot: &image::RgbImage) -> f32 {
 /// only lit more, by the brighter light under a veil (`UNDER_VEIL_AMBIENT`).
 #[test]
 fn a_sea_shades_nothing_with_the_shaders_off() {
-    let (mut h, player) = at_noon(ShaderQuality::Off);
+    let (mut h, player) = at_noon(Options {
+        shaders: Some(ShaderQuality::Off),
+        ..Options::default()
+    });
     let eye = player + Vec3::Y * 30.;
     let ground = player + Vec3::new(0., 0., 40.);
     look(&mut h, eye, ground);

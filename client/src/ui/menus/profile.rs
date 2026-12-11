@@ -1436,6 +1436,10 @@ pub(crate) mod tests {
     #[test]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
     fn the_golden_of_the_profile() {
+        // One app for every tab: the profile spawned again on each, as a click on a tab does
+        let mut golden = crate::ui::golden::UiGolden::new();
+        golden.world_mut().init_resource::<InputFocus>();
+        golden.world_mut().insert_resource(Profile(Some(profile())));
         for (tab, name) in [
             (0, "profile_overview"),
             (1, "profile_season"),
@@ -1443,13 +1447,17 @@ pub(crate) mod tests {
             (3, "profile_records"),
             (4, "profile_rivals"),
         ] {
-            let mut golden = crate::ui::golden::UiGolden::new();
-            golden.world_mut().init_resource::<InputFocus>();
-            golden.world_mut().insert_resource(Profile(Some(profile())));
             golden
                 .world_mut()
                 .commands()
                 .queue(move |world: &mut World| {
+                    let shown: Vec<Entity> = world
+                        .query_filtered::<Entity, With<ProfileRoot>>()
+                        .iter(world)
+                        .collect();
+                    for root in shown {
+                        world.entity_mut(root).despawn();
+                    }
                     let assets = world.resource::<AssetServer>().clone();
                     let view = world.resource::<Profile>().0.clone().unwrap();
                     spawn_profile(&mut world.commands(), &assets, &view, tab);
