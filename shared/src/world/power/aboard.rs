@@ -14,7 +14,7 @@ use bevy::math::{IVec3, Vec3};
 use super::specs::FUEL_MJ_PER_TICK;
 use super::world::in_the_void;
 use super::{PowerContext, PowerSim};
-use crate::vehicles::{power_share, Vehicle, VehicleId, VehiclePose};
+use crate::vehicles::{power_share, sort_shares, Vehicle, VehicleId, VehiclePose};
 use crate::world::ticks::sees_sky;
 use crate::world::{global_block_to_chunk_pos, BlockId, ChunkMap};
 
@@ -159,6 +159,7 @@ pub fn step_vehicle(
     let drive_asked = effects.drive_asked + (f64::from(drive) * motor_rate as f64).round() as u64;
     vehicle.powered = !effects.fed.is_empty() && effects.drive_got * 2 >= drive_asked;
     vehicle.power_fed = effects.fed;
+    sort_shares(&mut vehicle.power_fed);
     if burnt > 0 && !vehicle.free_fuel {
         let ticks = burnt as f64 / FUEL_MJ_PER_TICK as f64;
         vehicle.fuel = (vehicle.fuel - ticks as f32).max(0.0);

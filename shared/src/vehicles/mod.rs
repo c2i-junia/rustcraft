@@ -199,10 +199,12 @@ pub struct Vehicle {
     pub drive_asked: f32,
     /// What each of its ion thrusters asked of its networks since the last world tick, by grid
     /// cell, as a share of its rated power (0 to 1): the most its physics asked over its steps
-    /// (`ask_power`, Ticks, 1). Taken as `drive_asked` is; not saved, not sent.
+    /// (`ask_power`, Ticks, 1), sorted by cell (`power_share`). Taken as `drive_asked` is; not
+    /// saved, not sent.
     pub power_asked: Vec<(IVec3, f32)>,
     /// What each of them got at the last world tick, by grid cell, as a share of its rated power
-    /// (Ticks, 3): what its physics drives and pushes with until the next. Not saved, not sent.
+    /// (Ticks, 3): what its physics drives and pushes with until the next. Sorted by cell
+    /// (`power_share`); not saved, not sent.
     pub power_fed: Vec<(IVec3, f32)>,
     /// The ergol in its tanks (`ergol`), which weighs: `set_ergol`.
     ergol: f32,
@@ -525,9 +527,10 @@ impl Vehicle {
     /// Records that its ion thruster at `cell` asks `share` of its rated power (`power_asked`):
     /// the most asked since the last world tick is kept.
     pub fn ask_power(&mut self, cell: IVec3, share: f32) {
-        match self.power_asked.iter_mut().find(|(at, _)| *at == cell) {
-            Some((_, asked)) => *asked = asked.max(share),
-            None => self.power_asked.push((cell, share)),
+        let asked = &mut self.power_asked;
+        match asked.binary_search_by_key(&cell.to_array(), |(at, _)| at.to_array()) {
+            Ok(i) => asked[i].1 = asked[i].1.max(share),
+            Err(i) => asked.insert(i, (cell, share)),
         }
     }
 
@@ -628,13 +631,18 @@ const FACES: [IVec3; 6] = [
     IVec3::NEG_Z,
 ];
 
-/// The share of its rated power that `shares` gives the motor or ion thruster at `cell`
-/// (`Vehicle::power_asked`, `Vehicle::power_fed`): 0 when it is not there.
+/// The share of its rated power that `shares`, sorted by cell (`sort_shares`), gives the motor
+/// or ion thruster at `cell` (`Vehicle::power_asked`, `Vehicle::power_fed`): 0 when it is not
+/// there.
 pub fn power_share(shares: &[(IVec3, f32)], cell: IVec3) -> f32 {
     shares
-        .iter()
-        .find(|(at, _)| *at == cell)
-        .map_or(0.0, |&(_, share)| share)
+        .binary_search_by_key(&cell.to_array(), |(at, _)| at.to_array())
+        .map_or(0.0, |i| shares[i].1)
+}
+
+/// Sorts `shares` by cell, for `power_share`.
+pub fn sort_shares(shares: &mut [(IVec3, f32)]) {
+    shares.sort_by_key(|(at, _)| at.to_array());
 }
 
 /// Whether `cell` is within the grid's limits.
@@ -713,6 +721,30 @@ mod tests {
 
     fn planks() -> BlockData {
         BlockData::new(BlockId::OakPlanks, BlockDirection::Front)
+    }
+
+    /// The bug caught: an ion thruster's ask lost, or another's found for it, among many asked
+    /// in any order over the steps of a world tick.
+    #[test]
+    fn each_ion_thruster_keeps_the_most_it_asked_among_many() {
+        let mut vehicle = Vehicle::new(VehiclePose::default());
+        let cells: Vec<IVec3> = (-3..3)
+            .flat_map(|x| (-3..3).map(move |z: i32| IVec3::new(x, z.abs(), z)))
+            .collect();
+        let share = |cell: IVec3| (cell.x + 4) as f32 / 10.0;
+        for step in 0..3 {
+            for &cell in cells.iter().rev() {
+                vehicle.ask_power(cell, share(cell) * step as f32 / 2.0);
+            }
+        }
+        for &cell in &cells {
+            assert_eq!(
+                power_share(&vehicle.power_asked, cell),
+                share(cell),
+                "{cell}"
+            );
+        }
+        assert_eq!(power_share(&vehicle.power_asked, IVec3::splat(9)), 0.0);
     }
 
     #[test]

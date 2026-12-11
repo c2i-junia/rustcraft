@@ -404,8 +404,8 @@ pub struct Push {
     /// What it asked of the electric motors together, in motors at full power
     /// (`Vehicle::ask_drive`).
     pub drive: f32,
-    /// What it asked of each ion thruster, by grid cell, as a share of its rated power
-    /// (`Vehicle::ask_power`).
+    /// What it asked of each ion thruster, by grid cell in the parts' order, as a share of its
+    /// rated power (`Vehicle::ask_power`).
     pub asked: Vec<(IVec3, f32)>,
 }
 
@@ -1043,7 +1043,9 @@ mod tests {
 
     /// What `push` asks of the ion thruster at `cell`, as a share of its rated power.
     fn asked(push: &Push, cell: IVec3) -> f32 {
-        shared::vehicles::power_share(&push.asked, cell)
+        let mut asked = push.asked.clone();
+        shared::vehicles::sort_shares(&mut asked);
+        shared::vehicles::power_share(&asked, cell)
     }
 
     /// The bugs caught: a motor that drives without power, a starved one that drives as hard
