@@ -136,6 +136,7 @@ impl WetSurface {
             | "CarrotSprout" | "YoungCarrots" | "TallCarrots" | "RipeCarrots" | "PotatoSprout"
             | "YoungPotatoes" | "TallPotatoes" | "RipePotatoes" | "OakSapling"
             | "SpruceSapling" | "JungleSapling" | "WillowSapling" | "AcaciaSapling"
+            | "BirchSapling" | "DarkOakSapling" | "MapleSapling" | "LarchSapling"
             | "AppleSapling" | "Heather" | "Mushroom" | "Thatch" | "TallGrass" | "Fern"
             | "Dandelion" | "Poppy" | "Vine" | "Cocoa" | "Cactus" | "CactusTop" => Self::Foliage,
             _ if name.ends_with("Leaves") => Self::Foliage,

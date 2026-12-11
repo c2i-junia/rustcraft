@@ -73,6 +73,10 @@ Plant a sapling on dirt, grass or tilled soil. If it has room, it grows into a t
 | [[SpruceSapling]] | The same shape, in spruce wood and leaves |
 | [[WillowSapling]] | The same shape, in willow |
 | [[AcaciaSapling]] | The same shape, in acacia |
+| [[BirchSapling]] | The same shape, in birch |
+| [[DarkOakSapling]] | The same shape, in dark oak |
+| [[MapleSapling]] | The same shape, in maple |
+| [[LarchSapling]] | The same shape, in larch |
 | [[AppleSapling]] | The same shape, oak logs with apple leaves |
 | [[JungleSapling]] | A jungle tree |
 

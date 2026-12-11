@@ -1,6 +1,7 @@
 """Draws the textures of the palette that the texture pack lacks, from the textures of the game:
 
-- the door and the trapdoor of willow, the oak ones recoloured with the shades of willow planks;
+- the doors and the trapdoors of willow, maple and larch, the oak ones recoloured with the shades
+  of their planks;
 - the polished and the chiseled blocks of stone, limestone, slate and gloomrock;
 - the icons of the slabs, stairs, low walls and fence gates, cut from the texture of what they
   are made of, and of the stained glass panes, cut from their glass.
@@ -17,7 +18,10 @@ BLOCKS = TEXTURES / "blocks"
 ITEMS = TEXTURES / "items"
 SIZE = 16
 
-WOODS = ["Oak", "Spruce", "Jungle", "Willow", "Acacia"]
+WOODS = ["Oak", "Spruce", "Jungle", "Willow", "Acacia", "Birch", "DarkOak", "Maple", "Larch"]
+# the woods whose doors and trapdoors the pack lacks (the maple's and the larch's planks are drawn
+# by generate_woods.py, which runs first)
+DRAWN_DOORS = ["Willow", "Maple", "Larch"]
 # the name of each rock in the variants, and its block
 ROCKS = {
     "Stone": "Stone",
@@ -121,11 +125,12 @@ PANE = rows(lambda x, y: 4 <= x < 12)
 
 
 def main():
-    planks = load(BLOCKS / "WillowPlanks.png")
-    recolour(load(BLOCKS / "Door.png"), planks).save(BLOCKS / "WillowDoor.png")
-    recolour(load(BLOCKS / "DoorTop.png"), planks).save(BLOCKS / "WillowDoorTop.png")
-    recolour(load(BLOCKS / "OakTrapdoor.png"), planks).save(BLOCKS / "WillowTrapdoor.png")
-    recolour(load(ITEMS / "Door.png"), planks).save(ITEMS / "WillowDoor.png")
+    for wood in DRAWN_DOORS:
+        planks = load(BLOCKS / f"{wood}Planks.png")
+        recolour(load(BLOCKS / "Door.png"), planks).save(BLOCKS / f"{wood}Door.png")
+        recolour(load(BLOCKS / "DoorTop.png"), planks).save(BLOCKS / f"{wood}DoorTop.png")
+        recolour(load(BLOCKS / "OakTrapdoor.png"), planks).save(BLOCKS / f"{wood}Trapdoor.png")
+        recolour(load(ITEMS / "Door.png"), planks).save(ITEMS / f"{wood}Door.png")
     for rock in POLISHABLE:
         polished(rock).save(BLOCKS / f"Polished{rock}.png")
         chiseled(rock).save(BLOCKS / f"Chiseled{rock}.png")

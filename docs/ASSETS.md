@@ -468,6 +468,25 @@ The mobs of the Abyss pack's precipice, our own designs (MIT), after the vision'
   `tools/assetgen/generate_sounds.py` (12): sounds/mob/abyss_wyvern, abyss_matriarch, abyss_swift and
   abyss_parasol, each cry1.ogg, cry2.ogg and hurt.ogg.
 
+## Added after the audit, the woods of the Great Atlas (56)
+
+The birch and the dark oak (18), taken as they are from the `main` branch of the Chorus Edit, not
+compared with CE: as B until they are (CE has textures of its own for both, its birch leaves in
+autumn colours). blocks/BirchLog, BirchLogTop, BirchPlanks, BirchLeaves, BirchSapling, BirchDoor,
+BirchDoorTop, BirchTrapdoor and items/BirchDoor (`block/birch_log`, `birch_log_top`,
+`birch_planks`, `birch_leaves`, `birch_sapling`, `birch_door_bottom`, `birch_door_top`,
+`birch_trapdoor`, `item/birch_door`); the same nine of DarkOak (`dark_oak_...`).
+
+Recoloured, as C, by `tools/assetgen/generate_woods.py` (10): the maple's log, log top, planks,
+leaves and sapling (blocks/Maple*), of our OakLog, OakLogTop, OakPlanks, OakLeaves and OakSapling;
+the larch's (blocks/Larch*), of our SpruceLog, SpruceLogTop, SprucePlanks, SpruceLeaves and
+SpruceSapling, each pixel given the colour of its rank of lightness along a ramp of the new wood.
+
+Drawn by `tools/assetgen/generate_palette.py` and `generate_furniture.py` (MIT), as their other
+woods (28): the maple's and the larch's doors and trapdoors (blocks/<Wood>Door, <Wood>DoorTop,
+<Wood>Trapdoor, items/<Wood>Door, the oak's recoloured with the shades of their planks), and the
+icons of the slabs, stairs, fence gates, tables and chairs of the four woods.
+
 ## To do before the release
 
 1. Read XSSheep's page, and settle the 79 files of B and C with Nova_Wostra or with XSSheep's originals.

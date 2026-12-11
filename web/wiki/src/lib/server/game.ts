@@ -176,6 +176,7 @@ const TINTS: Record<string, string> = {
 	JungleLeaves: FOLIAGE,
 	WillowLeaves: FOLIAGE,
 	AcaciaLeaves: FOLIAGE,
+	BirchLeaves: FOLIAGE,
 	SpruceLeaves: '#61875a',
 	TallGrass: GRASS,
 	Fern: GRASS,

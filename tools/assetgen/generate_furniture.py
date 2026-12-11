@@ -24,7 +24,7 @@ BLOCKS = TEXTURES / "blocks"
 ITEMS = TEXTURES / "items"
 SIZE = 16
 
-WOODS = ["Oak", "Spruce", "Jungle", "Willow", "Acacia"]
+WOODS = ["Oak", "Spruce", "Jungle", "Willow", "Acacia", "Birch", "DarkOak", "Maple", "Larch"]
 COLORS = ["White", "Orange", "Magenta", "LightBlue", "Yellow", "Lime", "Pink", "Gray",
           "LightGray", "Cyan", "Purple", "Blue", "Brown", "Green", "Red", "Black"]
 DYE_RGB = {

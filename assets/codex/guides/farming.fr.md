@@ -73,6 +73,10 @@ Plante une pousse sur de la terre, de l’herbe ou de la terre labourée. Si ell
 | [[SpruceSapling]] | La même forme, en bois et feuilles de sapin |
 | [[WillowSapling]] | La même forme, en saule |
 | [[AcaciaSapling]] | La même forme, en acacia |
+| [[BirchSapling]] | La même forme, en bouleau |
+| [[DarkOakSapling]] | La même forme, en chêne noir |
+| [[MapleSapling]] | La même forme, en érable |
+| [[LarchSapling]] | La même forme, en mélèze |
 | [[AppleSapling]] | La même forme, en bûches de chêne avec des feuilles de pommier |
 | [[JungleSapling]] | Un arbre de la jungle |
 

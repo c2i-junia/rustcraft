@@ -20,8 +20,8 @@ use shared::{
         ticks::BlockChange,
         ticks::TickContext,
         ticks::RANDOM_TICKS_PER_SECTION,
-        world_position_to_chunk_position, BlockData, BlockId, ChunkMap, ToolKind, WeatherKind,
-        WorldRules,
+        world_position_to_chunk_position, BlockData, BlockDirection, BlockId, ChunkMap, ToolKind,
+        WeatherKind, WorldRules,
     },
     CHUNK_SIZE,
 };
@@ -182,10 +182,37 @@ fn grows(id: BlockId) -> bool {
     id == BlockId::BerryBush || is_sapling(id) || next_stage(id).is_some()
 }
 
+/// The wood of the saplings of the Great Atlas (`docs/rfcs/biome-atlas.md`, D5), whose trees are
+/// not shaped yet: `sapling_tree` grows them an oak, which takes their log and leaves.
+fn own_wood(sapling: BlockId) -> Option<(BlockId, BlockId)> {
+    Some(match sapling {
+        BlockId::BirchSapling => (BlockId::BirchLog, BlockId::BirchLeaves),
+        BlockId::DarkOakSapling => (BlockId::DarkOakLog, BlockId::DarkOakLeaves),
+        BlockId::MapleSapling => (BlockId::MapleLog, BlockId::MapleLeaves),
+        BlockId::LarchSapling => (BlockId::LarchLog, BlockId::LarchLeaves),
+        _ => return None,
+    })
+}
+
+/// Every block of the tree `sapling` grows into, rooted at `root`.
+fn tree_of(sapling: BlockId, root: IVec3, seed: u32) -> Vec<(IVec3, BlockId, BlockDirection)> {
+    let mut tree = sapling_tree(sapling, root, seed);
+    if let Some((log, leaves)) = own_wood(sapling) {
+        for (_, block, _) in &mut tree {
+            *block = match *block {
+                BlockId::OakLog => log,
+                BlockId::OakLeaves => leaves,
+                other => other,
+            };
+        }
+    }
+    tree
+}
+
 /// Grows the tree of the sapling at `pos`, unless its trunk has no room. It takes no block but
 /// the sapling.
 pub(crate) fn grow_tree(chunks: &mut ChunkMap, pos: IVec3, sapling: BlockId, seed: u32) {
-    let tree = sapling_tree(sapling, pos, seed);
+    let tree = tree_of(sapling, pos, seed);
     let is_log = |id: BlockId| id.is_mined_faster_by(ToolKind::Axe);
     let blocked = tree
         .iter()
@@ -640,6 +667,23 @@ mod tests {
             let after = grown(&mut world, &saplings, 1500, TickContext::default());
             assert!(after.contains(&Some(log)), "{sapling:?}: {after:?}");
             assert!(!after.contains(&Some(BlockId::OakLog)), "{sapling:?}");
+        }
+    }
+
+    #[test]
+    fn every_sapling_grows_the_leaves_that_drop_it() {
+        use shared::world::ItemType;
+        for sapling in BlockId::ENGINE.into_iter().filter(|&id| is_sapling(id)) {
+            let tree = tree_of(sapling, IVec3::ZERO, 7);
+            let drops_it = |leaves: BlockId| {
+                leaves
+                    .sapling()
+                    .is_some_and(|item| item.get_default_type() == ItemType::Block(sapling))
+            };
+            assert!(
+                tree.iter().any(|&(_, block, _)| drops_it(block)),
+                "{sapling:?} grows no leaves that drop it"
+            );
         }
     }
 

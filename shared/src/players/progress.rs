@@ -286,6 +286,10 @@ impl Player {
                     | BlockId::JungleLog
                     | BlockId::WillowLog
                     | BlockId::AcaciaLog
+                    | BlockId::BirchLog
+                    | BlockId::DarkOakLog
+                    | BlockId::MapleLog
+                    | BlockId::LarchLog
             )
         };
         if broken.any(log) {

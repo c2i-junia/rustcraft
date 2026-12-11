@@ -54,6 +54,10 @@ pub fn is_sapling(id: BlockId) -> bool {
             | BlockId::JungleSapling
             | BlockId::WillowSapling
             | BlockId::AcaciaSapling
+            | BlockId::BirchSapling
+            | BlockId::DarkOakSapling
+            | BlockId::MapleSapling
+            | BlockId::LarchSapling
             | BlockId::AppleSapling
     )
 }

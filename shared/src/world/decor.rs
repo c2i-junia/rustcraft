@@ -232,11 +232,19 @@ impl BlockId {
             Self::JungleTable => (DecorKind::Table, Self::JunglePlanks, ItemId::JungleTable),
             Self::WillowTable => (DecorKind::Table, Self::WillowPlanks, ItemId::WillowTable),
             Self::AcaciaTable => (DecorKind::Table, Self::AcaciaPlanks, ItemId::AcaciaTable),
+            Self::BirchTable => (DecorKind::Table, Self::BirchPlanks, ItemId::BirchTable),
+            Self::DarkOakTable => (DecorKind::Table, Self::DarkOakPlanks, ItemId::DarkOakTable),
+            Self::MapleTable => (DecorKind::Table, Self::MaplePlanks, ItemId::MapleTable),
+            Self::LarchTable => (DecorKind::Table, Self::LarchPlanks, ItemId::LarchTable),
             Self::OakChair => (DecorKind::Chair, Self::OakPlanks, ItemId::OakChair),
             Self::SpruceChair => (DecorKind::Chair, Self::SprucePlanks, ItemId::SpruceChair),
             Self::JungleChair => (DecorKind::Chair, Self::JunglePlanks, ItemId::JungleChair),
             Self::WillowChair => (DecorKind::Chair, Self::WillowPlanks, ItemId::WillowChair),
             Self::AcaciaChair => (DecorKind::Chair, Self::AcaciaPlanks, ItemId::AcaciaChair),
+            Self::BirchChair => (DecorKind::Chair, Self::BirchPlanks, ItemId::BirchChair),
+            Self::DarkOakChair => (DecorKind::Chair, Self::DarkOakPlanks, ItemId::DarkOakChair),
+            Self::MapleChair => (DecorKind::Chair, Self::MaplePlanks, ItemId::MapleChair),
+            Self::LarchChair => (DecorKind::Chair, Self::LarchPlanks, ItemId::LarchChair),
             Self::Bookshelf => (DecorKind::Bookshelf, Self::OakPlanks, ItemId::Bookshelf),
             Self::WhiteCarpet => (DecorKind::Carpet, Self::Wool, ItemId::WhiteCarpet),
             Self::OrangeCarpet => (DecorKind::Carpet, Self::OrangeWool, ItemId::OrangeCarpet),
@@ -689,6 +697,14 @@ impl ItemId {
             Self::WillowChair => Some(BlockId::WillowChair),
             Self::AcaciaTable => Some(BlockId::AcaciaTable),
             Self::AcaciaChair => Some(BlockId::AcaciaChair),
+            Self::BirchTable => Some(BlockId::BirchTable),
+            Self::BirchChair => Some(BlockId::BirchChair),
+            Self::DarkOakTable => Some(BlockId::DarkOakTable),
+            Self::DarkOakChair => Some(BlockId::DarkOakChair),
+            Self::MapleTable => Some(BlockId::MapleTable),
+            Self::MapleChair => Some(BlockId::MapleChair),
+            Self::LarchTable => Some(BlockId::LarchTable),
+            Self::LarchChair => Some(BlockId::LarchChair),
             Self::Bookshelf => Some(BlockId::Bookshelf),
             Self::WhiteCarpet => Some(BlockId::WhiteCarpet),
             Self::OrangeCarpet => Some(BlockId::OrangeCarpet),
@@ -761,6 +777,10 @@ impl ItemId {
                 | Self::JungleSapling
                 | Self::WillowSapling
                 | Self::AcaciaSapling
+                | Self::BirchSapling
+                | Self::DarkOakSapling
+                | Self::MapleSapling
+                | Self::LarchSapling
                 | Self::AppleSapling
         )
     }
@@ -981,11 +1001,19 @@ macro_rules! new_decor_blocks {
             | $crate::world::BlockId::JungleTable
             | $crate::world::BlockId::WillowTable
             | $crate::world::BlockId::AcaciaTable
+            | $crate::world::BlockId::BirchTable
+            | $crate::world::BlockId::DarkOakTable
+            | $crate::world::BlockId::MapleTable
+            | $crate::world::BlockId::LarchTable
             | $crate::world::BlockId::OakChair
             | $crate::world::BlockId::SpruceChair
             | $crate::world::BlockId::JungleChair
             | $crate::world::BlockId::WillowChair
             | $crate::world::BlockId::AcaciaChair
+            | $crate::world::BlockId::BirchChair
+            | $crate::world::BlockId::DarkOakChair
+            | $crate::world::BlockId::MapleChair
+            | $crate::world::BlockId::LarchChair
             | $crate::world::BlockId::Bookshelf
             | $crate::world::BlockId::WhiteCarpet
             | $crate::world::BlockId::OrangeCarpet

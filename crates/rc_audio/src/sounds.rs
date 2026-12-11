@@ -55,6 +55,10 @@ impl SoundMaterial {
             | BlockId::JungleSapling
             | BlockId::WillowSapling
             | BlockId::AcaciaSapling
+            | BlockId::BirchSapling
+            | BlockId::DarkOakSapling
+            | BlockId::MapleSapling
+            | BlockId::LarchSapling
             | BlockId::AppleSapling
             | BlockId::Wool
             | BlockId::BerryBush
@@ -138,6 +142,14 @@ impl SoundMaterial {
             | BlockId::WillowPlanks
             | BlockId::AcaciaLog
             | BlockId::AcaciaPlanks
+            | BlockId::BirchLog
+            | BlockId::BirchPlanks
+            | BlockId::DarkOakLog
+            | BlockId::DarkOakPlanks
+            | BlockId::MapleLog
+            | BlockId::MaplePlanks
+            | BlockId::LarchLog
+            | BlockId::LarchPlanks
             | BlockId::OakSlab
             | BlockId::OakStairs
             | BlockId::Door
@@ -156,6 +168,10 @@ impl SoundMaterial {
             | BlockId::JungleLeaves
             | BlockId::WillowLeaves
             | BlockId::AcaciaLeaves
+            | BlockId::BirchLeaves
+            | BlockId::DarkOakLeaves
+            | BlockId::MapleLeaves
+            | BlockId::LarchLeaves
             | BlockId::AppleLeaves => Self::Leaves,
             BlockId::Sand | BlockId::Gravel => Self::Sand,
             BlockId::Snow => Self::Snow,

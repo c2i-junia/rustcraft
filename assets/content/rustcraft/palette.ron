@@ -30,7 +30,7 @@
     families: [
         // the woods: what is made of the planks breaks as they do
         (
-            each: {"w": ["oak", "spruce", "jungle", "willow", "acacia"]},
+            each: {"w": ["oak", "spruce", "jungle", "willow", "acacia", "birch", "dark_oak", "maple", "larch"]},
             blocks: {
                 "{w}_log": (hardness: 2.0, tools: [Axe], faces: (top: "{W}LogTop", bottom: "{W}LogTop")),
                 "{w}_planks": (hardness: 2.0, tools: [Axe]),

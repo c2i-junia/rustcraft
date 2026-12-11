@@ -655,13 +655,18 @@ mod tests {
     fn a_new_wood_is_a_word_in_the_list_of_the_woods() {
         let folder = game_folder_with("()");
         let palette = folder.path().join("palette.ron");
-        let woods = r#"["oak", "spruce", "jungle", "willow", "acacia"]"#;
+        // the list of the woods, whichever they are: cherry goes after the last of them
+        let list = r#"each: {"w": ["#;
         let text = std::fs::read_to_string(&palette).unwrap();
-        assert_eq!(text.matches(woods).count(), 1);
-        let text = text.replace(
-            woods,
-            r#"["oak", "spruce", "jungle", "willow", "acacia", "cherry"]"#,
-        );
+        assert_eq!(text.matches(list).count(), 1);
+        let start = text.find(list).unwrap() + list.len();
+        let end = start + text[start..].find(']').unwrap();
+        let last = text[start..end]
+            .rsplit(", ")
+            .next()
+            .unwrap()
+            .trim_matches('"');
+        let text = format!("{}, \"cherry\"{}", &text[..end], &text[end..]);
         std::fs::write(&palette, text).unwrap();
         let game = Content::load(&crate::content::files::tests::game_folder()).unwrap();
         let content = Content::load(folder.path()).unwrap();
@@ -722,7 +727,7 @@ mod tests {
             content.item(item("cherry_door")).default_type,
             ItemType::Block(door)
         );
-        // its recipes, after those of the acacia: the planks from the log, then the others
+        // its recipes, after those of the last wood: the planks from the log, then the others
         let made: Vec<(ItemId, u32)> = content
             .crafting
             .recipes
@@ -744,18 +749,19 @@ mod tests {
                 (item("cherry_fence_gate"), 1),
             ]
         );
-        let acacia_gate = game
+        let last_gate = game.item_named(&format!("{last}_fence_gate")).unwrap();
+        let last_gate = game
             .crafting
             .recipes
             .iter()
-            .position(|recipe| recipe.output == ItemId::AcaciaFenceGate)
+            .position(|recipe| recipe.output == last_gate)
             .unwrap();
         assert_eq!(
-            content.crafting.recipes[acacia_gate + 1].output,
+            content.crafting.recipes[last_gate + 1].output,
             item("cherry_planks")
         );
         assert_eq!(
-            content.crafting.recipes[acacia_gate + 2].output,
+            content.crafting.recipes[last_gate + 2].output,
             item("cherry_slab")
         );
         // the planks recipe is made once for each wood, the oak's where `crafting.ron` has it

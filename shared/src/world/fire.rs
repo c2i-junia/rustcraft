@@ -34,6 +34,10 @@ pub fn flammability(block: BlockId) -> Option<Flammability> {
         | BlockId::JunglePlanks
         | BlockId::WillowPlanks
         | BlockId::AcaciaPlanks
+        | BlockId::BirchPlanks
+        | BlockId::DarkOakPlanks
+        | BlockId::MaplePlanks
+        | BlockId::LarchPlanks
         | BlockId::OakSlab
         | BlockId::OakStairs
         | BlockId::Fence
@@ -42,12 +46,20 @@ pub fn flammability(block: BlockId) -> Option<Flammability> {
         | BlockId::SpruceLog
         | BlockId::JungleLog
         | BlockId::WillowLog
-        | BlockId::AcaciaLog => (5, 5),
+        | BlockId::AcaciaLog
+        | BlockId::BirchLog
+        | BlockId::DarkOakLog
+        | BlockId::MapleLog
+        | BlockId::LarchLog => (5, 5),
         BlockId::OakLeaves
         | BlockId::SpruceLeaves
         | BlockId::JungleLeaves
         | BlockId::WillowLeaves
         | BlockId::AcaciaLeaves
+        | BlockId::BirchLeaves
+        | BlockId::DarkOakLeaves
+        | BlockId::MapleLeaves
+        | BlockId::LarchLeaves
         | BlockId::Cocoa
         | BlockId::Wool => (30, 60),
         // As Minecraft's hay bale

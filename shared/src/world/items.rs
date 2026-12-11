@@ -791,6 +791,19 @@ IonThruster,
 ShipPlug,
 /// Places its block, `BlockId::ShoreSocket`.
 ShoreSocket,
+// The saplings, tables and chairs of the woods of the Great Atlas (`docs/rfcs/biome-atlas.md`)
+BirchSapling,
+BirchTable,
+BirchChair,
+DarkOakSapling,
+DarkOakTable,
+DarkOakChair,
+MapleSapling,
+MapleTable,
+MapleChair,
+LarchSapling,
+LarchTable,
+LarchChair,
 }
 
 impl ItemId {

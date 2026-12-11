@@ -656,6 +656,32 @@ engine_blocks! {
     ShoreSocket,
     /// A small rocket nozzle, which pushes its vehicle away from the face it is put on.
     ManeuveringThruster,
+    // The woods of the Great Atlas (`docs/rfcs/biome-atlas.md`, D5): what the engine names of
+    // each, the rest of their blocks being the family of the woods (`palette.ron`)
+    BirchLog,
+    BirchPlanks,
+    BirchLeaves,
+    BirchSapling,
+    BirchTable,
+    BirchChair,
+    DarkOakLog,
+    DarkOakPlanks,
+    DarkOakLeaves,
+    DarkOakSapling,
+    DarkOakTable,
+    DarkOakChair,
+    MapleLog,
+    MaplePlanks,
+    MapleLeaves,
+    MapleSapling,
+    MapleTable,
+    MapleChair,
+    LarchLog,
+    LarchPlanks,
+    LarchLeaves,
+    LarchSapling,
+    LarchTable,
+    LarchChair,
 }
 
 impl BlockId {

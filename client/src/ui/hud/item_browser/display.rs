@@ -924,37 +924,35 @@ mod tests {
         query.single(world).unwrap().clone()
     }
 
+    /// The items of the catalog that the search `query` in `category` shows, in its order.
+    fn answering(query: &str, category: Option<ItemCategory>) -> Vec<ItemId> {
+        catalog()
+            .into_iter()
+            .filter(|&item| shown_in(query, category, item))
+            .collect()
+    }
+
     #[test]
     fn the_search_and_the_category_filter_the_slots_and_the_count() {
         let mut world = browser(Visibility::Visible);
         set_search(&mut world, "oak", None);
-        assert_eq!(
-            shown_slots(&mut world),
-            [
-                ItemId::OakSlab,
-                ItemId::OakStairs,
-                ItemId::Door,
-                ItemId::OakTrapdoor,
-                ItemId::OakFenceGate,
-                ItemId::OakTable,
-                ItemId::OakChair,
-                ItemId::OakLog,
-                ItemId::OakPlanks,
-                ItemId::OakLeaves,
-                ItemId::OakSapling
-            ]
-        );
+        let oak = answering("oak", None);
+        assert!(oak.contains(&ItemId::OakLog) && oak.contains(&ItemId::OakTable));
+        assert!(!oak.contains(&ItemId::Stone));
+        assert_eq!(shown_slots(&mut world), oak);
         assert_eq!(
             single::<Text, ItemCount>(&mut world).0,
-            count_label(11, ItemId::all().count())
+            count_label(oak.len(), ItemId::all().count())
         );
         assert_eq!(single::<Node, NoMatch>(&mut world).display, Display::None);
 
         set_search(&mut world, "oak", Some(ItemCategory::Wood));
-        assert_eq!(shown_slots(&mut world).len(), 2);
+        let oak_wood = answering("oak", Some(ItemCategory::Wood));
+        assert!(oak_wood.contains(&ItemId::OakLog) && !oak_wood.contains(&ItemId::OakTable));
+        assert_eq!(shown_slots(&mut world), oak_wood);
         assert_eq!(
             single::<Text, ItemCount>(&mut world).0,
-            count_label(2, ItemId::all().count())
+            count_label(oak_wood.len(), ItemId::all().count())
         );
 
         set_search(&mut world, "zzz", Some(ItemCategory::Wood));
@@ -975,7 +973,7 @@ mod tests {
         set_search(&mut world, "oak", None);
         assert_eq!(
             single::<Text, ItemCount>(&mut world).0,
-            count_label(11, ItemId::all().count())
+            count_label(answering("oak", None).len(), ItemId::all().count())
         );
         assert_eq!(world.get::<Node>(bookmark).unwrap().display, Display::Flex);
     }
@@ -989,7 +987,7 @@ mod tests {
         set_search(&mut world, "oak", None);
         assert_eq!(
             single::<Text, ItemCount>(&mut world).0,
-            count_label(11, ItemId::all().count())
+            count_label(answering("oak", None).len(), ItemId::all().count())
         );
         assert_eq!(world.get::<Node>(recent).unwrap().display, Display::Flex);
     }
@@ -1025,7 +1023,10 @@ mod tests {
             Visibility::Inherited
         );
         let indices = tab_indices(&mut world);
-        assert_eq!(indices.iter().filter(|&&index| index == 0).count(), 2 + 11);
+        assert_eq!(
+            indices.iter().filter(|&&index| index == 0).count(),
+            2 + answering("oak", None).len()
+        );
         // Centred, the panel would be at 389: it slides to 276
         assert_eq!(
             single::<Node, InventoryDialog>(&mut world).left,

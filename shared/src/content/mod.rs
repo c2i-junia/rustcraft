@@ -724,9 +724,17 @@ mod tests {
     #[test]
     fn checking_counts_the_notes_unless_verbose() {
         let short = check(&source_folder(), false).unwrap();
-        assert!(short.len() <= 3, "{short:?}");
+        // the warnings, then one line for the notes, then the summary
         assert!(
-            short.iter().any(|line| line.contains(" notes (")),
+            !short.iter().any(|line| line.starts_with("note: ")),
+            "{short:?}"
+        );
+        assert_eq!(
+            short
+                .iter()
+                .filter(|line| line.contains(" notes ("))
+                .count(),
+            1,
             "{short:?}"
         );
         let long = check(&source_folder(), true).unwrap();
