@@ -56,7 +56,7 @@ use crate::world::celestial::{celestial_light_system, smoothstep, CelestialRoot,
 use crate::world::lightning::{flash_ambient, flash_exposure, Lightning};
 use crate::world::overcast::Overcast;
 use crate::world::vault_look::globe::GlobeReach;
-use crate::world::vault_look::{ambient_gain, haze_presence, sky_dip, VaultRise};
+use crate::world::vault_look::{ambient_gain, haze_presence, VaultRise, VaultSky};
 use crate::world::weather::ClientWeather;
 use crate::world::{
     daylight_ambient_system, granted_render_distance, ChunkMaterial, GlobalMaterial,
@@ -1477,7 +1477,7 @@ pub struct HorizonMaterial {
     weather: Handle<ShaderBuffer>,
     /// In `x`, how far under the camera's horizontal the ground of the planet of the
     /// atmosphere starts, as a sine: lower as the sky is lifted up the vault
-    /// (`vault_look::sky_dip`), the skirt with it, which would else paint a band over the sky.
+    /// (`vault_look::VaultSky`), the skirt with it, which would else paint a band over the sky.
     #[uniform(100)]
     lowered: Vec4,
 }
@@ -1560,7 +1560,7 @@ fn follow_camera_with_horizon(
     graphics: Res<GraphicsSettings>,
     render_distance: Res<RenderDistance>,
     globe: Option<Res<GlobeReach>>,
-    rise: Option<Res<VaultRise>>,
+    sky: Option<Res<VaultSky>>,
     resources: Res<MaterialResource>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     mut skirts: Query<
@@ -1578,7 +1578,7 @@ fn follow_camera_with_horizon(
         }
         return;
     };
-    let lowered = Vec4::new(sky_dip(rise.map_or(0., |rise| rise.0)), 0., 0., 0.);
+    let lowered = Vec4::new(sky.map_or(0., |sky| sky.dip), 0., 0., 0.);
     let radius = render_distance.distance as f32 * 16. * 1.5;
     let radius = radius.max(globe.map_or(0., |globe| globe.skirt_radius()));
     let transform =

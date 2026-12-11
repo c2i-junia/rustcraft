@@ -28,7 +28,7 @@ struct GlobeParams {
     fade_start: f32,
     fade_end: f32,
     // How far under the camera's horizontal the horizon of the sky lies, as a sine
-    // (`vault_look::sky_dip`)
+    // (`vault_look::VaultSky`)
     dip: f32,
     // From 0 at night, as dark as the world then, to 1 by day (`graphics::daylight`)
     daylight: f32,

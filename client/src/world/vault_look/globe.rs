@@ -28,7 +28,7 @@ use shared::world::terrain::SEA_LEVEL;
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use super::{sky_dip, VaultRise};
+use super::{VaultRise, VaultSky};
 use crate::frame_work::{self, Work};
 use crate::portal::PortalCamera;
 use crate::shader_assets::{embed_shader, embedded_shader};
@@ -126,6 +126,26 @@ pub fn curvature(rise: f32) -> f32 {
 /// the horizon skirt was drawn there before the vault: it comes in as the camera climbs.
 pub fn presence(rise: f32) -> f32 {
     smoothstep(0., 0.2, rise)
+}
+
+/// How far under the camera's horizontal the far edge of the globe lies, as a sine, for a
+/// camera `height` blocks above the sea, `rise` up the vault: its limb, where the sphere it is
+/// bent onto turns away, or, while that lies farther, where it ends (`FARTHEST`). The physical
+/// sky puts its horizon there (`VaultSky`).
+pub fn edge_dip(height: f32, rise: f32) -> f32 {
+    let height = height.max(1.);
+    let k = curvature(rise);
+    let (down, across) = if k > 0. {
+        let radius = 1. / k;
+        let limb = radius * (radius / (radius + height)).acos();
+        let angle = limb.min(FARTHEST) * k;
+        // r (1 - cos) without the loss of a large radius
+        let half = (angle * 0.5).sin();
+        (height + 2. * radius * half * half, radius * angle.sin())
+    } else {
+        (height, FARTHEST)
+    };
+    down / down.hypot(across)
 }
 
 /// What a mesh of the globe holds: the column it is built around, the size of its cells near
@@ -275,7 +295,7 @@ struct Globe {
 /// the camera's height.
 #[allow(clippy::too_many_arguments)]
 fn globe_system(
-    rise: Res<VaultRise>,
+    (rise, sky): (Res<VaultRise>, Res<VaultSky>),
     time: Option<Res<ClientTime>>,
     (biomes, wells): (Option<Res<WorldBiomes>>, Option<Res<WorldSkyWells>>),
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
@@ -372,7 +392,7 @@ fn globe_system(
         presence: presence(rise.0),
         fade_start: FADE_START * FARTHEST,
         fade_end: FARTHEST,
-        dip: sky_dip(rise.0),
+        dip: sky.dip,
         daylight: time.map_or(1., |time| daylight(time.0)),
     };
     if materials
@@ -419,6 +439,14 @@ mod tests {
             last = now;
         }
         assert_eq!(presence(1.), 1.);
+        // its edge sinks under the camera's horizontal as one climbs
+        let mut last = 0.;
+        for y in (400..=6000).step_by(100) {
+            let height = y as f32 - SEA_LEVEL as f32;
+            let dip = edge_dip(height, rise_at(Some(VAULT), y as f32));
+            assert!(dip > last && dip < 1., "{y}: {dip} after {last}");
+            last = dip;
+        }
         // from the Void, the horizon lies well under the camera's horizontal
         let shape = GlobeShape::needed(Vec3::new(0., 1500., 0.), 1.);
         assert!(shape.extent < FARTHEST, "{shape:?}");

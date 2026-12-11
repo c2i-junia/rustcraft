@@ -7,14 +7,17 @@
 
 use bevy::light::Atmosphere;
 use bevy::prelude::*;
+use shared::world::terrain::SEA_LEVEL;
 use shared::world::Vault;
 
 use crate::portal::PortalCamera;
 use crate::state::GameState;
 use crate::world::celestial::smoothstep;
+use crate::world::lightning::Lightning;
 use crate::world::weather::ClientWeather;
 use crate::world::ClientWorldMap;
 
+pub mod far_bodies;
 pub mod globe;
 
 /// How far up the vault the camera of the world is, from 0 up to `fade_bottom` (or without a
@@ -36,14 +39,65 @@ pub fn sky_lift(rise: f32) -> f32 {
     AIR * rise * rise
 }
 
-/// How far under the camera's horizontal the ground of the planet of the physical sky starts
-/// at `rise`, as a sine: the horizon seen from as high in its air as `sky_lift` draws it from.
-/// The horizon skirt lowers its top as much (`shaders::follow_camera_with_horizon`).
-pub fn sky_dip(rise: f32) -> f32 {
-    // `Atmosphere::earth`'s planet
-    const PLANET: f32 = 6_360_000.;
-    let ratio = PLANET / (PLANET + sky_lift(rise));
+/// The radius of the planet of the physical sky as Bevy makes it (`Atmosphere::earth`), in
+/// metres, and how thick its air is.
+pub const EARTH: f32 = 6_360_000.;
+const AIR: f32 = 100_000.;
+
+/// How far under the camera's horizontal the ground of a planet of radius `planet` starts, as a
+/// sine, seen from `lift` metres above it.
+pub fn planet_dip(planet: f32, lift: f32) -> f32 {
+    let ratio = planet / (planet + lift.max(0.));
     (1. - ratio * ratio).max(0.).sqrt()
+}
+
+/// How the physical sky is drawn for a camera of the world (`VaultSky`): as from `lift` metres
+/// up its air (`sky_lift`), over a planet of radius `planet`, whose ground starts `dip` under
+/// the camera's horizontal, as a sine. Below the fade, Bevy's own: `EARTH`, lifted by nothing.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct VaultSky {
+    pub lift: f32,
+    pub planet: f32,
+    pub dip: f32,
+}
+
+impl Default for VaultSky {
+    fn default() -> Self {
+        Self {
+            lift: 0.,
+            planet: EARTH,
+            dip: 0.,
+        }
+    }
+}
+
+impl VaultSky {
+    /// The sky of a camera `height` blocks above the sea, `rise` up the vault. The globe
+    /// (`globe::edge_dip`) bends away much faster than Bevy's planet of 6 360 km, whose air
+    /// glow would then hang far above the globe's limb with black space between them: the
+    /// planet of the sky is made as small as it takes for its horizon to lie as deep as the
+    /// globe's limb, so that the blue of the air sits on it, while the lift keeps how dark the
+    /// sky above is.
+    pub fn at(rise: f32, height: f32) -> Self {
+        let lift = sky_lift(rise);
+        let earth = planet_dip(EARTH, lift);
+        let wanted = globe::edge_dip(height, rise) * globe::presence(rise);
+        if lift <= 0. || wanted <= earth {
+            return Self {
+                lift,
+                planet: EARTH,
+                dip: earth,
+            };
+        }
+        // cos θ = planet / (planet + lift), without the loss of 1 - cos θ for small angles
+        let cos = (1. - wanted * wanted).max(0.).sqrt();
+        let planet = (lift * cos * (1. + cos) / (wanted * wanted)).min(EARTH);
+        Self {
+            lift,
+            planet,
+            dip: planet_dip(planet, lift),
+        }
+    }
 }
 
 /// How dark the sky without the shaders is at `rise`: the colour behind the world goes to black
@@ -103,57 +157,78 @@ pub fn ambient_gain(rise: f32) -> f32 {
 /// How much brighter the ambient light is in the Void than under the fade (`ambient_gain`).
 const VOID_AMBIENT: f32 = 6.;
 
-/// Finds how far up the vault the camera of the world is, and keeps the weather off it as
-/// much.
+/// Finds how far up the vault the camera of the world is, and how the sky is drawn from there,
+/// and keeps the weather and the flashes of lightning off it as much.
 fn vault_rise_system(
     world_map: Option<Res<ClientWorldMap>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
-    mut rise: ResMut<VaultRise>,
+    (mut rise, mut sky): (ResMut<VaultRise>, ResMut<VaultSky>),
     weather: Option<ResMut<ClientWeather>>,
+    lightning: Option<ResMut<Lightning>>,
 ) {
     let vault = world_map.and_then(|map| map.blocks.vault());
     let eye = cameras.iter().next().map(GlobalTransform::translation);
     let now = eye.map_or(0., |eye| rise_at(vault, eye.y));
     rise.set_if_neq(VaultRise(now));
+    let height = eye.map_or(0., |eye| eye.y - SEA_LEVEL as f32);
+    sky.set_if_neq(VaultSky::at(now, height));
+    let above = above_the_weather(now);
     if let Some(mut weather) = weather {
-        let above = above_the_weather(now);
         if weather.above_clouds != above {
             weather.above_clouds = above;
+        }
+    }
+    if let Some(mut lightning) = lightning {
+        if lightning.above_clouds != above {
+            lightning.above_clouds = above;
         }
     }
 }
 
 /// Draws the physical sky as from higher in its air as the camera climbs the vault
-/// (`sky_lift`): the planet of the atmosphere sinks under the world. Up to the fade, it stands
-/// where Bevy puts it, its ground at y 0.
-fn lift_the_sky(rise: Res<VaultRise>, mut atmospheres: Query<(&Atmosphere, &mut GlobalTransform)>) {
-    for (atmosphere, mut at) in &mut atmospheres {
-        let wanted = sky_transform(atmosphere, rise.0);
+/// (`VaultSky`): the planet of the atmosphere sinks under the world, and shrinks for its
+/// horizon to lie on the globe's limb. Up to the fade, it stands where Bevy puts it, its ground
+/// at y 0.
+fn lift_the_sky(
+    sky: Res<VaultSky>,
+    mut atmospheres: Query<(&mut Atmosphere, &mut GlobalTransform)>,
+) {
+    for (mut atmosphere, mut at) in &mut atmospheres {
+        if atmosphere.inner_radius != sky.planet {
+            atmosphere.inner_radius = sky.planet;
+            atmosphere.outer_radius = sky.planet + AIR;
+        }
+        let wanted = sky_transform(sky.planet, sky.lift);
         if *at != wanted {
             *at = wanted;
         }
     }
 }
 
-/// Where the planet of `atmosphere` stands at `rise`: as Bevy puts it, `inner_radius` under
-/// y 0, lowered by `sky_lift`.
-fn sky_transform(atmosphere: &Atmosphere, rise: f32) -> GlobalTransform {
-    GlobalTransform::from_translation(Vec3::NEG_Y * (atmosphere.inner_radius + sky_lift(rise)))
+/// Where the planet of the atmosphere, of radius `planet`, stands for a sky lifted by `lift`: as
+/// Bevy puts it, `planet` under y 0, lowered by `lift`.
+fn sky_transform(planet: f32, lift: f32) -> GlobalTransform {
+    GlobalTransform::from_translation(Vec3::NEG_Y * (planet + lift))
 }
 
 /// Keeps `VaultRise` up to date while in a world, before the frame's systems read it.
 pub fn vault_look_plugin(app: &mut App) {
     app.init_resource::<VaultRise>()
+        .init_resource::<VaultSky>()
         .add_systems(
             PreUpdate,
             vault_rise_system
                 .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
         )
         .add_systems(Update, lift_the_sky)
-        .add_systems(OnExit(GameState::Game), |mut rise: ResMut<VaultRise>| {
-            *rise = VaultRise::default();
-        })
-        .add_plugins(globe::globe_plugin);
+        .add_systems(
+            OnExit(GameState::Game),
+            |mut rise: ResMut<VaultRise>, mut sky: ResMut<VaultSky>| {
+                *rise = VaultRise::default();
+                *sky = VaultSky::default();
+            },
+        )
+        .add_plugins((globe::globe_plugin, far_bodies::far_bodies_plugin));
 }
 
 #[cfg(test)]
@@ -182,7 +257,7 @@ mod tests {
             let rise = rise_at(vault, y);
             assert_eq!(rise, 0., "{vault:?} {y}");
             assert_eq!(sky_lift(rise), 0.);
-            assert_eq!(sky_dip(rise), 0.);
+            assert_eq!(VaultSky::at(rise, y), VaultSky::default());
             assert_eq!(
                 vault_sky(Color::srgb(0.4, 0.6, 0.7), rise),
                 Color::srgb(0.4, 0.6, 0.7)
@@ -245,7 +320,8 @@ mod tests {
         map.blocks.set_vault(vault);
         app.insert_resource(map)
             .insert_resource(ClientWeather::settled(weather))
-            .init_resource::<VaultRise>();
+            .init_resource::<VaultRise>()
+            .init_resource::<VaultSky>();
         app.world_mut().spawn((
             Camera3d::default(),
             GlobalTransform::from_translation(Vec3::new(10., y, -4.)),
@@ -283,11 +359,9 @@ mod tests {
     #[test]
     fn the_physical_sky_stands_where_bevy_puts_it_below_the_fade_and_sinks_above() {
         let mut app = App::new();
-        app.init_resource::<VaultRise>();
-        let atmosphere = app
-            .world_mut()
-            .spawn(Atmosphere::earth(Handle::default()))
-            .id();
+        app.init_resource::<VaultSky>();
+        let earth = Atmosphere::earth(Handle::default());
+        let atmosphere = app.world_mut().spawn(earth.clone()).id();
         let placed = *app.world().get::<GlobalTransform>(atmosphere).unwrap();
         app.world_mut().run_system_once(lift_the_sky).unwrap();
         assert_eq!(
@@ -295,10 +369,81 @@ mod tests {
             placed,
             "below the fade, Bevy's own place"
         );
-        app.insert_resource(VaultRise(0.5));
+        assert_eq!(
+            app.world()
+                .get::<Atmosphere>(atmosphere)
+                .unwrap()
+                .inner_radius,
+            earth.inner_radius
+        );
+        let wanted = VaultSky::at(0.5, 900.);
+        app.insert_resource(wanted);
         app.world_mut().run_system_once(lift_the_sky).unwrap();
-        let lifted = app.world().get::<GlobalTransform>(atmosphere).unwrap();
-        assert!(lifted.translation().y < placed.translation().y);
+        let lifted = *app.world().get::<GlobalTransform>(atmosphere).unwrap();
         assert_eq!(lifted.translation().xz(), placed.translation().xz());
+        let sky = app.world().get::<Atmosphere>(atmosphere).unwrap();
+        // the world's y 0 stands as high above the ground of its planet as the lift says
+        let above = -lifted.translation().y - sky.inner_radius;
+        assert!(
+            above > 0. && (above - wanted.lift).abs() < 1.,
+            "{above} {wanted:?}"
+        );
+        // the air keeps its thickness
+        let thickness = |sky: &Atmosphere| sky.outer_radius - sky.inner_radius;
+        assert!((thickness(sky) - thickness(&earth)).abs() < 1.);
+    }
+
+    #[test]
+    fn up_the_vault_the_horizon_of_the_sky_lies_on_the_limb_of_the_globe() {
+        let mut last = VaultSky::default();
+        for y in (400..=6000).step_by(50) {
+            let y = y as f32;
+            let rise = rise_at(Some(VAULT), y);
+            let height = y - SEA_LEVEL as f32;
+            let sky = VaultSky::at(rise, height);
+            // never under the limb, where the globe would hide its glow
+            let limb = globe::edge_dip(height, rise);
+            assert!(sky.dip <= limb + 1e-3, "{y}: {sky:?} under the limb {limb}");
+            // the horizon only sinks, the planet only shrinks, as one climbs
+            assert!(sky.dip >= last.dip - 1e-4, "{y}: {sky:?} after {last:?}");
+            assert!(sky.planet <= last.planet, "{y}: {sky:?} after {last:?}");
+            assert!(sky.planet > 0. && sky.planet <= EARTH);
+            last = sky;
+        }
+        // once the globe is drawn whole, the horizon of the sky is its limb
+        for y in [1200., 1500., 3000.] {
+            let rise = rise_at(Some(VAULT), y);
+            let height = y - SEA_LEVEL as f32;
+            let sky = VaultSky::at(rise, height);
+            let limb = globe::edge_dip(height, rise);
+            assert!((sky.dip - limb).abs() < 1e-3, "{y}: {sky:?} {limb}");
+            assert_eq!(sky.lift, sky_lift(rise), "the lift keeps the sky as dark");
+        }
+    }
+
+    #[test]
+    fn no_flash_of_lightning_lights_the_sky_above_the_clouds_of_the_vault() {
+        use crate::world::lightning::{LiveStrike, Strike};
+        let strike = Strike {
+            at: IVec3::new(0, 70, 0),
+            seed: 5,
+        };
+        let mut flashing = LiveStrike::new(strike, Vec3::new(0., 75., 0.), 128.);
+        flashing.age = (0..300)
+            .map(|step| step as f32 * 0.01)
+            .find(|t| flashing.strokes.channel(*t) > 0.)
+            .expect("a strike flashes");
+        let flash = |y: f32| {
+            let mut app = app_at(Some(VAULT), y, WeatherKind::Thunder);
+            app.insert_resource(Lightning {
+                strikes: vec![flashing.clone()],
+                ..default()
+            });
+            app.world_mut().run_system_once(vault_rise_system).unwrap();
+            app.world().resource::<Lightning>().flash()
+        };
+        assert!(flash(70.) > 0., "on the ground, as before");
+        assert_eq!(flash(VAULT.fade_bottom as f32 + 80.), 0.);
+        assert_eq!(flash(3000.), 0.);
     }
 }
