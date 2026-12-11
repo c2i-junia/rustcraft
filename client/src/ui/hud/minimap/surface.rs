@@ -13,7 +13,7 @@ use shared::CHUNK_SIZE;
 /// hundreds of chunks at once, never makes a frame stutter.
 pub const COLUMNS_PER_FRAME: usize = 8;
 
-const TILE_CELLS: usize = (CHUNK_SIZE * CHUNK_SIZE) as usize;
+pub(super) const TILE_CELLS: usize = (CHUNK_SIZE * CHUNK_SIZE) as usize;
 
 /// The surface of a column of chunks.
 struct ColumnTile {
@@ -24,6 +24,9 @@ struct ColumnTile {
     /// grows, and kilobytes held inline made every growth at a large render distance move tens
     /// of megabytes in one frame.
     cells: Box<[Option<Surface>; TILE_CELLS]>,
+    /// The `revision` its cells last changed at, or past the revision it came at: what the world
+    /// map draws again (`compose_changes`).
+    changed: u64,
 }
 
 /// The surface of every column of chunks the client holds.
@@ -92,6 +95,19 @@ impl MinimapSurface {
             .map(|(column, tile)| (*column, &*tile.cells))
     }
 
+    /// Whether the column of chunks `column` is held.
+    pub fn holds(&self, column: IVec2) -> bool {
+        self.tiles.contains_key(&column)
+    }
+
+    /// Every column of chunks held, with the `revision` its cells last changed at: those of a
+    /// column that came in since a revision count as changed since then.
+    pub fn changes(&self) -> impl Iterator<Item = (IVec2, u64)> + '_ {
+        self.tiles
+            .iter()
+            .map(|(column, tile)| (*column, tile.changed))
+    }
+
     /// The first and the last columns of chunks held, along x and z, or `None` when none is.
     pub fn bounds(&self) -> Option<(IVec2, IVec2)> {
         let mut columns = self.tiles.keys();
@@ -109,6 +125,7 @@ impl MinimapSurface {
             .or_insert_with(|| ColumnTile {
                 chunks: BTreeSet::new(),
                 cells: Box::new([None; TILE_CELLS]),
+                changed: self.revision + 1,
             })
             .chunks
             .insert(chunk.y);
@@ -157,6 +174,7 @@ impl MinimapSurface {
         if tile.cells[cell] != surface {
             tile.cells[cell] = surface;
             self.revision += 1;
+            tile.changed = self.revision;
             if (column - near).abs().max_element() <= reach {
                 self.near_revision += 1;
             }
@@ -211,6 +229,7 @@ impl MinimapSurface {
             }
             if changed {
                 self.revision += 1;
+                tile.changed = self.revision;
                 if (column - near).abs().max_element() <= reach {
                     self.near_revision += 1;
                 }

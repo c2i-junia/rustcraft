@@ -1,12 +1,13 @@
 //! The pixels of the minimap: the surface around the player, in the colours of the blocks, with
 //! the relief shaded from the north and the water darkened by its depth.
 
+use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use shared::world::BlockId;
 use shared::CHUNK_SIZE;
 
 use super::colors::MinimapColors;
-use super::surface::{MinimapSurface, Surface, MAX_WATER_DEPTH};
+use super::surface::{MinimapSurface, Surface, MAX_WATER_DEPTH, TILE_CELLS};
 
 /// The width and the height of the map, in pixels, which are logical px on screen.
 pub const MAP_SIZE: u32 = 128;
@@ -156,7 +157,6 @@ pub fn compose_world(
     width: u32,
     pixels: &mut [u8],
 ) {
-    let water = colors.get(BlockId::Water);
     let pixels = pixels.as_chunks_mut::<4>().0;
     for (index, pixel) in pixels.iter_mut().enumerate() {
         let color = unloaded(index as u32 % width, index as u32 / width);
@@ -164,21 +164,87 @@ pub fn compose_world(
     }
     // Tile by tile rather than pixel by pixel: a column's neighbours are mostly in its tile
     for (column, cells) in surface.tiles() {
-        let north_tile = surface.tile(column - IVec2::Y);
+        draw_tile(surface, colors, column, cells, corner, width, pixels);
+    }
+}
+
+/// Draws over `pixels`, as `compose_world` does, the cells seen of the column of chunks
+/// `column`, `cells`.
+fn draw_tile(
+    surface: &MinimapSurface,
+    colors: &MinimapColors,
+    column: IVec2,
+    cells: &[Option<Surface>; TILE_CELLS],
+    corner: IVec2,
+    width: u32,
+    pixels: &mut [[u8; 4]],
+) {
+    let water = colors.get(BlockId::Water);
+    let north_tile = surface.tile(column - IVec2::Y);
+    let origin = column * CHUNK_SIZE - corner;
+    for (cell, here) in cells.iter().enumerate() {
+        let Some(here) = *here else {
+            continue;
+        };
+        let (x, z) = (cell as i32 / CHUNK_SIZE, cell as i32 % CHUNK_SIZE);
+        let north = if z > 0 {
+            cells[cell - 1]
+        } else {
+            north_tile.and_then(|tile| tile[cell + CHUNK_SIZE as usize - 1])
+        };
+        let color = shade(colors.get(here.block), water, here, north);
+        let index = (origin.y + z) * width as i32 + origin.x + x;
+        pixels[index as usize] = [color[0], color[1], color[2], 255];
+    }
+}
+
+/// Draws again into `pixels`, which `compose_world` drew with the same `corner` and `width` when
+/// the surface was at the revision `since` and held the columns of chunks `drawn`, the columns
+/// that changed since: those gone, those come, those whose cells changed, and the columns south
+/// of them, whose shading reads them. `drawn` becomes the columns held now. Drawing the whole
+/// world at a render distance of 64 took 55 ms, every `REDRAW_EVERY` while blocks changed.
+pub fn compose_changes(
+    surface: &MinimapSurface,
+    colors: &MinimapColors,
+    corner: IVec2,
+    width: u32,
+    since: u64,
+    drawn: &mut HashSet<IVec2>,
+    pixels: &mut [u8],
+) {
+    let pixels = pixels.as_chunks_mut::<4>().0;
+    let height = (pixels.len() / width as usize) as i32;
+    let mut again: HashSet<IVec2> = drawn
+        .iter()
+        .copied()
+        .filter(|column| !surface.holds(*column))
+        .collect();
+    drawn.retain(|column| surface.holds(*column));
+    for (column, changed) in surface.changes() {
+        if drawn.insert(column) || changed > since {
+            again.insert(column);
+        }
+    }
+    let south: Vec<IVec2> = again.iter().map(|column| *column + IVec2::Y).collect();
+    again.extend(south);
+    for column in again {
         let origin = column * CHUNK_SIZE - corner;
-        for (cell, here) in cells.iter().enumerate() {
-            let Some(here) = *here else {
-                continue;
-            };
-            let (x, z) = (cell as i32 / CHUNK_SIZE, cell as i32 % CHUNK_SIZE);
-            let north = if z > 0 {
-                cells[cell - 1]
-            } else {
-                north_tile.and_then(|tile| tile[cell + CHUNK_SIZE as usize - 1])
-            };
-            let color = shade(colors.get(here.block), water, here, north);
-            let index = (origin.y + z) * width as i32 + origin.x + x;
-            pixels[index as usize] = [color[0], color[1], color[2], 255];
+        if origin.x < 0
+            || origin.y < 0
+            || origin.x + CHUNK_SIZE > width as i32
+            || origin.y + CHUNK_SIZE > height
+        {
+            continue;
+        }
+        for z in 0..CHUNK_SIZE {
+            for x in 0..CHUNK_SIZE {
+                let (x, y) = ((origin.x + x) as u32, (origin.y + z) as u32);
+                let color = unloaded(x, y);
+                pixels[(y * width + x) as usize] = [color[0], color[1], color[2], 255];
+            }
+        }
+        if let Some(cells) = surface.tile(column) {
+            draw_tile(surface, colors, column, cells, corner, width, pixels);
         }
     }
 }
@@ -325,6 +391,65 @@ mod tests {
                 assert!(tiled == by_pixel, "zoom {zoom}, centre {center}");
             }
         }
+    }
+
+    #[test]
+    fn the_world_drawn_again_where_it_changed_is_the_world_drawn_whole() {
+        let mut map = ChunkMap::default();
+        let block = |id| BlockData::new(id, BlockDirection::Front);
+        for x in 0..3 {
+            for z in 0..3 {
+                if (x, z) != (1, 1) {
+                    map.insert_chunk(IVec3::new(x, 0, z), Chunk::new());
+                }
+            }
+        }
+        for x in 0..48 {
+            for z in 0..48 {
+                let id = if (x + z) % 2 == 0 {
+                    BlockId::Stone
+                } else {
+                    BlockId::Sand
+                };
+                map.set_block(IVec3::new(x, (x + 2 * z) % 7, z), block(id));
+            }
+        }
+        let mut surface = MinimapSurface::of(&map);
+        surface.scan_dirty(&map, IVec2::ZERO, i32::MAX, usize::MAX);
+        let colors =
+            MinimapColors::of([(BlockId::Stone, [1, 2, 3]), (BlockId::Sand, [90, 80, 70])]);
+        let mut pixels = vec![0; 48 * 48 * 4];
+        compose_world(&surface, &colors, IVec2::ZERO, 48, &mut pixels);
+        let mut drawn: HashSet<IVec2> = surface.changes().map(|(column, _)| column).collect();
+        let since = surface.revision;
+
+        // a block raised on the north edge of a column, which shades the column south of it
+        let raised = IVec3::new(3, 6, 15);
+        map.set_block(raised, block(BlockId::Stone));
+        surface.block_changed(&map, raised, IVec2::ZERO, i32::MAX);
+        // a column gone, and one come in the middle
+        map.remove_chunk(IVec3::new(2, 0, 1));
+        surface.chunk_unloaded(IVec3::new(2, 0, 1), IVec2::ZERO, i32::MAX);
+        map.insert_chunk(IVec3::ONE.with_y(0), Chunk::new());
+        map.set_block(IVec3::new(20, 3, 20), block(BlockId::Sand));
+        surface.chunk_loaded(IVec3::ONE.with_y(0));
+        surface.scan_dirty(&map, IVec2::ZERO, i32::MAX, usize::MAX);
+        assert_eq!(surface.bounds(), Some((IVec2::ZERO, IVec2::splat(2))));
+
+        compose_changes(
+            &surface,
+            &colors,
+            IVec2::ZERO,
+            48,
+            since,
+            &mut drawn,
+            &mut pixels,
+        );
+        let mut whole = vec![0; 48 * 48 * 4];
+        compose_world(&surface, &colors, IVec2::ZERO, 48, &mut whole);
+        assert!(pixels == whole);
+        let held: HashSet<IVec2> = surface.changes().map(|(column, _)| column).collect();
+        assert_eq!(drawn, held);
     }
 
     #[test]

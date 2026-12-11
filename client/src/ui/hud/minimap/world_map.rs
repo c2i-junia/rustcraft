@@ -16,6 +16,7 @@ use bevy::ecs::entity::EntityHashMap;
 use bevy::ecs::system::SystemParam;
 use bevy::image::ImageSampler;
 use bevy::picking::pointer::PointerButton;
+use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
@@ -23,7 +24,7 @@ use shared::players::Player;
 use shared::CHUNK_SIZE;
 
 use super::colors::MinimapColors;
-use super::compose::{compose_world, UNLOADED};
+use super::compose::{compose_changes, compose_world, UNLOADED};
 use super::markers::{arrow_image, chevron_image, MarkLook, MinimapArrow, DOT_SIZE};
 use super::surface::MinimapSurface;
 use super::MinimapCoords;
@@ -147,6 +148,8 @@ pub struct WorldMap {
     pub size: UVec2,
     /// The revision of the surface drawn, and when.
     drawn: Option<(u64, Duration)>,
+    /// The columns of chunks the surface held when drawn (`compose_changes`).
+    columns: HashSet<IVec2>,
     /// Whether the map was dragged since the button was pressed: the click that ends a drag
     /// names no place (`cartography::mark_on_click`).
     pub dragged: bool,
@@ -188,6 +191,7 @@ pub fn start_world_map(mut images: ResMut<Assets<Image>>, mut commands: Commands
         corner: IVec2::ZERO,
         size: UVec2::ZERO,
         drawn: None,
+        columns: HashSet::new(),
         dragged: false,
     });
 }
@@ -440,7 +444,8 @@ pub fn picture_corner(corner: IVec2, focus: Vec2, view: Vec2, block_px: f32) -> 
 }
 
 /// Draws the world into the image while the map is open, when the surface changed, at most every
-/// `REDRAW_EVERY` so that the chunks coming in do not draw it every frame.
+/// `REDRAW_EVERY` so that the chunks coming in do not draw it every frame: the columns of chunks
+/// that changed only, unless the image covers other columns now.
 pub fn draw_world_map(
     time: Res<Time>,
     map: Option<ResMut<WorldMap>>,
@@ -451,6 +456,10 @@ pub fn draw_world_map(
     let (Some(mut map), Some(surface), Some(colors)) = (map, surface, colors) else {
         return;
     };
+    // in new colours, the content read again: all of it
+    if colors.is_changed() {
+        map.drawn = None;
+    }
     let now = time.elapsed();
     match map.drawn {
         Some((revision, _)) if revision == surface.revision => return,
@@ -465,17 +474,35 @@ pub fn draw_world_map(
     let Some(mut image) = images.get_mut(&map.handle) else {
         return;
     };
+    let mut whole = map.corner != corner || map.size != size;
     if image.size() != size {
         image.resize(Extent3d {
             width: size.x,
             height: size.y,
             depth_or_array_layers: 1,
         });
+        whole = true;
     }
     let Some(pixels) = image.data.as_mut() else {
         return;
     };
-    compose_world(&surface, &colors, corner, size.x, pixels);
+    match map.drawn {
+        Some((since, _)) if !whole => {
+            compose_changes(
+                &surface,
+                &colors,
+                corner,
+                size.x,
+                since,
+                &mut map.columns,
+                pixels,
+            );
+        }
+        _ => {
+            compose_world(&surface, &colors, corner, size.x, pixels);
+            map.columns = surface.changes().map(|(column, _)| column).collect();
+        }
+    }
     map.corner = corner;
     map.size = size;
     map.drawn = Some((surface.revision, now));
@@ -880,6 +907,7 @@ mod tests {
             corner: IVec2::splat(-64),
             size: UVec2::splat(128),
             drawn: None,
+            columns: HashSet::new(),
             dragged: false,
         });
         world.spawn((
@@ -975,6 +1003,7 @@ mod tests {
             corner: IVec2::splat(-64),
             size: UVec2::splat(128),
             drawn: None,
+            columns: HashSet::new(),
             dragged: false,
         });
         let view = world
