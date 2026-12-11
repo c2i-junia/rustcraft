@@ -60,8 +60,15 @@ impl LiquidFlow {
         self.water.tick(chunks);
         self.lava.tick(chunks);
 
+        self.wake(chunks, chunks.changed_blocks());
+    }
+
+    /// Schedules the cells `changed` and their six neighbours, for each liquid that may be near
+    /// one (`liquids_near`): blocks changed this tick, or after this tick's flow ran, which its
+    /// next steps look at (the power's, `power_system`).
+    pub fn wake(&mut self, chunks: &ChunkMap, changed: impl IntoIterator<Item = IVec3>) {
         let mut held = HashMap::new();
-        for pos in chunks.changed_blocks() {
+        for pos in changed {
             let (water, lava) = liquids_near(chunks, &mut held, pos);
             // Water hardens lava and the powders whichever liquid steps (`harden`)
             for (schedule, near) in [(&mut self.water, water), (&mut self.lava, lava || water)] {

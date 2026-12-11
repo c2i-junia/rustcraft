@@ -23,6 +23,7 @@ use shared::world::WorldRules;
 use shared::TICKS_PER_SECOND;
 
 use super::data::ServerWorldMap;
+use super::flow::LiquidFlow;
 use super::signal::Signal;
 use super::weather::ServerWeather;
 use crate::init::ServerTime;
@@ -100,7 +101,8 @@ pub fn power_system(
     mut world_map: ResMut<ServerWorldMap>,
     time: Res<ServerTime>,
     weather: Res<ServerWeather>,
-    signal: Option<ResMut<Signal>>,
+    mut signal: Option<ResMut<Signal>>,
+    mut flow: Option<ResMut<LiquidFlow>>,
     rules: Option<Res<WorldRules>>,
     mut server: ResMut<RenetServer>,
 ) {
@@ -144,7 +146,7 @@ pub fn power_system(
         shields,
     };
     let effects = sim.step(chunks, &context);
-    if let Some(mut signal) = signal {
+    if let Some(signal) = signal.as_mut() {
         for &pos in &effects.gauges {
             signal.sim.notify_container(chunks, pos);
         }
@@ -160,6 +162,18 @@ pub fn power_system(
         let mut rng = rand::thread_rng();
         for &coil in effects.tesla_ready.iter().take(tesla::MOST_LOOKS) {
             tesla::zap(map, &mut server, coil, &targets, &mut rng);
+        }
+    }
+    // The liquids and the signal ran before it, and the blocks changed are broadcast and
+    // forgotten at the end of the tick: what it changed (a cell dug, pipe laid or taken away, a
+    // device lit) is told to them, for a shaft dug beside water to fill
+    let changed = map.chunks.power_changed_blocks();
+    if let Some(flow) = flow.as_mut() {
+        flow.wake(&map.chunks, changed.iter().copied());
+    }
+    if let Some(signal) = signal.as_mut() {
+        for &pos in &changed {
+            signal.sim.notify(&map.chunks, pos);
         }
     }
     answer_probes(&mut power, map, &mut server);

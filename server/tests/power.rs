@@ -704,6 +704,32 @@ fn a_drill_stops_at_a_liquid() {
 }
 
 #[test]
+fn water_beside_a_drill_flows_into_the_cell_it_digs_and_stops_it() {
+    use shared::world::liquid::WATER;
+    let mut world_map = drill_world();
+    let layer = DRILL - IVec3::Y;
+    // a cell of its ring, and a water source past it, outside its column, in the floor
+    let beside = layer + IVec3::X;
+    let source = beside + IVec3::X;
+    world_map.chunks.set_block(
+        source,
+        BlockData::new(BlockId::Water, BlockDirection::Front),
+    );
+    let mut app = tick_app(world_map, 1);
+    assert!(until(&mut app, 400, |app| block_at(app, beside)
+        .is_none_or(|block| block.id != BlockId::Stone)));
+    // the water's next steps find the cell
+    let steps = u64::from(WATER.ticks_per_step) * 2;
+    assert!(
+        until(&mut app, steps, |app| block_at(app, beside)
+            .is_some_and(|block| block.id == BlockId::Water)),
+        "the water flowed in"
+    );
+    assert!(until(&mut app, steps, |app| status(app, DRILL)
+        == Some(shared::world::power::PowerStatus::Flooded)));
+}
+
+#[test]
 fn a_drill_digs_nothing_in_a_mods_blast_shield_nor_while_blasts_break_nothing() {
     use shared::world::WorldRules;
     let layer = DRILL - IVec3::Y;

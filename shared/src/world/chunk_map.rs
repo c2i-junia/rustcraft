@@ -775,6 +775,15 @@ impl ChunkMap {
             .unwrap_or_default()
     }
 
+    /// The blocks changed since the last `take_power_changed_blocks`, sorted as it gives them,
+    /// left in the log: those the power changed in its own turn, read at the end of it.
+    pub fn power_changed_blocks(&self) -> Vec<IVec3> {
+        self.power_changed
+            .as_ref()
+            .map(|changed| sorted(changed.iter().copied()))
+            .unwrap_or_default()
+    }
+
     /// Keeps, or stops keeping, the blocks changed from now on with the block before each, for
     /// `take_journal`.
     pub fn keep_journal(&mut self, keep: bool) {
