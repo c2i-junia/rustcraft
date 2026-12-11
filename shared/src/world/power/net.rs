@@ -140,11 +140,10 @@ fn net_reading(world: &ChunkMap, net: &Net) -> NetReading {
     let history = &net.history;
     let delivered: u128 = history.iter().map(|tick| u128::from(tick.delivered)).sum();
     let asked: u128 = history.iter().map(|tick| u128::from(tick.asked)).sum();
-    let satisfaction = if asked == 0 {
-        1000
-    } else {
-        (delivered * 1000 / asked).min(1000) as u16
-    };
+    // Nothing asked is all of it given
+    let satisfaction = (delivered * 1000)
+        .checked_div(asked)
+        .map_or(1000, |share| share.min(1000) as u16);
     let (stored, capacity) = net
         .storages
         .iter()
