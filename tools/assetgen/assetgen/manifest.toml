@@ -1056,6 +1056,57 @@ outputs = [
     "assets/graphics/base_textures/items/YellowStainedGlassPane.png",
 ]
 
+[targets.power_blocks]
+kind = "texture"
+note = "reads the hand-drawn tiles of tools/assetgen/sources/power/ (the concept art of docs/rfcs/electricity.md)"
+outputs = [
+    "assets/graphics/base_textures/blocks/Battery.png",
+    "assets/graphics/base_textures/blocks/BatteryFront0.png",
+    "assets/graphics/base_textures/blocks/BatteryFront1.png",
+    "assets/graphics/base_textures/blocks/BatteryFront2.png",
+    "assets/graphics/base_textures/blocks/BatteryFront3.png",
+    "assets/graphics/base_textures/blocks/BatteryFront4.png",
+    "assets/graphics/base_textures/blocks/BatteryTop.png",
+    "assets/graphics/base_textures/blocks/Breaker.png",
+    "assets/graphics/base_textures/blocks/BreakerFront.png",
+    "assets/graphics/base_textures/blocks/BreakerFrontOpen.png",
+    "assets/graphics/base_textures/blocks/CombustionGenerator.png",
+    "assets/graphics/base_textures/blocks/CombustionGeneratorFront.png",
+    "assets/graphics/base_textures/blocks/CombustionGeneratorFrontLit.png",
+    "assets/graphics/base_textures/blocks/CombustionGeneratorTop.png",
+    "assets/graphics/base_textures/blocks/Drill.png",
+    "assets/graphics/base_textures/blocks/DrillBottom.png",
+    "assets/graphics/base_textures/blocks/DrillPipe.png",
+    "assets/graphics/base_textures/blocks/DrillTop.png",
+    "assets/graphics/base_textures/blocks/HotLightningRod.png",
+    "assets/graphics/base_textures/blocks/InductionFurnace.png",
+    "assets/graphics/base_textures/blocks/InductionFurnaceFront.png",
+    "assets/graphics/base_textures/blocks/InductionFurnaceFrontLit.png",
+    "assets/graphics/base_textures/blocks/InductionFurnaceTop.png",
+    "assets/graphics/base_textures/blocks/LightningRod.png",
+    "assets/graphics/base_textures/blocks/PowerCable.png",
+    "assets/graphics/base_textures/blocks/PowerCableLive.anim.ron",
+    "assets/graphics/base_textures/blocks/PowerCableLive.png",
+    "assets/graphics/base_textures/blocks/PowerPole.png",
+    "assets/graphics/base_textures/blocks/PowerPoleInsulator.png",
+    "assets/graphics/base_textures/blocks/SolarPanel.png",
+    "assets/graphics/base_textures/blocks/SolarPanelSide.png",
+    "assets/graphics/base_textures/blocks/TeslaCoil.png",
+    "assets/graphics/base_textures/blocks/TeslaCoilBase.png",
+    "assets/graphics/base_textures/blocks/TeslaCoilTop.png",
+    "assets/graphics/base_textures/blocks/WaterWheel.png",
+    "assets/graphics/base_textures/blocks/WaterWheelFront.png",
+    "assets/graphics/base_textures/blocks/WindTurbine.png",
+    "assets/graphics/base_textures/blocks/WindTurbineFront.png",
+    "assets/graphics/base_textures/items/CopperCoil.png",
+    "assets/graphics/base_textures/items/LightningRod.png",
+    "assets/graphics/base_textures/items/Multimeter.png",
+    "assets/graphics/base_textures/items/PowerCable.png",
+    "assets/graphics/base_textures/items/PowerPole.png",
+    "assets/graphics/base_textures/items/TeslaCoil.png",
+    "assets/graphics/base_textures/items/WireSpool.png",
+]
+
 [targets.rift_pearl]
 kind = "texture"
 outputs = [
