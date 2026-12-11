@@ -7,12 +7,16 @@
 //!
 //! Everything runs in a fixed order (sorted seeds, networks by id, lists by position), so that the
 //! same world gives the same networks, in the same order.
+//!
+//! Each network keeps what it moved in its last `READING_TICKS` steps, and each device what it
+//! gave or took, for the multimeter (`reading`); a network flooded again starts afresh.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use bevy::math::IVec3;
 
-use super::devices::{self, PowerContext, PowerEffects};
+use super::devices::{self, DeviceState, PowerContext, PowerEffects};
+use super::msg::{DeviceReading, NetReading, PowerReading, READING_TICKS};
 use super::{conducts, PowerKind, PowerStatus, Role};
 use crate::world::{signal::SIDES, to_global_pos, ChunkMap};
 
@@ -37,6 +41,35 @@ pub struct Net {
     pub too_big: bool,
     /// Whether its cables are live, and since when: none until its first step.
     pub(super) live: Option<Live>,
+    /// What it moved in each of its last `READING_TICKS` steps, the latest last.
+    pub(super) history: VecDeque<NetTick>,
+}
+
+/// What a network moved in a step, in mJ: what its producers made (the free energy nobody used
+/// included), what its consumers asked for and got, what its batteries took and gave, and the
+/// free energy lost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct NetTick {
+    pub(super) made: u64,
+    pub(super) asked: u64,
+    pub(super) delivered: u64,
+    pub(super) charged: u64,
+    pub(super) discharged: u64,
+    pub(super) lost: u64,
+}
+
+/// Adds `value` at the end of `window`, which keeps the last `READING_TICKS` of them.
+pub(super) fn push_window<T>(window: &mut VecDeque<T>, value: T) {
+    if window.len() >= READING_TICKS {
+        window.pop_front();
+    }
+    window.push_back(value);
+}
+
+/// The average of `values` read by `of`, 0 for none, over u128 so that no sum overflows.
+fn average<T>(values: &VecDeque<T>, of: impl Fn(&T) -> u64) -> u64 {
+    let sum: u128 = values.iter().map(|value| u128::from(of(value))).sum();
+    (sum / values.len().max(1) as u128) as u64
 }
 
 /// Whether the cables of a network are live (`devices::LIVE_OFF_TICKS`).
@@ -84,6 +117,59 @@ impl Net {
     }
 }
 
+/// What the device at `pos` holds and the most it holds, in mJ: a battery's charge, a Tesla
+/// coil's buffer; nothing for a device that holds no energy.
+fn stored(world: &ChunkMap, pos: IVec3) -> (u64, u64) {
+    let Some(block) = world.get_block(pos) else {
+        return (0, 0);
+    };
+    if !matches!(
+        block.id.power(),
+        Some(PowerKind::Battery | PowerKind::Tesla)
+    ) {
+        return (0, 0);
+    }
+    let capacity = block.id.power_props().capacity;
+    let energy = world.power_cell(pos).map_or(0, |cell| cell.energy);
+    (energy.min(capacity), capacity)
+}
+
+/// What `net` moved over its last steps, and holds now.
+fn net_reading(world: &ChunkMap, net: &Net) -> NetReading {
+    let history = &net.history;
+    let delivered: u128 = history.iter().map(|tick| u128::from(tick.delivered)).sum();
+    let asked: u128 = history.iter().map(|tick| u128::from(tick.asked)).sum();
+    let satisfaction = if asked == 0 {
+        1000
+    } else {
+        (delivered * 1000 / asked).min(1000) as u16
+    };
+    let (stored, capacity) = net
+        .storages
+        .iter()
+        .map(|&pos| stored(world, pos))
+        .fold((0u64, 0u64), |(e, c), (energy, capacity)| {
+            (e.saturating_add(energy), c.saturating_add(capacity))
+        });
+    let devices = net.producers.len() + net.storages.len() + net.consumers.len();
+    NetReading {
+        made: average(history, |tick| tick.made),
+        asked: average(history, |tick| tick.asked),
+        delivered: average(history, |tick| tick.delivered),
+        charged: average(history, |tick| tick.charged),
+        discharged: average(history, |tick| tick.discharged),
+        lost: average(history, |tick| tick.lost),
+        stored,
+        capacity,
+        satisfaction,
+        producers: net.producers.len() as u32,
+        storages: net.storages.len() as u32,
+        consumers: net.consumers.len() as u32,
+        conductors: net.nodes.len().saturating_sub(devices) as u32,
+        too_big: net.too_big,
+    }
+}
+
 /// What the block at `pos` is as a node: its kind, if it is one.
 fn node_kind(world: &ChunkMap, pos: IVec3) -> Option<PowerKind> {
     world
@@ -99,8 +185,8 @@ pub struct PowerSim {
     /// The network of each node, and the kind it was flooded as.
     index: HashMap<IVec3, (NetId, PowerKind)>,
     nets: BTreeMap<NetId, Net>,
-    /// What each device of a network did in its last step. Never saved.
-    statuses: HashMap<IVec3, PowerStatus>,
+    /// What each device of a network did in its last steps. Never saved.
+    devices: HashMap<IVec3, DeviceState>,
     next_id: NetId,
     /// The positions to flood from: the nodes of the networks dissolved, and the cells around a
     /// change.
@@ -116,7 +202,7 @@ impl Default for PowerSim {
         Self {
             index: HashMap::new(),
             nets: BTreeMap::new(),
-            statuses: HashMap::new(),
+            devices: HashMap::new(),
             next_id: 0,
             seeds: BTreeSet::new(),
             budget: MAX_REBUILD_NODES,
@@ -239,7 +325,44 @@ impl PowerSim {
         if net.nodes.len() == 1 {
             return Some(PowerStatus::NotConnected);
         }
-        self.statuses.get(&pos).copied()
+        self.devices.get(&pos).map(|device| device.status)
+    }
+
+    /// What the multimeter reads at `at`: the electrical block there, what it gave or took and
+    /// its network over the last second; none where no electrical block stands. A block in no
+    /// network (an open breaker, one not flooded yet) is read without one.
+    pub fn reading(&self, world: &ChunkMap, at: IVec3) -> Option<PowerReading> {
+        let block = world.get_block(at)?;
+        let kind = block.id.power()?;
+        let net = self.net_of(at).and_then(|id| self.nets.get(&id));
+        let net = net.map(|net| net_reading(world, net));
+        let rate = self.devices.get(&at).map_or(0, |device| {
+            let sum: i128 = device.rates.iter().map(|&rate| i128::from(rate)).sum();
+            (sum / device.rates.len().max(1) as i128) as i64
+        });
+        let (stored, capacity) = stored(world, at);
+        // a cable or a breaker says whether its network moves energy
+        let status = self.status(at).unwrap_or(if !conducts(block) {
+            PowerStatus::Open
+        } else if net
+            .as_ref()
+            .is_some_and(|net| net.delivered + net.charged > 0)
+        {
+            PowerStatus::Working
+        } else {
+            PowerStatus::Idle
+        });
+        Some(PowerReading {
+            at,
+            device: DeviceReading {
+                kind,
+                status,
+                rate,
+                stored,
+                capacity,
+            },
+            net,
+        })
     }
 
     /// One tick of every network, in the order of their ids: the balance, and what each device
@@ -250,7 +373,7 @@ impl PowerSim {
             if net.too_big {
                 devices::settle_too_big(world, net, ctx.tick);
             } else {
-                devices::step_net(world, ctx, net, &mut self.statuses, &mut effects);
+                devices::step_net(world, ctx, net, &mut self.devices, &mut effects);
             }
         }
         effects
@@ -273,7 +396,7 @@ impl PowerSim {
         };
         for pos in net.nodes {
             self.index.remove(&pos);
-            self.statuses.remove(&pos);
+            self.devices.remove(&pos);
             self.seeds.insert(pos.to_array());
         }
     }

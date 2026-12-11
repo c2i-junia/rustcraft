@@ -15,12 +15,12 @@
 //! A producer or a consumer that receives the signal is stopped. A device whose chunk is gone is
 //! left out, and nothing is written there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use bevy::math::IVec3;
 
 use super::balance::{balance, Supply};
-use super::net::{Live, Net};
+use super::net::{push_window, Live, Net, NetTick};
 use super::specs::{FUEL_MJ_PER_TICK, INDUCTION_COOK_TICKS};
 use super::{state, PowerCell, PowerKind, PowerStatus};
 use crate::world::{
@@ -48,6 +48,25 @@ pub struct PowerContext {
     /// The power of the daylight, 0 to 15 (`signal::daylight`).
     pub daylight: u8,
     pub weather: WeatherKind,
+}
+
+/// What a device of a network did in its last steps. Never saved.
+#[derive(Debug, Clone)]
+pub(super) struct DeviceState {
+    pub(super) status: PowerStatus,
+    /// What it gave (+) or took (−) in each of its last `READING_TICKS` steps, in mJ, the latest
+    /// last.
+    pub(super) rates: VecDeque<i64>,
+}
+
+/// Notes what the device at `pos` did this step: its status, and what it gave (+) or took (−).
+fn record(devices: &mut HashMap<IVec3, DeviceState>, pos: IVec3, status: PowerStatus, rate: i64) {
+    let device = devices.entry(pos).or_insert_with(|| DeviceState {
+        status,
+        rates: VecDeque::new(),
+    });
+    device.status = status;
+    push_window(&mut device.rates, rate);
 }
 
 /// What a step did that the server acts upon.
@@ -257,7 +276,7 @@ pub(super) fn step_net(
     world: &mut ChunkMap,
     ctx: &PowerContext,
     net: &mut Net,
-    statuses: &mut HashMap<IVec3, PowerStatus>,
+    devices: &mut HashMap<IVec3, DeviceState>,
     effects: &mut PowerEffects,
 ) {
     let mut supply = Supply::default();
@@ -295,7 +314,7 @@ pub(super) fn step_net(
                 } else {
                     PowerStatus::Idle
                 };
-                statuses.insert(pos, status);
+                record(devices, pos, status, 0);
             }
         }
     }
@@ -366,15 +385,16 @@ pub(super) fn step_net(
         } else {
             PowerStatus::Idle
         };
-        statuses.insert(pos, status);
+        record(devices, pos, status, mj(used));
     }
-    for &(pos, stopped) in &free {
+    for (k, &(pos, stopped)) in free.iter().enumerate() {
         let status = if stopped {
             PowerStatus::StoppedBySignal
         } else {
             PowerStatus::Idle
         };
-        statuses.insert(pos, status);
+        // what it makes, whether used or lost
+        record(devices, pos, status, mj(supply.free[k]));
     }
 
     for (k, &(pos, block, stopped)) in consumers.iter().enumerate() {
@@ -391,7 +411,7 @@ pub(super) fn step_net(
         } else {
             PowerStatus::Working
         };
-        statuses.insert(pos, status);
+        record(devices, pos, status, -mj(got));
     }
 
     for (k, &(pos, block, energy)) in batteries.iter().enumerate() {
@@ -421,11 +441,26 @@ pub(super) fn step_net(
         } else {
             PowerStatus::Idle
         };
-        statuses.insert(pos, status);
+        record(devices, pos, status, mj(discharged) - mj(charged));
     }
 
+    let sum = |values: &[u64]| values.iter().sum::<u64>();
+    let tick = NetTick {
+        made: sum(&supply.free) + sum(&flow.fuel_used),
+        asked: sum(&supply.wants),
+        delivered: sum(&flow.got),
+        charged: sum(&flow.charged),
+        discharged: sum(&flow.discharged),
+        lost: flow.lost,
+    };
+    push_window(&mut net.history, tick);
     let moved = flow.got.iter().chain(&flow.charged).any(|&mj| mj > 0);
     update_live(world, net, ctx.tick, moved);
+}
+
+/// `energy` mJ as a rate that may be taken (−): no device moves the 9 EJ a tick it overflows at.
+fn mj(energy: u64) -> i64 {
+    i64::try_from(energy).unwrap_or(i64::MAX)
 }
 
 /// The induction furnace at `pos` that wanted `want` got `got`: its work goes on, an item made
@@ -477,7 +512,8 @@ fn induce(world: &mut ChunkMap, pos: IVec3, block: BlockData, want: u64, got: u6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::power::{PowerProps, PowerSim};
+    use crate::world::power::msg::READING_TICKS;
+    use crate::world::power::{NetReading, PowerProps, PowerReading, PowerSim};
     use crate::world::signal::state as signal_state;
     use crate::world::{BlockDirection, ItemId, ItemStack};
 
@@ -928,6 +964,159 @@ mod tests {
         let furnace = furnace(&run.world, IVec3::ZERO);
         assert_eq!(furnace.fuel.map(|s| s.nb), Some(1), "it burns nothing");
         assert_eq!(furnace.burn_left, 0);
+    }
+
+    /// What the multimeter reads at `pos`.
+    fn reading(run: &Run, pos: IVec3) -> PowerReading {
+        run.sim.reading(&run.world, pos).expect("a reading")
+    }
+
+    /// What was made and given by the batteries is what was delivered, charged and lost, but
+    /// for the rounding down of each average, by less than a millijoule a tick.
+    fn assert_adds_up(net: &NetReading) {
+        let given = net.made + net.discharged;
+        let taken = net.delivered + net.charged + net.lost;
+        assert!(
+            given.abs_diff(taken) < 3,
+            "{given} against {taken}: {net:?}"
+        );
+    }
+
+    #[test]
+    fn a_reading_adds_up_its_network() {
+        // a generator charging a battery and running an induction furnace under its cable
+        let mut world = generator_and_battery(8);
+        let induction = IVec3::new(1, -1, 0);
+        put(&mut world, induction, BlockId::InductionFurnace);
+        world.furnace_mut(induction).unwrap().input = Some(stack(ItemId::Sand, 64));
+        let mut run = Run::new(world);
+        let second = READING_TICKS as u64;
+        run.ticks(2 * second);
+
+        let cable = reading(&run, IVec3::X);
+        let net = cable.net.clone().expect("in a network");
+        assert_adds_up(&net);
+        assert!(
+            net.made > 0 && net.delivered > 0 && net.charged > 0,
+            "{net:?}"
+        );
+        assert_eq!(net.discharged, 0);
+        assert_eq!(net.satisfaction, 1000);
+        let nodes = run
+            .sim
+            .net(run.sim.net_of(IVec3::X).unwrap())
+            .unwrap()
+            .nodes
+            .len();
+        assert_eq!(
+            (net.producers + net.storages + net.consumers + net.conductors) as usize,
+            nodes
+        );
+        assert_eq!(cable.device.status, PowerStatus::Working, "a live cable");
+        // the generator gives, the battery and the furnace take, the cable carries
+        assert!(reading(&run, IVec3::ZERO).device.rate > 0);
+        assert!(reading(&run, BATTERY).device.rate < 0);
+        assert!(reading(&run, induction).device.rate < 0);
+        assert_eq!(cable.device.rate, 0);
+        // the network holds what its battery does
+        let battery = reading(&run, BATTERY);
+        assert_eq!(battery.device.stored, energy(&run.world, BATTERY));
+        assert_eq!(battery.device.capacity, props(BlockId::Battery).capacity);
+        assert_eq!(net.stored, battery.device.stored);
+        assert_eq!(net.capacity, battery.device.capacity);
+        assert_eq!(battery.device.status, PowerStatus::Charging);
+
+        // the generator out, the battery runs the furnace
+        let fire = run.world.furnace_mut(IVec3::ZERO).unwrap();
+        fire.fuel = None;
+        fire.burn_left = 0;
+        run.world.power_cell_mut(IVec3::ZERO).unwrap().work = 0;
+        run.ticks(second);
+        let net = reading(&run, IVec3::X).net.unwrap();
+        assert_adds_up(&net);
+        assert_eq!(net.made, 0);
+        assert!(net.discharged > 0, "{net:?}");
+        assert!(reading(&run, BATTERY).device.rate > 0, "it gives");
+        assert_eq!(
+            reading(&run, IVec3::ZERO).device.status,
+            PowerStatus::NoFuel
+        );
+    }
+
+    #[test]
+    fn a_reading_of_a_starved_network_says_so() {
+        let generator = props(BlockId::CombustionGenerator).rate;
+        let induction = props(BlockId::InductionFurnace).rate;
+        // more furnaces than one generator runs, under its cable
+        let furnaces = (generator / induction + 1) as i32;
+        let mut world = world();
+        put(
+            &mut world,
+            IVec3::new(0, 1, 0),
+            BlockId::CombustionGenerator,
+        );
+        world.furnace_mut(IVec3::new(0, 1, 0)).unwrap().fuel = Some(stack(ItemId::Coal, 64));
+        for x in 0..furnaces {
+            put(&mut world, IVec3::new(x, 0, 0), BlockId::PowerCable);
+            let at = IVec3::new(x, -1, 0);
+            put(&mut world, at, BlockId::InductionFurnace);
+            world.furnace_mut(at).unwrap().input = Some(stack(ItemId::Sand, 64));
+        }
+        let mut run = Run::new(world);
+        run.ticks(READING_TICKS as u64);
+
+        let furnace = reading(&run, IVec3::new(0, -1, 0));
+        assert_eq!(furnace.device.status, PowerStatus::Starved);
+        let net = furnace.net.unwrap();
+        assert!(net.satisfaction > 0 && net.satisfaction < 1000, "{net:?}");
+        assert!(net.delivered < net.asked);
+        assert_adds_up(&net);
+    }
+
+    #[test]
+    fn nothing_is_read_where_no_device_stands() {
+        let mut world = generator_and_battery(8);
+        world.set_block(
+            IVec3::new(0, 2, 0),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        let mut run = Run::new(world);
+        run.ticks(5);
+        assert_eq!(
+            run.sim.reading(&run.world, IVec3::new(0, 1, 0)),
+            None,
+            "air"
+        );
+        assert_eq!(
+            run.sim.reading(&run.world, IVec3::new(0, 2, 0)),
+            None,
+            "stone"
+        );
+        assert_eq!(
+            run.sim.reading(&run.world, IVec3::new(0, 1000, 0)),
+            None,
+            "unloaded"
+        );
+        assert!(run.sim.reading(&run.world, IVec3::X).is_some());
+    }
+
+    #[test]
+    fn an_open_breaker_is_read_open_and_in_no_network() {
+        let mut world = generator_and_battery(8);
+        let breaker = IVec3::X;
+        world.set_block(
+            breaker,
+            BlockData {
+                level: state::MANUAL_OPEN,
+                ..BlockData::new(BlockId::Breaker, BlockDirection::Front)
+            },
+        );
+        let mut run = Run::new(world);
+        run.ticks(5);
+        let read = reading(&run, breaker);
+        assert_eq!(read.device.kind, PowerKind::Breaker);
+        assert_eq!(read.device.status, PowerStatus::Open);
+        assert_eq!(read.net, None);
     }
 
     #[test]
