@@ -34,6 +34,11 @@ const STRUCTURE_MARGIN: i32 = 3;
 /// (see `Decoration::height`). Only the chunks generated before their columns are known use it.
 const STRUCTURE_HEIGHT: i32 = jungle::GIANT_HEIGHT;
 
+// the chunks under the lowest surface less the sub-surface are made of rock alone: no ground
+// of a biome, which lies under a land column, nor its bands, go as deep (`DEEPEST_GROUND`,
+// `Bands::from` checked as they are read)
+const _: () = assert!(SEA_LEVEL - DEEPEST_GROUND >= LOWEST_SURFACE);
+
 // the shapes of trees of the content are checked against these bounds as they are read
 const _: () = assert!(
     STRUCTURE_MARGIN >= shared::world::tree::TREE_REACH
@@ -236,6 +241,14 @@ struct Column {
     depth_in_biome: f32,
     surface: BlockId,
     sub_surface: BlockId,
+    /// How many blocks of `sub_surface` lie under the surface.
+    sub_depth: i32,
+    /// Whether the strata of its biome lie under its sub-surface, and whether the bands of its
+    /// biome stripe it (see `layered_block`).
+    strata: bool,
+    banded: bool,
+    /// Whether it stands above a neighbour by more than `ROCK_FACE`.
+    steep: bool,
     /// The highest cell of the column caves may carve.
     cave_ceiling: i32,
     /// The part of a giant tree's trunk the column holds, decided with the columns around.
@@ -264,13 +277,14 @@ impl Column {
             seed,
             coords: [x, z],
         };
+        let cover = &biomes.get(shape.biome).ground;
         let ground = Ground {
             height: shape.height,
-            cover: biomes.get(shape.biome).ground,
+            cover,
             drop,
             bed_patch,
         };
-        let (surface, sub_surface) = ground_blocks(&ground, &random);
+        let blocks = ground_blocks(&ground, &random);
         let mut column = Column {
             x,
             z,
@@ -278,8 +292,16 @@ impl Column {
             biome: shape.biome,
             biomes: biomes.clone(),
             depth_in_biome: shape.depth_in_biome,
-            surface,
-            sub_surface,
+            surface: blocks.surface,
+            sub_surface: blocks.sub_surface,
+            sub_depth: if blocks.own {
+                cover.depth
+            } else {
+                SUB_SURFACE_DEPTH
+            },
+            strata: blocks.own && !cover.strata.is_empty(),
+            banded: shape.height >= SEA_LEVEL && cover.bands.is_some(),
+            steep: drop > ROCK_FACE,
             cave_ceiling: shape.height,
             giant,
             village: false,
@@ -332,20 +354,40 @@ fn cave_ceiling(column: &Column, drop: i32, random: &ColumnRandom) -> i32 {
 }
 
 /// What the ground blocks of a column are chosen from.
-struct Ground {
+struct Ground<'a> {
     height: i32,
     /// The ground of its biome.
-    cover: shared::world::Ground,
+    cover: &'a shared::world::Ground,
     /// How far the column stands above its lowest neighbour.
     drop: i32,
     bed_patch: f64,
 }
 
+/// The surface and sub-surface blocks of a column, and whether they are of its biome's own
+/// ground, which its depth and its strata lie under.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct GroundBlocks {
+    surface: BlockId,
+    sub_surface: BlockId,
+    own: bool,
+}
+
+impl GroundBlocks {
+    fn of((surface, sub_surface): (BlockId, BlockId)) -> Self {
+        Self {
+            surface,
+            sub_surface,
+            own: false,
+        }
+    }
+}
+
 /// The surface and sub-surface blocks of a column: those of its biome, except under the water,
 /// where they are sand, gravel or stone (see [`bed_blocks`]), on the beach just above it, which
 /// is sand (a frozen shore stays as it is), and high in the mountains, which are bare stone,
-/// then snow over stone.
-fn ground_blocks(ground: &Ground, random: &ColumnRandom) -> (BlockId, BlockId) {
+/// then snow over stone. Those of its biome are those of a patch where one lies (see
+/// [`patch_roll`]), and of the slope on a steep face.
+fn ground_blocks(ground: &Ground, random: &ColumnRandom) -> GroundBlocks {
     let Ground {
         height,
         cover,
@@ -356,16 +398,83 @@ fn ground_blocks(ground: &Ground, random: &ColumnRandom) -> (BlockId, BlockId) {
     let jitter = random.below(SALT_ROCK_LINE, 2 * ROCK_LINE_JITTER + 1) - ROCK_LINE_JITTER as i32;
     let rock_face = height >= MOUNTAIN_FROM && drop > ROCK_FACE;
     if height < SEA_LEVEL {
-        bed_blocks(ground)
+        GroundBlocks::of(bed_blocks(ground))
     } else if beach {
-        (BlockId::Sand, BlockId::Sand)
+        GroundBlocks::of((BlockId::Sand, BlockId::Sand))
     } else if height >= SNOW_LINE + jitter && !rock_face {
-        (BlockId::Snow, BlockId::Stone)
+        GroundBlocks::of((BlockId::Snow, BlockId::Stone))
     } else if height >= STONE_LINE + jitter || rock_face {
-        (BlockId::Stone, BlockId::Stone)
+        GroundBlocks::of((BlockId::Stone, BlockId::Stone))
     } else {
-        (cover.surface, cover.sub_surface)
+        let mut blocks = (cover.surface, cover.sub_surface);
+        if !cover.patches.is_empty() {
+            let roll = patch_roll(random);
+            let mut share = 0.0;
+            for patch in &cover.patches {
+                share += patch.share;
+                if roll < share {
+                    blocks = (
+                        patch.surface,
+                        patch.sub_surface.unwrap_or(cover.sub_surface),
+                    );
+                    break;
+                }
+            }
+        }
+        if let Some(slope) = cover.slope.filter(|_| drop > ROCK_FACE) {
+            blocks = (slope, slope);
+        }
+        GroundBlocks {
+            own: true,
+            ..GroundBlocks::of(blocks)
+        }
     }
+}
+
+/// The patches of a ground (`Ground::patches`) are cells about this many columns wide, around
+/// points scattered one per square of this side, their borders ragged by up to
+/// `PATCH_RAGGED` columns.
+const PATCH_CELL: i32 = 12;
+const PATCH_RAGGED: u64 = 2;
+const SALT_PATCH_RAGGED_X: u64 = 16;
+const SALT_PATCH_RAGGED_Z: u64 = 17;
+/// Drawn by the square of each point, as the column of its coordinates.
+const SALT_PATCH_POINT_X: u64 = 0x3610;
+const SALT_PATCH_POINT_Z: u64 = 0x3611;
+const SALT_PATCH_ROLL: u64 = 0x3612;
+
+/// The roll in `[0, 1)` of the patch of ground the column of `random` lies in: that of the
+/// nearest point to it, moved a little to rag the borders. Every column of a patch rolls the
+/// same, and the patches roll evenly, so that a ground in patches takes its share of them.
+fn patch_roll(random: &ColumnRandom) -> f32 {
+    let [x, z] = random.coords;
+    let ragged = |salt| random.below(salt, 2 * PATCH_RAGGED + 1) - PATCH_RAGGED as i32;
+    let at = IVec2::new(
+        x + ragged(SALT_PATCH_RAGGED_X),
+        z + ragged(SALT_PATCH_RAGGED_Z),
+    );
+    let square = at.div_euclid(IVec2::splat(PATCH_CELL));
+    let point_of = |square: IVec2| PositionRandom {
+        seed: random.seed,
+        coords: square.to_array(),
+    };
+    let mut nearest = (i32::MAX, square);
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let square = square + IVec2::new(dx, dz);
+            let draw = point_of(square);
+            let point = square * PATCH_CELL
+                + IVec2::new(
+                    draw.below(SALT_PATCH_POINT_X, PATCH_CELL as u64),
+                    draw.below(SALT_PATCH_POINT_Z, PATCH_CELL as u64),
+                );
+            let distance = (point - at).length_squared();
+            if distance < nearest.0 {
+                nearest = (distance, square);
+            }
+        }
+    }
+    point_of(nearest.1).unit(SALT_PATCH_ROLL)
 }
 
 /// The ground under the water: sand in the shallows, giving way to gravel and stone as the
@@ -431,9 +540,12 @@ fn uniform_rock(underground: Underground, lowest: i32, highest: i32) -> Option<B
 /// the world of `seed` and `underground`.
 fn terrain_block(y: i32, column: &Column, seed: u32, underground: Underground) -> Option<BlockId> {
     let height = column.height;
+    let layered = (column.strata || column.banded) && y <= height;
     if y > height && y > SEA_LEVEL {
         None
-    } else if y < height - 4 {
+    } else if let Some(block) = layered.then(|| layered_block(y, column)).flatten() {
+        Some(block)
+    } else if y < height - column.sub_depth {
         Some(rock(seed, underground, IVec3::new(column.x, y, column.z)))
     } else if y < height {
         Some(column.sub_surface)
@@ -444,6 +556,31 @@ fn terrain_block(y: i32, column: &Column, seed: u32, underground: Underground) -
     } else {
         Some(BlockId::Water)
     }
+}
+
+/// The block at height `y` of the ground of `column` its biome's strata or bands make, if
+/// they make it: a band from its height up, under the surface, and at the surface of a steep
+/// face; a stratum under the sub-surface of the biome's own ground.
+fn layered_block(y: i32, column: &Column) -> Option<BlockId> {
+    let ground = &column.def().ground;
+    let band = ground.bands.as_ref().filter(|_| column.banded);
+    if let Some(block) = band
+        .filter(|_| y < column.height || column.steep)
+        .and_then(|bands| bands.at(y))
+    {
+        return Some(block);
+    }
+    let mut top = column.height - column.sub_depth;
+    if !column.strata || y >= top {
+        return None;
+    }
+    for stratum in &ground.strata {
+        if y >= top - stratum.depth {
+            return Some(stratum.block);
+        }
+        top -= stratum.depth;
+    }
+    None
 }
 
 /// Which of two blocks claiming the same cell stays: the higher rank wins. Terrain (and any
@@ -2162,13 +2299,15 @@ mod tests {
         drop: i32,
         bed_patch: f64,
     ) -> (BlockId, BlockId) {
+        let biomes = Biomes::classic();
         let ground = Ground {
             height,
-            cover: Biomes::classic().get(biome_type).ground,
+            cover: &biomes.get(biome_type).ground,
             drop,
             bed_patch,
         };
-        ground_blocks(&ground, &random(1, [0, 0]))
+        let blocks = ground_blocks(&ground, &random(1, [0, 0]));
+        (blocks.surface, blocks.sub_surface)
     }
 
     #[test]
@@ -2211,13 +2350,15 @@ mod tests {
         for x in 0..50 {
             let random = random(1, [x, 0]);
             let ground = |height, drop| {
+                let biomes = Biomes::classic();
                 let ground = Ground {
                     height,
-                    cover: Biomes::classic().get(high).ground,
+                    cover: &biomes.get(high).ground,
                     drop,
                     bed_patch: 0.0,
                 };
-                ground_blocks(&ground, &random)
+                let blocks = ground_blocks(&ground, &random);
+                (blocks.surface, blocks.sub_surface)
             };
             let jitter = ROCK_LINE_JITTER as i32;
             assert_eq!(ground(STONE_LINE - jitter - 1, 0).0, BlockId::Grass);
@@ -3755,6 +3896,228 @@ mod tests {
                 spawn,
                 "the spawn depends on the seed only"
             );
+        }
+    }
+
+    /// A ground of grass over dirt with the options `change` gives it.
+    fn ground_with(change: impl FnOnce(&mut shared::world::Ground)) -> shared::world::Ground {
+        let mut ground = shared::world::Ground::of(BlockId::Grass, BlockId::Dirt);
+        change(&mut ground);
+        ground
+    }
+
+    /// The biomes of a world of one biome standing everywhere, of `ground`.
+    fn biomes_of(ground: shared::world::Ground) -> Arc<Biomes> {
+        let def = BiomeDef {
+            climate: vec![ClimateBox::default()],
+            ground,
+            ..BiomeDef::new("test:ground", "Ground")
+        };
+        Arc::new(Biomes::from_defs(vec![def]).unwrap())
+    }
+
+    /// The column `(x, z)` of the biome of `biomes` at `height`, standing `drop` above its
+    /// lowest neighbour.
+    fn column_of(biomes: &Arc<Biomes>, x: i32, z: i32, height: i32, drop: i32) -> Column {
+        let shape = ColumnShape {
+            height,
+            biome: BiomeId(0),
+            depth_in_biome: 1.0,
+        };
+        Column::new(7, x, z, shape, biomes, drop, 0.0, None)
+    }
+
+    /// The blocks of the column `column` from `from` to its surface, from the top down.
+    fn ground_down(column: &Column, from: i32) -> Vec<BlockId> {
+        (from..=column.height)
+            .rev()
+            .map(|y| terrain_block(y, column, 7, Underground::Shallow).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_ground_whose_options_do_nothing_is_the_ground_of_before() {
+        let seed = 42;
+        let classic = classic_generator(seed);
+        let mut defs = vanilla::definitions();
+        for def in &mut defs {
+            def.ground.patches.push(shared::world::Patch {
+                surface: BlockId::Gravel,
+                sub_surface: None,
+                share: 0.0,
+            });
+            def.ground.depth = SUB_SURFACE_DEPTH;
+        }
+        let settings = WorldGenSettings {
+            biomes: BiomeSet::Classic,
+            ..Default::default()
+        };
+        let neutral =
+            WorldGenerator::with(seed, &settings, Arc::new(Biomes::from_defs(defs).unwrap()));
+        for chunk_pos in sample_chunks() {
+            assert_eq!(
+                blocks(&neutral.generate_chunk(chunk_pos)),
+                blocks(&classic.generate_chunk(chunk_pos)),
+                "{chunk_pos}"
+            );
+        }
+    }
+
+    #[test]
+    fn patches_of_ground_take_about_their_share_in_patches() {
+        let ground = ground_with(|ground| {
+            ground.patches = vec![
+                shared::world::Patch {
+                    surface: BlockId::Gravel,
+                    sub_surface: None,
+                    share: 0.3,
+                },
+                shared::world::Patch {
+                    surface: BlockId::Cobblestone,
+                    sub_surface: Some(BlockId::Stone),
+                    share: 0.15,
+                },
+            ];
+        });
+        let biomes = biomes_of(ground.clone());
+        let side = 320;
+        let mut counts: HashMap<(BlockId, BlockId), usize> = HashMap::new();
+        let (mut pairs, mut alike) = (0, 0);
+        for z in 0..side {
+            let mut before = None;
+            for x in 0..side {
+                let column = column_of(&biomes, x, z, 70, 0);
+                let blocks = (column.surface, column.sub_surface);
+                *counts.entry(blocks).or_default() += 1;
+                if let Some(before) = before {
+                    pairs += 1;
+                    alike += usize::from(before == blocks);
+                }
+                before = Some(blocks);
+            }
+        }
+        let total = (side * side) as f32;
+        let share_of = |blocks| counts.get(&blocks).copied().unwrap_or(0) as f32 / total;
+        let rest = 1.0 - ground.patches.iter().map(|patch| patch.share).sum::<f32>();
+        let mut wanted: Vec<((BlockId, BlockId), f32)> = ground
+            .patches
+            .iter()
+            .map(|patch| {
+                let sub = patch.sub_surface.unwrap_or(ground.sub_surface);
+                ((patch.surface, sub), patch.share)
+            })
+            .collect();
+        wanted.push(((ground.surface, ground.sub_surface), rest));
+        for (blocks, share) in wanted {
+            let found = share_of(blocks);
+            assert!(
+                (found - share).abs() < 0.06,
+                "{blocks:?}: {found} for {share}"
+            );
+        }
+        assert_eq!(counts.len(), ground.patches.len() + 1, "{counts:?}");
+        // in patches, not scattered: most neighbours are alike
+        assert!(alike as f32 > 0.75 * pairs as f32, "{alike} of {pairs}");
+    }
+
+    #[test]
+    fn the_slope_covers_the_steep_faces_only() {
+        let slope = BlockId::Gravel;
+        let ground = ground_with(|ground| ground.slope = Some(slope));
+        let biomes = biomes_of(ground.clone());
+        for x in 0..40 {
+            let steep = column_of(&biomes, x, 0, 70, ROCK_FACE + 1);
+            assert_eq!((steep.surface, steep.sub_surface), (slope, slope));
+            let gentle = column_of(&biomes, x, 0, 70, ROCK_FACE);
+            assert_eq!(
+                (gentle.surface, gentle.sub_surface),
+                (ground.surface, ground.sub_surface)
+            );
+            // nor the beds or the shores
+            let bed = column_of(&biomes, x, 0, SEA_LEVEL - 3, ROCK_FACE + 1);
+            assert_ne!(bed.surface, slope);
+            let shore = column_of(&biomes, x, 0, SEA_LEVEL + 1, ROCK_FACE + 1);
+            assert_eq!(shore.surface, BlockId::Sand);
+        }
+    }
+
+    #[test]
+    fn strata_lie_under_the_sub_surface_and_over_the_rock() {
+        let ground = ground_with(|ground| {
+            ground.surface = BlockId::Sand;
+            ground.sub_surface = BlockId::Sand;
+            ground.depth = 2;
+            ground.strata = vec![
+                shared::world::Stratum {
+                    block: BlockId::Gravel,
+                    depth: 3,
+                },
+                shared::world::Stratum {
+                    block: BlockId::Cobblestone,
+                    depth: 1,
+                },
+            ];
+        });
+        let biomes = biomes_of(ground.clone());
+        let column = column_of(&biomes, 3, 5, 70, 0);
+        let mut wanted = vec![ground.surface];
+        wanted.extend(std::iter::repeat_n(
+            ground.sub_surface,
+            ground.depth as usize,
+        ));
+        for stratum in &ground.strata {
+            wanted.extend(std::iter::repeat_n(stratum.block, stratum.depth as usize));
+        }
+        wanted.extend([BlockId::Stone; 3]);
+        let from = column.height + 1 - wanted.len() as i32;
+        assert_eq!(ground_down(&column, from), wanted);
+        // on the beach, the ground of before
+        let shore = column_of(&biomes, 3, 5, SEA_LEVEL, 0);
+        let mut before = vec![BlockId::Sand; 1 + SUB_SURFACE_DEPTH as usize];
+        before.push(BlockId::Stone);
+        let from = shore.height + 1 - before.len() as i32;
+        assert_eq!(ground_down(&shore, from), before);
+    }
+
+    #[test]
+    fn bands_follow_the_height_under_flat_tops_and_on_steep_faces() {
+        // blocks the ground of before has nowhere
+        let bands = shared::world::Bands {
+            from: 66,
+            blocks: vec![BlockId::Cobblestone, BlockId::OakPlanks, BlockId::Glass],
+        };
+        let ground = ground_with(|ground| ground.bands = Some(bands.clone()));
+        let biomes = biomes_of(ground.clone());
+        for (drop, top_banded) in [(0, false), (ROCK_FACE + 1, true)] {
+            let column = column_of(&biomes, 0, 0, 80, drop);
+            for y in bands.from - 6..=column.height {
+                let block = terrain_block(y, &column, 7, Underground::Shallow).unwrap();
+                let banded = y >= bands.from && (y < column.height || top_banded);
+                if banded {
+                    assert_eq!(Some(block), bands.at(y), "{drop}: {y}");
+                } else if y == column.height {
+                    assert_eq!(block, column.surface, "{drop}: {y}");
+                } else {
+                    assert!(!bands.blocks.contains(&block), "{drop}: {y}: {block:?}");
+                }
+            }
+        }
+        // a band repeats, one layer each
+        let period = bands.blocks.len() as i32;
+        for y in bands.from..bands.from + 3 * period {
+            assert_eq!(bands.at(y), bands.at(y + period));
+        }
+        assert_eq!(bands.at(bands.from - 1), None);
+        // nothing under the water
+        let low = shared::world::Bands {
+            from: LOWEST_SURFACE,
+            ..bands.clone()
+        };
+        let biomes = biomes_of(ground_with(|ground| ground.bands = Some(low.clone())));
+        let bed = column_of(&biomes, 0, 0, SEA_LEVEL - 2, 0);
+        for y in low.from..=SEA_LEVEL {
+            let block = terrain_block(y, &bed, 7, Underground::Shallow).unwrap();
+            assert!(!low.blocks.contains(&block), "{y}: {block:?}");
         }
     }
 }

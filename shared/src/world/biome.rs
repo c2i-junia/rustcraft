@@ -233,14 +233,70 @@ pub struct Flora {
     pub giant_trees: bool,
 }
 
-/// The ground of a biome above the water.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+/// How many blocks of the sub-surface lie under the surface of a column before the rock, unless
+/// its biome says otherwise (`Ground::depth`).
+pub const SUB_SURFACE_DEPTH: i32 = 4;
+
+/// The deepest the ground of a biome may go under its surface, its sub-surface and its strata
+/// together: the generation makes the chunks this far under the sea of rock alone.
+pub const DEEPEST_GROUND: i32 = 32;
+
+/// The ground of a biome above the water. Its options all default to nothing (`Ground::of`):
+/// the surface over `SUB_SURFACE_DEPTH` blocks of the sub-surface, then rock. They apply where
+/// the column is of the biome's own ground, not on its beach, under the water nor bare in the
+/// heights, but for `bands`, which stripe the rock too.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Ground {
     pub surface: BlockId,
     pub sub_surface: BlockId,
     /// Its water freezes at the surface, and its shores stay as they are instead of turning to
     /// sand.
     pub frozen: bool,
+    /// How many blocks of `sub_surface` lie under the surface.
+    pub depth: i32,
+    /// Other grounds in patches, each over its share of the columns: the first whose share a
+    /// column's roll falls in, the shares added up in order.
+    pub patches: Vec<Patch>,
+    /// Layers under the sub-surface, before the rock, from the top down.
+    pub strata: Vec<Stratum>,
+    /// The ground of the steep faces (where a column stands above a neighbour by more than the
+    /// generation's rock face, 3 blocks): this block, over itself.
+    pub slope: Option<BlockId>,
+    /// Layers of rock by height.
+    pub bands: Option<Bands>,
+}
+
+/// A ground in patches (`Ground::patches`): its surface, and its sub-surface or the ground's.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Patch {
+    pub surface: BlockId,
+    pub sub_surface: Option<BlockId>,
+    /// The share of the columns it takes, in patches a dozen columns wide.
+    pub share: f32,
+}
+
+/// A layer under the sub-surface (`Ground::strata`): `depth` blocks of `block`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Stratum {
+    pub block: BlockId,
+    pub depth: i32,
+}
+
+/// Layers by height (`Ground::bands`), as the walls of a canyon: from the height `from` up, the
+/// ground under the surface of a column, rock included, is `blocks` in turn, one layer each,
+/// repeated; and so is the surface of a steep face, while a flat top keeps its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bands {
+    pub from: i32,
+    pub blocks: Vec<BlockId>,
+}
+
+impl Bands {
+    /// The block of the band at height `y`, from `from` up.
+    pub fn at(&self, y: i32) -> Option<BlockId> {
+        let layer = usize::try_from(y - self.from).ok()?;
+        self.blocks.get(layer % self.blocks.len().max(1)).copied()
+    }
 }
 
 impl Ground {
@@ -249,7 +305,17 @@ impl Ground {
             surface,
             sub_surface,
             frozen: false,
+            depth: SUB_SURFACE_DEPTH,
+            patches: Vec::new(),
+            strata: Vec::new(),
+            slope: None,
+            bands: None,
         }
+    }
+
+    /// How deep its sub-surface and its strata go under its surface.
+    pub fn layers_depth(&self) -> i32 {
+        self.depth + self.strata.iter().map(|stratum| stratum.depth).sum::<i32>()
     }
 }
 

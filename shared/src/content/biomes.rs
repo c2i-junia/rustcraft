@@ -36,8 +36,9 @@ use super::files::{content_name_flaw, present, Kind, Named, Names};
 use super::trees::key_of;
 use super::ContentError;
 use crate::world::{
-    BiomeDef, BiomeLook, Biomes, BorderRule, Chance, ClimateBox, Flora, Ground, Herd,
-    Precipitation, Span, Tree, TreeShape, VillageStyle, BASE_NAMESPACE,
+    Bands, BiomeDef, BiomeLook, Biomes, BorderRule, Chance, ClimateBox, Flora, Ground, Herd, Patch,
+    Precipitation, Span, Stratum, Tree, TreeShape, VillageStyle, BASE_NAMESPACE, DEEPEST_GROUND,
+    LOWEST_SURFACE, SUB_SURFACE_DEPTH,
 };
 
 /// A biome in a file. What it leaves out is `BiomeDef::new`'s: a biome of grass over dirt,
@@ -116,13 +117,22 @@ pub(super) struct BorderDef {
     pub width: f64,
 }
 
-/// A `Ground`: grass over dirt, not frozen, by default.
+/// A `Ground`: grass over `SUB_SURFACE_DEPTH` blocks of dirt, not frozen, without patches,
+/// strata, slope nor bands, by default.
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields, default)]
 pub(super) struct GroundDef {
     pub surface: String,
     pub sub_surface: String,
     pub frozen: bool,
+    pub depth: i32,
+    pub patches: Vec<PatchDef>,
+    /// `(block, depth)`, from the top down.
+    pub strata: Vec<(String, i32)>,
+    #[serde(deserialize_with = "present")]
+    pub slope: Option<String>,
+    #[serde(deserialize_with = "present")]
+    pub bands: Option<BandsDef>,
 }
 
 impl Default for GroundDef {
@@ -131,7 +141,113 @@ impl Default for GroundDef {
             surface: "grass".to_string(),
             sub_surface: "dirt".to_string(),
             frozen: false,
+            depth: SUB_SURFACE_DEPTH,
+            patches: Vec::new(),
+            strata: Vec::new(),
+            slope: None,
+            bands: None,
         }
+    }
+}
+
+/// A `Patch`: its sub-surface the ground's when left out.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PatchDef {
+    pub surface: String,
+    #[serde(default, deserialize_with = "present")]
+    pub sub_surface: Option<String>,
+    pub share: f32,
+}
+
+/// `Bands`.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BandsDef {
+    pub from: i32,
+    pub blocks: Vec<String>,
+}
+
+impl GroundDef {
+    /// The ground, its blocks found in `names`.
+    fn build(self, names: &Names) -> Result<Ground, String> {
+        let mut shares = 0.0;
+        let patches = self
+            .patches
+            .into_iter()
+            .map(|patch| {
+                let field = format!("ground: patches: \"{}\"", patch.surface);
+                shares += chance(&field, patch.share)?;
+                Ok(Patch {
+                    surface: names.block(&field, &patch.surface)?,
+                    sub_surface: patch
+                        .sub_surface
+                        .map(|block| names.block(&field, &block))
+                        .transpose()?,
+                    share: patch.share,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if shares > 1.0 {
+            return Err(format!(
+                "ground: patches: their shares add up to {shares}, more than 1"
+            ));
+        }
+        let strata = self
+            .strata
+            .into_iter()
+            .map(|(block, depth)| {
+                let field = format!("ground: strata: \"{block}\"");
+                if depth < 1 {
+                    return Err(format!("{field}: depth {depth} is not 1 or more"));
+                }
+                Ok(Stratum {
+                    block: names.block(&field, &block)?,
+                    depth,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let bands = self
+            .bands
+            .map(|BandsDef { from, blocks }| {
+                if blocks.is_empty() {
+                    return Err("ground: bands: no blocks".to_string());
+                }
+                if from < LOWEST_SURFACE {
+                    return Err(format!(
+                        "ground: bands: from {from} is below the lowest ground, {LOWEST_SURFACE}"
+                    ));
+                }
+                let blocks = blocks
+                    .iter()
+                    .map(|block| names.block("ground: bands", block))
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(Bands { from, blocks })
+            })
+            .transpose()?;
+        if self.depth < 0 {
+            return Err(format!("ground: depth {} is below 0", self.depth));
+        }
+        let ground = Ground {
+            surface: names.block("ground: surface", &self.surface)?,
+            sub_surface: names.block("ground: sub_surface", &self.sub_surface)?,
+            frozen: self.frozen,
+            depth: self.depth,
+            patches,
+            strata,
+            slope: self
+                .slope
+                .map(|block| names.block("ground: slope", &block))
+                .transpose()?,
+            bands,
+        };
+        let deep = ground.layers_depth();
+        if deep > DEEPEST_GROUND {
+            return Err(format!(
+                "ground: its depth and strata go {deep} blocks deep, more than {DEEPEST_GROUND}"
+            ));
+        }
+        Ok(ground)
     }
 }
 
@@ -310,11 +426,7 @@ impl BiomeFileDef {
                 })
             })
             .transpose()?;
-        let ground = Ground {
-            surface: names.block("ground: surface", &self.ground.surface)?,
-            sub_surface: names.block("ground: sub_surface", &self.ground.sub_surface)?,
-            frozen: self.ground.frozen,
-        };
+        let ground = self.ground.build(names)?;
         let flora = Flora {
             flowers: chance("flora: flowers", self.flora.flowers)?,
             tall_grass: grows("flora: tall_grass", self.flora.tall_grass)?,
@@ -548,6 +660,39 @@ mod tests {
                 r#"biome "badlands": flora: tall_grass: 1.5 is not a chance"#,
             ),
             (biome("badlands", "colour: 3"), r#"biome "badlands""#),
+            (
+                biome(
+                    "badlands",
+                    r#"ground: (patches: [(surface: "gravel", share: 0.7), (surface: "sand", share: 0.6)])"#,
+                ),
+                r#"biome "badlands": ground: patches: their shares add up"#,
+            ),
+            (
+                biome("badlands", r#"ground: (strata: [("gravel", 0)])"#),
+                r#"biome "badlands": ground: strata: "gravel": depth 0"#,
+            ),
+            (
+                biome("badlands", r#"ground: (bands: (from: 70, blocks: []))"#),
+                r#"biome "badlands": ground: bands: no blocks"#,
+            ),
+            (
+                biome(
+                    "badlands",
+                    r#"ground: (bands: (from: -40, blocks: ["clay"]))"#,
+                ),
+                r#"biome "badlands": ground: bands: from -40 is below the lowest ground"#,
+            ),
+            (
+                biome(
+                    "badlands",
+                    r#"ground: (depth: 30, strata: [("gravel", 10)])"#,
+                ),
+                r#"biome "badlands": ground: its depth and strata go 40 blocks deep"#,
+            ),
+            (
+                biome("badlands", r#"ground: (slope: "gravle")"#),
+                r#"biome "badlands": ground: slope: no block is named "gravle""#,
+            ),
             (biome("plains", ""), r#"biome "plains" is also defined in"#),
             (
                 biome("rustcraft:badlands", ""),
@@ -560,6 +705,52 @@ mod tests {
             assert_eq!(error.file.file_name().unwrap(), "extra.ron", "{error}");
             assert!(error.reason.contains(reason), "{error}\nexpected: {reason}");
         }
+    }
+
+    #[test]
+    fn a_ground_reads_its_patches_strata_slope_and_bands() {
+        let file = biome(
+            "test_canyon",
+            r#"ground: (
+                surface: "sand", sub_surface: "sand", depth: 2,
+                patches: [(surface: "gravel", share: 0.2), (surface: "clay", sub_surface: "stone", share: 0.1)],
+                strata: [("cobblestone", 3)],
+                slope: "gravel",
+                bands: (from: 70, blocks: ["clay", "cobblestone"]),
+            )"#,
+        );
+        let folder = game_folder_with(&file);
+        let content = Content::load(folder.path()).unwrap();
+        let ground = &content
+            .biomes
+            .iter()
+            .find(|def| def.key == "rustcraft:test_canyon")
+            .unwrap()
+            .ground;
+        assert_eq!(ground.depth, 2);
+        assert_eq!(ground.patches.len(), 2);
+        assert_eq!(ground.patches[0].sub_surface, None);
+        assert!(ground.patches[1].sub_surface.is_some());
+        assert_eq!(ground.strata.len(), 1);
+        assert!(ground.slope.is_some());
+        assert!(ground
+            .bands
+            .as_ref()
+            .is_some_and(|bands| bands.blocks.len() == 2));
+        // and a ground that says none of them has none
+        let file = biome("test_meadow", r#"ground: (surface: "sand", frozen: true)"#);
+        let folder = game_folder_with(&file);
+        let content = Content::load(folder.path()).unwrap();
+        let meadow = content
+            .biomes
+            .iter()
+            .find(|def| def.key == "rustcraft:test_meadow");
+        let ground = &meadow.unwrap().ground;
+        let neutral = crate::world::Ground {
+            frozen: true,
+            ..crate::world::Ground::of(ground.surface, ground.sub_surface)
+        };
+        assert_eq!(*ground, neutral);
     }
 
     #[test]

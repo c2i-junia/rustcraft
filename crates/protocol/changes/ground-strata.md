@@ -1,0 +1,1 @@
+Ground strata: `Ground` (in `BiomeDef::ground`) gains `depth` (`i32`), `patches` (`Vec<Patch>`: surface, optional sub-surface, share), `strata` (`Vec<Stratum>`: block, depth), `slope` (`Option<BlockId>`) and `bands` (`Option<Bands>`: from, blocks).

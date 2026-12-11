@@ -435,7 +435,18 @@ its default:
             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],  // (height, biome)
             sub_biomes: [("desert", 0.1)],   // (biome, share): patches deep inside it
             border: (biome: "savanna", width: 0.05),   // none; a biome along its border with another
-            ground: (surface: "sand", sub_surface: "sand", frozen: false),   // grass over dirt
+            ground: (                        // grass over dirt, none of the options
+                surface: "sand",
+                sub_surface: "sand",
+                frozen: false,               // its water freezes, its shores stay as they are
+                depth: 4,                    // blocks of sub_surface under the surface, from 0
+                // other grounds in patches a dozen columns wide, each over its share of the
+                // columns (the shares add up to 1 at most); sub_surface: the ground's if left out
+                patches: [(surface: "gravel", share: 0.1), (surface: "clay", sub_surface: "clay", share: 0.05)],
+                strata: [("cobblestone", 3)],   // (block, depth) under the sub-surface, before the rock
+                slope: "gravel",             // none; the ground of steep faces, over itself
+                bands: (from: 70, blocks: ["clay", "terracotta"]),   // none; see below
+            ),
             flora: (
                 flowers: 0.0,                // chances per column, within 0 and 1
                 tall_grass: 0.05,            // a number, or (edge, heart): growing from its border inward
@@ -452,6 +463,14 @@ its default:
     },
 )
 ```
+
+The ground's options apply where a column is of its biome's own ground: not under the water,
+where sand, gravel, clay or stone cover the bed, not on a beach, and not in the heights, bare
+stone and then snow. A face is steep where a column stands more than 3 blocks above one of its
+neighbours. Its depth and strata together go 32 blocks deep at most. `bands` stripe the ground
+from the height `from` up (at least the lowest ground, 16), one layer of each block in turn,
+repeated, as the walls of a canyon: under the surface of every column above the sea, the rock
+included, and at the surface of the steep faces, while a flat top keeps its own surface.
 
 A biome is defined once in the files of a folder. A pack that defines a biome of the base game
 (or of a pack read before it) replaces its whole definition, in its place: write it out from
