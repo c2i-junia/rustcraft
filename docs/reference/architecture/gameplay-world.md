@@ -455,6 +455,142 @@ such a chest as a model of its own, its body and its lid cut from its faces
 meshed again once as it opens and once after it shut, never while its lid swings (90° in 0.25 s,
 eased).
 
+## Electricity
+
+The official module `rustcraft:electricity` (requires `rustcraft:engineering`; a world saved
+before it gets it on when engineering is, `WorldManifest::adopt_new_modules`) adds generators,
+batteries, cables, overhead lines and the machines they run (`docs/rfcs/electricity.md`). Its
+blocks and items are engine ones, named in Rust because their behaviour is; their properties,
+recipes and numbers are in `assets/content/rustcraft/electricity.ron`, whose optional
+`power: (watts, capacity, cost)` field of a block (W, kJ, kJ) the engine converts at load into
+integer millijoules, per world tick for a rate (`specs.rs`: 1 W is `MJ_PER_TICK_PER_WATT`, 50 mJ a
+tick), so that the balance is exact and the saving lossless.
+
+`shared/src/world/power/` is the model, pure logic over a `ChunkMap` (the same code can run a
+vehicle's grid): what each block is (`kinds.rs`: `PowerKind`, its `Role` of conductor, producer,
+storage or consumer, and the bits of `BlockData::level` in `state`), its numbers (`specs.rs`),
+the state a device keeps (`cell.rs`: `PowerCell { energy, work, depth, timer }`, held by the
+chunk map as the furnaces are, for the batteries, generators, induction furnaces, drills, Tesla
+coils and rods only), the networks (`net.rs`: `PowerSim`), the split of a tick (`balance.rs`),
+what each device does with its share (`devices.rs`), the drill's digging (`drill.rs`), what a
+device is doing or why it does not run (`status.rs`: `PowerStatus`, named by `power.status.*` in
+the lang files), the multimeter's readings and the messages (`msg.rs`), the units players read
+(`units.rs`), the world as the free producers read it (`world.rs`: `sun_factor`, `wind_factor`
+and its gust, `water_score`, `rotor_blocked`, pure functions the client runs too) and the overhead
+lines with the sight a line or an arc needs (`lines.rs`). The fuel of a generator and the items of
+an induction furnace are a `Furnace` of the usual store, so the dialog, the funnels and the
+saving of the furnaces work on them unchanged; `tick_furnaces` leaves those two to the power.
+
+- **Networks.** A node is a loaded electrical block but an open breaker; nodes that share a face,
+  or two poles joined by a line, are one network. The sim keeps an index of the nodes to their
+  networks and floods again only what a change reaches: a block whose node signature changed
+  (whether it is a node, its kind, whether it conducts, `notify`: a cable going live, a battery's
+  bars or a generator lit rebuild nothing), a chunk loaded (`load_chunk`), a line strung or cut
+  (`PowerLines::version`), a breaker the signal opened or closed. The networks holding a seed
+  are dissolved and flooded again from the sorted seeds, at most `MAX_REBUILD_NODES` (65 536)
+  nodes a tick; the rest wait, their nodes in no network meanwhile. There is no hook for a chunk
+  unloaded: once a second `check_unloaded` floods again a network one of whose chunks is gone. A
+  network over `MAX_NET_NODES` (32 768) is too big and moves nothing. Everything runs in a fixed
+  order (sorted seeds, networks by id, lists by position), so a base behaves the same each time.
+- **The balance**, each world tick and network (`PowerSim::step`, `devices::step_net`): each
+  producer offers what it can (a panel its sun, a turbine its wind, a wheel its water, a
+  generator its rated power while a fuel burns or waits in its slot), each consumer asks what it
+  needs (nothing while idle), each battery may take and give up to its rate. The free producers
+  give first; the generators burn only for the rest, and to charge the batteries; the batteries
+  give only once every producer gives all it offers; then every consumer gets the same share of
+  its want (the satisfaction), and works that much slower. The shares are integers split by the
+  largest remainder, so that no millijoule is made or lost: made and discharged are delivered,
+  charged and lost (the free energy nobody used). A producer or a consumer that receives the
+  signal (`signal::power_at`) offers and asks nothing; a breaker that receives it opens
+  (`SIGNAL_OPEN`, beside the `MANUAL_OPEN` of a right click, which only takes an opening by hand
+  back while the signal holds it, `use_power_block`). What a free producer reads of the
+  blocks around it (its sky, its rotor's disk, its water) is read again only every
+  `SKY_REFRESH_TICKS` (5 s) or `ROTOR_CHECK_TICKS` (2 s). A strike a rod takes is outside the
+  balance (`nearest_rod`, `strike`): its energy goes straight into the batteries of the rod's
+  network, past their rate, up to their capacity. Each network keeps its last `READING_TICKS`
+  steps and each device its rate and its status, for the multimeter.
+- **The looks in the blocks.** Only coarse visual stages live in `level`, with hysteresis, so
+  that a flow does not re-mesh a chunk each tick: a cable `LIVE` (at once when its network moves
+  energy, out after `LIVE_OFF_TICKS` without, never sooner than `LIVE_HOLD_TICKS` after it last
+  changed), a drill `WORKING` by the same rule, a breaker open, a battery's 0 to 4 bars (changed
+  past a margin of `BAR_MARGIN_PERMILLE`). The lit generator, the lit induction furnace and the
+  hot rod are blocks of their own, for their light. A gauge with a battery behind it reads its
+  fullness (`signal::fullness`, `battery_fullness`).
+
+The server (`server/src/world/power/`) runs it in a resource `Power`, under `PowerModule`
+(`FeatureSet::Power`, gated by the module). `power_system` is in the chain of
+`SimulateStage::BlockChanges` after `logistics_system`, so that the funnels feed the generators
+first, and before `tnt_system`. A tick of it, in order:
+
+1. The first tick of a world: the sim made afresh, the chunks loaded so far given to it, and the
+   chunk map set to keep logs of its own of the chunks loaded and the blocks changed
+   (`keep_power_loaded_chunks`), since the signal drains the shared ones before the power runs.
+2. The chunks loaded since (`take_power_loaded_chunks`) and the blocks changed
+   (`take_power_changed_blocks`) seed the sim; once a second, `check_unloaded`. The lines tied in
+   a chunk loaded, at the first tick each chunk, to a cell that is no pole are dropped
+   (`lines::drop_loose_power_lines`): a pole gone where the change log could not tell it.
+3. `rebuild`, then `step`, with a `PowerContext`: the tick, the time of day and its daylight, the
+   weather, and the boxes no blast breaks a block in (the TNT's shields, or the whole world while
+   `blast_breaking` is off), where no drill digs either.
+4. The effects: the gauges beside a battery whose fullness changed, and beside the containers a
+   drill filled, are woken (`SignalSim::notify_container`); what a drill dug and no container took
+   falls on top of it (`drill::deliver`), and the pipe of a drill broken is taken away, into chunks loaded later if
+   need be (`drill::pull_pipe`, `Power::pulls`); each Tesla coil ready looks for the nearest
+   hostile mob tamed by no one, neither boss nor guardian, within `TESLA_RANGE` (8) of its top and
+   in sight, hurts it through `spells::hurt_mob` and sends the arc to the players within
+   `ARC_REACH` (64), `MOST_LOOKS` (64) coils a tick at most (`tesla::zap`).
+5. The blocks the power changed in its turn wake the liquids and the signal, which ran before it,
+   so that a shaft dug beside water fills.
+6. The multimeters' probes of the tick are answered (`answer_probes`), within the reach of the
+   player's hands and a block.
+
+The overhead lines are world state, as the ziplines: `ChunkMap::power_lines`, strung and taken
+down by a wire spool on two poles in `shared/src/players/blocks.rs` (`string_line`, simulated
+by both sides; `lines::may_link` holds the rules: `LINE_REACH` 32 between the ties, in sight,
+`MAX_LINES_PER_POLE` 4), cut with a spool dropped each when a pole goes
+(`cut_power_lines_system`, after every block change of the tick), and sent whole to every player
+when they change and at join (`broadcast_power_lines_system`). The weather hands a strike it drew
+to the rods (`strikes::rod_takes_strike`, the nearest within `ROD_REACH` 64 that sees the sky,
+under no veil, receiving no signal) and plays `power/strike` there (`ModSound`).
+
+The cable, the pole, the solar panel, the rod, the Tesla coil and the drill's pipe are
+decorations to the mesher, but a flowing liquid treats them, as every electrical block, as walls
+(`liquid::stands_in_liquids`): water does not wash a base away.
+
+Saving: the cells of a chunk go to `<world>/power/<x>_<y>_<z>.bin` beside its furnaces
+(`container_files.rs`, `POWER_DIR`, bincode then lz4), the lines to `WorldMeta::power_lines` in
+`world.ron`. The networks are never saved: they are flooded again at load, the same each time.
+
+The messages are `PowerMsg`, in the envelope of the features (`FeatureCodec`, feature
+`rustcraft:electricity`, `POWER_FEATURE`), all four declared at once: `Probe { at }` (client to
+server, at once and every 10 ticks while a multimeter aims at an electrical block), `Reading`
+(the answer: the device and its network over the last second), `Lines` (every line, at join and
+on change) and `Arc { from, to }` (a Tesla coil's strike).
+
+The client (`client/src/world/power/`) draws what the blocks hold and what the server says:
+
+- Looks: `of_power` in `voxel.rs` (the cable's arms toward every electrical block around it, the
+  pole, the breaker open or closed, the battery's bars), the live cable's texture animated
+  (`PowerCableLive.anim.ron`) and glowing, as the hot rod's (`materials::glows`); the dialog of
+  the generator (its fuel only) and of the induction furnace (a bolt for its satisfaction where
+  the flame was) in `ui/hud/inventory/furnace.rs`.
+- Rotors (`rotors.rs`): the turbines' blades and the wheels' paddles, entities for the nearest
+  within `ROTOR_DISTANCE` (96), turning at the speed the client works out itself from the same
+  pure functions as the server (the wind of the weather, the tick and the place; the water around
+  a wheel), blurred past a speed; a turbine whose disk is blocked shows its hub only. No message
+  makes one turn.
+- Lines (`lines.rs`): sagging cables from tie to tie, as the ziplines', drawn again only when
+  the lines change. Arcs (`arcs.rs`): a jagged violet-white bolt for each `Arc`, through the
+  lightning's pass, for `ARC_SECONDS` (0.25).
+- The multimeter's card (`meter.rs`): a HUD card at the top right in the F3 cards' style while a
+  multimeter is held and aimed and no screen is open, with the last 30 seconds drawn from the
+  readings.
+- Sounds (`sound.rs`): a hum near the lit generators, the lit induction furnaces and the drills
+  at work, the swish of the nearest turbine turning, a zap with each arc; the clack of a breaker
+  is a sound of the blocks (`audio/blocks.rs`), the strike a rod takes the server's. Particles
+  (`effects.rs`): smoke over the lit generators, dust and sparks at the head of a drill at work,
+  sparks off a hot rod.
+
 ## The progress of a player
 
 `players/progress.rs` (shared) is what a player achieved in a world, `Player::progress`, kept in its
