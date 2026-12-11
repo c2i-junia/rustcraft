@@ -103,6 +103,9 @@ pub struct Rooms {
     stale: HashMap<RoomId, Vec<IVec3>>,
     /// The pumps found beside the rooms, or placed.
     pumps: HashSet<IVec3>,
+    /// The air regenerators: looked for among the devices once a second, as nothing tells of a
+    /// chunk loaded, and those placed since. None until looked for.
+    regenerators: Option<HashSet<IVec3>>,
     leaks: Vec<Leak>,
     /// The breaches that hissed this tick, for the clients.
     hisses: Vec<Vec3>,
@@ -128,6 +131,11 @@ impl Rooms {
             .is_some_and(|b| b.id == BlockId::AirPump)
         {
             self.pumps.insert(pos);
+        }
+        if let Some(regenerators) = &mut self.regenerators {
+            if is_regenerator(chunks, pos) {
+                regenerators.insert(pos);
+            }
         }
         let sealing = chunks.get_block(pos).is_some_and(seals);
         let mut stale = Vec::new();
@@ -291,6 +299,13 @@ pub fn breathable_at(chunks: &ChunkMap, vacuum: bool, rooms: Option<&Rooms>, at:
     !vacuum || chunks.breathable_air_at(at.y) || rooms.is_some_and(|rooms| rooms.pressurised_at(at))
 }
 
+/// Whether the block at `pos` is an air regenerator.
+fn is_regenerator(chunks: &ChunkMap, pos: IVec3) -> bool {
+    chunks
+        .get_block(pos)
+        .is_some_and(|b| b.id.power() == Some(PowerKind::Regenerator))
+}
+
 /// The six steps to the faces of a cell.
 const SIDES: [IVec3; 6] = [
     IVec3::NEG_Y,
@@ -418,14 +433,17 @@ pub fn tick_rooms(rooms: &mut Rooms, world_map: &mut ServerWorldMap, check_unloa
     }
 
     // the air regenerators, which breathe as the generators do
-    let mut regenerators: Vec<IVec3> = chunks
-        .power_cell_positions()
-        .filter(|&pos| {
-            chunks
-                .get_block(pos)
-                .is_some_and(|b| b.id.power() == Some(PowerKind::Regenerator))
-        })
-        .collect();
+    if check_unloaded {
+        rooms.regenerators = None;
+    }
+    let found = rooms.regenerators.get_or_insert_with(|| {
+        chunks
+            .power_cell_positions()
+            .filter(|&pos| is_regenerator(chunks, pos))
+            .collect()
+    });
+    found.retain(|&pos| is_regenerator(chunks, pos));
+    let mut regenerators: Vec<IVec3> = found.iter().copied().collect();
     regenerators.sort_by_key(|pos| pos.to_array());
     for pos in regenerators {
         let vent_room = generator_cell(chunks, pos)
@@ -1258,6 +1276,30 @@ mod tests {
         let air = boxes.rooms.room_at(behind).expect("its room is kept").air;
         // what it held and a tick of its rate at most
         assert!(air <= 2.0 * REGEN_AIR_PER_TICK, "{air}");
+    }
+
+    #[test]
+    fn a_regenerator_whose_chunk_loads_after_the_rooms_started_is_found() {
+        let mut box_ = regenerated_box();
+        box_.world_map.chunks.take_changed_blocks();
+        let at = global_block_to_chunk_pos(&REGENERATOR);
+        let chunks = &mut box_.world_map.chunks;
+        let cells: Vec<(IVec3, PowerCell)> = chunks
+            .power_cells_of_chunk(at)
+            .map(|(pos, cell)| (pos, *cell))
+            .collect();
+        let chunk = chunks.remove_chunk(at).unwrap();
+        box_.run(2);
+        // loaded with its devices, which is no block change
+        let chunks = &mut box_.world_map.chunks;
+        chunks.insert_chunk(at, chunk);
+        for (pos, cell) in cells {
+            chunks.insert_power_cell(pos, cell);
+        }
+        assert!(box_.until(SOON + 1, |box_| box_
+            .rooms
+            .room_at(REGENERATOR + IVec3::X)
+            .is_some()));
     }
 
     #[test]
