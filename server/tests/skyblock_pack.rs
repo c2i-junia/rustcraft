@@ -598,6 +598,8 @@ fn a_pair_shares_an_island_and_its_upgrades() {
     let hub = hub();
     let mut game = Game::start(content.path(), &hub, &[1, 2, 3]);
     assert!(game.command(1, "option team_size duo").is_some());
+    // a short round: the end of a round is all this test waits for
+    assert!(game.command(1, "option length short").is_some());
     game.ready(&[1, 2, 3]);
     // dealt in blocks: Ann and Bob on the first island, Cid alone across the middle
     let (home, other) = (game.on_mark("spawn0"), game.on_mark("spawn1"));
@@ -628,9 +630,8 @@ fn a_pair_shares_an_island_and_its_upgrades() {
     game.tick(10 * 20);
     assert_eq!(game.block(rye), Some(block("young_rye")), "a gust, a stage");
 
-    // the round ends at 15 minutes, the length by default: the pair's island first, its two
-    // iron blocks and Homestead
-    game.tick(15 * 60 * 20);
+    // the round ends at 10 minutes: the pair's island first, its two iron blocks and Homestead
+    game.tick(10 * 60 * 20);
     let results = game.results(&hub);
     assert_eq!(game.block(rye), Some(block("ripe_rye")));
     assert_eq!(game.block(sapling), Some(block("oak_log")), "a tree grew");

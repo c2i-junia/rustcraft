@@ -4596,12 +4596,14 @@ fn hub_token(key: &[u8; 32], account: Uuid, addr: std::net::SocketAddr) -> Vec<u
     rustcraft_protocol::netcode::connect_token(key, &account, vec![addr], now).unwrap()
 }
 
-/// Pumps `client` for a while: it must not get in.
-fn stays_out(client: &mut TestClient) {
+/// Pumps `clients` together for a while: none must get in.
+fn stay_out(clients: &mut [&mut TestClient]) {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(2) {
-        client.pump();
-        assert!(!client.client.is_connected(), "the client got in");
+        for client in clients.iter_mut() {
+            client.pump();
+            assert!(!client.client.is_connected(), "the client got in");
+        }
     }
 }
 
@@ -4613,12 +4615,11 @@ fn a_server_of_the_network_lets_in_only_a_client_with_a_token_of_its_own_account
         TestServer::start_hosted(hub.trust.clone(), secure_lobby_config(&key));
     let alex = hub.certificate_of(ALEX, "Alex");
 
-    // Without a token, as every other server is joined, the handshake never ends
+    // Without a token, as every other server is joined, the handshake never ends, nor with a
+    // token made with another key, of another start or another server
     let mut bare = TestClient::connect(server.addr, player_id(&ALEX));
-    stays_out(&mut bare);
-    // nor with a token made with another key, of another start or another server
     let mut forged = TestClient::connect_with_token(&hub_token(&[1; 32], ALEX, server.addr));
-    stays_out(&mut forged);
+    stay_out(&mut [&mut bare, &mut forged]);
 
     // With the token of another account, the connection is that account's: Alex's proof is refused
     let mut borrowed = TestClient::connect_with_token(&hub_token(&key, BOB, server.addr));

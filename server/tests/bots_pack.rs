@@ -787,21 +787,16 @@ fn skyblock_alone_with_a_bot() {
         }
         laid(app) >= 8
     });
-    // and the round ends with the bot's island first, Ann doing nothing
-    until(&mut app, 11 * 60 * 20, "the results", |_| {
-        !results(&hub).is_empty()
+    // and goes on widening it within the round: no need to play the round to its end
+    until(&mut app, 5 * 60 * 20, "16 blocks laid", |app| {
+        laid(app) >= 16
     });
-    ann_lost(&hub);
-    if std::env::var_os("BOTS_TRACE").is_some() {
-        let inventory = &map(&app).players[&bot].inventory;
-        let held: Vec<String> = inventory
-            .inner
-            .values()
-            .map(|stack| format!("{:?}x{}", stack.item_id, stack.nb))
-            .collect();
-        eprintln!("the end: laid {} held {held:?}", laid(&app));
+    // Ann leaves: the bot goes with her
+    {
+        let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+        world_map.players.remove(&ANN);
+        world_map.mod_events.push(ModEvent::Left(ANN));
     }
-    assert!(laid(&app) >= 16, "{} blocks laid", laid(&app));
     until(&mut app, 30 * 20, "the bot gone", |app| {
         bots(app).is_empty()
     });

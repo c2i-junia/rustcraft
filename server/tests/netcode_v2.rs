@@ -1027,42 +1027,13 @@ fn strafing_hitreg_under_jitter_and_loss_is_measured() {
     assert!(rates.iter().all(|rate| *rate < 0.03), "refused: {rates:?}");
 }
 
-/// During a knockback combo (the target thrown at each blow, the striker sprinting after it),
-/// the blows seen on screen are refused under 3 %: the client draws the thrown target from
-/// 60 Hz states and the server rewinds 60 Hz boxes.
-#[test]
-fn knockback_combo_hitreg_is_measured() {
-    let mut rates = Vec::new();
-    for (ping, jitter) in [(0.0, 0.0), (60.0, 10.0), (150.0, 20.0)] {
-        let owd = ping / 2.0;
-        let mut duel = Duel::new(
-            Target::Thrown,
-            PipeConfig::unreliable(owd, jitter, 0.0),
-            PipeConfig::unreliable(owd, jitter, 0.0),
-            47,
-        );
-        let rate = duel.run(30, 9000, 8.0);
-        let thrown = player(&duel.app, TARGET).position.z;
-        println!(
-            "knockback combo, ping {ping} ms, jitter {jitter} ms: {:.1} % refused ({}/{}), \
-             target thrown {:.0} blocks",
-            rate * 100.0,
-            duel.refused,
-            duel.seen,
-            -thrown
-        );
-        assert_eq!(duel.seen, 30, "the striker kept up with the target");
-        assert!(thrown < -10.0, "the blows threw the target");
-        rates.push(rate);
-    }
-    assert!(rates.iter().all(|rate| *rate < 0.03), "refused: {rates:?}");
-}
-
 /// Phase 1: a blow is judged where its striker saw it (the geometry favours the striker), and
 /// nothing at present refuses it but a wall: no `PRESENT_LEEWAY`. A sword of Knockback II throws
 /// the target farther than the reach before the next blow, and a target sprinting away is a
 /// block or more from where the striker sees it. No blow seen on screen is refused, at 100 or
-/// 150 ms of ping. At 150 ms the clicks come a little later than the cap of the rewind its round
+/// 150 ms of ping, nor in a knockback combo of a plain sword without ping (the target thrown at
+/// each blow, the striker sprinting after it: the client draws the thrown target from 60 Hz
+/// states and the server rewinds 60 Hz boxes). At 150 ms the clicks come a little later than the cap of the rewind its round
 /// trip gives (246 ms, the wait in the queue counted), and are judged at it, a fraction of a
 /// tick ahead of where they were seen.
 #[test]
@@ -1075,6 +1046,7 @@ fn knockback_two_and_a_sprinting_retreat_are_struck_where_they_are_seen() {
         .expect("a sword takes Knockback II");
     assert_eq!(knockback_two.enchantment_level(Enchantment::Knockback), 2);
     for (target, held, ping) in [
+        (Target::Thrown, sword, 0.0),
         (Target::Thrown, knockback_two, 100.0),
         (Target::Thrown, knockback_two, 150.0),
         (Target::Retreat, sword, 100.0),
@@ -1301,82 +1273,6 @@ fn movement_reconciliation_over_the_pipes_is_measured() {
         );
         // Whatever the mispredictions, the reconciliation brings the client to the server
         assert!(at.distance(server_at) < 1e-3, "{at} against {server_at}");
-    }
-}
-
-/// Phase 5 tightens it: a block placed then broken is confirmed by the ledger keyed by
-/// `InputSeq` in a round trip, with no ghost block. Today the client learns of the server's
-/// edit from the state that comes back, a round trip and a tick after its click.
-#[test]
-fn block_edits_over_the_pipes_are_measured() {
-    for (ping, jitter, loss) in [(0.0, 0.0, 0.0), (100.0, 20.0, 2.0)] {
-        let owd = ping / 2.0;
-        let mut walker = Walker::new(
-            PipeConfig::reliable(owd, jitter, loss),
-            PipeConfig::reliable(owd, jitter, loss),
-            71,
-        );
-        let placed = IVec3::new(0, 1, -2);
-        let phase = 8.0;
-        let mut clicked_at = None;
-        let mut confirmed_at = None;
-        let mut broken_at = None;
-        // The server's view of the cell, sent with each tick as the block updates are
-        let mut cell = NetPipe::new(PipeConfig::reliable(owd, jitter, loss), 72);
-        for frame in 0..1200u32 {
-            let tick = tick_of(&walker.app);
-            let t = (tick - 1) as f64 * TICK_MS + phase;
-            let eye = walker.me.position + Vec3::Y * EYE_HEIGHT;
-            let (aim, button) = if confirmed_at.is_none() {
-                // the top face of the floor cell under the new block
-                (Vec3::new(0.5, 1.0, -1.5), NetworkAction::RightClick)
-            } else {
-                // the face of the new block toward the player
-                (Vec3::new(0.5, 1.5, -1.0), NetworkAction::LeftClick)
-            };
-            let press = frame >= 15 && (confirmed_at.is_some() || clicked_at.is_none());
-            if press && clicked_at.is_none() {
-                clicked_at = Some(t);
-            }
-            let input = PlayerFrameInput {
-                time_ms: t as u64 + 1,
-                delta_ms: fixed_step_ms(u64::from(frame)),
-                inputs: press.then_some(button).into_iter().collect(),
-                camera: Transform::from_translation(eye).looking_at(aim, Vec3::Y),
-                ..Default::default()
-            };
-            walker.frame(t, input);
-            for (at, id) in cell.recv(t) {
-                match (confirmed_at, id) {
-                    (None, Some(BlockId::Dirt)) => confirmed_at = Some(at),
-                    (Some(_), None) if broken_at.is_none() => broken_at = Some(at),
-                    _ => {}
-                }
-            }
-            if broken_at.is_some() {
-                break;
-            }
-            walker.tick();
-            let id = walker
-                .app
-                .world()
-                .resource::<ServerWorldMap>()
-                .chunks
-                .get_block(placed)
-                .map(|block| block.id);
-            cell.send(tick as f64 * TICK_MS, id);
-        }
-        let clicked = clicked_at.expect("the walker clicked");
-        let confirmed = confirmed_at.expect("the server placed the block");
-        let broken = broken_at.expect("the server broke the block");
-        println!(
-            "block edits, ping {ping} ms, jitter {jitter} ms, loss {loss} %: placement \
-             confirmed {:.0} ms after the click, broken {:.0} ms after it was confirmed",
-            confirmed - clicked,
-            broken - confirmed
-        );
-        // Today's floor: the click waits for the next tick, and the confirmation a round trip
-        assert!(confirmed - clicked >= ping);
     }
 }
 

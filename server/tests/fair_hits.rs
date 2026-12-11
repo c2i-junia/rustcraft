@@ -4,8 +4,7 @@
 //! what its screen shows: the target drawn as a client draws it (`RemoteClock`, between the
 //! states of the ticks around the time drawn), aimed at a point of its box, within reach. The
 //! rate of those blows the server refuses must stay under 3 % with the rewind of the blows
-//! (`mob::rewind`); without it (an input that tells no time drawn, as before), the rate is
-//! printed beside.
+//! (`mob::rewind`).
 //!
 //! The server runs at the real-time rate (`server::testing::realtime_tick_app`, one update a
 //! real-time tick): the boxes it judges a blow on are those of the real-time ticks, and the time
@@ -184,16 +183,16 @@ impl Sent {
 }
 
 /// The blows of a striker of ping `ping_ms` that hit the target as its screen showed it, and
-/// how many of them the server refused, with the rewind or without, over each phase.
-fn run(ping_ms: f64, rewind: bool) -> (usize, usize) {
+/// how many of them the server refused, with the rewind, over each phase.
+fn run(ping_ms: f64) -> (usize, usize) {
     PHASES
         .iter()
-        .map(|&phase| run_at(ping_ms, rewind, phase))
+        .map(|&phase| run_at(ping_ms, phase))
         .fold((0, 0), |(a, b), (c, d)| (a + c, b + d))
 }
 
 /// `run` with the client's frames `phase` ms after the ticks.
-fn run_at(ping_ms: f64, rewind: bool, phase: f64) -> (usize, usize) {
+fn run_at(ping_ms: f64, phase: f64) -> (usize, usize) {
     let mut app = arena();
     let one_way = ping_ms / 2.0;
     let mut circler = Circler {
@@ -246,7 +245,7 @@ fn run_at(ping_ms: f64, rewind: bool, phase: f64) -> (usize, usize) {
                 .into_iter()
                 .collect(),
             camera: Transform::from_translation(eye).looking_to(look, Vec3::Y),
-            remote_tick: rewind.then_some(render_tick),
+            remote_tick: Some(render_tick),
             ..Default::default()
         };
         let read_at = ((t + one_way) / TICK_MS).ceil() as u64;
@@ -290,15 +289,11 @@ fn run_at(ping_ms: f64, rewind: bool, phase: f64) -> (usize, usize) {
 #[test]
 fn blows_seen_on_screen_are_refused_under_three_percent_with_the_rewind() {
     for ping in [0.0, 60.0, 150.0] {
-        let (seen, refused) = run(ping, true);
-        let (seen_before, refused_before) = run(ping, false);
+        let (seen, refused) = run(ping);
         let rate = refused as f64 / seen as f64;
-        let before = refused_before as f64 / seen_before as f64;
         println!(
-            "ping {ping} ms: {:.1} % refused with the rewind ({refused}/{seen}), {:.1} % without \
-             ({refused_before}/{seen_before})",
+            "ping {ping} ms: {:.1} % refused with the rewind ({refused}/{seen})",
             rate * 100.0,
-            before * 100.0,
         );
         assert!(rate < 0.03, "ping {ping} ms: {:.1} % refused", rate * 100.0);
     }

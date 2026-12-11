@@ -244,6 +244,17 @@ impl Game {
         assert!(notices.is_empty(), "the pack still runs: {notices:?}");
     }
 
+    /// `/bedwars skip <secs>`, as an operator: the clock of the round jumps `secs` ahead, what its
+    /// timeline holds in between played at once. A test reaches the late round so without
+    /// ticking the minutes before it one by one.
+    fn skip(&mut self, secs: u64) {
+        let answer = self
+            .mods
+            .run_command(&format!("bedwars skip {secs}"), 1, &mut self.world_map);
+        let answer = answer.expect("/bedwars is the pack's");
+        assert!(answer.contains("bedwars.command.skipped"), "{answer}");
+    }
+
     /// Everyone says it is ready: the round starts 3 s later, after the intro of 5.
     fn ready(&mut self, players: &[u64]) {
         for &id in players {
@@ -1226,7 +1237,8 @@ fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end(
     // the sudden death: the void rises past Bob, hanging low, and he falls for good, Ann on her
     // tower wins before the end of the round
     game.stand(2, Vec3::new(0.5, 51.0, 20.5));
-    game.tick(670 * 20);
+    game.skip(660);
+    game.tick(10 * 20);
     assert_ne!(
         game.feet(2),
         GALLERY,
@@ -1587,7 +1599,8 @@ fn the_dragons_come_at_the_sudden_death_go_at_the_enemies_and_break_what_was_pla
     game.buy(1, DRAGON_BUFF);
     assert_eq!(game.count(1, item("diamond")), 0, "bought");
     let dragons = kind("bedwars_dragon");
-    game.tick(620 * 20);
+    game.skip(610);
+    game.tick(10 * 20);
     assert!(
         game.mobs(dragons).is_empty(),
         "none before the sudden death"

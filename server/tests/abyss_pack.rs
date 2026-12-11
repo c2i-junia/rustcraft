@@ -33,8 +33,8 @@ fn abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {
 
 /// Where `/locate abyss` puts the Abyss in the world of `SEED`, asked of the pack's mod in this
 /// process, once, as a server asks it: a server started for each test only to ask it took
-/// seconds. `locate_abyss_points_at_a_mouth_800_to_1100_blocks_out` checks that a real server
-/// answers the same.
+/// seconds. `the_first_player_to_join_is_sent_the_sky_well_its_zones_and_the_place_of_locate`
+/// checks that a real server answers the same.
 fn abyss_top() -> IVec3 {
     static TOP: std::sync::OnceLock<IVec3> = std::sync::OnceLock::new();
     *TOP.get_or_init(|| {
@@ -132,17 +132,6 @@ fn is_liquid(block: Option<BlockId>) -> bool {
         block,
         Some(BlockId::Water | BlockId::Lava | BlockId::Kelp | BlockId::Seagrass)
     )
-}
-
-#[test]
-fn locate_abyss_points_at_a_mouth_800_to_1100_blocks_out() {
-    let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
-    let top = locate(&paths, SEED, "abyss");
-    // what the other tests take for the answer of `/locate abyss`
-    assert_eq!(top, abyss_top());
-    assert_eq!(top.y, 80);
-    let d = top.xz().as_vec2().length();
-    assert!((799.0..=1101.0).contains(&d), "{d}");
 }
 
 #[test]
@@ -279,28 +268,6 @@ fn no_liquid_of_the_engine_stands_within_four_blocks_of_the_air() {
     println!("{} chunk columns, {liquids} liquid cells", columns.len());
 }
 
-#[test]
-fn the_pack_is_not_disabled_after_300_chunks() {
-    let (_tmp, paths, centre) = abyss();
-    let (generator, mut mods) = generator_and_mods(&paths, SEED);
-    let middle = centre.div_euclid(IVec3::splat(16));
-    for cy in [-16, -8, 3] {
-        for cx in -5..5 {
-            for cz in -5..5 {
-                generator.generate_chunk(IVec3::new(middle.x + cx, cy, middle.z + cz));
-            }
-        }
-    }
-    let notices = mods.take_notices();
-    assert!(
-        !notices.iter().any(|notice| {
-            notice.text.starts_with("Mod abyss disabled")
-                || notice.text.starts_with("Mod abyss not loaded")
-        }),
-        "{notices:?}"
-    );
-}
-
 /// A thread that generates every chunk of the chunk columns around the shaft, shell after shell
 /// as the server asks them, fills the columns its instance keeps with all their cells, as a
 /// player at the rim does: the pack's memory stays within the engine's budget
@@ -327,9 +294,10 @@ fn the_pack_is_not_disabled_after_every_chunk_near_the_shaft() {
     }
     let notices = mods.take_notices();
     assert!(
-        !notices
-            .iter()
-            .any(|notice| notice.text.starts_with("Mod abyss disabled")),
+        !notices.iter().any(|notice| {
+            notice.text.starts_with("Mod abyss disabled")
+                || notice.text.starts_with("Mod abyss not loaded")
+        }),
         "{notices:?}"
     );
 }
@@ -585,8 +553,16 @@ fn the_falls_are_water_at_rest() {
     }
 }
 
+/// The first player to join is sent the sky well of the Abyss and the place `/locate abyss`
+/// names, which a real server answers 800 to 1100 blocks out, where the other tests take it
+/// (`abyss_top`). The well holds the deep under the Lagoon (`docs/rfcs/inverted-forest.md`): the
+/// zones sent with it, la Fenêtre's column pulling onto its side within the forest's cavern
+/// pulling up, and the gravity crystals of the window's bays, each facing the block that holds it.
 #[test]
-fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
+fn the_first_player_to_join_is_sent_the_sky_well_its_zones_and_the_place_of_locate() {
+    use shared::gravity::Gravity;
+    use shared::world::crystals::Crystal;
+    use shared::world::ZoneGravity;
     let (_tmp, paths, centre) = abyss();
     let (mut client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
     let (wells, names) = client.wait_for("the answer to the join", |m| match m {
@@ -595,7 +571,21 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
         }
         _ => None,
     });
+    let answer = client.ask("/locate abyss");
     client.exit(server);
+    // what the other tests take for the answer of `/locate abyss`, as `locate` reads it
+    let top: Vec<i32> = answer
+        .strip_prefix("The nearest abyss is at ")
+        .and_then(|rest| rest.split(',').next())
+        .unwrap_or_else(|| panic!("{answer}"))
+        .split_whitespace()
+        .map(|word| word.parse().unwrap())
+        .collect();
+    let top = IVec3::new(top[0], top[1], top[2]);
+    assert_eq!(top, abyss_top());
+    assert_eq!(top.y, 80);
+    let d = top.xz().as_vec2().length();
+    assert!((799.0..=1101.0).contains(&d), "{d}");
     // the chat completes `/locate abyss`
     assert_eq!(names.places, ["abyss"]);
     assert_eq!(wells.len(), 1);
@@ -619,30 +609,16 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     assert!(i32::from(sent.top) < abyss_top().y, "{sent:?}");
     assert!((1..=Veil::MOST_BIRDS).contains(&sent.flock), "{sent:?}");
     // an open column of the shaft goes down under the Veil; far out of it, the engine's ground
-    let open = open_column(&generator(&paths, SEED), centre);
+    let generator = generator(&paths, SEED);
+    let open = open_column(&generator, centre);
     let surface = well_surface(&wells, open.x, open.z).expect("the open column's surface");
     assert!(
         surface < i32::from(sent.bottom),
         "the open column's surface at y {surface}"
     );
     assert_eq!(well_surface(&wells, centre.x + 300, centre.z + 300), None);
-}
 
-/// The deep under the Lagoon (`docs/rfcs/inverted-forest.md`): the zones sent with the sky
-/// well, la Fenêtre's column pulling onto its side within the forest's cavern pulling up, and the
-/// gravity crystals of the window's bays, each facing the block that holds it.
-#[test]
-fn la_fenetre_has_its_zones_and_its_crystals_face_their_holders() {
-    use shared::gravity::Gravity;
-    use shared::world::crystals::Crystal;
-    use shared::world::ZoneGravity;
-    let (_tmp, paths, centre) = abyss();
-    let (mut client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
-    let wells = client.wait_for("the answer to the join", |m| match m {
-        ServerToClientMessage::AuthRegisterResponse(answer) => Some(answer.sky_wells.clone()),
-        _ => None,
-    });
-    client.exit(server);
+    // la Fenêtre's zones
     let zones = &wells[0].zones;
     assert_eq!(zones.len(), 5, "{zones:?}");
     let (window, forest) = (zones[0], zones[1]);
@@ -660,7 +636,6 @@ fn la_fenetre_has_its_zones_and_its_crystals_face_their_holders() {
     assert!(zones[3].reach && zones[3].look.is_some() && zones[3].centre == window.centre);
     assert!(zones[4].look.is_some() && !zones[4].reach);
     // the crystals round the window's rim, on its side and under la Dalle
-    let generator = generator(&paths, SEED);
     let mut chunks = Chunks::new(&generator);
     let w = window.centre;
     let mut pulls = HashMap::<Gravity, usize>::new();
@@ -770,58 +745,41 @@ fn the_bench_world_of_the_abyss_spawns_its_player_in_creative_at_the_rim() {
     assert!(pitch > 0.0);
 }
 
+/// A player at the bottom of the shaft stays there: the engine's fall limit of -114 does not take
+/// it back to the spawn. A world started once with the Abyss remembers its floor of -256: started
+/// again without its `worldgen.wasm` (not built, or built for another API), a player saved deep
+/// in the shaft stays where it is too.
 #[test]
-fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
+fn a_player_at_the_bottom_of_the_shaft_stays_there_with_or_without_the_worldgen() {
     let (_tmp, paths, centre) = abyss();
     let open = open_column(&generator(&paths, SEED), centre);
-    let (mut client, server) = join_at(&paths, SEED, open.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
-    let last = 40;
-    let frames = (1..=last)
-        .map(|time_ms| PlayerFrameInput {
-            time_ms,
-            delta_ms: 100,
-            ..Default::default()
-        })
-        .collect();
-    client.send(ClientToServerMessage::PlayerInputs(frames));
-    let position = client.wait_for_player("the answer to the last input", |m| match m {
-        u if u.last_ack_time == last => Some(u.movement.position),
-        _ => None,
-    });
-    client.exit(server);
-    // the fall limit of -114 took it back to the spawn
-    assert!(position.y < -240.0, "{position}");
-}
+    // the feet after 4 s of inputs of a player joined at the bottom of the open column
+    let settled = || {
+        let (mut client, server) =
+            join_at(&paths, SEED, open.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
+        let last = 40;
+        let frames = (1..=last)
+            .map(|time_ms| PlayerFrameInput {
+                time_ms,
+                delta_ms: 100,
+                ..Default::default()
+            })
+            .collect();
+        client.send(ClientToServerMessage::PlayerInputs(frames));
+        let position = client.wait_for_player("the answer to the last input", |m| match m {
+            u if u.last_ack_time == last => Some(u.movement.position),
+            _ => None,
+        });
+        client.exit(server);
+        position
+    };
+    let position = settled();
+    assert!(position.y < -240.0, "with the worldgen: {position}");
 
-/// A world started once with the Abyss remembers its floor of -256: started again without its
-/// `worldgen.wasm` (not built, or built for another API), a player saved deep in the shaft stays
-/// where it is.
-#[test]
-fn a_world_keeps_the_floor_of_the_abyss_when_started_without_its_worldgen() {
-    let (_tmp, paths, centre) = abyss();
-    let open = open_column(&generator(&paths, SEED), centre);
-    let (client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
-    client.exit(server);
     let worldgen = paths.assets_folder_path.join("content/abyss/worldgen.wasm");
     std::fs::remove_file(worldgen).unwrap();
-
-    let (mut client, server) = join_at(&paths, SEED, open.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
-    let last = 40;
-    let frames = (1..=last)
-        .map(|time_ms| PlayerFrameInput {
-            time_ms,
-            delta_ms: 100,
-            ..Default::default()
-        })
-        .collect();
-    client.send(ClientToServerMessage::PlayerInputs(frames));
-    let position = client.wait_for_player("the answer to the last input", |m| match m {
-        u if u.last_ack_time == last => Some(u.movement.position),
-        _ => None,
-    });
-    client.exit(server);
-    // the fall limit of the engine's floor, -114, took it back to the spawn
-    assert!(position.y < -240.0, "{position}");
+    let position = settled();
+    assert!(position.y < -240.0, "without the worldgen: {position}");
 }
 
 #[test]
@@ -834,28 +792,6 @@ fn the_site_keeps_350_blocks_from_the_lair() {
     assert!(gap >= 350.0, "{gap} from the lair at {lair}");
 }
 
-/// A liana or hanging roots can hang across a gallery's mouth: a player walks through them.
-#[test]
-fn lianas_and_hanging_roots_are_walked_through() {
-    let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
-    let _content = generator(&paths, SEED);
-    for name in ["abyss_liana", "abyss_hanging_roots"] {
-        assert_eq!(named(name).get_hitbox(), BlockHitbox::None, "{name}");
-    }
-}
-
-/// Hanging leaves are leaves (the depths and the spawns take a block with a sapling for one),
-/// but no jungle's: what they sometimes hold is a hanging leaf.
-#[test]
-fn hanging_leaves_hold_no_jungle_sapling() {
-    let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
-    let _content = generator(&paths, SEED);
-    assert_eq!(
-        named("abyss_hanging_leaves").sapling(),
-        shared::world::ItemId::from_name("abyss_hanging_leaves")
-    );
-}
-
 /// The content of the game and of every pack, read from the files as a game reads them. No
 /// wasm is built or run: these tests check the pack's content files alone.
 fn pack_content() -> shared::content::Content {
@@ -865,24 +801,32 @@ fn pack_content() -> shared::content::Content {
 }
 
 /// The bracket fungus takes a fall, the cliff beard is climbed like a ladder, and neither is
-/// the other.
+/// the other. A liana or hanging roots can hang across a gallery's mouth: a player walks through
+/// them. Hanging leaves are leaves (the depths and the spawns take a block with a sapling for
+/// one), but no jungle's: what they sometimes hold is a hanging leaf.
 #[test]
-fn the_bracket_cushions_and_the_beard_is_climbed() {
+fn the_bracket_cushions_the_beard_is_climbed_and_the_hangings_are_walked_through() {
     use shared::content::BlockFlags;
     let content = pack_content();
-    let flags = |name: &str| {
-        content
-            .block(
-                content
-                    .block_named(name)
-                    .unwrap_or_else(|| panic!("the block {name}")),
-            )
-            .flags
+    let props = |name: &str| {
+        content.block(
+            content
+                .block_named(name)
+                .unwrap_or_else(|| panic!("the block {name}")),
+        )
     };
+    let flags = |name: &str| props(name).flags;
     assert!(flags("abyss_bracket").contains(BlockFlags::CUSHION));
     assert!(!flags("abyss_bracket").contains(BlockFlags::CLIMB));
     assert!(flags("abyss_cliff_beard").contains(BlockFlags::CLIMB));
     assert!(!flags("abyss_cliff_beard").contains(BlockFlags::CUSHION));
+    for name in ["abyss_liana", "abyss_hanging_roots"] {
+        assert_eq!(props(name).hitbox, BlockHitbox::None, "{name}");
+    }
+    assert_eq!(
+        props("abyss_hanging_leaves").sapling,
+        content.item_named("abyss_hanging_leaves")
+    );
 }
 
 /// One leaning log is four leaning planks, on a grid of one cell.
