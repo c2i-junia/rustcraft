@@ -52,6 +52,17 @@ pub fn sun_factor(daylight: u8, weather: WeatherKind, sees_sky: bool) -> f32 {
     }
 }
 
+/// What the sun gives a solar panel in the Void (`in_the_void`) that sees the sky, whatever the
+/// daylight and the weather (`docs/rfcs/electricity-aboard.md`, A5): no night, no weather, and
+/// twice the noon sun of the ground.
+pub const VOID_SUN_FACTOR: f32 = 2.0;
+
+/// Whether the height `y` of `world` is in the Void: at or above its vault's `void_bottom`,
+/// where it has no air left (`ChunkMap::air_at`). Never in a world without a vault.
+pub fn in_the_void(world: &ChunkMap, y: f32) -> bool {
+    world.air_at(y) <= 0.0
+}
+
 /// What the wind gives a turbine at `pos` in `weather` at the world tick `tick`, about 0 to 1.4:
 /// none at the sea's height or under it, rising to the whole of it `WIND_FULL_HEIGHT` above;
 /// more in rain, most in a storm; and a slow `gust` either way.

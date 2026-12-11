@@ -58,6 +58,16 @@ impl PowerKind {
         matches!(self, Self::Solar | Self::Wind | Self::WaterWheel)
     }
 
+    /// Whether it works on a vehicle's grid (`docs/rfcs/electricity-aboard.md`): all but the
+    /// devices that need the world around them (a rotor's disk, water, the strikes, digging, the
+    /// mobs, a furnace's dialog), which say `PowerStatus::NotOnVehicles` there and do nothing.
+    pub fn works_aboard(self) -> bool {
+        !matches!(
+            self,
+            Self::Wind | Self::WaterWheel | Self::Rod | Self::Drill | Self::Tesla | Self::Induction
+        )
+    }
+
     /// Whether a block of it is turned toward the player who places it, as a furnace: it has a
     /// front (bars, a fire, a lever), or a rotor or a wheel that must face the wind or the water.
     pub fn faces_placer(self) -> bool {

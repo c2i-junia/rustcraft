@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{PowerKind, PowerLine, PowerStatus};
 use crate::features::{ids, FeatureCodec};
+use crate::vehicles::VehicleId;
 
 /// The id of the messages of electricity: the module's.
 pub const POWER_FEATURE: &str = ids::ELECTRICITY;
@@ -14,9 +15,13 @@ pub const POWER_FEATURE: &str = ids::ELECTRICITY;
 /// A message of electricity. Its variants are all declared at once, at version 1.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum PowerMsg {
-    /// Client to server: a multimeter aims at the block `at`. Answered by a `Reading` when the
-    /// player is within reach of an electrical block there, else dropped.
-    Probe { at: IVec3 },
+    /// Client to server: a multimeter aims at the block `at`, a cell of the grid of `vehicle`
+    /// when it names one. Answered by a `Reading` when the player is within reach of an
+    /// electrical block there, else dropped.
+    Probe {
+        at: IVec3,
+        vehicle: Option<VehicleId>,
+    },
     /// Server to client: what the multimeter reads.
     Reading(PowerReading),
     /// Server to client: every overhead line of the world, at join and when one changes.
@@ -29,11 +34,13 @@ impl FeatureCodec for PowerMsg {
     const FEATURE: &'static str = POWER_FEATURE;
 }
 
-/// What the multimeter reads of the electrical block at `at`: the device, and its network if it
-/// is in one (an open breaker, or a block not flooded yet, is in none).
+/// What the multimeter reads of the electrical block at `at`, a cell of the grid of `vehicle`
+/// when it names one: the device, and its network if it is in one (an open breaker, or a block
+/// not flooded yet, is in none).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct PowerReading {
     pub at: IVec3,
+    pub vehicle: Option<VehicleId>,
     pub device: DeviceReading,
     pub net: Option<NetReading>,
 }
@@ -93,6 +100,7 @@ mod tests {
     fn every_power_message_reads_back_as_written() {
         let reading = PowerReading {
             at: IVec3::new(-3, 64, 12),
+            vehicle: Some(VehicleId(7)),
             device: DeviceReading {
                 kind: PowerKind::Battery,
                 status: PowerStatus::Discharging,
@@ -112,6 +120,11 @@ mod tests {
         let messages = [
             PowerMsg::Probe {
                 at: IVec3::new(1, -2, 3),
+                vehicle: None,
+            },
+            PowerMsg::Probe {
+                at: IVec3::new(1, -2, 3),
+                vehicle: Some(VehicleId(u64::MAX)),
             },
             PowerMsg::Reading(reading.clone()),
             PowerMsg::Reading(PowerReading {

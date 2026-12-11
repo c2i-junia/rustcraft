@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use bevy::math::IVec3;
 
+use super::aboard::Aboard;
 use super::balance::share;
 use super::devices::{self, battery_fullness, DeviceState, PowerContext, PowerEffects};
 use super::msg::{DeviceReading, NetReading, PowerReading, READING_TICKS};
@@ -188,9 +189,12 @@ fn node_kind(world: &ChunkMap, pos: IVec3) -> Option<PowerKind> {
 }
 
 /// The networks of a world, and their balance each tick (`step`). The server holds one, for
-/// the world it runs.
+/// the world it runs, and one for the grid of each vehicle (`for_vehicle`, `step_aboard`).
 #[derive(Debug, Clone)]
 pub struct PowerSim {
+    /// Whether it runs a vehicle's grid, where the devices that need the world around them
+    /// say `PowerStatus::NotOnVehicles` (`PowerKind::works_aboard`).
+    aboard: bool,
     /// The network of each node, and the kind it was flooded as.
     index: HashMap<IVec3, (NetId, PowerKind)>,
     nets: BTreeMap<NetId, Net>,
@@ -227,6 +231,7 @@ pub struct PowerSim {
 impl Default for PowerSim {
     fn default() -> Self {
         Self {
+            aboard: false,
             index: HashMap::new(),
             nets: BTreeMap::new(),
             devices: HashMap::new(),
@@ -246,6 +251,15 @@ impl Default for PowerSim {
 }
 
 impl PowerSim {
+    /// The sim of a vehicle's grid (`docs/rfcs/electricity-aboard.md`), stepped by
+    /// `step_aboard`.
+    pub fn for_vehicle() -> Self {
+        Self {
+            aboard: true,
+            ..Self::default()
+        }
+    }
+
     /// A sim whose rebuilds visit at most `budget` nodes a tick, for the tests.
     #[cfg(test)]
     pub(crate) fn with_budget(budget: usize) -> Self {
@@ -431,7 +445,11 @@ impl PowerSim {
 
     /// What the device at `pos` is doing, or why it does not run, if it is in a network.
     pub fn status(&self, pos: IVec3) -> Option<PowerStatus> {
-        let &(id, _) = self.index.get(&pos)?;
+        let &(id, kind) = self.index.get(&pos)?;
+        // what it would do anywhere else matters less than that it does nothing here
+        if self.aboard && !kind.works_aboard() {
+            return Some(PowerStatus::NotOnVehicles);
+        }
         let net = self.nets.get(&id)?;
         if net.too_big {
             return Some(PowerStatus::NetworkTooBig);
@@ -468,6 +486,7 @@ impl PowerSim {
         });
         Some(PowerReading {
             at,
+            vehicle: None,
             device: DeviceReading {
                 kind,
                 status,
@@ -479,10 +498,46 @@ impl PowerSim {
         })
     }
 
+    /// How full the batteries of its networks are, together, in hundredths rounded up (0 only
+    /// when they are all empty): none without a battery. What the rider of a vehicle reads of
+    /// its charge (`Vehicle::charge`).
+    pub fn charge(&self, world: &ChunkMap) -> Option<u8> {
+        let (energy, capacity) = self
+            .nets
+            .values()
+            .flat_map(|net| &net.storages)
+            .map(|&pos| stored(world, pos))
+            .fold((0u128, 0u128), |(e, c), (energy, capacity)| {
+                (e + u128::from(energy), c + u128::from(capacity))
+            });
+        (capacity > 0).then(|| (energy * 100).div_ceil(capacity).min(100) as u8)
+    }
+
     /// One tick of every network, in the order of their ids: the balance, and what each device
     /// does with its share (`devices`). A network too big moves nothing. The breakers follow the
     /// signal first (`set_breakers`); the hot rods cool after.
     pub fn step(&mut self, world: &mut ChunkMap, ctx: &PowerContext) -> PowerEffects {
+        self.step_in(world, ctx, None)
+    }
+
+    /// `step` for the sim of a vehicle's grid (`for_vehicle`), `grid`, which lies in the world
+    /// as `aboard` says: its panels read the world's sky, its generators burn the vehicle's tank
+    /// (`PowerEffects::burnt`), and the devices of the world only do nothing.
+    pub fn step_aboard(
+        &mut self,
+        grid: &mut ChunkMap,
+        ctx: &PowerContext,
+        aboard: &Aboard,
+    ) -> PowerEffects {
+        self.step_in(grid, ctx, Some(aboard))
+    }
+
+    fn step_in(
+        &mut self,
+        world: &mut ChunkMap,
+        ctx: &PowerContext,
+        aboard: Option<&Aboard>,
+    ) -> PowerEffects {
         self.set_breakers(world);
         let mut effects = PowerEffects {
             gauges: std::mem::take(&mut self.struck),
@@ -493,7 +548,7 @@ impl PowerSim {
             if net.too_big {
                 devices::settle_too_big(world, net, ctx.tick);
             } else {
-                devices::step_net(world, ctx, net, &mut self.devices, &mut effects);
+                devices::step_net(world, ctx, net, &mut self.devices, &mut effects, aboard);
             }
         }
         self.cool_rods(world);

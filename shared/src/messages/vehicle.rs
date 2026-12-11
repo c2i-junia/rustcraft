@@ -45,6 +45,10 @@ pub struct VehicleView {
     pub ergol: f32,
     pub gear_held: bool,
     pub chute_open: bool,
+    /// How full its batteries are, in hundredths (`Vehicle::charge`).
+    pub charge: Option<u8>,
+    /// Whether its motors got what they asked (`Vehicle::powered`).
+    pub powered: bool,
 }
 
 impl VehicleView {
@@ -61,6 +65,8 @@ impl VehicleView {
             ergol: vehicle.ergol(),
             gear_held: vehicle.gear_held,
             chute_open: vehicle.chute_open,
+            charge: vehicle.charge,
+            powered: vehicle.powered,
         }
     }
 
@@ -75,6 +81,8 @@ impl VehicleView {
         vehicle.set_ergol(self.ergol);
         vehicle.gear_held = self.gear_held;
         vehicle.chute_open = self.chute_open;
+        vehicle.charge = self.charge;
+        vehicle.powered = self.powered;
         vehicle
     }
 }
@@ -108,6 +116,11 @@ pub struct VehicleMotion {
     pub ergol: u32,
     pub gear_held: bool,
     pub chute_open: bool,
+    /// How full its batteries are, in hundredths: none without a battery (`Vehicle::charge`).
+    pub charge: Option<u8>,
+    /// Whether its electric motors and ion thrusters got at least half of what they asked at
+    /// the last world tick (`Vehicle::powered`).
+    pub powered: bool,
 }
 
 const VELOCITY_STEP: f32 = 64.0;
@@ -129,6 +142,8 @@ impl VehicleMotion {
             ergol: vehicle.ergol().ceil().max(0.0) as u32,
             gear_held: vehicle.gear_held,
             chute_open: vehicle.chute_open,
+            charge: vehicle.charge,
+            powered: vehicle.powered,
         }
     }
 
@@ -174,7 +189,10 @@ mod tests {
         });
         vehicle.velocity = Vec3::new(30.0, -4.0, 12.5);
         vehicle.spin = Vec3::new(0.0, 1.5, -0.25);
+        vehicle.charge = Some(42);
+        vehicle.powered = true;
         let motion = VehicleMotion::of(VehicleId(7), &vehicle);
+        assert_eq!((motion.charge, motion.powered), (Some(42), true));
         let pose = motion.pose();
         let far = Vec3::splat(64.0);
         assert!(pose.to_world(far).distance(vehicle.pose.to_world(far)) < 0.02);

@@ -1,6 +1,7 @@
 //! The fuel of a vehicle (`docs/rfcs/vehicles.md`, Fuel): its engines and thrusters burn what
-//! a furnace burns, an engine at a furnace's rate at full power; a right click on one of them
-//! with a fuel in the hand pours it into the vehicle's tank.
+//! a furnace burns, an engine at a furnace's rate at full power, and so do its combustion
+//! generators, for what their networks use (`docs/rfcs/electricity-aboard.md`, A6); a right
+//! click on one of them with a fuel in the hand pours it into the vehicle's tank.
 
 use super::parts::PartKind;
 use super::Vehicle;
@@ -11,12 +12,13 @@ use crate::world::{BlockId, ItemStack};
 /// The most fuel a vehicle holds, in ticks of a furnace's burning: twenty coals.
 pub const MAX_FUEL: f32 = 32_000.0;
 
-/// Whether a block of a vehicle burns fuel, and takes it in: an engine or a thruster.
+/// Whether a block of a vehicle burns fuel, and takes it in: an engine, a thruster or a
+/// combustion generator.
 pub fn is_burner(id: BlockId) -> bool {
     matches!(
         PartKind::of(id),
         Some(PartKind::Engine | PartKind::Thruster)
-    )
+    ) || id.power() == Some(crate::world::power::PowerKind::Generator)
 }
 
 /// Whether `vehicle` has a block that burns fuel.

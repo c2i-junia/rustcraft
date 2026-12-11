@@ -3,8 +3,9 @@
 //! (`PlayerFrameInput::deck_frame`) when the player aims at that grid nearer than at the world.
 //! The world's code does it all: the player and its look are moved into the grid's frame, and
 //! the grid's `ChunkMap` stands for the world. Breaking, placing, mining's cracks, the chairs and
-//! the helm work aboard as they do on the ground. The Core takes the anchor, the engines and
-//! thrusters the fuel (`fuel`), and the ergol tanks the ergol (`ergol`).
+//! the helm work aboard as they do on the ground. The Core takes the anchor, the engines,
+//! thrusters and generators the fuel (`fuel`), and the ergol tanks the ergol (`ergol`); a wire
+//! spool strings no line there.
 
 use bevy::math::{
     bounding::{Aabb3d, RayCast3d},
@@ -135,6 +136,14 @@ pub fn interact_on_grid(
         player.position = world_position;
         return Some(BlockInteractions::default());
     }
+    // A wire spool strings no line aboard (`docs/rfcs/electricity-aboard.md`): the press is
+    // spent, as on a pole it may not string
+    let holds_spool = held_item(player, action) == Some(crate::world::ItemId::WireSpool);
+    if holds_spool && action.is_pressed(NetworkAction::RightClick) {
+        player.place_wait_ms = u64::MAX;
+        player.position = world_position;
+        return Some(BlockInteractions::default());
+    }
     let mut interactions = interact(player, &mut vehicle.grid, &local);
     if player.sitting.is_some() && !seated {
         // Seated on the grid: aboard, still on the seat
@@ -249,5 +258,51 @@ mod tests {
                 assert_eq!(vehicle.len(), 1);
             }
         }
+    }
+
+    /// The bug caught: a wire spool used on two poles aboard strung a line between cells of a
+    /// grid, which its networks would have crossed, and took a spool for it.
+    #[test]
+    fn a_wire_spool_used_aboard_strings_no_line() {
+        let mut world = ChunkMap::default();
+        let pole = BlockData::new(BlockId::PowerPole, BlockDirection::Front);
+        let poles = [IVec3::ZERO, IVec3::new(4, 0, 0)];
+        let vehicle = Vehicle::from_blocks(
+            poles.map(|cell| (cell, pole)),
+            VehiclePose::at(Vec3::new(0.0, 64.0, 0.0)),
+        );
+        let id = VehicleId(1);
+        world.vehicles_mut().insert(id, vehicle);
+        let mut player = Player::new(1, "tester".to_string(), Vec3::ZERO, Transform::default());
+        player.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: ItemId::WireSpool,
+                item_type: ItemId::WireSpool.get_default_type(),
+                nb: 4,
+            },
+        );
+        for at in poles {
+            // in front of the pole's south face, looking at it
+            let target = Vec3::new(at.x as f32 + 0.5, 64.5, 0.5);
+            let position = target + Vec3::Z * 2.5;
+            let camera = Transform::from_translation(position).looking_at(target, Vec3::Y);
+            player.position = position;
+            player.place_wait_ms = 0;
+            let frame = DeckFrame::of(id, world.vehicles().get(id).unwrap());
+            let input = PlayerFrameInput {
+                inputs: [NetworkAction::RightClick].into(),
+                camera,
+                deck_frame: Some(frame),
+                ..Default::default()
+            };
+            assert_eq!(aims_at_grid(&player, &world, &input), Some(frame));
+            interact_on_grid(&mut player, &mut world, &input, frame, |player, grid, action| {
+                simulate_player_block_interactions(player, grid, action, CallerType::Server)
+            });
+        }
+        let grid = &world.vehicles().get(id).unwrap().grid;
+        assert_eq!(grid.power_lines().iter().count(), 0);
+        assert_eq!(player.inventory.inner[&0].nb, 4, "no spool taken");
     }
 }

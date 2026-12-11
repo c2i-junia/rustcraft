@@ -184,6 +184,14 @@ pub struct Vehicle {
     pub gear_held: bool,
     /// Whether its parachutes are open.
     pub chute_open: bool,
+    /// How full its batteries are, together, in hundredths: none without a battery. Set by the
+    /// server's power networks aboard at each world tick (`world::power::step_vehicle`), and
+    /// sent; not saved (its batteries' cells are).
+    pub charge: Option<u8>,
+    /// Whether its electric motors and ion thrusters got at least half of what they asked at the
+    /// last world tick (`docs/rfcs/electricity-aboard.md`, A8): false while it has none. Set by
+    /// the server, and sent; not saved.
+    pub powered: bool,
     /// The ergol in its tanks (`ergol`), which weighs: `set_ergol`.
     ergol: f32,
     mass: MassReport,
@@ -215,6 +223,8 @@ impl Vehicle {
             free_fuel: false,
             gear_held: false,
             chute_open: false,
+            charge: None,
+            powered: false,
             ergol: 0.0,
             mass: MassReport::default(),
             mass_revision: 0,
@@ -330,8 +340,9 @@ impl Vehicle {
     }
 
     /// Takes the parts of the grid that no face joins to its largest part out of it, each a
-    /// vehicle of its own at the same pose, moving as the grid moved there: what a break cut
-    /// off. None when the grid holds together.
+    /// vehicle of its own at the same pose, moving as the grid moved there, the electrical
+    /// devices with their cells (a battery its charge): what a break cut off. None when the
+    /// grid holds together.
     pub fn split_off(&mut self) -> Vec<Vehicle> {
         let blocks: BTreeMap<[i32; 3], BlockData> = self
             .blocks()
@@ -375,6 +386,11 @@ impl Vehicle {
             );
             off.velocity = self.velocity_at(off.centre_of_mass());
             off.spin = self.spin;
+            for &cell in &part {
+                if let Some(state) = self.grid.power_cell(cell) {
+                    off.grid.insert_power_cell(cell, *state);
+                }
+            }
             for cell in part {
                 self.grid.remove_block(cell);
                 self.changed.insert(cell.to_array());
@@ -730,6 +746,30 @@ mod tests {
         );
         assert_eq!(vehicle.len(), 3);
         assert!(vehicle.block(IVec3::ZERO).is_none());
+    }
+
+    /// The bug caught: a battery cut off a ship by a break lost its charge, as the battery
+    /// that stayed must not.
+    #[test]
+    fn a_split_carries_the_charge_of_a_battery_to_the_piece_that_keeps_it() {
+        use crate::world::power::PowerCell;
+        let battery = BlockData::new(BlockId::Battery, BlockDirection::Front);
+        // a battery at each end of a row, the one at the short end cut off
+        let row = (0..5).map(|x| (IVec3::new(x, 0, 0), planks()));
+        let ends = [(IVec3::new(-1, 0, 0), battery), (IVec3::new(5, 0, 0), battery)];
+        let mut vehicle = Vehicle::from_blocks(row.chain(ends), VehiclePose::default());
+        let charged = |energy| PowerCell {
+            energy,
+            ..PowerCell::default()
+        };
+        vehicle.grid.insert_power_cell(IVec3::new(-1, 0, 0), charged(7));
+        vehicle.grid.insert_power_cell(IVec3::new(5, 0, 0), charged(9));
+        vehicle.set_block(IVec3::ZERO, None).unwrap();
+        let cut = vehicle.split_off();
+        assert_eq!(cut.len(), 1);
+        assert_eq!(cut[0].grid.power_cell(IVec3::new(-1, 0, 0)), Some(&charged(7)));
+        assert_eq!(vehicle.grid.power_cell(IVec3::new(5, 0, 0)), Some(&charged(9)));
+        assert_eq!(vehicle.grid.power_cell(IVec3::new(-1, 0, 0)), None);
     }
 
     /// The bugs caught: a vehicle that weighs differently on the ground once the map has a

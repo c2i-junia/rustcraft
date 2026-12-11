@@ -5,8 +5,10 @@
 //! device does with its share (`devices`), what the drill digs (`drill`), what each is doing
 //! (`status`), and what the multimeter reads of them (`msg`), in the units players read
 //! (`units`), the world as the free producers read it: sun, wind and water (`world`), and the
-//! overhead lines strung between poles, with the sight a line or an arc needs (`lines`).
+//! overhead lines strung between poles, with the sight a line or an arc needs (`lines`). The
+//! grid of each vehicle has networks of its own, which read the world around it (`aboard`).
 
+pub mod aboard;
 pub mod balance;
 pub mod cell;
 pub mod devices;
@@ -20,6 +22,7 @@ pub mod status;
 pub mod units;
 pub mod world;
 
+pub use aboard::{step_vehicle, Aboard};
 pub use cell::PowerCell;
 pub use devices::{battery_fullness, PowerContext, PowerEffects};
 pub use drill::Dug;

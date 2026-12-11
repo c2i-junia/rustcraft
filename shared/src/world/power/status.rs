@@ -39,11 +39,15 @@ pub enum PowerStatus {
     NotConnected,
     /// A device of a network over `MAX_NET_NODES`, in which nothing flows.
     NetworkTooBig,
+    /// A device that needs the world around it (a rotor, water, the strikes, digging, mobs, a
+    /// furnace's dialog) on a vehicle's grid, where it does nothing
+    /// (`PowerKind::works_aboard`, `docs/rfcs/electricity-aboard.md`).
+    NotOnVehicles,
 }
 
 impl PowerStatus {
     /// Every status, in the order of their declaration.
-    pub const ALL: [PowerStatus; 21] = [
+    pub const ALL: [PowerStatus; 22] = [
         Self::Working,
         Self::Idle,
         Self::Starved,
@@ -65,6 +69,7 @@ impl PowerStatus {
         Self::Open,
         Self::NotConnected,
         Self::NetworkTooBig,
+        Self::NotOnVehicles,
     ];
 
     /// The key of its name in the lang files: `power.status.<snake_case>`.
@@ -91,6 +96,7 @@ impl PowerStatus {
             Self::Open => "power.status.open",
             Self::NotConnected => "power.status.not_connected",
             Self::NetworkTooBig => "power.status.network_too_big",
+            Self::NotOnVehicles => "power.status.not_on_vehicles",
         }
     }
 }
