@@ -7,7 +7,7 @@
 # updater's folder and the checkout, and downloads from GitHub. It restarts nothing.
 [Unit]
 Description=Rustcraft: install the browser game of the official server's protocol
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/web/play/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/web/play/README.md
 After=network-online.target
 Wants=network-online.target
 

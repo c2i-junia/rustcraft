@@ -3,7 +3,7 @@
 # this timer. Installed by hub/README.md, "Automatic updates".
 [Unit]
 Description=Rustcraft: look for a commit of main to deploy, every 5 minutes
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/hub/README.md
 
 [Timer]
 OnActiveSec=1min

@@ -128,7 +128,7 @@ The game folder holds the saves and the lists. By default it is ~/.local/share/r
 
 Each release comes with an image of the server. The world goes to the volume:
 
-**docker run -d --name rustcraft --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp ghcr.io/c2i-junia/rustcraft/rustcraft-server**
+**docker run -d --name rustcraft --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp ghcr.io/rustcraft-dev/rustcraft/rustcraft-server**
 
 Arguments after the image name replace the default --world world --port 8000, for example --world survival --seed 42 --max-players 8 --op Alice. The logs go to docker logs, and docker stop saves the world before exiting.
 

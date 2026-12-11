@@ -3,8 +3,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/c2i-junia/rustcraft/security/advisories/new
+    url: https://github.com/rustcraft-dev/rustcraft/security/advisories/new
     about: Report it in private, never in an issue (see SECURITY.md).
   - name: How to contribute
-    url: https://github.com/c2i-junia/rustcraft/blob/main/CONTRIBUTING.md
+    url: https://github.com/rustcraft-dev/rustcraft/blob/main/CONTRIBUTING.md
     about: The checks, the tests, the commit messages and the branches.

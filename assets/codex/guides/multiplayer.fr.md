@@ -128,7 +128,7 @@ Le dossier du jeu contient les sauvegardes et les listes. Par défaut, c’est ~
 
 Chaque version est livrée avec une image du serveur. Le monde va dans le volume :
 
-**docker run -d --name rustcraft --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp ghcr.io/c2i-junia/rustcraft/rustcraft-server**
+**docker run -d --name rustcraft --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp ghcr.io/rustcraft-dev/rustcraft/rustcraft-server**
 
 Les arguments placés après le nom de l’image remplacent les valeurs par défaut --world world --port 8000, par exemple --world survival --seed 42 --max-players 8 --op Alice. Les journaux vont dans docker logs, et docker stop sauvegarde le monde avant de quitter.
 

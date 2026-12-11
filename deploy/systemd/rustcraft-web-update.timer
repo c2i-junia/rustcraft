@@ -5,7 +5,7 @@
 # web/play/README.md, "Deploy".
 [Unit]
 Description=Rustcraft: look for a build of the browser game to install, every 2 minutes
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/web/play/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/web/play/README.md
 
 [Timer]
 OnActiveSec=1min

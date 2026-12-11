@@ -1,7 +1,7 @@
 # Contributing to Rustcraft
 
 Issues and pull requests are welcome. To know where to help, look at the existing
-[issues](https://github.com/c2i-junia/rustcraft/issues); to report a bug, a piece of feedback from
+[issues](https://github.com/rustcraft-dev/rustcraft/issues); to report a bug, a piece of feedback from
 a game or an idea, open one with its form. A security vulnerability is not reported in an issue:
 see [SECURITY.md](./SECURITY.md).
 

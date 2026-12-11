@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { count, fetchStatus, type Status } from '#lib/status.ts';
 
-	const repo = 'https://github.com/c2i-junia/rustcraft';
+	const repo = 'https://github.com/rustcraft-dev/rustcraft';
 	// The launcher's binaries, written by each nightly (tools/dev/nightly_release.py)
 	const launcher = `${repo}/releases/download/nightly-builds/rustcraft-launcher`;
 	const wiki = 'https://wiki.rustcraft.dev';

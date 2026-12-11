@@ -3,8 +3,8 @@
 A voxel sandbox with survival, an underworld to go down into, and mini-games on its official
 server. Written in Rust with [Bevy](https://bevy.org).
 
-[![CI](https://github.com/c2i-junia/rustcraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/c2i-junia/rustcraft/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/c2i-junia/rustcraft)](https://github.com/c2i-junia/rustcraft/releases/latest)
+[![CI](https://github.com/rustcraft-dev/rustcraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rustcraft-dev/rustcraft/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rustcraft-dev/rustcraft)](https://github.com/rustcraft-dev/rustcraft/releases/latest)
 
 ![Procedural terrain with rivers, forests, clouds and shaders](./docs/screenshots/terrain.png)
 
@@ -17,7 +17,7 @@ mods in Rust compiled to WebAssembly, loaded while the server runs. The whole li
 ## Play
 
 Download the game for **Windows** or **Linux** from the
-[Releases page](https://github.com/c2i-junia/rustcraft/releases). Extract it and run
+[Releases page](https://github.com/rustcraft-dev/rustcraft/releases). Extract it and run
 `bin/rustcraft`; keep `data/` beside `bin/`.
 [Install the game](./docs/play/install.md) has the details.
 
@@ -26,7 +26,7 @@ Run a server with one command:
 ```sh
 docker run -d --name rustcraft --read-only \
     -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp \
-    ghcr.io/c2i-junia/rustcraft/rustcraft-server
+    ghcr.io/rustcraft-dev/rustcraft/rustcraft-server
 ```
 
 The player guide:
@@ -47,7 +47,7 @@ Install [Rust](https://rustup.rs) and [just](https://github.com/casey/just) (`ca
 the system packages of your platform, then:
 
 ```sh
-git clone https://github.com/c2i-junia/rustcraft
+git clone https://github.com/rustcraft-dev/rustcraft
 cd rustcraft
 just play
 ```
@@ -71,7 +71,7 @@ and how to keep the builds short: [Build the game](./docs/tutorials/first-build.
   branches.
 - [ARCHITECTURE.md](./ARCHITECTURE.md): the map of the code, and where to look.
 - [The documentation](./docs/README.md): every page, for players and contributors.
-- [Issues](https://github.com/c2i-junia/rustcraft/issues): bugs, feedback from a game, ideas.
+- [Issues](https://github.com/rustcraft-dev/rustcraft/issues): bugs, feedback from a game, ideas.
 - [SECURITY.md](./SECURITY.md): how to report a vulnerability.
 
 The textures, sounds and fonts and where they come from: [docs/ASSETS.md](./docs/ASSETS.md).

@@ -8,7 +8,7 @@
 # It reads the sites over the internet, and serves nothing on the network.
 [Unit]
 Description=Rustcraft: the machine's probe for the hub (read only)
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/hub/README.md
 After=docker.service network-online.target
 Wants=network-online.target docker.service
 

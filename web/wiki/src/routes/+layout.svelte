@@ -57,7 +57,7 @@
 <footer>
 	<p>
 		The numbers on this wiki are read from the game's code: if one is wrong, the game changed. The wiki
-		is open source, like <a href="https://github.com/c2i-junia/rustcraft">Rustcraft</a>.
+		is open source, like <a href="https://github.com/rustcraft-dev/rustcraft">Rustcraft</a>.
 	</p>
 	<p>
 		Textures from the <a href="https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit">Pixel Perfection</a>

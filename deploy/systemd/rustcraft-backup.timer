@@ -2,7 +2,7 @@
 # Installed by hub/README.md, "Backups".
 [Unit]
 Description=Rustcraft: dump the hub's database each night
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/hub/README.md
 
 [Timer]
 OnCalendar=*-*-* 03:17:00

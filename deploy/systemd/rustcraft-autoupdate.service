@@ -4,7 +4,7 @@
 # hub/README.md, "Automatic updates".
 [Unit]
 Description=Rustcraft: ask for an update when main changes what the machine runs
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/hub/README.md
 After=network-online.target docker.service
 Wants=network-online.target
 

@@ -3,9 +3,9 @@
 import { Marked, type Tokens } from 'marked';
 
 /** Where a link of a page to the rest of the repository goes. */
-const REPOSITORY = 'https://github.com/c2i-junia/rustcraft/blob/main/';
+const REPOSITORY = 'https://github.com/rustcraft-dev/rustcraft/blob/main/';
 /** Where an image of a page is read from. */
-const RAW = 'https://raw.githubusercontent.com/c2i-junia/rustcraft/main/';
+const RAW = 'https://raw.githubusercontent.com/rustcraft-dev/rustcraft/main/';
 
 const files = import.meta.glob('../../../../../docs/play/*.md', {
 	query: '?raw',

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 /// The repository of the game.
-pub const REPOSITORY: &str = "c2i-junia/rustcraft";
+pub const REPOSITORY: &str = "rustcraft-dev/rustcraft";
 /// How long an answer of GitHub is kept.
 pub const CACHE_FOR: Duration = Duration::from_secs(5 * 60);
 /// How long a request to GitHub may take.

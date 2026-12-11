@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::net;
 
 pub const INDEX_URL: &str =
-    "https://github.com/c2i-junia/rustcraft/releases/download/nightly-builds/index.json";
+    "https://github.com/rustcraft-dev/rustcraft/releases/download/nightly-builds/index.json";
 
 /// Reads the index from another address or a file instead: a mirror, or a test.
 pub const INDEX_VARIABLE: &str = "RUSTCRAFT_LAUNCHER_INDEX";
@@ -197,7 +197,7 @@ pub(crate) mod tests {
         let file =
             |name: &str| format!(r#"{{"{key}":{{"url":"{base}/{name}","size":3,"sha256":"00"}}}}"#);
         format!(
-            r#"{{"schema":1,"generated_at":"2026-12-11T18:00:00Z","repository":"c2i-junia/rustcraft",
+            r#"{{"schema":1,"generated_at":"2026-12-11T18:00:00Z","repository":"rustcraft-dev/rustcraft",
             "launcher":{{"version":"0.2.0","files":{}}},
             "versions":[
               {{"version":"0.27.0-nightly.20261210","channel":"nightly","commit":"aaaaaaaaaa","built_at":"2026-12-10T03:40:00Z","protocol":{{"id":165,"hash":"0x00000000000000aa"}},"world_format":9,"files":{}}},

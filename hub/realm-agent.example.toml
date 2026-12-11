@@ -5,7 +5,7 @@
 socket = "/run/realm-agent/agent.sock"
 # The game server's image. It must be on the host (`docker pull` it): the agent does not pull.
 # A world takes the image at each start, so a new image upgrades the worlds as they restart.
-image = "ghcr.io/c2i-junia/rustcraft/rustcraft-server:latest"
+image = "ghcr.io/rustcraft-dev/rustcraft/rustcraft-server:latest"
 # The hub the worlds take their members from.
 hub_url = "https://hub.rustcraft.dev"
 # The host players join the worlds at; a world's port is that of its slot.

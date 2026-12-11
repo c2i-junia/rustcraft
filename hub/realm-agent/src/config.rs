@@ -13,7 +13,7 @@ use serde::Deserialize;
 pub struct Config {
     /// The Unix socket the agent listens on, created with mode 0660.
     pub socket: PathBuf,
-    /// The game server's image, such as `ghcr.io/c2i-junia/rustcraft/rustcraft-server:latest`.
+    /// The game server's image, such as `ghcr.io/rustcraft-dev/rustcraft/rustcraft-server:latest`.
     pub image: String,
     /// The memory of a world, as Docker's `--memory` writes it: `1536m`, `2g`.
     #[serde(default = "default_memory", deserialize_with = "memory_in_bytes")]

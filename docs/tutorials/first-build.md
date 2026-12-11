@@ -65,7 +65,7 @@ sudo dnf install gcc gcc-c++ mold clang pkgconf-pkg-config alsa-lib-devel system
 ## Get the sources
 
 ```sh
-git clone https://github.com/c2i-junia/rustcraft
+git clone https://github.com/rustcraft-dev/rustcraft
 cd rustcraft
 ```
 

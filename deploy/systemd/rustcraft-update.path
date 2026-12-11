@@ -2,7 +2,7 @@
 # file) or a rollback (from the web admin's Machine page). Installed by hub/README.md, "Deploy".
 [Unit]
 Description=Rustcraft: update the hub, or roll it back, when an admin asks for it
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/hub/README.md
 
 [Path]
 PathExists=/var/lib/rustcraft-update/request/update

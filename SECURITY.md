@@ -11,7 +11,7 @@ private.
 **Do not open a public issue, a pull request or a discussion for a vulnerability.**
 
 Report it through GitHub's private vulnerability reporting:
-[Report a vulnerability](https://github.com/c2i-junia/rustcraft/security/advisories/new) (the
+[Report a vulnerability](https://github.com/rustcraft-dev/rustcraft/security/advisories/new) (the
 "Security" tab of the repository, then "Report a vulnerability"). Only the maintainers see the
 report.
 

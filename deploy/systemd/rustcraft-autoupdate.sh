@@ -36,7 +36,7 @@
 #
 # Pause: `touch /var/lib/rustcraft-update/autoupdate.paused` (resume: `rm` it), or stop the
 # timer. Environment (/etc/default/rustcraft-update, as the updater's): REPO, BRANCH, REMOTE,
-# STATE, AUTO_MAX_DEFER_HOURS, GITHUB_REPO (c2i-junia/rustcraft), GITHUB_TOKEN (optional: the
+# STATE, AUTO_MAX_DEFER_HOURS, GITHUB_REPO (rustcraft-dev/rustcraft), GITHUB_TOKEN (optional: the
 # API's 60 requests an hour without one are enough, a run asks 4 at most).
 set -euo pipefail
 
@@ -45,7 +45,7 @@ branch=${BRANCH:-main}
 remote=${REMOTE:-origin}
 state=${STATE:-/var/lib/rustcraft-update}
 max_defer_hours=${AUTO_MAX_DEFER_HOURS:-6}
-github_repo=${GITHUB_REPO:-c2i-junia/rustcraft}
+github_repo=${GITHUB_REPO:-rustcraft-dev/rustcraft}
 
 # What the machine runs is built from these paths: a push that changes none of them is not
 # deployed. Git pathspecs; keep them in step with the Dockerfiles (hub/README.md, "Automatic

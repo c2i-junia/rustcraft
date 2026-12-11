@@ -66550,7 +66550,7 @@
           "text": [
             {
               "strong": true,
-              "text": "docker run -d --name rustcraft --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp ghcr.io/c2i-junia/rustcraft/rustcraft-server"
+              "text": "docker run -d --name rustcraft --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp ghcr.io/rustcraft-dev/rustcraft/rustcraft-server"
             }
           ],
           "type": "paragraph"
@@ -67939,7 +67939,7 @@
           "text": [
             {
               "strong": true,
-              "text": "docker run -d --name rustcraft --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp ghcr.io/c2i-junia/rustcraft/rustcraft-server"
+              "text": "docker run -d --name rustcraft --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp ghcr.io/rustcraft-dev/rustcraft/rustcraft-server"
             }
           ],
           "type": "paragraph"

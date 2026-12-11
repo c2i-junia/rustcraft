@@ -1389,7 +1389,7 @@ is trusted on the way; the hub believes the last address of it.)
 Either from the public repository, once the branch is published there:
 
 ```sh
-git clone --branch feat/hub https://github.com/c2i-junia/rustcraft /srv/rustcraft-hub
+git clone --branch feat/hub https://github.com/rustcraft-dev/rustcraft /srv/rustcraft-hub
 ```
 
 or, while it is only on a local checkout, by pushing it over SSH into a repository that updates

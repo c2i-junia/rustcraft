@@ -2,7 +2,7 @@
 # `systemctl start rustcraft-backup` takes one now. Installed by hub/README.md, "Backups".
 [Unit]
 Description=Rustcraft: dump the hub's database, keeping the last 7
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/hub/README.md
 After=docker.service
 Requires=docker.service
 

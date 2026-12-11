@@ -275,7 +275,7 @@ def build_index(github, repository, facts=facts_at, upload=True):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
-    default = os.environ.get("GITHUB_REPOSITORY", "c2i-junia/rustcraft")
+    default = os.environ.get("GITHUB_REPOSITORY", "rustcraft-dev/rustcraft")
     parser.add_argument("--repository", default=default, help="OWNER/NAME")
     parser.add_argument("--dry-run", metavar="PATH", help="write the index there, upload nothing")
     args = parser.parse_args()

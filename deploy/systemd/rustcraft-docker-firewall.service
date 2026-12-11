@@ -2,7 +2,7 @@
 # hub/README.md, "Deploy".
 [Unit]
 Description=Rustcraft: only the worlds' UDP ports and the relay are open to the internet in DOCKER-USER
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/hub/README.md
 After=docker.service network-online.target
 Wants=network-online.target
 Requires=docker.service

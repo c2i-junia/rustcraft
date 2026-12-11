@@ -4,9 +4,9 @@
 
 The Rustcraft Launcher installs the game for you and keeps it up to date:
 
-- [Linux](https://github.com/c2i-junia/rustcraft/releases/download/nightly-builds/rustcraft-launcher-linux-x86_64)
+- [Linux](https://github.com/rustcraft-dev/rustcraft/releases/download/nightly-builds/rustcraft-launcher-linux-x86_64)
   (make it executable: `chmod +x rustcraft-launcher-linux-x86_64`)
-- [Windows](https://github.com/c2i-junia/rustcraft/releases/download/nightly-builds/rustcraft-launcher-windows-x86_64.exe)
+- [Windows](https://github.com/rustcraft-dev/rustcraft/releases/download/nightly-builds/rustcraft-launcher-windows-x86_64.exe)
 
 It installs the stable releases and the nightlies of the last 14 days, checks each download (SHA-256),
 and keeps several versions side by side. An installation is a version (the newest stable, the newest
@@ -20,7 +20,7 @@ It updates itself. Its own files are in `~/.local/share/rustcraft-launcher`
 
 ## By hand
 
-You can download the game for **Windows** and **Linux** from the [Releases page](https://github.com/c2i-junia/rustcraft/releases) of the GitHub repository.
+You can download the game for **Windows** and **Linux** from the [Releases page](https://github.com/rustcraft-dev/rustcraft/releases) of the GitHub repository.
 
 Once downloaded, extract the archive for your operating system. Run `bin/rustcraft` (`bin\rustcraft.exe` on Windows); `bin/rustcraft-server` is the dedicated server. Keep the `data` folder next to `bin`. `SHA256SUMS.txt` of a release holds the checksums of the archives.
 
@@ -28,11 +28,11 @@ On Linux, the game needs a GPU driver with Vulkan.
 
 ## The nightly
 
-The [nightly](https://github.com/c2i-junia/rustcraft/releases/tag/nightly) is the game as it is being
+The [nightly](https://github.com/rustcraft-dev/rustcraft/releases/tag/nightly) is the game as it is being
 made, built again each night something changed and its tests passed:
 
-- [Linux](https://github.com/c2i-junia/rustcraft/releases/download/nightly/rustcraft-nightly-linux-x86_64.tar.gz)
-- [Windows](https://github.com/c2i-junia/rustcraft/releases/download/nightly/rustcraft-nightly-windows-x86_64.zip)
+- [Linux](https://github.com/rustcraft-dev/rustcraft/releases/download/nightly/rustcraft-nightly-linux-x86_64.tar.gz)
+- [Windows](https://github.com/rustcraft-dev/rustcraft/releases/download/nightly/rustcraft-nightly-windows-x86_64.zip)
 
 These links always give the last one. It has the next version's changes early, and its bugs: the page
 of the nightly lists the newest changes, and the main menu says which one you play

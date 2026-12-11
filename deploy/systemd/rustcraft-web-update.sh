@@ -42,13 +42,13 @@
 #
 # Environment (/etc/default/rustcraft-update, the updaters' file): REPO (/srv/rustcraft-hub),
 # STATE (/var/lib/rustcraft-update), WEB_ROOT (/srv/rustcraft-play), WEB_SOURCE (the release's
-# download URL, https://github.com/c2i-junia/rustcraft/releases/download/web-builds), WEB_KEEP (3).
+# download URL, https://github.com/rustcraft-dev/rustcraft/releases/download/web-builds), WEB_KEEP (3).
 set -euo pipefail
 
 repo=${REPO:-/srv/rustcraft-hub}
 state=${STATE:-/var/lib/rustcraft-update}
 root=${WEB_ROOT:-/srv/rustcraft-play}
-source=${WEB_SOURCE:-https://github.com/c2i-junia/rustcraft/releases/download/web-builds}
+source=${WEB_SOURCE:-https://github.com/rustcraft-dev/rustcraft/releases/download/web-builds}
 keep=${WEB_KEEP:-3}
 
 log=$root/update.log

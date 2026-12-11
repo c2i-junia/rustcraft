@@ -2,7 +2,7 @@
 # its settings are in /etc/default/rustcraft-update. Installed by hub/README.md, "Deploy".
 [Unit]
 Description=Rustcraft: update the hub and its worlds to the latest code
-Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/hub/README.md
 After=docker.service network-online.target
 Wants=network-online.target
 Requires=docker.service
