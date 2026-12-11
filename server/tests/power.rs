@@ -511,7 +511,7 @@ fn a_breaker_opened_by_hand_splits_its_network() {
 
 #[test]
 fn a_signal_opens_a_breaker_and_its_loss_closes_it() {
-    let (world_map, [generator, breaker, battery, lever]) = breaker_world();
+    let (world_map, [generator, _, battery, lever]) = breaker_world();
     let mut app = tick_app(world_map, 1);
     assert!(joined(&mut app, generator, battery));
     set_lever(&mut app, lever, true);
@@ -1294,17 +1294,23 @@ fn a_tesla_coil_never_strikes_a_boss_nor_a_guardian() {
             .find(|&kind| is(kind) && kind.is_hostile())
             .unwrap()
     };
+    let spots = [COIL + IVec3::new(3, 0, 0), COIL + IVec3::new(-3, 0, 0)];
+    // the control: an ordinary hostile at either spot is struck
+    for spot in spots {
+        let mut world_map = coil_world();
+        let gnawer = add_mob(&mut world_map, MobKind::Gnawer, spot, None);
+        let mut app = night_app(world_map);
+        assert!(
+            until(&mut app, 100, |app| mob_damage(app, gnawer) > 0),
+            "{spot}"
+        );
+    }
     let mut world_map = coil_world();
-    let boss = add_mob(
-        &mut world_map,
-        hostile(MobKind::is_boss),
-        COIL + IVec3::new(3, 0, 0),
-        None,
-    );
+    let boss = add_mob(&mut world_map, hostile(MobKind::is_boss), spots[0], None);
     let guardian = add_mob(
         &mut world_map,
         hostile(MobKind::is_guardian),
-        COIL + IVec3::new(-3, 0, 0),
+        spots[1],
         None,
     );
     let mut app = night_app(world_map);
