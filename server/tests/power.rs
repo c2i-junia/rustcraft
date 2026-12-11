@@ -332,6 +332,31 @@ fn a_battery_stops_charging_once_its_generators_chunk_is_unloaded() {
     );
 }
 
+#[test]
+fn a_solar_panel_charges_a_battery_by_day_and_not_by_night() {
+    use shared::world::signal::daylight;
+    let day = (0..shared::DAY_DURATION_IN_TICKS).step_by(20);
+    let noon = day.clone().max_by_key(|&tick| daylight(tick)).unwrap();
+    let midnight = day.min_by_key(|&tick| daylight(tick)).unwrap();
+    let mut world_map = world();
+    // no player: no chunk is generated around one, over the panel
+    world_map.players.clear();
+    let chunks = &mut world_map.chunks;
+    let panel = IVec3::new(0, 1, 6);
+    put(chunks, panel, BlockId::SolarPanel);
+    put(chunks, panel + IVec3::X, BlockId::PowerCable);
+    let battery = panel + IVec3::X * 2;
+    put(chunks, battery, BlockId::Battery);
+    let mut app = tick_app(world_map, noon);
+
+    ticks(&mut app, 20);
+    let charged = energy(&app, battery);
+    assert!(charged > 0, "by day");
+    app.world_mut().resource_mut::<server::ServerTime>().0 = midnight;
+    ticks(&mut app, 20);
+    assert_eq!(energy(&app, battery), charged, "not by night");
+}
+
 /// Sends the probe of a multimeter aimed at `at` from the client of the player `ID`, as the
 /// server receives it.
 fn probe(app: &mut App, at: IVec3) {

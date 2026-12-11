@@ -157,20 +157,21 @@ fn turbines_in(world: &ChunkMap, low: IVec3, high: IVec3) -> Vec<(IVec3, BlockDa
         for cy in first.y..=last.y {
             for cz in first.z..=last.z {
                 let chunk_pos = IVec3::new(cx, cy, cz);
-                if !world
+                let Some(chunk) = world
                     .chunk(chunk_pos)
-                    .is_some_and(|chunk| chunk.may_hold(is_turbine))
-                {
+                    .filter(|chunk| chunk.may_hold(is_turbine))
+                else {
                     continue;
-                }
+                };
                 let base = chunk_pos * CHUNK_SIZE;
                 let (from, to) = (low.max(base), high.min(base + IVec3::splat(CHUNK_SIZE - 1)));
+                // read in the chunk, not through the map of chunks for each cell
                 for x in from.x..=to.x {
                     for y in from.y..=to.y {
                         for z in from.z..=to.z {
                             let pos = IVec3::new(x, y, z);
                             if let Some(&block) =
-                                world.get_block(pos).filter(|b| is_turbine(Some(b)))
+                                chunk.get(pos - base).filter(|b| is_turbine(Some(b)))
                             {
                                 found.push((pos, block));
                             }

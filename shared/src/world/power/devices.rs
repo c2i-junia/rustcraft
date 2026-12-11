@@ -11,6 +11,9 @@
 //!   0 to `MAX_BARS` bars, with a margin so that a battery at a boundary does not flicker.
 //! - The cables of a network are live while it moves energy, by the rule of `LIVE_OFF_TICKS` and
 //!   `LIVE_HOLD_TICKS`.
+//! - A solar panel offers its rate in the sun, a wind turbine in the wind, a water wheel for each
+//!   point of the water around it (`super::world`). What each reads of the blocks around it (its
+//!   sky, its rotor's disk, its water) is read again at its cadence only (`Surroundings`).
 //!
 //! A producer or a consumer that receives the signal is stopped. A device whose chunk is gone is
 //! left out, and nothing is written there.
@@ -22,7 +25,12 @@ use bevy::math::IVec3;
 use super::balance::{balance, Supply};
 use super::net::{push_window, Live, Net, NetTick};
 use super::specs::{FUEL_MJ_PER_TICK, INDUCTION_COOK_TICKS};
+use super::world::{
+    rotor_blocked, sun_factor, water_score, wind_factor, MAX_WATER_SCORE, ROTOR_CHECK_TICKS,
+    SKY_REFRESH_TICKS,
+};
 use super::{state, PowerCell, PowerKind, PowerStatus};
+use crate::world::ticks::sees_sky;
 use crate::world::{
     fuel_ticks, signal, BlockData, BlockId, ChunkMap, Furnace, Station, WeatherKind,
 };
@@ -58,16 +66,103 @@ pub(super) struct DeviceState {
     /// What it gave (+) or took (−) in each of its last `READING_TICKS` steps, in mJ, the latest
     /// last.
     pub(super) rates: VecDeque<i64>,
+    /// What a free producer last read of the blocks around it, and the tick it reads them again.
+    pub(super) seen: Option<(Surroundings, u64)>,
+}
+
+impl DeviceState {
+    fn new(status: PowerStatus) -> Self {
+        Self {
+            status,
+            rates: VecDeque::new(),
+            seen: None,
+        }
+    }
+}
+
+/// What a free producer reads of the blocks around it. It is read again only every
+/// `SKY_REFRESH_TICKS` for the sky and `ROTOR_CHECK_TICKS` for a rotor or a wheel, and afresh
+/// when its network is flooded again: a block placed or broken near it shows within that time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Surroundings {
+    /// A solar panel: whether it sees the sky (`ticks::sees_sky`).
+    Sky(bool),
+    /// A wind turbine: whether its rotor is blocked (`world::rotor_blocked`).
+    Rotor { blocked: bool },
+    /// A water wheel: the points of the water around it (`world::water_score`).
+    Water(u32),
 }
 
 /// Notes what the device at `pos` did this step: its status, and what it gave (+) or took (−).
 fn record(devices: &mut HashMap<IVec3, DeviceState>, pos: IVec3, status: PowerStatus, rate: i64) {
-    let device = devices.entry(pos).or_insert_with(|| DeviceState {
-        status,
-        rates: VecDeque::new(),
-    });
+    let device = devices
+        .entry(pos)
+        .or_insert_with(|| DeviceState::new(status));
     device.status = status;
     push_window(&mut device.rates, rate);
+}
+
+/// What the free producer `block`, of `kind`, at `pos` reads around it at `tick`: what it read
+/// last, until the tick to read it again.
+fn surroundings(
+    world: &ChunkMap,
+    devices: &mut HashMap<IVec3, DeviceState>,
+    pos: IVec3,
+    block: &BlockData,
+    kind: PowerKind,
+    tick: u64,
+) -> Surroundings {
+    let device = devices
+        .entry(pos)
+        .or_insert_with(|| DeviceState::new(PowerStatus::Idle));
+    if let Some((seen, until)) = device.seen {
+        if tick < until {
+            return seen;
+        }
+    }
+    let facing = block.direction.offset();
+    let (seen, every) = match kind {
+        PowerKind::Solar => (Surroundings::Sky(sees_sky(world, pos)), SKY_REFRESH_TICKS),
+        PowerKind::Wind => (
+            Surroundings::Rotor {
+                blocked: rotor_blocked(world, pos, facing),
+            },
+            ROTOR_CHECK_TICKS,
+        ),
+        _ => (
+            Surroundings::Water(water_score(world, pos, facing)),
+            ROTOR_CHECK_TICKS,
+        ),
+    };
+    device.seen = Some((seen, tick.saturating_add(every)));
+    seen
+}
+
+/// What the free producer `block` at `pos`, which reads `around`, offers this tick, rounded
+/// down to the millijoule.
+fn free_offer(block: &BlockData, pos: IVec3, around: Surroundings, ctx: &PowerContext) -> u64 {
+    let rate = block.id.power_props().rate;
+    let scaled = |factor: f32| (rate as f64 * f64::from(factor)).floor() as u64;
+    match around {
+        Surroundings::Sky(sky) => scaled(sun_factor(ctx.daylight, ctx.weather, sky)),
+        Surroundings::Rotor { blocked: true } => 0,
+        Surroundings::Rotor { blocked: false } => scaled(wind_factor(pos, ctx.weather, ctx.tick)),
+        Surroundings::Water(points) => rate.saturating_mul(u64::from(points.min(MAX_WATER_SCORE))),
+    }
+}
+
+/// What a free producer that reads `around` and offered `offer` of which `used` was used is
+/// doing, or why it makes nothing.
+fn free_status(around: Surroundings, ctx: &PowerContext, offer: u64, used: u64) -> PowerStatus {
+    match around {
+        Surroundings::Sky(false) => PowerStatus::NoSky,
+        Surroundings::Sky(true) if ctx.daylight == 0 => PowerStatus::Night,
+        Surroundings::Rotor { blocked: true } => PowerStatus::Blocked,
+        Surroundings::Rotor { .. } if offer == 0 => PowerStatus::NoWind,
+        Surroundings::Water(0) => PowerStatus::NoWater,
+        _ if used > 0 => PowerStatus::Working,
+        _ => PowerStatus::Idle,
+    }
 }
 
 /// What a step did that the server acts upon.
@@ -317,9 +412,12 @@ pub(super) fn step_net(
                 supply.fuel.push(offer);
             }
             Some(kind) if kind.is_free() => {
-                // the sun, the wind and the water give from lot 3
-                free.push((pos, stopped));
-                supply.free.push(0);
+                // a free producer stopped reads nothing around it
+                let around =
+                    (!stopped).then(|| surroundings(world, devices, pos, &block, kind, ctx.tick));
+                let offer = around.map_or(0, |around| free_offer(&block, pos, around, ctx));
+                free.push((pos, around));
+                supply.free.push(offer);
             }
             // a lightning rod gives its strikes, outside the balance
             _ => {
@@ -401,14 +499,13 @@ pub(super) fn step_net(
         };
         record(devices, pos, status, mj(used));
     }
-    for (k, &(pos, stopped)) in free.iter().enumerate() {
-        let status = if stopped {
-            PowerStatus::StoppedBySignal
-        } else {
-            PowerStatus::Idle
-        };
+    for (k, &(pos, around)) in free.iter().enumerate() {
+        let (offer, used) = (supply.free[k], flow.free_used[k]);
+        let status = around.map_or(PowerStatus::StoppedBySignal, |around| {
+            free_status(around, ctx, offer, used)
+        });
         // what it makes, whether used or lost
-        record(devices, pos, status, mj(supply.free[k]));
+        record(devices, pos, status, mj(offer));
     }
 
     for (k, &(pos, block, stopped)) in consumers.iter().enumerate() {
@@ -588,6 +685,9 @@ mod tests {
         sim: PowerSim,
         tick: u64,
         effects: PowerEffects,
+        /// The daylight and the weather of the ticks to come: noon under a clear sky.
+        daylight: u8,
+        weather: WeatherKind,
     }
 
     impl Run {
@@ -606,6 +706,8 @@ mod tests {
                 sim,
                 tick: 0,
                 effects: PowerEffects::default(),
+                daylight: signal::MAX_POWER,
+                weather: WeatherKind::Clear,
             }
         }
 
@@ -618,8 +720,8 @@ mod tests {
                 self.tick += 1;
                 let ctx = PowerContext {
                     tick: self.tick,
-                    daylight: 15,
-                    weather: WeatherKind::Clear,
+                    daylight: self.daylight,
+                    weather: self.weather,
                 };
                 let effects = self.sim.step(&mut self.world, &ctx);
                 self.effects.gauges.extend(effects.gauges);
@@ -1301,5 +1403,136 @@ mod tests {
         run.ticks(5);
         assert_eq!(energy(&run.world, BATTERY), charged);
         assert_eq!(run.world.power_cell(IVec3::NEG_X), None);
+    }
+
+    /// The height at which a turbine gets the whole wind.
+    const HIGH: i32 = crate::world::SEA_LEVEL + super::super::world::WIND_FULL_HEIGHT;
+
+    /// An empty world whose chunks span the blocks -16..48 along x, from under the sea's height
+    /// to above `HIGH`, and -16..32 along z.
+    fn tall_world() -> ChunkMap {
+        ChunkMap::with_loaded_region(
+            IVec3::new(-16, crate::world::SEA_LEVEL - 16, -16),
+            IVec3::new(47, HIGH + 15, 31),
+        )
+    }
+
+    fn put_facing(world: &mut ChunkMap, pos: IVec3, id: BlockId, direction: BlockDirection) {
+        world.set_block(pos, BlockData::new(id, direction));
+    }
+
+    fn falling_water(world: &mut ChunkMap, pos: IVec3) {
+        let water = BlockData {
+            level: crate::world::liquid::FALLING_LEVEL,
+            ..BlockData::new(BlockId::Water, BlockDirection::Front)
+        };
+        world.set_block(pos, water);
+    }
+
+    #[test]
+    fn a_free_producer_says_why_it_makes_nothing() {
+        use super::super::world::ROTOR_RADIUS;
+        let mut world = tall_world();
+        let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+        // each with a battery of its own, under it or behind it
+        let panel = IVec3::new(0, HIGH, 0);
+        let roofed = IVec3::new(4, HIGH, 0);
+        world.set_block(roofed + IVec3::Y * 3, stone);
+        let turbine = IVec3::new(10, HIGH, 0);
+        let blocked = IVec3::new(24, HIGH, 0);
+        let low = IVec3::new(36, crate::world::SEA_LEVEL, 0);
+        for pos in [panel, roofed] {
+            put(&mut world, pos, BlockId::SolarPanel);
+        }
+        let north = BlockDirection::Front;
+        for pos in [turbine, blocked, low] {
+            put_facing(&mut world, pos, BlockId::WindTurbine, north);
+        }
+        // a block at the tip of a blade
+        world.set_block(blocked + north.offset() + IVec3::Y * ROTOR_RADIUS, stone);
+        let mut under = vec![panel, roofed, turbine, blocked, low];
+        // the wheels' batteries behind them, out of their water
+        let dry = IVec3::new(40, HIGH, 0);
+        let wet = IVec3::new(44, HIGH, 0);
+        for pos in [dry, wet] {
+            put_facing(&mut world, pos, BlockId::WaterWheel, north);
+            put(&mut world, pos - north.offset(), BlockId::Battery);
+        }
+        for pos in &under {
+            put(&mut world, *pos - IVec3::Y, BlockId::Battery);
+        }
+        for x in -1..=1 {
+            for y in -1..=1 {
+                if (x, y) != (0, 0) {
+                    falling_water(&mut world, wet + IVec3::new(x, y, 0));
+                }
+            }
+        }
+        let battery_of = |pos: IVec3| {
+            if pos == dry || pos == wet {
+                pos - north.offset()
+            } else {
+                pos - IVec3::Y
+            }
+        };
+        under.extend([dry, wet]);
+
+        let mut run = Run::new(world);
+        run.ticks(20);
+        let status = |run: &Run, pos| run.sim.status(pos);
+        for (pos, why) in [
+            (roofed, PowerStatus::NoSky),
+            (blocked, PowerStatus::Blocked),
+            (low, PowerStatus::NoWind),
+            (dry, PowerStatus::NoWater),
+        ] {
+            assert_eq!(status(&run, pos), Some(why), "{pos}");
+            assert_eq!(energy(&run.world, battery_of(pos)), 0, "{why:?}");
+            assert_eq!(reading(&run, pos).device.rate, 0, "{why:?}");
+        }
+        for pos in [panel, turbine, wet] {
+            assert_eq!(status(&run, pos), Some(PowerStatus::Working), "{pos}");
+            assert!(energy(&run.world, battery_of(pos)) > 0, "{pos}");
+        }
+
+        // at night
+        run.daylight = 0;
+        let charged = energy(&run.world, battery_of(panel));
+        run.ticks(5);
+        assert_eq!(status(&run, panel), Some(PowerStatus::Night));
+        assert_eq!(energy(&run.world, battery_of(panel)), charged);
+        assert_eq!(status(&run, roofed), Some(PowerStatus::NoSky));
+    }
+
+    #[test]
+    fn a_roof_or_a_block_in_a_rotor_is_seen_within_its_cadence() {
+        use super::super::world::{ROTOR_CHECK_TICKS, SKY_REFRESH_TICKS};
+        let mut world = tall_world();
+        let panel = IVec3::new(0, HIGH, 0);
+        put(&mut world, panel, BlockId::SolarPanel);
+        put(&mut world, panel - IVec3::Y, BlockId::Battery);
+        let turbine = IVec3::new(20, HIGH, 0);
+        let north = BlockDirection::Front;
+        put_facing(&mut world, turbine, BlockId::WindTurbine, north);
+        put(&mut world, turbine - IVec3::Y, BlockId::Battery);
+        let mut run = Run::new(world);
+        run.ticks(2);
+        assert_eq!(run.sim.status(panel), Some(PowerStatus::Working));
+        assert_eq!(run.sim.status(turbine), Some(PowerStatus::Working));
+
+        let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+        run.world.set_block(panel + IVec3::Y * 2, stone);
+        run.world.set_block(turbine + north.offset(), stone);
+        run.ticks(ROTOR_CHECK_TICKS);
+        assert_eq!(run.sim.status(turbine), Some(PowerStatus::Blocked));
+        run.ticks(SKY_REFRESH_TICKS);
+        assert_eq!(run.sim.status(panel), Some(PowerStatus::NoSky));
+
+        // and taken away, they work again
+        run.world.remove_block(panel + IVec3::Y * 2);
+        run.world.remove_block(turbine + north.offset());
+        run.ticks(SKY_REFRESH_TICKS.max(ROTOR_CHECK_TICKS));
+        assert_eq!(run.sim.status(panel), Some(PowerStatus::Working));
+        assert_eq!(run.sim.status(turbine), Some(PowerStatus::Working));
     }
 }
