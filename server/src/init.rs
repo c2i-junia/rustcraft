@@ -831,6 +831,7 @@ fn load_world(
         },
         world_edit: Default::default(),
         agent_switches: Vec::new(),
+        claude_messages: Vec::new(),
         home: Default::default(),
         recharges: Default::default(),
         feed_waits: Default::default(),

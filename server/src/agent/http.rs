@@ -1,6 +1,7 @@
 //! The HTTP of the agent bridge: a listener on 127.0.0.1 and a thread per connection, which
 //! reads its requests one after the other (keep-alive), each a JSON body POSTed to `/` with the
-//! token, hands them to the server's systems (`Call`) and writes back the JSON they reply.
+//! token, hands them to the server's systems (`Call`) and writes back the JSON they reply. The
+//! same requests come as calls of tools from an MCP client on `/mcp` (`super::mcp`).
 //!
 //! Only what a local client sends is read (`fetch`, `curl`): a `Content-Length` body, no
 //! chunked one, `Expect: 100-continue` answered.
@@ -16,6 +17,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::api::{error, Request};
+use super::mcp::{self, Rpc};
 
 /// The largest head of a request, its first line and headers.
 const MAX_HEAD_BYTES: usize = 16 * 1024;
@@ -187,13 +189,16 @@ fn read_head(reader: &mut impl BufRead) -> Result<Option<Head>, String> {
 }
 
 /// The status and the answer to the request of `head` with `body`: refused unless it is a POST
-/// to `/` bearing `token`, else the server's answer to it.
+/// to `/` or `/mcp` bearing `token`, else the server's answer to it. `Null` is an answer with no
+/// body (202, to an MCP notification).
 pub fn answer(head: &Head, body: &[u8], token: &str, calls: &Sender<Call>) -> (u16, Value) {
-    if head.path != "/" {
-        return (404, error("the bridge answers on / only"));
-    }
+    let is_mcp = match head.path.as_str() {
+        "/" => false,
+        "/mcp" => true,
+        _ => return (404, error("the bridge answers on / and /mcp only")),
+    };
     if head.method != "POST" {
-        return (405, error("POST a JSON request to /"));
+        return (405, error("POST a JSON request"));
     }
     let bearer = head
         .authorization
@@ -202,10 +207,21 @@ pub fn answer(head: &Head, body: &[u8], token: &str, calls: &Sender<Call>) -> (u
     if bearer != Some(token) {
         return (401, error("wrong token: read it in agent/session.json"));
     }
-    let request: Request = match serde_json::from_slice(body) {
-        Ok(request) => request,
-        Err(err) => return (400, error(format!("not a request: {err}"))),
-    };
+    if is_mcp {
+        return match mcp::read(body) {
+            Rpc::Nothing => (202, Value::Null),
+            Rpc::Answer(value) => (200, value),
+            Rpc::Call { id, request } => (200, mcp::tool_result(id, &ask(calls, request).1)),
+        };
+    }
+    match serde_json::from_slice(body) {
+        Ok(request) => ask(calls, request),
+        Err(err) => (400, error(format!("not a request: {err}"))),
+    }
+}
+
+/// Hands `request` to the server's systems and waits for their answer.
+fn ask(calls: &Sender<Call>, request: Request) -> (u16, Value) {
     let (reply, answer) = Reply::new();
     if calls.send(Call { request, reply }).is_err() {
         return (503, error("the bridge is closed"));
@@ -220,6 +236,7 @@ pub fn answer(head: &Head, body: &[u8], token: &str, calls: &Sender<Call>) -> (u
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        202 => "Accepted",
         400 => "Bad Request",
         401 => "Unauthorized",
         404 => "Not Found",
@@ -238,11 +255,14 @@ fn write_answer(
     value: &Value,
     close: bool,
 ) -> io::Result<()> {
-    let body = value.to_string();
+    let (body, kind) = match value {
+        Value::Null => (String::new(), ""),
+        value => (value.to_string(), "Content-Type: application/json\r\n"),
+    };
     let connection = if close { "close" } else { "keep-alive" };
     write!(
         stream,
-        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: {connection}\r\n\r\n{body}",
+        "HTTP/1.1 {status} {}\r\n{kind}Content-Length: {}\r\nConnection: {connection}\r\n\r\n{body}",
         reason(status),
         body.len()
     )?;

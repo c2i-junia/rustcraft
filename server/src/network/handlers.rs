@@ -866,6 +866,11 @@ pub(super) fn chat_message(
                 world_map.agent_switches.push((client_id, on));
                 String::new()
             }
+            // Claude is asked on the next world tick, which answers its author then
+            Ok(Command::Claude(message)) => {
+                world_map.claude_messages.push((client_id, message));
+                String::new()
+            }
             Ok(Command::Workshop(action)) => match (parties, author_account) {
                 (Some(parties), Some(account)) => {
                     parties.workshop(client_id, account, action);

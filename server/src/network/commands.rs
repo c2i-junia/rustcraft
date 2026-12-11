@@ -148,6 +148,10 @@ pub enum Command {
     /// `/agent <on|off>`: opens the world to an agent on the computer of the solo player, or
     /// closes it (`crate::agent`).
     Agent(bool),
+    /// `/claude <message>`: the message, as typed, to Claude Code on the computer of the solo
+    /// player, which answers in the chat and acts through the agent bridge
+    /// (`crate::agent::claude`).
+    Claude(String),
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -441,6 +445,8 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["agent", "on"] => Ok(Command::Agent(true)),
         ["agent", "off"] => Ok(Command::Agent(false)),
         ["agent", ..] => Err(usage("agent")),
+        ["claude", _, ..] => Ok(Command::Claude(after_words(line, 1).trim_end().to_string())),
+        ["claude"] => Err(usage("claude")),
         ["vehicle", ref rest @ ..] => match crate::vehicles::command::parse(rest) {
             Some(command) => command.map(Command::Vehicle),
             None => Err(usage("vehicle")),
@@ -650,6 +656,7 @@ pub fn run_command(
         | Command::Undo
         | Command::Redo
         | Command::Agent(_)
+        | Command::Claude(_)
         | Command::Disaster(_) => String::new(),
     }
 }
@@ -857,6 +864,16 @@ mod tests {
         }
         assert!(parse_command("fill 0 0 0 1 1 1 no_such_block").is_err());
         assert!(parse_command("fill 0 0 x 1 1 1 stone").is_err());
+    }
+
+    #[test]
+    fn claude_takes_the_rest_of_the_line_as_typed() {
+        assert_eq!(
+            parse_command("claude  build me a house, here: 2 floors!"),
+            Ok(Command::Claude("build me a house, here: 2 floors!".into()))
+        );
+        assert_eq!(parse_command("claude"), Err(usage("claude")));
+        assert_eq!(parse_command("claude   "), Err(usage("claude")));
     }
 
     #[test]

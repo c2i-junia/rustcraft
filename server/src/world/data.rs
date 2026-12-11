@@ -190,6 +190,9 @@ pub struct ServerWorldMap {
     /// The `/agent on` and `/agent off` of the tick, by author, answered on the next world tick
     /// (`agent::agent_switch_system`). Not saved.
     pub agent_switches: Vec<(PlayerId, bool)>,
+    /// The messages of `/claude` of the tick, by author, taken on the next world tick
+    /// (`agent::claude_system`). Not saved.
+    pub claude_messages: Vec<(PlayerId, String)>,
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,

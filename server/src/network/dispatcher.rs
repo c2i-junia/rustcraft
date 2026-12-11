@@ -373,6 +373,7 @@ pub fn register_systems(app: &mut App) {
                         // answered once they ended
                         (
                             crate::agent::agent_switch_system,
+                            crate::agent::claude_system,
                             crate::agent::agent_requests_system,
                             crate::world_edit::world_edit_access_system,
                             crate::world_edit::world_edit_system,

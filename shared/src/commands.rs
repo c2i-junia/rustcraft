@@ -89,6 +89,9 @@ pub enum Arg {
     /// The rest of the line, which may not be left out: the reason of a `/report`. It is the
     /// last argument of its command.
     Why,
+    /// The rest of the line, which may not be left out: what `/claude` tells Claude. It is the
+    /// last argument of its command.
+    Message,
     /// The address of a server, `host:port` (`rustcraft_protocol::normalize_address`).
     Address,
     /// A name to give: any word, which the server checks.
@@ -119,6 +122,7 @@ impl Arg {
             Arg::Destination => "<x|player>".into(),
             Arg::Reason => "[reason]".into(),
             Arg::Why => "<reason>".into(),
+            Arg::Message => "<message>".into(),
             Arg::Address => "<host:port>".into(),
             Arg::Name => "<name>".into(),
             Arg::Cosmetic => "<cosmetic>".into(),
@@ -152,6 +156,7 @@ impl Arg {
             | Arg::Destination
             | Arg::Reason
             | Arg::Why
+            | Arg::Message
             | Arg::Address
             | Arg::Name
             | Arg::Size => Vec::new(),
@@ -195,9 +200,13 @@ impl Arg {
                     || CosmeticKind::parse(word).is_some()
             }
             // a biome of a mod is checked by the server
-            Arg::Biome | Arg::Player | Arg::Destination | Arg::Reason | Arg::Why | Arg::Name => {
-                true
-            }
+            Arg::Biome
+            | Arg::Player
+            | Arg::Destination
+            | Arg::Reason
+            | Arg::Why
+            | Arg::Message
+            | Arg::Name => true,
         }
     }
 }
@@ -237,7 +246,13 @@ impl CommandSyntax {
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Address => format!("Invalid address: {word}"),
             Arg::Size => format!("Invalid size: {word}"),
-            Arg::Player | Arg::Destination | Arg::Reason | Arg::Why | Arg::Name | Arg::Cosmetic => {
+            Arg::Player
+            | Arg::Destination
+            | Arg::Reason
+            | Arg::Why
+            | Arg::Message
+            | Arg::Name
+            | Arg::Cosmetic => {
                 format!("Usage: {}", self.usage())
             }
         }
@@ -255,6 +270,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "ban",
         args: &[Arg::Player, Arg::Reason],
+    },
+    CommandSyntax {
+        name: "claude",
+        args: &[Arg::Message],
     },
     CommandSyntax {
         name: "deop",
@@ -679,7 +698,7 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     }
     // a reason takes every word left
     let index = match command.args.last() {
-        Some(Arg::Reason | Arg::Why) => typed_args.len().min(command.args.len() - 1),
+        Some(Arg::Reason | Arg::Why | Arg::Message) => typed_args.len().min(command.args.len() - 1),
         _ => typed_args.len(),
     };
     let Some(arg) = command.args.get(index) else {

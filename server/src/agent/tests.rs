@@ -227,3 +227,218 @@ fn the_agent_never_speaks_under_a_players_or_the_servers_name() {
     assert!(!allowed(&"x".repeat(SAY_NAME_CHARS + 1)));
     assert!(!allowed("<b>Claude</b>"));
 }
+
+/// A POST to `/mcp` bearing the token.
+fn post_mcp() -> Head {
+    Head {
+        path: "/mcp".into(),
+        ..post(Some(TOKEN))
+    }
+}
+
+#[test]
+fn an_mcp_client_is_answered_its_version_and_the_tools_of_the_bridge() {
+    let (calls, received) = mpsc::channel::<Call>();
+    let initialize = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2099-01-01","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#;
+    let (status, value) = answer(&post_mcp(), initialize, TOKEN, &calls);
+    assert_eq!(status, 200);
+    assert_eq!(value["id"], 1);
+    assert_eq!(value["result"]["protocolVersion"], "2099-01-01");
+    assert_eq!(
+        value["result"]["serverInfo"]["name"],
+        super::mcp::SERVER_NAME
+    );
+    // a notification is taken, with nothing to answer
+    let initialized = br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    assert_eq!(
+        answer(&post_mcp(), initialized, TOKEN, &calls),
+        (202, serde_json::Value::Null)
+    );
+    let list = br#"{"jsonrpc":"2.0","id":"two","method":"tools/list"}"#;
+    let (_, value) = answer(&post_mcp(), list, TOKEN, &calls);
+    assert_eq!(value["id"], "two");
+    let tools = value["result"]["tools"].as_array().expect("tools");
+    assert!(!tools.is_empty());
+    for tool in tools {
+        assert!(tool["description"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()));
+        assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
+    }
+    // without the token, nothing
+    let bare = Head {
+        authorization: None,
+        ..post_mcp()
+    };
+    assert_eq!(answer(&bare, list, TOKEN, &calls).0, 401);
+    assert!(received.try_recv().is_err());
+}
+
+#[test]
+fn the_call_of_a_tool_is_the_request_of_the_same_name() {
+    use super::mcp::{read, Rpc};
+    let call = |name: &str, arguments: serde_json::Value| {
+        let message = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": { "name": name, "arguments": arguments } });
+        read(message.to_string().as_bytes())
+    };
+    assert_eq!(
+        call("here", json!({})),
+        Rpc::Call {
+            id: json!(7),
+            request: Request::Here
+        }
+    );
+    assert_eq!(
+        call("blocks", json!({ "min": [0, 1, 2], "max": [3, 4, 5] })),
+        Rpc::Call {
+            id: json!(7),
+            request: Request::Blocks {
+                min: [0, 1, 2],
+                max: [3, 4, 5]
+            }
+        }
+    );
+    // wrong arguments are the tool's error, for the model to read and fix
+    let Rpc::Answer(wrong) = call("blocks", json!({ "min": [0, 1] })) else {
+        panic!("answered at once");
+    };
+    assert_eq!(wrong["result"]["isError"], true);
+    // no tool of that name: neither an unknown request nor one the tools leave out
+    for name in ["fly", "say", "ping"] {
+        let Rpc::Answer(unknown) = call(name, json!({})) else {
+            panic!("answered at once");
+        };
+        assert!(unknown["error"]["code"].is_i64(), "{name}: {unknown}");
+    }
+    // what the server answered goes back as the text of the result
+    let refused = super::mcp::tool_result(json!(7), &error("no"));
+    assert_eq!(refused["result"]["isError"], true);
+    let done = super::mcp::tool_result(json!(7), &ok(json!({ "changed": 3 })));
+    assert_eq!(done["result"]["isError"], false);
+    let text = done["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(text).unwrap()["changed"],
+        3
+    );
+}
+
+#[test]
+fn the_call_of_a_tool_waits_for_the_answer_of_the_server() {
+    let (calls, received) = mpsc::channel::<Call>();
+    let server = std::thread::spawn(move || {
+        let call = received.recv().unwrap();
+        let request = call.request.clone();
+        call.reply.send(ok(json!({ "undo": 1 })));
+        request
+    });
+    let undo = br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"undo"}}"#;
+    let (status, value) = answer(&post_mcp(), undo, TOKEN, &calls);
+    assert_eq!(server.join().unwrap(), Request::Undo);
+    assert_eq!(status, 200);
+    assert_eq!(value["result"]["isError"], false);
+}
+
+mod claude {
+    use super::super::api::cell_edit;
+    use super::super::claude::{chat_lines, guide, Event, Failure, Reading};
+    use shared::messages::CHAT_MAX_MESSAGE_LENGTH;
+
+    fn read(lines: &[&str]) -> (Vec<Event>, Reading) {
+        let mut reading = Reading::default();
+        let events = lines
+            .iter()
+            .flat_map(|line| reading.events_of(line))
+            .collect();
+        (events, reading)
+    }
+
+    #[test]
+    fn the_output_of_claude_code_tells_its_conversation_and_its_texts() {
+        let (events, reading) = read(&[
+            r#"{"type":"system","subtype":"init","session_id":"abc","tools":[]}"#,
+            r#"{"type":"rate_limit_event","rate_limit_info":{}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""},{"type":"text","text":" On it. "},{"type":"tool_use","name":"mcp__rustcraft__here","input":{}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"{}"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Done: a house."}]}}"#,
+            "not json",
+            r#"{"type":"result","subtype":"success","is_error":false,"result":"Done: a house."}"#,
+        ]);
+        assert_eq!(
+            events,
+            [
+                Event::Session("abc".into()),
+                Event::Text("On it.".into()),
+                Event::Text("Done: a house.".into()),
+            ]
+        );
+        assert_eq!(reading.end(""), None);
+    }
+
+    #[test]
+    fn a_failure_of_claude_code_is_told_once() {
+        // signed out: the error in a message, then in the result
+        let (events, _) = read(&[
+            r#"{"type":"system","subtype":"init","session_id":"abc"}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Not logged in"}]},"error":"authentication_failed"}"#,
+            r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in"}"#,
+        ]);
+        assert_eq!(events[1..], [Event::Failed(Failure::NotSignedIn)]);
+        // an error in the result with no text: its errors tell why, else its kind
+        let (events, reading) =
+            read(&[r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#]);
+        assert!(events.is_empty());
+        assert_eq!(
+            reading.end("No conversation found with session ID: abc\n"),
+            Some(Failure::Other(
+                "No conversation found with session ID: abc".into()
+            ))
+        );
+        assert_eq!(
+            reading.end(""),
+            Some(Failure::Other("error_during_execution".into()))
+        );
+        // a result with no error ends well, whatever the errors say
+        let (_, reading) = read(&[r#"{"type":"result","subtype":"success","is_error":false}"#]);
+        assert_eq!(reading.end("a warning\n"), None);
+        // an output that ended with no result: the last line of the errors
+        let (events, reading) = read(&[]);
+        assert!(events.is_empty());
+        let outdated = reading.end("Usage: claude\nerror: unknown option '--restricted'\n\n");
+        assert!(matches!(outdated, Some(Failure::Outdated(why)) if why.contains("--restricted")));
+        assert!(matches!(reading.end(""), Some(Failure::Other(_))));
+    }
+
+    #[test]
+    fn a_long_answer_is_cut_in_lines_of_the_chat_between_words() {
+        let long_word = "x".repeat(CHAT_MAX_MESSAGE_LENGTH * 2 + 5);
+        let sentence = "a few words ".repeat(CHAT_MAX_MESSAGE_LENGTH / 4);
+        let text = format!("First line.\n\n  {sentence}\n{long_word} end");
+        let lines = chat_lines(&text);
+        assert_eq!(lines[0], "First line.");
+        for line in &lines {
+            let count = line.chars().count();
+            assert!((1..=CHAT_MAX_MESSAGE_LENGTH).contains(&count), "{count}");
+        }
+        // nothing lost, nothing added
+        let words = |text: &str| text.split_whitespace().collect::<String>();
+        assert_eq!(words(&lines.join(" ")), words(&text));
+        assert!(lines.len() > 3);
+    }
+
+    #[test]
+    fn every_block_the_guide_names_can_be_built() {
+        let guide = guide("player", "world");
+        let blocks = guide
+            .lines()
+            .find_map(|line| line.strip_prefix("Blocks: "))
+            .expect("the blocks of the game");
+        let names: Vec<String> = blocks.split(", ").map(str::to_string).collect();
+        assert!(names.len() > 1);
+        assert!(cell_edit(&names, &[]).is_ok());
+        // the commands it may run, Claude itself left out
+        let commands: Vec<&str> = guide.lines().filter(|line| line.starts_with('/')).collect();
+        assert!(commands.iter().any(|line| line.starts_with("/fill ")));
+        assert!(!commands.iter().any(|line| line.starts_with("/claude")));
+    }
+}

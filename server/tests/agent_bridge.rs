@@ -2,7 +2,9 @@
 //! (`server::testing`), its requests sent over 127.0.0.1 as an agent sends them: `/agent on` from
 //! the player of the world writes the session file; a build is one edit of the player, which its
 //! undo takes back; a command runs as the player typed it, `/agent off` included; a wrong token
-//! changes nothing; a friend opens nothing.
+//! changes nothing; a friend opens nothing. The same requests as the tools of an MCP client
+//! (`/mcp`), and `/claude`, which runs Claude Code with them: a stand-in for it here, the real
+//! one in an ignored test.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -13,7 +15,7 @@ use bevy::prelude::{App, Transform};
 use bevy_renet::renet::{DisconnectReason, ServerEvent};
 use bevy_renet::RenetServerEvent;
 use serde_json::{json, Value};
-use server::agent::{api, session_file, AgentBridge};
+use server::agent::{api, claude, mcp_config_file, session_file, AgentBridge};
 use server::testing::{connect_local, tick_app};
 use server::ServerWorldMap;
 use shared::messages::ChatConversation;
@@ -101,11 +103,22 @@ fn session(folder: &Path) -> Session {
 /// POSTs `request` to the bridge with `token`, updating the server until it answered: the status
 /// and the JSON.
 fn post(app: &mut App, session: &Session, token: &str, request: Value) -> (u16, Value) {
+    post_to(app, session, "/", token, request)
+}
+
+/// `post` to `path`.
+fn post_to(
+    app: &mut App,
+    session: &Session,
+    path: &str,
+    token: &str,
+    request: Value,
+) -> (u16, Value) {
     let mut stream = TcpStream::connect(&session.address).expect("the bridge listens");
     let body = request.to_string();
     write!(
         stream,
-        "POST / HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\n\
+        "POST {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\n\
          Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         session.address,
         body.len()
@@ -328,4 +341,233 @@ fn the_bridge_closes_when_its_player_leaves() {
     }
     assert!(!is_open(&app));
     assert!(!session_file(&folder).exists());
+}
+
+/// The JSON-RPC `method` of an MCP client, with `params`, sent as the MCP configuration of
+/// `folder` tells: its result.
+fn mcp(app: &mut App, folder: &Path, method: &str, params: Value) -> Value {
+    let text = std::fs::read_to_string(mcp_config_file(folder)).expect("the MCP configuration");
+    let config: Value = serde_json::from_str(&text).unwrap();
+    let server = &config["mcpServers"][server::agent::mcp::SERVER_NAME];
+    assert_eq!(server["type"], "http");
+    let url = server["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap();
+    let (address, path) = url.split_once('/').unwrap();
+    let token = server["headers"]["Authorization"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("Bearer ")
+        .unwrap();
+    let session = Session {
+        address: address.to_string(),
+        token: token.to_string(),
+    };
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let (status, answer) = post_to(app, &session, &format!("/{path}"), token, message);
+    assert_eq!(status, 200, "{method}: {answer}");
+    answer["result"].clone()
+}
+
+/// The call of the tool `name` by an MCP client: what the bridge answered, and whether the tool
+/// failed.
+fn call_tool(app: &mut App, folder: &Path, name: &str, arguments: Value) -> (Value, bool) {
+    let params = json!({ "name": name, "arguments": arguments });
+    let result = mcp(app, folder, "tools/call", params);
+    let text = result["content"][0]["text"].as_str().expect("a text");
+    (
+        serde_json::from_str(text).unwrap(),
+        result["isError"] == true,
+    )
+}
+
+#[test]
+fn an_mcp_client_builds_as_the_player_and_undoes_it() {
+    let (_dir, folder) = folder();
+    let mut app = solo_server(&folder);
+    switch(&mut app, HOST, true);
+    let session = session(&folder);
+
+    let initialized = mcp(
+        &mut app,
+        &folder,
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": { "name": "test", "version": "1" } }),
+    );
+    assert_eq!(initialized["protocolVersion"], "2025-06-18");
+    let listed = mcp(&mut app, &folder, "tools/list", json!({}));
+    let tools: Vec<&str> = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    for tool in ["here", "blocks", "build", "command", "undo"] {
+        assert!(tools.contains(&tool), "{tool} in {tools:?}");
+    }
+
+    let (here, failed) = call_tool(&mut app, &folder, "here", json!({}));
+    assert!(!failed, "{here}");
+    let place: [i32; 3] = serde_json::from_value(here["target"]["place"].clone()).unwrap();
+    let place = IVec3::from_array(place);
+    let (built, failed) = call_tool(
+        &mut app,
+        &folder,
+        "build",
+        json!({ "palette": ["glass"], "cells": [place.x, place.y, place.z, 0] }),
+    );
+    assert!(!failed, "{built}");
+    assert_eq!(block_at(&mut app, &session, place), "glass");
+    let (_, failed) = call_tool(&mut app, &folder, "undo", json!({}));
+    assert!(!failed);
+    assert_eq!(block_at(&mut app, &session, place), "air");
+    // a refusal of the bridge is the tool's error, for the model to read
+    let (refused, failed) = call_tool(
+        &mut app,
+        &folder,
+        "build",
+        json!({ "palette": ["no_such_block"], "cells": [place.x, place.y, place.z, 0] }),
+    );
+    assert!(failed, "{refused}");
+    // the agent never talks to itself
+    let (refused, failed) = call_tool(
+        &mut app,
+        &folder,
+        "command",
+        json!({ "line": "/claude hello" }),
+    );
+    assert!(failed, "{refused}");
+
+    switch(&mut app, HOST, false);
+    assert!(!mcp_config_file(&folder).exists());
+}
+
+/// The most updates of the server a run of Claude Code is waited for: a stand-in ends in a few
+/// milliseconds, the real Claude in tens of seconds.
+const MAX_CLAUDE_UPDATES: usize = 50_000_000;
+
+/// `/claude message` typed by `author`, and the server updated until Claude answered.
+fn ask_claude(app: &mut App, author: u64, message: &str) {
+    app.world_mut()
+        .resource_mut::<ServerWorldMap>()
+        .claude_messages
+        .push((author, message.to_string()));
+    app.update();
+    for _ in 0..MAX_CLAUDE_UPDATES {
+        if !app.world().resource::<AgentBridge>().claude.is_running() {
+            // the lines of its last events
+            app.update();
+            return;
+        }
+        app.update();
+    }
+    panic!("Claude did not answer {message} in {MAX_CLAUDE_UPDATES} updates");
+}
+
+/// The lines of the chat, as `author: content`.
+fn chat_lines(app: &App) -> Vec<String> {
+    let chat = app.world().resource::<ChatConversation>();
+    chat.messages
+        .iter()
+        .map(|line| format!("{}: {}", line.author, line.content))
+        .collect()
+}
+
+/// A stand-in for `claude`, in `dir`: it answers the message of its input as Claude Code
+/// would, `heard <message>`, or `again <message>` when it continues its conversation, once
+/// its MCP configuration is there.
+#[cfg(unix)]
+fn stand_in(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join("claude");
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+message=$(cat)
+heard=heard
+while [ $# -gt 0 ]; do
+  case $1 in
+    --mcp-config) config=$2 ;;
+    --resume) [ "$2" = conversation-1 ] && heard=again ;;
+  esac
+  shift
+done
+if [ ! -f "$config" ]; then
+  echo "no MCP configuration at $config" >&2
+  exit 1
+fi
+echo '{"type":"system","subtype":"init","session_id":"conversation-1"}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$heard $message"'"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_answers_its_player_in_the_chat_and_goes_on_with_the_conversation() {
+    let (dir, folder) = folder();
+    let mut app = solo_server(&folder);
+    app.world_mut().resource_mut::<AgentBridge>().claude.program = Some(stand_in(dir.path()));
+
+    // a friend talks to no Claude
+    ask_claude(&mut app, FRIEND, "build here");
+    assert!(!is_open(&app));
+    assert!(chat_lines(&app).is_empty());
+
+    // the player's message opens the bridge, and is shown with the answer
+    ask_claude(&mut app, HOST, "build me a house");
+    assert!(is_open(&app));
+    assert!(mcp_config_file(&folder).exists());
+    assert_eq!(
+        chat_lines(&app),
+        [
+            "player 1: @Claude build me a house",
+            &format!("{}: heard build me a house", claude::NAME),
+        ]
+    );
+    // the next message continues the conversation
+    ask_claude(&mut app, HOST, "bigger");
+    assert_eq!(
+        chat_lines(&app).last().unwrap(),
+        &format!("{}: again bigger", claude::NAME)
+    );
+}
+
+/// The Claude Code of the computer, signed in, run by `/claude`: run it with
+/// `ANTHROPIC_MODEL=claude-haiku-5-5 cargo test -p server --test it agent_bridge:: -- --ignored`.
+#[test]
+#[ignore = "runs the Claude Code of the computer, which must be signed in"]
+fn a_signed_in_claude_builds_what_its_player_asks() {
+    let (_dir, folder) = folder();
+    let mut app = solo_server(&folder);
+    let at = IVec3::new(3, 1, 3);
+    ask_claude(
+        &mut app,
+        HOST,
+        &format!(
+            "Put a single glass block at x={} y={} z={} with the build tool, then say done.",
+            at.x, at.y, at.z
+        ),
+    );
+    let lines = chat_lines(&app);
+    println!("{lines:#?}");
+    let block = app
+        .world()
+        .resource::<ServerWorldMap>()
+        .chunks
+        .get_block(at)
+        .map(|block| block.id);
+    assert_eq!(
+        block,
+        Some(BlockId::from_name("glass").unwrap()),
+        "{lines:#?}"
+    );
+    assert!(lines.iter().any(|line| line.starts_with(claude::NAME)));
 }

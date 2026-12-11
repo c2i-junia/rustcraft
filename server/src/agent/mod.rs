@@ -9,9 +9,15 @@
 //! The requests are taken at each world tick (`agent_requests_system`), before the edits run;
 //! a build or an undo is answered once its edit ended (`agent_replies_system`), a command once
 //! the dispatcher ran it, at the start of the next tick (`take_commands`).
+//!
+//! The same requests are the tools of an MCP client on `/mcp` (`mcp`), whose configuration the
+//! bridge writes beside the session file. `/claude <message>` (`claude`) opens the bridge and
+//! runs Claude Code, the CLI of the player's computer, with them.
 
 pub mod api;
+pub mod claude;
 mod http;
+pub mod mcp;
 #[cfg(test)]
 mod tests;
 
@@ -24,7 +30,9 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use rand::Rng;
 use serde_json::{json, Value};
-use shared::messages::{ChatConversation, FullChatMessage, PlayerId, ServerToClientMessage};
+use shared::messages::{
+    ChatConversation, FullChatMessage, LangText, PlayerId, ServerToClientMessage,
+};
 use shared::world::world_edit::EditOrder;
 use shared::{GameFolderPaths, GameServerConfig};
 
@@ -41,10 +49,17 @@ use crate::world_edit::Origin;
 pub const AGENT_DIR: &str = "agent";
 /// The file that tells the agent where the bridge listens, and its token.
 pub const SESSION_FILE: &str = "session.json";
+/// The configuration of an MCP client for the bridge (`claude --mcp-config <file>`).
+pub const MCP_CONFIG_FILE: &str = "mcp.json";
 
 /// The session file of the game folder `game_folder`.
 pub fn session_file(game_folder: &Path) -> PathBuf {
     game_folder.join(AGENT_DIR).join(SESSION_FILE)
+}
+
+/// The MCP configuration file of the game folder `game_folder`.
+pub fn mcp_config_file(game_folder: &Path) -> PathBuf {
+    game_folder.join(AGENT_DIR).join(MCP_CONFIG_FILE)
 }
 
 /// The agent bridge of the server: closed until its player types `/agent on`.
@@ -58,9 +73,11 @@ pub struct AgentBridge {
     /// The requests waiting for their commands to run, by ticket.
     ran: HashMap<u32, Reply>,
     next_ticket: u32,
+    /// The conversation of `/claude`, whose runs act through the bridge.
+    pub claude: claude::ClaudeChat,
 }
 
-/// An open bridge: the listener, the calls it hands over and the session file it wrote.
+/// An open bridge: the listener, the calls it hands over and the files it wrote.
 struct Link {
     /// The player the agent acts as: the one who opened the bridge.
     host: PlayerId,
@@ -68,11 +85,13 @@ struct Link {
     calls: Mutex<Receiver<Call>>,
     listener: Listener,
     session: PathBuf,
+    mcp_config: PathBuf,
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.session);
+        let _ = std::fs::remove_file(&self.mcp_config);
     }
 }
 
@@ -120,12 +139,26 @@ impl Link {
         })
         .to_string();
         write_private(&session, &text).map_err(|err| format!("{}: {err}", session.display()))?;
-        Ok(Self {
+        let mcp_config = mcp_config_file(game_folder);
+        let mcp = json!({
+            "mcpServers": {
+                mcp::SERVER_NAME: {
+                    "type": "http",
+                    "url": format!("{url}/mcp"),
+                    "headers": { "Authorization": format!("Bearer {token}") },
+                },
+            },
+        });
+        let link = Self {
             host,
             calls: Mutex::new(calls),
             listener,
             session,
-        })
+            mcp_config,
+        };
+        write_private(&link.mcp_config, &mcp.to_string())
+            .map_err(|err| format!("{}: {err}", link.mcp_config.display()))?;
+        Ok(link)
     }
 }
 
@@ -145,8 +178,9 @@ impl AgentBridge {
         self.next_ticket
     }
 
-    /// Closes the bridge: the requests still waiting are told it closed.
+    /// Closes the bridge: the requests still waiting are told it closed, and Claude stops.
     fn close(&mut self) {
+        self.claude.stop();
         self.link = None;
         self.edits.clear();
         self.ran.clear();
@@ -179,6 +213,111 @@ fn tell(server: &mut RenetServer, id: PlayerId, content: String) {
         timestamp: shared::utils::unix_time_ms(),
     };
     server.send_game_message(id, ServerToClientMessage::ChatMessage(line));
+}
+
+/// A line of the language files to the player `id`, in its language.
+fn tell_lang(server: &mut RenetServer, id: PlayerId, key: &str, args: Vec<String>) {
+    let text = LangText {
+        key: key.to_string(),
+        args,
+    };
+    server.send_game_message(id, ServerToClientMessage::ModLangChat(text));
+}
+
+/// Writes `line` in the chat of every player, kept in the history.
+fn broadcast(
+    server: &mut RenetServer,
+    lobby: &ServerLobby,
+    chat: &mut ChatConversation,
+    author: &str,
+    line: String,
+) {
+    if let Some(line) = record_chat_message(chat, author, line, shared::utils::unix_time_ms()) {
+        for &id in lobby.players.keys() {
+            server.send_game_message(id, ServerToClientMessage::ChatMessage(line.clone()));
+        }
+    }
+}
+
+/// Hands the messages of `/claude` of the tick to Claude, opening the bridge for it, and writes
+/// in the chat what Claude answered: its text to every player, its failures to its player.
+pub fn claude_system(
+    mut bridge: ResMut<AgentBridge>,
+    mut world_map: ResMut<ServerWorldMap>,
+    mut server: ResMut<RenetServer>,
+    lobby: Res<ServerLobby>,
+    (config, paths, mut chat): (
+        Res<GameServerConfig>,
+        Res<GameFolderPaths>,
+        ResMut<ChatConversation>,
+    ),
+) {
+    let host = bridge.host();
+    for event in bridge.claude.events() {
+        match event {
+            claude::Event::Session(_) => {}
+            claude::Event::Text(text) => {
+                for line in claude::chat_lines(&text) {
+                    broadcast(&mut server, &lobby, &mut chat, claude::NAME, line);
+                }
+            }
+            claude::Event::Failed(failure) => {
+                let (key, args) = match failure {
+                    claude::Failure::NotSignedIn => ("claude.not_signed_in", vec![]),
+                    claude::Failure::Outdated(why) => ("claude.outdated", vec![why]),
+                    claude::Failure::Other(why) => ("claude.failed", vec![why]),
+                };
+                if let Some(host) = host {
+                    tell_lang(&mut server, host, key, args);
+                }
+            }
+        }
+    }
+    for (author, message) in std::mem::take(&mut world_map.claude_messages) {
+        if !config.is_solo || !config.is_owner(author) {
+            tell_lang(&mut server, author, "claude.solo_only", vec![]);
+            continue;
+        }
+        if bridge.claude.is_running() {
+            tell_lang(&mut server, author, "claude.busy", vec![]);
+            continue;
+        }
+        let name = lobby
+            .players
+            .get(&author)
+            .map_or("?", |player| player.name.as_str());
+        if !bridge.is_open() {
+            match Link::open(author, name, &config.world_name, &paths.game_folder_path) {
+                Ok(link) => {
+                    info!(
+                        "Agent bridge open for Claude on port {}",
+                        link.listener.port()
+                    );
+                    bridge.link = Some(link);
+                    tell_lang(&mut server, author, "claude.opened", vec![]);
+                }
+                Err(err) => {
+                    tell_lang(&mut server, author, "claude.failed", vec![err]);
+                    continue;
+                }
+            }
+        }
+        // the message, for every player to read what Claude answers to
+        let asked = format!("@{} {message}", claude::NAME);
+        broadcast(&mut server, &lobby, &mut chat, name, asked);
+        let dir = paths.game_folder_path.join(AGENT_DIR);
+        let mcp_config = mcp_config_file(&paths.game_folder_path);
+        let system = claude::guide(name, &config.world_name);
+        match bridge.claude.ask(&message, &dir, &mcp_config, &system) {
+            Ok(()) => {}
+            Err(claude::StartError::NotInstalled) => {
+                tell_lang(&mut server, author, "claude.missing", vec![]);
+            }
+            Err(claude::StartError::Failed(why)) => {
+                tell_lang(&mut server, author, "claude.failed", vec![why]);
+            }
+        }
+    }
 }
 
 /// Opens and closes the bridge as `/agent` asked in the tick, and answers its author; closes it
@@ -322,6 +461,11 @@ pub fn agent_requests_system(
             Request::Command { line } => {
                 let line = line.trim();
                 let line = format!("/{}", line.strip_prefix('/').unwrap_or(line));
+                // the agent may be Claude itself, run by `/claude`
+                if line.split_whitespace().next() == Some("/claude") {
+                    reply.send(error("an agent does not run /claude"));
+                    continue;
+                }
                 let ticket = bridge.ticket();
                 bridge.ran.insert(ticket, reply);
                 bridge.commands.push((ticket, host, line));
