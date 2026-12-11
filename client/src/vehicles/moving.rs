@@ -54,6 +54,9 @@ pub struct MovingPart {
     angle: f32,
     /// How fast it turns, in radians per second.
     speed: f32,
+    /// Whether its vehicle has an electric motor, which turns a propeller on its power: made
+    /// again with the parts when a block of the vehicle changes (`mesh::mesh_vehicles`).
+    motors: bool,
 }
 
 impl MovingPart {
@@ -117,6 +120,13 @@ pub fn moving_cells(vehicle: &Vehicle) -> Vec<IVec3> {
     moving_parts(vehicle).map(|part| part.cell).collect()
 }
 
+/// Whether `vehicle` has an electric motor.
+fn has_motors(vehicle: &Vehicle) -> bool {
+    vehicle
+        .blocks()
+        .any(|(_, block)| PartKind::of(block.id) == Some(PartKind::Motor))
+}
+
 fn moving_parts(vehicle: &Vehicle) -> impl Iterator<Item = Part> {
     parts_of(vehicle.blocks())
         .into_iter()
@@ -157,6 +167,7 @@ pub fn spawn_moving_parts(
                 .id(),
         );
     }
+    let motors = has_motors(vehicle);
     for part in moving_parts(vehicle) {
         let axis = part.facing.as_vec3();
         if part.kind == PartKind::Wheel {
@@ -186,6 +197,7 @@ pub fn spawn_moving_parts(
                 axis,
                 angle: 0.0,
                 speed: 0.0,
+                motors,
             };
             let transform = Transform {
                 translation: part.centre() + axis * offset,
@@ -223,7 +235,7 @@ pub(super) fn turn_moving_parts(
         };
         part.speed = match part.kind {
             PartKind::Propeller => {
-                let wanted = throttle(vehicle, part.axis) * PROPELLER_SPIN;
+                let wanted = throttle(vehicle, part.axis, part.motors) * PROPELLER_SPIN;
                 part.speed + (wanted - part.speed) * (SPIN_UP * dt).min(1.0)
             }
             _ => rolling(vehicle, part.centre, part.axis),
@@ -264,10 +276,11 @@ pub(super) fn open_canopies(
 
 /// The throttle a propeller turning about `axis` reads: `rise` for a lifting one, else
 /// `forward`, or `turn` when only that is held; none once the vehicle is out of fuel and its
-/// electric motors out of power (`Vehicle::powered`).
-fn throttle(vehicle: &Vehicle, axis: Vec3) -> f32 {
+/// electric motors, if it has `motors`, out of power (`Vehicle::powered`, which its ion
+/// thrusters' power sets too).
+fn throttle(vehicle: &Vehicle, axis: Vec3, motors: bool) -> f32 {
     let controls = vehicle.controls;
-    if !vehicle.has_fuel() && !vehicle.powered {
+    if !vehicle.has_fuel() && !(motors && vehicle.powered) {
         0.0
     } else if axis.y.abs() > 0.5 {
         controls.rise
@@ -308,5 +321,36 @@ mod tests {
             let top = Quat::from_axis_angle(Vec3::X, turn * 0.01) * Vec3::Y;
             assert!(top.dot(ahead) > 0.0, "going {ahead}, turned by {turn}");
         }
+    }
+
+    /// The bug caught: the propellers of a vehicle with no fuel and no motor spun on the power
+    /// its ion thrusters got (`Vehicle::powered`), which drives no propeller.
+    #[test]
+    fn a_propeller_turns_on_fuel_or_on_its_motors_power_only() {
+        let blocks = |engine: BlockId| {
+            [
+                (
+                    IVec3::ZERO,
+                    facing_block(BlockId::VehiclePropeller, IVec3::Z),
+                ),
+                (IVec3::X, facing_block(engine, IVec3::NEG_Y)),
+            ]
+        };
+        let ahead = |engine: BlockId| {
+            let mut vehicle = Vehicle::from_blocks(blocks(engine), VehiclePose::at(Vec3::ZERO));
+            vehicle.controls.forward = 1.0;
+            vehicle.powered = true;
+            vehicle
+        };
+        let turns = |vehicle: &Vehicle| throttle(vehicle, Vec3::Z, has_motors(vehicle));
+        assert_eq!(
+            turns(&ahead(BlockId::IonThruster)),
+            0.0,
+            "no fuel, no motor"
+        );
+        assert!(
+            turns(&ahead(BlockId::ElectricMotor)) > 0.0,
+            "its motor powered"
+        );
     }
 }
