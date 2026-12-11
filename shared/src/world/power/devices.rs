@@ -261,9 +261,17 @@ fn update_live(world: &mut ChunkMap, net: &mut Net, tick: u64, moved: bool) {
     }
 }
 
-/// A network too big moves nothing: its cables go out, once.
+/// A network too big moves nothing: its cables and its induction furnaces go out, once.
 pub(super) fn settle_too_big(world: &mut ChunkMap, net: &mut Net, tick: u64) {
     if net.live.is_none() {
+        for &pos in &net.consumers {
+            let Some(block) = device(world, pos) else {
+                continue;
+            };
+            if block.id.power() == Some(PowerKind::Induction) {
+                induce(world, pos, block, 0, 0);
+            }
+        }
         net.live = Some(Live {
             on: false,
             last_flow: tick,
@@ -581,7 +589,10 @@ mod tests {
 
     impl Run {
         fn new(world: ChunkMap) -> Self {
-            let mut sim = PowerSim::default();
+            Self::with_sim(world, PowerSim::default())
+        }
+
+        fn with_sim(world: ChunkMap, mut sim: PowerSim) -> Self {
             let mut chunks: Vec<IVec3> = world.chunk_positions().collect();
             chunks.sort_by_key(|c| (c.x, c.y, c.z));
             for chunk in chunks {
@@ -1196,6 +1207,34 @@ mod tests {
         fire.fuel = Some(stack(ItemId::Coal, 1));
         run.ticks(10);
         assert!(energy(&run.world, BATTERY) > 0);
+    }
+
+    #[test]
+    fn an_induction_furnace_whose_network_grows_too_big_goes_out() {
+        let cap = 20;
+        let mut world = generator_and_battery(8);
+        world.remove_block(BATTERY);
+        put(&mut world, BATTERY, BlockId::InductionFurnace);
+        world.furnace_mut(BATTERY).unwrap().input = Some(stack(ItemId::Sand, 64));
+        let mut run = Run::with_sim(world, PowerSim::with_cap(cap));
+        run.ticks(5);
+        assert_eq!(
+            run.world.get_block(BATTERY).unwrap().id,
+            BlockId::LitInductionFurnace
+        );
+        assert!(furnace(&run.world, BATTERY).burn_left > 0);
+
+        // a line of cables past the cap joins its network
+        for x in 1..=2 * cap as i32 {
+            put(&mut run.world, BATTERY + IVec3::X * x, BlockId::PowerCable);
+        }
+        run.ticks(5);
+        assert_eq!(run.sim.status(BATTERY), Some(PowerStatus::NetworkTooBig));
+        assert_eq!(
+            run.world.get_block(BATTERY).unwrap().id,
+            BlockId::InductionFurnace
+        );
+        assert_eq!(furnace(&run.world, BATTERY).burn_left, 0, "no power shown");
     }
 
     #[test]
