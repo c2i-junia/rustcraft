@@ -152,7 +152,7 @@ mod tests {
         fn steps(&mut self, n: u64) {
             for _ in 0..n {
                 step(&mut self.physics, &mut self.chunks, self.step);
-                if self.step % shared::WORLD_TICK_RATIO == 0 {
+                if self.step.is_multiple_of(shared::WORLD_TICK_RATIO) {
                     let tick = self.step / shared::WORLD_TICK_RATIO;
                     let context = PowerContext {
                         tick,
