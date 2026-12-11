@@ -11,7 +11,9 @@ each with its `_emit.png` mask (white where it shines) when it has one.
   pulse a quarter further each frame; its other pixels stay dark, as the whole texture glows.
 - What the concept lacks is drawn here: the pole and its insulators, the breaker's sides and
   open front, the generator's sides, the turbine's front, the lightning rod cold and hot, the
-  drill's bottom, the Tesla coil's base and top, and the item icons.
+  drill's bottom, the Tesla coil's base and top, the air regenerator (docs/rfcs/
+  electricity-aboard.md: a fan behind a grille lit cyan, louvred sides, an intake on top), and
+  the item icons.
 
 Cyan (`#7FE8FF` core, `#2FB8FF` halo) is electricity's colour, never the signal's copper red.
 Deterministic: no randomness but seeded noise.
@@ -383,6 +385,70 @@ def tesla_top():
     return t
 
 
+# --- Air regenerator -------------------------------------------------------
+def steel_case():
+    """The plain steel of the concept, bevelled: lit along its top and left edges."""
+    t = Tex.source("SteelPlain")
+    for i in range(16):
+        t.set(i, 0, IRON[5])
+        t.set(0, i, IRON[5])
+        t.set(i, 15, IRON[1])
+        t.set(15, i, IRON[1])
+    return t
+
+
+def regenerator_side():
+    """Steel louvres over a white enamel band, a cyan lamp in it: power and the air."""
+    t = steel_case()
+    for y in (3, 6, 9):
+        for x in range(3, 13):
+            t.set(x, y, IRON[0])
+            t.set(x, y + 1, IRON[5] if x < 12 else IRON[3])
+    for x in range(1, 15):
+        t.set(x, 12, WHITE[3])
+        t.set(x, 13, WHITE[1])
+    t.set(12, 12, CYAN[1])
+    t.set(13, 12, CYAN[0])
+    t.set(12, 13, CYAN[0])
+    return t
+
+
+def regenerator_front():
+    """A fan of four blades in a ring lit cyan: where the air comes out."""
+    t = steel_case()
+    for y in range(16):
+        for x in range(16):
+            dx, dy = x - 7.5, y - 7.5
+            d = math.hypot(dx, dy)
+            if d > 6.6:
+                continue
+            if d > 5.5:
+                t.set(x, y, CYAN[1] if dx + dy < 0 else CYAN[0])
+                continue
+            # four blades a quarter turn apart, swept a little toward their tips
+            turn = (math.atan2(dy, dx) / (math.pi / 2) - d / 14) % 1
+            if turn < 0.42:
+                t.set(x, y, IRON[5] if turn < 0.14 else IRON[4])
+            else:
+                t.set(x, y, IRON[0])
+            if d <= 1.5:
+                t.set(x, y, IRON[6] if dx + dy < 0 else IRON[2])
+    return t
+
+
+def regenerator_top():
+    """The intake: a grid of holes in the steel, a cyan lamp at a corner."""
+    t = steel_case()
+    t.bevel(3, 3, 12, 12, 2, IRON)
+    for y in range(4, 12):
+        for x in range(4, 12):
+            t.set(x, y, IRON[0] if (x + y) % 2 == 0 else IRON[3])
+    for x, y in ((1, 1), (14, 1), (1, 14)):
+        t.set(x, y, IRON[6])
+    t.set(14, 14, CYAN[1])
+    return t
+
+
 # --- Items -----------------------------------------------------------------
 def item_wire_spool():
     """Black wire wound on an oak reel, its end trailing."""
@@ -528,6 +594,9 @@ BLOCK_TEXTURES = {
     "DrillBottom": drill_bottom,
     "TeslaCoilBase": tesla_base,
     "TeslaCoilTop": tesla_top,
+    "AirRegenerator": regenerator_side,
+    "AirRegeneratorFront": regenerator_front,
+    "AirRegeneratorTop": regenerator_top,
     **{name: (lambda tile=tile: Tex.source(tile)) for name, tile in AS_IS.items()},
 }
 

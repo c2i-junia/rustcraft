@@ -25,6 +25,8 @@ pub enum PowerKind {
     Induction,
     Drill,
     Tesla,
+    /// The air regenerator (`super::regen`).
+    Regenerator,
 }
 
 /// What a block does in its network's balance.
@@ -48,7 +50,7 @@ impl PowerKind {
                 Role::Producer
             }
             Self::Battery => Role::Storage,
-            Self::Induction | Self::Drill | Self::Tesla => Role::Consumer,
+            Self::Induction | Self::Drill | Self::Tesla | Self::Regenerator => Role::Consumer,
         }
     }
 
@@ -60,16 +62,23 @@ impl PowerKind {
 
     /// Whether it works on a vehicle's grid (`docs/rfcs/electricity-aboard.md`): all but the
     /// devices that need the world around them (a rotor's disk, water, the strikes, digging, the
-    /// mobs, a furnace's dialog), which say `PowerStatus::NotOnVehicles` there and do nothing.
+    /// mobs, a furnace's dialog, the world's rooms), which say `PowerStatus::NotOnVehicles` there and do nothing.
     pub fn works_aboard(self) -> bool {
         !matches!(
             self,
-            Self::Wind | Self::WaterWheel | Self::Rod | Self::Drill | Self::Tesla | Self::Induction
+            Self::Wind
+                | Self::WaterWheel
+                | Self::Rod
+                | Self::Drill
+                | Self::Tesla
+                | Self::Induction
+                | Self::Regenerator
         )
     }
 
     /// Whether a block of it is turned toward the player who places it, as a furnace: it has a
-    /// front (bars, a fire, a lever), or a rotor or a wheel that must face the wind or the water.
+    /// front (bars, a fire, a lever, a regenerator's vent, which breathes into the room of the
+    /// player), or a rotor or a wheel that must face the wind or the water.
     pub fn faces_placer(self) -> bool {
         matches!(
             self,
@@ -79,6 +88,7 @@ impl PowerKind {
                 | Self::Induction
                 | Self::Wind
                 | Self::WaterWheel
+                | Self::Regenerator
         )
     }
 
@@ -92,6 +102,7 @@ impl PowerKind {
                 | Self::Drill
                 | Self::Tesla
                 | Self::Rod
+                | Self::Regenerator
         )
     }
 }
@@ -114,6 +125,7 @@ impl BlockId {
             Self::InductionFurnace | Self::LitInductionFurnace => K::Induction,
             Self::Drill => K::Drill,
             Self::TeslaCoil => K::Tesla,
+            Self::AirRegenerator => K::Regenerator,
             _ => return None,
         })
     }

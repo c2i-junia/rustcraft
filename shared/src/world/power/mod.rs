@@ -2,7 +2,8 @@
 //! run, joined in networks of the electrical blocks that touch. This module is the shared model,
 //! pure logic over a `ChunkMap`: what each block is (`kinds`), its numbers (`specs`), the state a
 //! device keeps (`cell`), the networks (`net`), their balance each tick (`balance`), what each
-//! device does with its share (`devices`), what the drill digs (`drill`), what each is doing
+//! device does with its share (`devices`), what the drill digs (`drill`), what the air
+//! regenerator makes of its share (`regen`), what each is doing
 //! (`status`), and what the multimeter reads of them (`msg`), in the units players read
 //! (`units`), the world as the free producers read it: sun, wind and water (`world`), and the
 //! overhead lines strung between poles, with the sight a line or an arc needs (`lines`). The
@@ -17,6 +18,7 @@ pub mod kinds;
 pub mod lines;
 pub mod msg;
 pub mod net;
+pub mod regen;
 pub mod specs;
 pub mod status;
 pub mod units;

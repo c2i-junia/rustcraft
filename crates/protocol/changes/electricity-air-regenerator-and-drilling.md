@@ -1,1 +1,1 @@
-Electricity, lot 7c (`docs/rfcs/electricity-aboard.md`, C3, A13): the world rule `drilling` (`WorldRules::drilling`), and the power status `PowerStatus::ForbiddenByRule`, appended.
+Electricity, lot 7c (`docs/rfcs/electricity-aboard.md`, A12, A13, C3): the world rule `drilling` (`WorldRules::drilling`); the power statuses `PowerStatus::ForbiddenByRule` and `PowerStatus::NotSealed`, appended; the power kind `PowerKind::Regenerator`, appended, which a `DeviceReading` carries; and the engine block and item `AirRegenerator`, appended to `BlockId::ENGINE` and `ItemId::ENGINE`.

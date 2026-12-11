@@ -1061,6 +1061,9 @@ outputs = [
 kind = "texture"
 note = "reads the hand-drawn tiles of tools/assetgen/sources/power/ (the concept art of docs/rfcs/electricity.md)"
 outputs = [
+    "assets/graphics/base_textures/blocks/AirRegenerator.png",
+    "assets/graphics/base_textures/blocks/AirRegeneratorFront.png",
+    "assets/graphics/base_textures/blocks/AirRegeneratorTop.png",
     "assets/graphics/base_textures/blocks/Battery.png",
     "assets/graphics/base_textures/blocks/BatteryFront0.png",
     "assets/graphics/base_textures/blocks/BatteryFront1.png",

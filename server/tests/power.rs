@@ -1261,6 +1261,56 @@ fn a_block_placed_where_a_drill_stood_takes_its_pipe_away() {
 
 const COIL: IVec3 = IVec3::new(0, 1, 6);
 
+/// A sealed box of stone on the floor, an air regenerator on its floor, its vent toward +X, and
+/// a full battery in the floor under it. Nobody stands in the world.
+fn regenerator_world() -> (ServerWorldMap, IVec3, IVec3) {
+    let mut world_map = world();
+    world_map.players.clear();
+    let chunks = &mut world_map.chunks;
+    let (min, max) = (IVec3::new(4, 0, 4), IVec3::new(10, 4, 10));
+    for x in min.x..=max.x {
+        for y in min.y..=max.y {
+            for z in min.z..=max.z {
+                let at = IVec3::new(x, y, z);
+                if at.cmpeq(min).any() || at.cmpeq(max).any() {
+                    put(chunks, at, BlockId::Stone);
+                }
+            }
+        }
+    }
+    let regenerator = min + IVec3::ONE;
+    put_block(
+        chunks,
+        regenerator,
+        BlockData::new(BlockId::AirRegenerator, BlockDirection::Right),
+    );
+    let battery = regenerator - IVec3::Y;
+    put(chunks, battery, BlockId::Battery);
+    chunks.power_cell_mut(battery).unwrap().energy = BlockId::Battery.power_props().capacity;
+    chunks.take_changed_blocks();
+    (world_map, regenerator, battery)
+}
+
+#[test]
+fn a_regenerator_fills_its_sealed_room_in_the_void_then_draws_nothing() {
+    use shared::world::power::PowerStatus;
+    let (world_map, regenerator, battery) = regenerator_world();
+    let mut app = tick_app(world_map, 1);
+    // the void of a vault from the floor up, where nobody breathes the open air, set once the
+    // world's generator gave the chunks its own vault
+    ticks(&mut app, 1);
+    chunks_mut(&mut app).set_vault(shared::world::Vault::new(-1100, 0));
+    ticks(&mut app, 20);
+    assert_eq!(status(&app, regenerator), Some(PowerStatus::Working));
+    assert!(until(&mut app, 2000, |app| {
+        status(app, regenerator) == Some(PowerStatus::Full)
+    }));
+    let left = energy(&app, battery);
+    assert!(left < BlockId::Battery.power_props().capacity);
+    ticks(&mut app, 100);
+    assert_eq!(energy(&app, battery), left);
+}
+
 /// A Tesla coil at `COIL` beside a full battery: its buffer charges.
 fn coil_world() -> ServerWorldMap {
     let mut world_map = world();

@@ -27,6 +27,9 @@
         // The pipe a drill lays down its hole, which the drill takes back when broken: no item
         "drill_pipe": (look: Decoration, hardness: 2.0, tools: [Pickaxe], drops: [], collision: Aabb((min: (0.3125, 0, 0.3125), max: (0.6875, 1, 0.6875))), shape: Box, faces: (all: "DrillPipe")),
         "tesla_coil": (look: Decoration, hardness: 3.5, tools: [Pickaxe], power: (watts: 2000, capacity: 2), faces: (all: "TeslaCoil", top: "TeslaCoilTop", bottom: "TeslaCoilBase")),
+        // Turns power into the air of the sealed room its vent faces (the rooms of the module
+        // `rustcraft:space_living`): it asks nothing where no room is
+        "air_regenerator": (hardness: 3.5, tools: [Pickaxe], power: (watts: 1000), faces: (sides: "AirRegenerator", top: "AirRegeneratorTop", bottom: "InductionFurnaceTop", front: "AirRegeneratorFront")),
     },
     items: {
         "power_cable": (category: Stations),
@@ -41,6 +44,7 @@
         "induction_furnace": (category: Stations),
         "drill": (category: Stations),
         "tesla_coil": (category: Stations),
+        "air_regenerator": (category: Stations),
         "multimeter": (stack: 1, category: Tools),
         "wire_spool": (stack: 16, category: Tools),
         "copper_coil": (category: Materials),
@@ -60,6 +64,8 @@
         (out: "induction_furnace", pattern: ["IKI", "KFK", "IKI"], key: {'I': "iron_ingot", 'K': "copper_coil", 'F': "furnace"}),
         (out: "drill", pattern: ["IKI", "IPI", " D "], key: {'I': "iron_ingot", 'K': "copper_coil", 'P': "iron_pickaxe", 'D': "diamond"}),
         (out: "tesla_coil", pattern: [" I ", " K ", "SKS"], key: {'I': "iron_ingot", 'K': "copper_coil", 'S': "#cobble"}),
+        // a fan of iron behind glass, turned by two coils
+        (out: "air_regenerator", pattern: ["IGI", "KIK", "IGI"], key: {'I': "iron_ingot", 'G': "glass", 'K': "copper_coil"}),
         (out: "multimeter", pattern: [" G ", "IWI", " I "], key: {'G': "glass", 'W': "copper_wire", 'I': "iron_ingot"}),
     ],
 )

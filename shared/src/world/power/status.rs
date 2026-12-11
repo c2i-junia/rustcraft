@@ -19,7 +19,7 @@ pub enum PowerStatus {
     /// A rotor's room is taken.
     Blocked,
     NoWater,
-    /// A full battery, or a drill whose containers are full.
+    /// A full battery, a drill whose containers are full, or an air regenerator whose room is.
     Full,
     /// A drill that reached a liquid.
     Flooded,
@@ -45,11 +45,13 @@ pub enum PowerStatus {
     NotOnVehicles,
     /// A drill in a world whose rule `drilling` is off.
     ForbiddenByRule,
+    /// An air regenerator that breathes into no sealed room.
+    NotSealed,
 }
 
 impl PowerStatus {
     /// Every status, in the order of their declaration.
-    pub const ALL: [PowerStatus; 22] = [
+    pub const ALL: [PowerStatus; 24] = [
         Self::Working,
         Self::Idle,
         Self::Starved,
@@ -73,6 +75,7 @@ impl PowerStatus {
         Self::NetworkTooBig,
         Self::NotOnVehicles,
         Self::ForbiddenByRule,
+        Self::NotSealed,
     ];
 
     /// The key of its name in the lang files: `power.status.<snake_case>`.
@@ -101,6 +104,7 @@ impl PowerStatus {
             Self::NetworkTooBig => "power.status.network_too_big",
             Self::NotOnVehicles => "power.status.not_on_vehicles",
             Self::ForbiddenByRule => "power.status.forbidden_by_rule",
+            Self::NotSealed => "power.status.not_sealed",
         }
     }
 }

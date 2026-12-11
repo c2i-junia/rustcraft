@@ -16,6 +16,8 @@
 //!   kept in `PowerCell::work`, what it drops put into the drill's outputs at once
 //!   (`drill::deliver`), and reported (`PowerEffects::dug`) for the server to drop what they did
 //!   not take. It shows that it works by the rule of the cables.
+//! - An air regenerator wants its rated power while its room takes air, as the rooms found it
+//!   on the last tick, and keeps what it gets for them to turn into air (`super::regen`).
 //! - A Tesla coil charges its buffer up to its capacity at its rate; full, and its countdown
 //!   (`PowerCell::timer`) out, it is ready (`PowerEffects::tesla_ready`): the server looks for
 //!   what it strikes, and sets the countdown again.
@@ -40,6 +42,7 @@ use super::aboard::{Aboard, Sun};
 use super::balance::{balance, Supply};
 use super::drill::{self, Dug};
 use super::net::{push_window, Live, Net, NetTick};
+use super::regen;
 use super::specs::{FUEL_MJ_PER_TICK, INDUCTION_COOK_TICKS};
 use super::world::{
     rotor_blocked, sun_factor, water_score, wind_factor, MAX_WATER_SCORE, ROTOR_CHECK_TICKS,
@@ -605,6 +608,19 @@ pub(super) fn step_net(
                 want
             }
             Some(PowerKind::Tesla) => tesla_want(world, pos, &block, stopped),
+            Some(PowerKind::Regenerator) => {
+                let rate = block.id.power_props().rate;
+                let asked = world
+                    .power_cell(pos)
+                    .map_or(Err(PowerStatus::NotSealed), |cell| regen::want(cell, rate));
+                // why it asks nothing, as a drill says why it digs nothing
+                job = asked.err().map(Err);
+                if stopped {
+                    0
+                } else {
+                    asked.unwrap_or(0)
+                }
+            }
             _ => 0,
         };
         consumers.push((pos, block, stopped, job));
@@ -703,6 +719,7 @@ pub(super) fn step_net(
                 );
             }
             Some(PowerKind::Tesla) => charge_coil(world, pos, block, got, stopped, effects),
+            Some(PowerKind::Regenerator) => regen::deliver(world, pos, got),
             _ => {}
         }
         let status = match job {

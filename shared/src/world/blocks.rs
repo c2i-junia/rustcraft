@@ -641,6 +641,9 @@ engine_blocks! {
     VehicleParachute,
     /// A furnace that distils (`Crafting::distilling`) instead of smelting.
     Still,
+    // Electricity in space (`docs/rfcs/electricity-aboard.md`, A12)
+    /// Turns power into the air of the sealed room it breathes into (`power::regen`).
+    AirRegenerator,
 }
 
 impl BlockId {

@@ -738,6 +738,11 @@ impl ChunkMap {
         self.power_cells.take(pos)
     }
 
+    /// The positions of the electrical devices whose state this map holds, in no order.
+    pub fn power_cell_positions(&self) -> impl Iterator<Item = IVec3> + '_ {
+        self.power_cells.values.keys().copied()
+    }
+
     /// The states of the electrical devices of the chunk at `chunk_pos`, with their global
     /// position.
     pub fn power_cells_of_chunk(

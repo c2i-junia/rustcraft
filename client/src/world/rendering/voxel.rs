@@ -847,7 +847,8 @@ impl VoxelShape {
             | PowerKind::Wind
             | PowerKind::WaterWheel
             | PowerKind::Induction
-            | PowerKind::Drill => return None,
+            | PowerKind::Drill
+            | PowerKind::Regenerator => return None,
         })
     }
 

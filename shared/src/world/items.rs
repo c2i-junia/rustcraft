@@ -781,6 +781,8 @@ RespawnBeacon,
 /// The fuel of the rocket nozzles, distilled at the still and poured into ergol tanks
 /// (`vehicles::ergol`).
 Ergol,
+/// Places its block, `BlockId::AirRegenerator`.
+AirRegenerator,
 }
 
 impl ItemId {
