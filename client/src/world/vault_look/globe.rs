@@ -447,8 +447,10 @@ mod tests {
             panic!("no indices");
         };
         indices
-            .chunks_exact(3)
-            .map(|t| [0, 1, 2].map(|i| Vec3::from_array(positions[t[i] as usize])))
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| t.map(|i| Vec3::from_array(positions[i as usize])))
             .collect()
     }
 
