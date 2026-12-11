@@ -3,16 +3,20 @@
 //! so that none is made or lost: produced = consumed + charged, and the free energy nobody used
 //! is lost, reported as such.
 //!
-//! The free producers (sun, wind, water) give first; the generators burn only for what is left
-//! to cover, and also charge the batteries with what they can take. Only once every producer
-//! gives all it offers do the batteries give; if the network is still short, every consumer gets
-//! the same share of what it wants (its satisfaction).
+//! The free producers (sun, wind, water) give first; then the shore, through the ship plugs
+//! (`docs/rfcs/electricity-aboard.md`, A11), whose energy unused waits in their buffers; the
+//! generators burn only for what is left to cover. The shore and the generators also charge the
+//! batteries with what they can take. Only once every producer gives all it offers do the
+//! batteries give; if the network is still short, every consumer gets the same share of what it
+//! wants (its satisfaction).
 
-/// What a network has this tick, each list in node order: what each free producer and each
-/// generator offers, what each consumer wants, and what each battery can take and give.
+/// What a network has this tick, each list in node order: what each free producer, each ship
+/// plug and each generator offers, what each consumer wants, and what each battery can take and
+/// give.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Supply {
     pub free: Vec<u64>,
+    pub shore: Vec<u64>,
     pub fuel: Vec<u64>,
     pub wants: Vec<u64>,
     pub can_take: Vec<u64>,
@@ -24,6 +28,7 @@ pub struct Supply {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Flow {
     pub free_used: Vec<u64>,
+    pub shore_used: Vec<u64>,
     pub fuel_used: Vec<u64>,
     pub got: Vec<u64>,
     pub charged: Vec<u64>,
@@ -47,27 +52,32 @@ impl Flow {
 pub fn balance(supply: &Supply) -> Flow {
     let sum = |values: &[u64]| values.iter().sum::<u64>();
     let free = sum(&supply.free);
+    let shore = sum(&supply.shore);
     let fuel = sum(&supply.fuel);
+    let offered = free + shore + fuel;
     let wanted = sum(&supply.wants);
     let room = sum(&supply.can_take);
     let stored = sum(&supply.can_give);
-    if free + fuel >= wanted {
-        let charge = (free + fuel - wanted).min(room);
+    if offered >= wanted {
+        let charge = (offered - wanted).min(room);
         let from_free = free.min(wanted + charge);
+        let from_shore = shore.min(wanted + charge - from_free);
         Flow {
             free_used: share(from_free, &supply.free),
-            fuel_used: share(wanted + charge - from_free, &supply.fuel),
+            shore_used: share(from_shore, &supply.shore),
+            fuel_used: share(wanted + charge - from_free - from_shore, &supply.fuel),
             got: supply.wants.clone(),
             charged: share(charge, &supply.can_take),
             discharged: vec![0; supply.can_give.len()],
             lost: free - from_free,
         }
     } else {
-        let give = (wanted - free - fuel).min(stored);
+        let give = (wanted - offered).min(stored);
         Flow {
             free_used: supply.free.clone(),
+            shore_used: supply.shore.clone(),
             fuel_used: supply.fuel.clone(),
-            got: share(free + fuel + give, &supply.wants),
+            got: share(offered + give, &supply.wants),
             charged: vec![0; supply.can_take.len()],
             discharged: share(give, &supply.can_give),
             lost: 0,
@@ -129,6 +139,7 @@ mod tests {
         let can_give = can_take.iter().map(|_| rng.gen_range(0..200_000)).collect();
         Supply {
             free: values(rng, 6),
+            shore: values(rng, 3),
             fuel: values(rng, 6),
             wants: values(rng, 8),
             can_take,
@@ -155,12 +166,16 @@ mod tests {
         for supply in random_supplies() {
             let flow = balance(&supply);
             assert_eq!(
-                sum(&flow.free_used) + sum(&flow.fuel_used) + sum(&flow.discharged),
+                sum(&flow.free_used)
+                    + sum(&flow.shore_used)
+                    + sum(&flow.fuel_used)
+                    + sum(&flow.discharged),
                 sum(&flow.got) + sum(&flow.charged),
                 "{supply:?} {flow:?}"
             );
             assert_eq!(sum(&supply.free), sum(&flow.free_used) + flow.lost);
             assert!(within(&flow.free_used, &supply.free));
+            assert!(within(&flow.shore_used, &supply.shore));
             assert!(within(&flow.fuel_used, &supply.fuel));
             assert!(within(&flow.got, &supply.wants));
             assert!(within(&flow.charged, &supply.can_take));
@@ -200,15 +215,37 @@ mod tests {
             }
             covered += 1;
             let flow = balance(&supply);
+            assert_eq!(sum(&flow.shore_used), 0, "{supply:?} {flow:?}");
             assert_eq!(sum(&flow.fuel_used), 0, "{supply:?} {flow:?}");
         }
         assert!(covered > 0);
+    }
+
+    /// The bug caught: a ship plugged into the shore that burns its tank for what the shore
+    /// could give (`docs/rfcs/electricity-aboard.md`, A11), or whose panels' energy is lost
+    /// while it draws on the shore.
+    #[test]
+    fn the_shore_gives_after_the_free_producers_and_before_the_generators_burn() {
+        let (mut shore_used, mut fuel_used) = (0, 0);
+        for supply in random_supplies() {
+            let flow = balance(&supply);
+            if sum(&flow.shore_used) > 0 {
+                shore_used += 1;
+                assert_eq!(flow.free_used, supply.free, "{supply:?} {flow:?}");
+            }
+            if sum(&flow.fuel_used) > 0 {
+                fuel_used += 1;
+                assert_eq!(flow.shore_used, supply.shore, "{supply:?} {flow:?}");
+            }
+        }
+        assert!(shore_used > 0 && fuel_used > 0);
     }
 
     #[test]
     fn generators_charge_the_batteries_with_what_is_left() {
         let supply = Supply {
             free: vec![],
+            shore: vec![],
             fuel: vec![5_000, 3_000],
             wants: vec![2_000],
             can_take: vec![1_000, 0, 4_000],
@@ -224,7 +261,8 @@ mod tests {
         );
         for supply in random_supplies() {
             let flow = balance(&supply);
-            let left = (sum(&supply.free) + sum(&supply.fuel)).saturating_sub(sum(&supply.wants));
+            let offered = sum(&supply.free) + sum(&supply.shore) + sum(&supply.fuel);
+            let left = offered.saturating_sub(sum(&supply.wants));
             assert_eq!(sum(&flow.charged), left.min(sum(&supply.can_take)));
         }
     }
@@ -239,6 +277,7 @@ mod tests {
             }
             discharged += 1;
             assert_eq!(flow.free_used, supply.free);
+            assert_eq!(flow.shore_used, supply.shore);
             assert_eq!(flow.fuel_used, supply.fuel);
             assert_eq!(sum(&flow.charged), 0);
         }

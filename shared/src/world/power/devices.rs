@@ -24,9 +24,9 @@
 //!   share of its rated power, goes back to the physics (`PowerEffects::fed`).
 //! - A ship plug aboard offers what its buffer holds (`PowerCell::energy`), up to its rate, while
 //!   it is plugged into a shore socket (`Aboard::plugged`), and spends only what its network
-//!   used, as a generator burns. A shore socket asks the room of its plug's buffer, up to its
-//!   rate (`PowerContext::sockets`); what it gets goes into that buffer (`PowerEffects::socketed`).
-//!   Both show that energy flows (`state::LIVE`) by the rule of the cables.
+//!   used, as a generator burns; its network uses it before its generators burn (`balance`). A
+//!   shore socket asks the room of its plug's buffer, up to its rate (`PowerContext::sockets`);
+//!   what it gets goes into that buffer (`PowerEffects::socketed`). Both show that energy flows (`state::LIVE`) by the rule of the cables.
 //! - A Tesla coil charges its buffer up to its capacity at its rate; full, and its countdown
 //!   (`PowerCell::timer`) out, it is ready (`PowerEffects::tesla_ready`): the server looks for
 //!   what it strikes, and sets the countdown again.
@@ -574,11 +574,10 @@ pub(super) fn step_net(
     let mut tank = aboard
         .and_then(|aboard| aboard.tank)
         .map(|tank| tank.saturating_sub(effects.burnt));
-    // in the order of their lists in `supply`: the plugs' offers follow the generators'
+    // in the order of their lists in `supply`
     let mut generators = Vec::new();
     let mut free = Vec::new();
     let mut plugs = Vec::new();
-    let mut plug_offers = Vec::new();
     for &pos in &net.producers {
         let Some(block) = device(world, pos) else {
             continue;
@@ -626,7 +625,7 @@ pub(super) fn step_net(
                     0
                 };
                 plugs.push((pos, block, stopped, plugged));
-                plug_offers.push(offer);
+                supply.shore.push(offer);
             }
             // a lightning rod gives its strikes, outside the balance: it says whether it may take
             // one, and works while it glows from the last
@@ -652,7 +651,6 @@ pub(super) fn step_net(
             }
         }
     }
-    supply.fuel.extend(plug_offers);
     // the drive the networks stepped before left to the motors, shared by the running ones of
     // this one (A9): a motor a lever holds, or one on a network that cannot feed it, leaves it
     // to the others
@@ -812,7 +810,7 @@ pub(super) fn step_net(
         record(devices, pos, status, mj(used));
     }
     for (k, &(pos, block, stopped, plugged)) in plugs.iter().enumerate() {
-        let used = flow.fuel_used[generators.len() + k];
+        let used = flow.shore_used[k];
         if used > 0 {
             if let Some(cell) = world.power_cell_mut(pos) {
                 cell.energy -= used;
@@ -948,7 +946,7 @@ pub(super) fn step_net(
 
     let sum = |values: &[u64]| values.iter().sum::<u64>();
     let tick = NetTick {
-        made: sum(&supply.free) + sum(&flow.fuel_used),
+        made: sum(&supply.free) + sum(&flow.shore_used) + sum(&flow.fuel_used),
         asked: sum(&supply.wants),
         delivered: sum(&flow.got),
         charged: sum(&flow.charged),

@@ -230,6 +230,8 @@ mod tests {
         tick: u64,
         daylight: u8,
         weather: WeatherKind,
+        /// Its ship plugs plugged into a shore socket, by grid cell.
+        plugged: Vec<IVec3>,
     }
 
     impl Ride {
@@ -241,6 +243,7 @@ mod tests {
                 tick: 0,
                 daylight: MAX_POWER,
                 weather: WeatherKind::Clear,
+                plugged: Vec::new(),
             }
         }
 
@@ -262,7 +265,7 @@ mod tests {
                     &mut self.vehicle,
                     &self.world,
                     &ctx,
-                    &[],
+                    &self.plugged,
                 );
             }
         }
@@ -440,6 +443,43 @@ mod tests {
         free.vehicle.free_fuel = true;
         assert!(free.charged_in_after(3, 10) > 0);
         assert_eq!(free.vehicle.fuel, 0.0);
+    }
+
+    /// A plug below a battery under a generator, its buffer full, the tank full.
+    const PLUG: IVec3 = IVec3::NEG_Y;
+
+    fn shore_ride() -> Ride {
+        let mut ship = vehicle(
+            &[
+                (PLUG, BlockId::ShipPlug),
+                (BATTERY, BlockId::Battery),
+                (IVec3::Y, BlockId::CombustionGenerator),
+            ],
+            VehiclePose::at(Vec3::Y * HIGH),
+        );
+        ship.fuel = crate::vehicles::fuel::MAX_FUEL;
+        ship.grid.power_cell_mut(PLUG).unwrap().energy = BlockId::ShipPlug.power_props().capacity;
+        Ride::new(world(), ship)
+    }
+
+    /// The bug caught: a ship plugged into the shore that still burnt its tank, its plug's
+    /// offer shared with its generators' (`docs/rfcs/electricity-aboard.md`, A11): the shore
+    /// gives first, then the tank.
+    #[test]
+    fn a_plugged_ship_takes_the_shore_before_burning_its_tank() {
+        let mut ride = shore_ride();
+        ride.plugged = vec![PLUG];
+        let buffer = ride.energy(PLUG);
+        let charged = ride.charged_in(10);
+        assert!(charged > 0, "its battery charged");
+        assert_eq!(
+            ride.vehicle.fuel,
+            crate::vehicles::fuel::MAX_FUEL,
+            "on the shore alone"
+        );
+        assert_eq!(buffer - ride.energy(PLUG), charged, "none made or lost");
+        assert_eq!(ride.status(PLUG), Some(PowerStatus::Working));
+        assert_eq!(ride.status(IVec3::Y), Some(PowerStatus::Idle));
     }
 
     /// The bug caught: a generator aboard lit only on the ticks it gave, so that a drive that
