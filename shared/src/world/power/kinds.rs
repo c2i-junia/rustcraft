@@ -174,7 +174,8 @@ impl BlockId {
 
 /// The meaning of the bits of `BlockData::level` for each kind of electrical block.
 pub mod state {
-    /// A cable whose network moved energy in the last seconds.
+    /// A cable whose network moved energy in the last seconds; a ship plug or a shore socket
+    /// through which energy flowed.
     pub const LIVE: u8 = 1;
     /// A drill at work.
     pub const WORKING: u8 = 1;

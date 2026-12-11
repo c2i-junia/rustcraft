@@ -21,6 +21,11 @@
 //! - An electric motor or an ion thruster aboard a vehicle wants its rated power times what the
 //!   vehicle's physics asked of it (`Aboard::asked`), nothing in the world; what it gets, as a
 //!   share of its rated power, goes back to the physics (`PowerEffects::fed`).
+//! - A ship plug aboard offers what its buffer holds (`PowerCell::energy`), up to its rate, while
+//!   it is plugged into a shore socket (`Aboard::plugged`), and spends only what its network
+//!   used, as a generator burns. A shore socket asks the room of its plug's buffer, up to its
+//!   rate (`PowerContext::sockets`); what it gets goes into that buffer (`PowerEffects::socketed`).
+//!   Both show that energy flows (`state::LIVE`) by the rule of the cables.
 //! - A Tesla coil charges its buffer up to its capacity at its rate; full, and its countdown
 //!   (`PowerCell::timer`) out, it is ready (`PowerEffects::tesla_ready`): the server looks for
 //!   what it strikes, and sets the countdown again.
@@ -89,6 +94,10 @@ pub struct PowerContext {
     pub shields: Vec<(IVec3, IVec3)>,
     /// Whether the drills may dig (`WorldRules::drilling`): off, they ask nothing.
     pub drilling: bool,
+    /// What each shore socket plugged into a ship may ask this tick, by its position: the room
+    /// of its plug's buffer (`docs/rfcs/electricity-aboard.md`, A11). A socket not in it is
+    /// unplugged.
+    pub sockets: HashMap<IVec3, u64>,
 }
 
 /// What a device of a network did in its last steps. Never saved.
@@ -264,6 +273,9 @@ pub struct PowerEffects {
     /// What they asked and got together, in mJ (`Vehicle::powered`).
     pub drive_asked: u64,
     pub drive_got: u64,
+    /// What each shore socket plugged into a ship was delivered, by its position, in mJ: for
+    /// its plug's buffer.
+    pub socketed: Vec<(IVec3, u64)>,
 }
 
 /// How full the battery at `pos` is, as a power: 0 when empty, 1 to 15 else, as a gauge reads
@@ -478,17 +490,20 @@ fn set_state(world: &mut ChunkMap, pos: IVec3, block: BlockData, bit: u8, on: bo
     }
 }
 
-/// A network too big moves nothing: its cables, its induction furnaces and its drills go out,
-/// once.
+/// A network too big moves nothing: its cables, its induction furnaces, its drills, its plugs
+/// and its sockets go out, once.
 pub(super) fn settle_too_big(world: &mut ChunkMap, net: &mut Net, tick: u64) {
     if net.live.is_none() {
-        for &pos in &net.consumers {
+        for &pos in net.consumers.iter().chain(&net.producers) {
             let Some(block) = device(world, pos) else {
                 continue;
             };
             match block.id.power() {
                 Some(PowerKind::Induction) => induce(world, pos, block, 0, 0),
                 Some(PowerKind::Drill) => set_state(world, pos, block, state::WORKING, false),
+                Some(PowerKind::Plug | PowerKind::Socket) => {
+                    set_state(world, pos, block, state::LIVE, false);
+                }
                 _ => {}
             }
         }
@@ -526,6 +541,9 @@ fn rest(
     match block.id.power() {
         Some(PowerKind::Induction) => swap(world, pos, block, BlockId::InductionFurnace),
         Some(PowerKind::Drill) => set_state(world, pos, block, state::WORKING, false),
+        Some(PowerKind::Plug | PowerKind::Socket) => {
+            set_state(world, pos, block, state::LIVE, false);
+        }
         _ => {}
     }
     record(devices, pos, why, 0);
@@ -547,9 +565,11 @@ pub(super) fn step_net(
     let mut tank = aboard
         .and_then(|aboard| aboard.tank)
         .map(|tank| tank.saturating_sub(effects.burnt));
-    // in the order of their lists in `supply`
+    // in the order of their lists in `supply`: the plugs' offers follow the generators'
     let mut generators = Vec::new();
     let mut free = Vec::new();
+    let mut plugs = Vec::new();
+    let mut plug_offers = Vec::new();
     for &pos in &net.producers {
         let Some(block) = device(world, pos) else {
             continue;
@@ -586,8 +606,19 @@ pub(super) fn step_net(
                 free.push((pos, around, sun));
                 supply.free.push(offer);
             }
-            // a ship plug gives nothing yet
-            Some(PowerKind::Plug) => record(devices, pos, PowerStatus::Idle, 0),
+            // what the shore put in its buffer, while plugged; kept for it until the balance
+            // says what its network used
+            Some(PowerKind::Plug) => {
+                let plugged = aboard.is_some_and(|aboard| aboard.plugged.contains(&pos));
+                let buffer = world.power_cell(pos).map_or(0, |cell| cell.energy);
+                let offer = if plugged && !stopped {
+                    block.id.power_props().rate.min(buffer)
+                } else {
+                    0
+                };
+                plugs.push((pos, block, stopped, plugged));
+                plug_offers.push(offer);
+            }
             // a lightning rod gives its strikes, outside the balance: it says whether it may take
             // one, and works while it glows from the last
             _ => {
@@ -612,6 +643,7 @@ pub(super) fn step_net(
             }
         }
     }
+    supply.fuel.extend(plug_offers);
     let mut consumers = Vec::new();
     for &pos in &net.consumers {
         let Some(block) = device(world, pos) else {
@@ -648,6 +680,24 @@ pub(super) fn step_net(
                     asked.unwrap_or(0)
                 }
             }
+            // the room of the buffer of the plug resting against it, if one does
+            Some(PowerKind::Socket) => match ctx.sockets.get(&pos) {
+                None => {
+                    job = Some(Err(PowerStatus::Unplugged));
+                    0
+                }
+                Some(&room) => {
+                    // its ship takes no more
+                    if room == 0 {
+                        job = Some(Err(PowerStatus::Full));
+                    }
+                    if stopped {
+                        0
+                    } else {
+                        block.id.power_props().rate.min(room)
+                    }
+                }
+            },
             // what its vehicle's drive or throttle asked of it (`Aboard::asked`): nothing in the
             // world
             Some(PowerKind::Motor | PowerKind::IonThruster) => match aboard {
@@ -728,6 +778,30 @@ pub(super) fn step_net(
         };
         record(devices, pos, status, mj(used));
     }
+    for (k, &(pos, block, stopped, plugged)) in plugs.iter().enumerate() {
+        let used = flow.fuel_used[generators.len() + k];
+        if used > 0 {
+            if let Some(cell) = world.power_cell_mut(pos) {
+                cell.energy -= used;
+            }
+        }
+        let device = devices
+            .entry(pos)
+            .or_insert_with(|| DeviceState::new(PowerStatus::Idle));
+        let lit = block.level & state::LIVE != 0;
+        let on = follow_live(&mut device.live, ctx.tick, used > 0, lit);
+        set_state(world, pos, block, state::LIVE, on);
+        let status = if stopped {
+            PowerStatus::StoppedBySignal
+        } else if !plugged {
+            PowerStatus::Unplugged
+        } else if used > 0 {
+            PowerStatus::Working
+        } else {
+            PowerStatus::Idle
+        };
+        record(devices, pos, status, mj(used));
+    }
     for (k, &(pos, around, sun)) in free.iter().enumerate() {
         let (offer, used) = (supply.free[k], flow.free_used[k]);
         let status = around.map_or(PowerStatus::StoppedBySignal, |around| {
@@ -758,6 +832,18 @@ pub(super) fn step_net(
             }
             Some(PowerKind::Tesla) => charge_coil(world, pos, block, got, stopped, effects),
             Some(PowerKind::Regenerator) => regen::deliver(world, pos, got),
+            // what it got goes into its plug's buffer
+            Some(PowerKind::Socket) => {
+                if got > 0 {
+                    effects.socketed.push((pos, got));
+                }
+                let device = devices
+                    .entry(pos)
+                    .or_insert_with(|| DeviceState::new(PowerStatus::Idle));
+                let lit = block.level & state::LIVE != 0;
+                let on = follow_live(&mut device.live, ctx.tick, got > 0, lit);
+                set_state(world, pos, block, state::LIVE, on);
+            }
             // its vehicle's physics drives or pushes with it until the next tick
             Some(PowerKind::Motor | PowerKind::IonThruster) if aboard.is_some() => {
                 let rate = block.id.power_props().rate;
@@ -1188,6 +1274,7 @@ mod tests {
                     weather: self.weather,
                     shields: Vec::new(),
                     drilling: self.drilling,
+                    sockets: Default::default(),
                 };
                 let effects = self.sim.step(&mut self.world, &ctx);
                 self.effects.gauges.extend(effects.gauges);

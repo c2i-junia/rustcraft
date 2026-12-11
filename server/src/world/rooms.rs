@@ -1015,6 +1015,7 @@ mod tests {
                     weather: shared::world::WeatherKind::Clear,
                     shields: Vec::new(),
                     drilling: true,
+                    sockets: Default::default(),
                 };
                 self.sim.step(chunks, &ctx);
                 tick_rooms(

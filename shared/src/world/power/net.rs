@@ -136,7 +136,7 @@ fn stored(world: &ChunkMap, pos: IVec3) -> (u64, u64) {
     };
     if !matches!(
         block.id.power(),
-        Some(PowerKind::Battery | PowerKind::Tesla)
+        Some(PowerKind::Battery | PowerKind::Tesla | PowerKind::Plug)
     ) {
         return (0, 0);
     }
@@ -436,6 +436,23 @@ impl PowerSim {
     /// The networks, in the order of their ids.
     pub fn nets(&self) -> impl Iterator<Item = (NetId, &Net)> {
         self.nets.iter().map(|(&id, net)| (id, net))
+    }
+
+    /// The ship plugs of its networks, by position (`docs/rfcs/electricity-aboard.md`, A11).
+    pub fn plugs(&self) -> Vec<IVec3> {
+        let mut plugs: Vec<IVec3> = self
+            .nets
+            .values()
+            .flat_map(|net| &net.producers)
+            .copied()
+            .filter(|pos| {
+                self.index
+                    .get(pos)
+                    .is_some_and(|&(_, kind)| kind == PowerKind::Plug)
+            })
+            .collect();
+        plugs.sort_by_key(|pos| pos.to_array());
+        plugs
     }
 
     /// The seeds left to flood from.
@@ -1006,6 +1023,7 @@ mod tests {
                 daylight: 15,
                 weather: WeatherKind::Clear,
                 drilling: true,
+                sockets: Default::default(),
             };
             sim.step(&mut world, &ctx);
         }

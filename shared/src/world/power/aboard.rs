@@ -30,10 +30,13 @@ pub struct Aboard<'a> {
     /// What its electric motors and ion thrusters asked since the last world tick, by grid cell,
     /// as a share of their rated power (`Vehicle::power_asked`).
     pub asked: &'a [(IVec3, f32)],
+    /// Its ship plugs plugged into a shore socket this tick, by grid cell (A11).
+    pub plugged: &'a [IVec3],
 }
 
 impl<'a> Aboard<'a> {
-    /// `vehicle` in `world`, as it is now, its motors and ion thrusters asking nothing.
+    /// `vehicle` in `world`, as it is now, its motors and ion thrusters asking nothing, its plugs
+    /// plugged into nothing.
     pub fn of(vehicle: &Vehicle, world: &'a ChunkMap) -> Self {
         let tank = f64::from(vehicle.fuel.max(0.0)) * FUEL_MJ_PER_TICK as f64;
         Self {
@@ -41,6 +44,7 @@ impl<'a> Aboard<'a> {
             pose: vehicle.pose,
             tank: (!vehicle.free_fuel).then_some(tank as u64),
             asked: &[],
+            plugged: &[],
         }
     }
 
@@ -96,19 +100,22 @@ impl Sun {
 /// weighing the vehicle again (A3), and the charge of its batteries kept for its rider (A8).
 /// Its motors and ion thrusters ask what its physics asked of them since the last world tick
 /// (`Vehicle::power_asked`, taken), and what they got is left for its physics
-/// (`Vehicle::power_fed`), with whether they got at least half of it (`Vehicle::powered`).
+/// (`Vehicle::power_fed`), with whether they got at least half of it (`Vehicle::powered`). Its
+/// ship plugs at the cells `plugged` are plugged into a shore socket (A11).
 pub fn step_vehicle(
     sims: &mut HashMap<VehicleId, PowerSim>,
     id: VehicleId,
     vehicle: &mut Vehicle,
     world: &ChunkMap,
     ctx: &PowerContext,
+    plugged: &[IVec3],
 ) {
     // the edits of its grid not taken in yet change its blocks: they weigh it again
     vehicle.take_in_edits();
     let asked = std::mem::take(&mut vehicle.power_asked);
     let aboard = Aboard {
         asked: &asked,
+        plugged,
         ..Aboard::of(vehicle, world)
     };
     let fresh = !vehicle.grid.keeps_power_loaded_chunks() || !sims.contains_key(&id);
@@ -231,8 +238,16 @@ mod tests {
                     weather: self.weather,
                     shields: Vec::new(),
                     drilling: true,
+                    sockets: HashMap::new(),
                 };
-                step_vehicle(&mut self.sims, ID, &mut self.vehicle, &self.world, &ctx);
+                step_vehicle(
+                    &mut self.sims,
+                    ID,
+                    &mut self.vehicle,
+                    &self.world,
+                    &ctx,
+                    &[],
+                );
             }
         }
 

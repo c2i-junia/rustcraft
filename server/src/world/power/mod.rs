@@ -10,11 +10,14 @@
 //! that aimed at a block (`PowerMsg::Probe`) with what they read, of the world or aboard a
 //! vehicle.
 //!
-//! Each vehicle's grid has networks of its own, stepped right after the world's (`aboard`).
+//! Each vehicle's grid has networks of its own, stepped right after the world's (`aboard`). A
+//! ship plug resting against a shore socket carries the socket's power into its vehicle's
+//! networks (`plug`).
 
 pub mod aboard;
 pub mod drill;
 pub mod lines;
+pub mod plug;
 pub mod strikes;
 pub mod tesla;
 
@@ -57,6 +60,9 @@ pub struct Power {
     /// Where the pipes of drills broken go on down into a chunk not loaded: they are taken away
     /// once it is (`drill::pull_pipe`). Not saved.
     pub pulls: Vec<IVec3>,
+    /// The ship plugs plugged into a shore socket this tick (`plug::links`), found before the
+    /// world's step and stepped with their vehicles'.
+    pub links: Vec<plug::PlugLink>,
 }
 
 /// Electricity: the power networks, gated by the official module `rustcraft:electricity`, which
@@ -163,8 +169,13 @@ pub fn power_system(
         vec![(IVec3::MIN, IVec3::MAX)]
     };
     let drilling = rules.is_none_or(|rules| rules.drilling);
-    let context = context(map, &time, &weather, shields, drilling);
+    let mut context = context(map, &time, &weather, shields, drilling);
+    // the ship plugs resting against a shore socket: each socket asks for the room of its plug's
+    // buffer, and what it is delivered goes there, for the vehicles' step right after
+    power.links = plug::links(&map.chunks, &power.vehicles);
+    context.sockets = plug::rooms(&map.chunks, &power.links);
     let effects = power.sim.step(&mut map.chunks, &context);
+    plug::deliver(&mut map.chunks, &power.links, &effects.socketed);
     let chunks = &mut map.chunks;
     if let Some(signal) = signal.as_mut() {
         for &pos in &effects.gauges {
@@ -225,6 +236,7 @@ fn context(
         weather: weather.kind,
         shields,
         drilling,
+        sockets: Default::default(),
     }
 }
 

@@ -1,7 +1,8 @@
-//! Electricity aboard vehicles (`docs/rfcs/electricity-aboard.md`, lots 7a and 7b) on a server
+//! Electricity aboard vehicles (`docs/rfcs/electricity-aboard.md`, lots 7a, 7b and 7c) on a server
 //! without a network (`server::testing`): a panel aboard charges a battery aboard, a vehicle's
-//! network never joins the world's, the multimeter reads a battery aboard, and the charge aboard
-//! and whether its motors are fed reach the clients with the vehicle's motion.
+//! network never joins the world's, the multimeter reads a battery aboard, the charge aboard and
+//! whether its motors are fed reach the clients with the vehicle's motion, and a ship plug resting
+//! against a shore socket carries the shore's power aboard, none made or lost.
 
 use bevy::math::{IVec3, Quat, Vec3};
 use bevy::prelude::{App, Transform};
@@ -16,7 +17,7 @@ use shared::messages::ServerToClientMessage;
 use shared::players::blocks::INTERACTION_DISTANCE;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::vehicles::{Vehicle, VehicleId, VehiclePose};
-use shared::world::power::{PowerCell, PowerKind, PowerMsg, PowerReading};
+use shared::world::power::{PowerCell, PowerKind, PowerMsg, PowerReading, PowerStatus};
 use shared::world::{BlockData, BlockDirection, BlockId, ChunkMap, Furnace, ItemId, ItemStack};
 
 const ID: u64 = 1;
@@ -426,4 +427,130 @@ fn a_motor_short_of_power_reaches_the_clients_with_the_ships_motion() {
     ticks_driven(&mut app, motor, 3);
     let told = powers(&received(&mut app, &mut client));
     assert_eq!(told.last(), Some(&true), "{told:?}");
+}
+
+/// The shore socket of `moored`, and the world's battery that feeds it.
+const SOCKET: IVec3 = IVec3::new(6, 1, 5);
+const SHORE_BATTERY: IVec3 = IVec3::new(5, 1, 5);
+/// The plug of the ship of `moored`, at its grid's origin, and its battery, by grid cell.
+const PLUG: IVec3 = IVec3::ZERO;
+const SHIP_BATTERY: IVec3 = IVec3::Y;
+
+/// The world of `world` with a battery holding `shore` that feeds a shore socket, and `SHIP`
+/// anchored on the socket, its plug facing `facing` under a battery holding `aboard`: facing down,
+/// the plug rests against the socket.
+fn moored(shore: u64, aboard: u64, facing: IVec3) -> ServerWorldMap {
+    let mut world_map = world();
+    put(&mut world_map.chunks, SHORE_BATTERY, BlockId::Battery);
+    world_map
+        .chunks
+        .power_cell_mut(SHORE_BATTERY)
+        .unwrap()
+        .energy = shore;
+    put(&mut world_map.chunks, SOCKET, BlockId::ShoreSocket);
+    world_map.chunks.take_changed_blocks();
+    let plug = shared::vehicles::parts::facing_block(BlockId::ShipPlug, facing);
+    let mut vehicle = Vehicle::from_blocks(
+        [(PLUG, plug), (SHIP_BATTERY, block(BlockId::Battery))],
+        VehiclePose::at((SOCKET + IVec3::Y).as_vec3()),
+    );
+    vehicle.grid.insert_power_cell(PLUG, PowerCell::default());
+    vehicle.grid.insert_power_cell(
+        SHIP_BATTERY,
+        PowerCell {
+            energy: aboard,
+            ..PowerCell::default()
+        },
+    );
+    vehicle.anchored = true;
+    world_map.chunks.vehicles_mut().insert(SHIP, vehicle);
+    world_map
+}
+
+/// The bugs caught: a ship resting on a shore socket that takes nothing from the shore
+/// (`docs/rfcs/electricity-aboard.md`, A11), or a plug and a socket that do not show it.
+#[test]
+fn a_plugged_ships_battery_charges_from_the_shore() {
+    let capacity = BlockId::Battery.power_props().capacity;
+    let mut app = tick_app(moored(capacity, 0, IVec3::NEG_Y), 1);
+    ticks(&mut app, 40);
+    assert!(energy_aboard(&app, SHIP_BATTERY) > 0, "the ship charged");
+    assert!(energy(&app, SHORE_BATTERY) < capacity, "from the shore");
+    // both show it
+    use shared::world::power::state::LIVE;
+    let socket = map(&app).chunks.get_block(SOCKET).unwrap();
+    assert_ne!(socket.level & LIVE, 0, "the socket lit");
+    let plug = vehicle(&app).block(PLUG).unwrap();
+    assert_ne!(plug.level & LIVE, 0, "the plug lit");
+    assert_eq!(
+        shared::vehicles::parts::facing(plug),
+        IVec3::NEG_Y,
+        "still facing the socket"
+    );
+}
+
+/// The bug caught: energy made or lost across a plug, at any tick: what the shore gave must be
+/// what the ship took and what waits in the plug's buffer.
+#[test]
+fn what_the_shore_gives_is_what_the_ship_takes_and_what_its_plug_holds() {
+    let capacity = BlockId::Battery.power_props().capacity;
+    let mut app = tick_app(moored(capacity, 0, IVec3::NEG_Y), 1);
+    for tick in 0..200 {
+        ticks(&mut app, 1);
+        let given = capacity - energy(&app, SHORE_BATTERY);
+        let taken = energy_aboard(&app, SHIP_BATTERY) + energy_aboard(&app, PLUG);
+        assert_eq!(given, taken, "tick {tick}");
+    }
+    let buffer = BlockId::ShipPlug.power_props().capacity;
+    assert!(
+        energy_aboard(&app, SHIP_BATTERY) > buffer,
+        "it flowed through"
+    );
+}
+
+/// The bug caught: a plug that takes from a socket its front does not rest against, or a
+/// plug and a socket apart that read as anything but unplugged on the multimeter.
+#[test]
+fn a_plug_whose_front_faces_no_socket_moves_nothing_and_says_unplugged() {
+    let capacity = BlockId::Battery.power_props().capacity;
+    // turned up, its front against its own battery
+    let mut world_map = moored(capacity, 0, IVec3::Y);
+    // the player beside them
+    let player = world_map.players.get_mut(&ID).unwrap();
+    player.position.x = 4.5;
+    player.position.z = 3.5;
+    let mut app = tick_app(world_map, 1);
+    let mut client = connect_local(&mut app, ID);
+    ticks(&mut app, 40);
+    received(&mut app, &mut client);
+    assert_eq!(energy(&app, SHORE_BATTERY), capacity);
+    assert_eq!(energy_aboard(&app, SHIP_BATTERY), 0);
+    assert_eq!(energy_aboard(&app, PLUG), 0);
+    for (at, vehicle) in [(PLUG, Some(SHIP)), (SOCKET, None)] {
+        probe(&mut app, at, vehicle);
+        ticks(&mut app, 1);
+        let read = readings(&received(&mut app, &mut client));
+        assert_eq!(read.len(), 1, "{at}: {read:?}");
+        assert_eq!(read[0].device.status, PowerStatus::Unplugged, "{at}");
+    }
+}
+
+/// The bug caught: a ship whose batteries are full still drawing from the shore, through a
+/// buffer that never fills or that loses what it holds.
+#[test]
+fn a_full_ship_draws_nothing_from_the_shore() {
+    let capacity = BlockId::Battery.power_props().capacity;
+    let mut app = tick_app(moored(capacity, capacity, IVec3::NEG_Y), 1);
+    // long enough for the plug's buffer to fill at what the socket and the shore's battery
+    // give, and a few ticks more
+    let buffer = BlockId::ShipPlug.power_props().capacity;
+    let rate = BlockId::ShoreSocket.power_props().rate;
+    let fill = buffer.div_ceil(rate.min(BlockId::Battery.power_props().rate));
+    ticks(&mut app, fill + 5);
+    let drawn = capacity - energy(&app, SHORE_BATTERY);
+    assert_eq!(drawn, energy_aboard(&app, PLUG), "into the buffer only");
+    ticks(&mut app, 40);
+    assert_eq!(capacity - energy(&app, SHORE_BATTERY), drawn, "and no more");
+    let status = app.world().resource::<Power>().sim.status(SOCKET);
+    assert_eq!(status, Some(PowerStatus::Full));
 }

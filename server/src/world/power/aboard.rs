@@ -13,6 +13,7 @@ use shared::vehicles::{Vehicle, VehicleId};
 use shared::world::power::{PowerContext, PowerSim};
 use shared::world::{global_block_to_chunk_pos, ChunkMap};
 
+use super::plug::PlugLink;
 use super::{context, Power};
 use crate::init::ServerTime;
 use crate::world::data::ServerWorldMap;
@@ -34,23 +35,29 @@ pub fn vehicle_power_system(
     shared::perf_scope!("server.power.vehicles");
     // no drill digs aboard whatever the rule (`NotOnVehicles`), which then shows
     let context = context(map, &time, &weather, Vec::new(), true);
-    step_vehicles(&mut power.vehicles, &mut map.chunks, &context);
+    step_vehicles(&mut power.vehicles, &mut map.chunks, &context, &power.links);
 }
 
 /// A world tick of the networks of the vehicles of `chunks`, whose sims are in `sims`, in
-/// `context`; the sims of the vehicles gone are dropped. Those over chunks not loaded stand
-/// still (`over_loaded_chunks`).
+/// `context`, their plugs of `links` plugged into the shore; the sims of the vehicles gone are
+/// dropped. Those over chunks not loaded stand still (`over_loaded_chunks`).
 pub fn step_vehicles(
     sims: &mut HashMap<VehicleId, PowerSim>,
     chunks: &mut ChunkMap,
     context: &PowerContext,
+    links: &[PlugLink],
 ) {
     // taken out of the world for the time of their step, which reads the world around them
     let mut vehicles = std::mem::take(chunks.vehicles_mut());
     sims.retain(|id, _| vehicles.contains(*id));
     for (id, vehicle) in vehicles.iter_mut() {
         if over_loaded_chunks(vehicle, chunks) {
-            shared::world::power::step_vehicle(sims, id, vehicle, chunks, context);
+            let plugged: Vec<IVec3> = links
+                .iter()
+                .filter(|link| link.vehicle == id)
+                .map(|link| link.plug)
+                .collect();
+            shared::world::power::step_vehicle(sims, id, vehicle, chunks, context, &plugged);
         }
     }
     *chunks.vehicles_mut() = vehicles;
@@ -60,7 +67,7 @@ pub fn step_vehicles(
 /// world's floor, which never load. A vehicle far from every player stands still, as the
 /// world's networks there do and as its physics does (`physics::freeze_over_unloaded`): its
 /// panels would take the sky of chunks not loaded for open.
-fn over_loaded_chunks(vehicle: &Vehicle, chunks: &ChunkMap) -> bool {
+pub(super) fn over_loaded_chunks(vehicle: &Vehicle, chunks: &ChunkMap) -> bool {
     let Some((lo, hi)) = vehicle.world_box() else {
         return true;
     };
@@ -161,8 +168,9 @@ mod tests {
                         weather: WeatherKind::Clear,
                         shields: Vec::new(),
                         drilling: true,
+                        sockets: Default::default(),
                     };
-                    step_vehicles(&mut self.sims, &mut self.chunks, &context);
+                    step_vehicles(&mut self.sims, &mut self.chunks, &context, &[]);
                 }
                 self.step += 1;
             }
@@ -257,8 +265,9 @@ mod tests {
                 weather: WeatherKind::Clear,
                 shields: Vec::new(),
                 drilling: true,
+                sockets: Default::default(),
             };
-            step_vehicles(&mut sims, &mut chunks, &context);
+            step_vehicles(&mut sims, &mut chunks, &context, &[]);
         }
         let energy = |id: VehicleId| {
             let ship = chunks.vehicles().get(id).unwrap();
