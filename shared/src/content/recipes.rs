@@ -485,11 +485,18 @@ mod tests {
         );
         let content = Content::load(folder.path()).unwrap();
         let crafting = &content.crafting;
-        // extra.ron is read after crafting.ron, before palette.ron
-        let at = std::fs::read_to_string(game_folder().join("crafting.ron"))
+        // extra.ron is read in the order of the names, after the recipes of the files before it
+        let at: usize = std::fs::read_dir(game_folder())
             .unwrap()
-            .matches("(out: ")
-            .count();
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name < "extra.ron")
+            })
+            .map(|path| std::fs::read_to_string(path).unwrap().matches("(out: ").count())
+            .sum();
         assert_eq!(crafting.recipes.len(), game.recipes.len() + 2);
         assert_eq!(crafting.recipes[..at], game.recipes[..at]);
         assert_eq!(crafting.recipes[at + 2..], game.recipes[at..]);
@@ -521,7 +528,12 @@ mod tests {
         assert_eq!(glass.cells.len(), 6);
         assert_eq!(glass.cells[2], Some(Ingredient::Tag(grains)));
         assert_eq!(glass.cells[5], None);
-        assert_eq!(crafting.smelting[0], (ItemId::Dirt, ItemId::Gravel));
+        // added among the game's, which stay as they are
+        let dirt = (ItemId::Dirt, ItemId::Gravel);
+        let mut smelting = crafting.smelting.clone();
+        smelting.retain(|pair| *pair != dirt);
+        assert_eq!(smelting.len() + 1, crafting.smelting.len());
+        assert_eq!(smelting, game.smelting);
         for fuel in [(ItemId::Gravel, 50), (ItemId::Sand, 50), (ItemId::Dirt, 7)] {
             assert!(crafting.fuels.contains(&fuel), "{fuel:?}");
         }

@@ -138,6 +138,10 @@ pub fn open_world(
         );
         world_data.generation.great_structures = Some(kept);
     }
+    // the official modules added since it was saved, as `adopt_new_modules` turns them on
+    if let Some(manifest) = world_data.manifest.as_mut() {
+        manifest.adopt_new_modules();
+    }
 
     Ok(world_data)
 }

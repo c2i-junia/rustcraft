@@ -397,10 +397,15 @@ pub fn rename_world(saves: &Path, from: &str, to: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// The manifest of the world stored in `folder`: the one of its `world.ron`, everything on for a
-/// world made before the manifests, `None` when its `world.ron` cannot be read.
+/// The manifest of the world stored in `folder`: the one of its `world.ron` with the official
+/// modules added since (`WorldManifest::adopt_new_modules`), everything on for a world made
+/// before the manifests, `None` when its `world.ron` cannot be read.
 pub fn world_manifest(folder: &Path) -> Option<WorldManifest> {
-    read_meta(folder).map(|meta| meta.manifest.unwrap_or_else(WorldManifest::all_default))
+    read_meta(folder).map(|meta| {
+        let mut manifest = meta.manifest.unwrap_or_else(WorldManifest::all_default);
+        manifest.adopt_new_modules();
+        manifest
+    })
 }
 
 /// Writes `manifest` in the `world.ron` of the world stored in `folder`, keeping the rest of it.

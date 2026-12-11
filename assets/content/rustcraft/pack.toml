@@ -443,3 +443,16 @@ default_enabled = true
 locked = false
 extra_keybinds = 0
 extra_hud_gauges = 0
+
+[[modules]]
+id = "rustcraft:electricity"
+name = { en = "Electricity", fr = "Électricité" }
+summary = { en = "Generators, batteries, cables, overhead lines and the machines they run.", fr = "Génératrices, batteries, câbles, lignes aériennes et les machines qu'ils font tourner." }
+files = ["electricity.ron"]
+features = ["electricity"]
+requires = ["rustcraft:engineering"]
+settings = []
+default_enabled = true
+locked = false
+extra_keybinds = 0
+extra_hud_gauges = 0

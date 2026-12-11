@@ -1,0 +1,199 @@
+//! What each electrical block is (`PowerKind`), what it does in a network (`Role`), and the
+//! meaning of the bits of its `BlockData::level` (`state`): only coarse visual stages live there,
+//! never an amount of energy (D6).
+
+use bevy::math::IVec3;
+use serde::{Deserialize, Serialize};
+
+use crate::world::{BlockData, BlockId, ChunkMap};
+
+/// What an electrical block is. The lit and hot variants of a block are of its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum PowerKind {
+    Cable,
+    Pole,
+    Breaker,
+    /// The combustion generator.
+    Generator,
+    Solar,
+    Wind,
+    WaterWheel,
+    /// The lightning rod.
+    Rod,
+    Battery,
+    /// The induction furnace.
+    Induction,
+    Drill,
+    Tesla,
+}
+
+/// What a block does in its network's balance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Role {
+    /// Carries power and does nothing else.
+    Conductor,
+    /// Offers power.
+    Producer,
+    /// Takes the surplus and gives it back when the network is short.
+    Storage,
+    /// Asks for power.
+    Consumer,
+}
+
+impl PowerKind {
+    pub fn role(self) -> Role {
+        match self {
+            Self::Cable | Self::Pole | Self::Breaker => Role::Conductor,
+            Self::Generator | Self::Solar | Self::Wind | Self::WaterWheel | Self::Rod => {
+                Role::Producer
+            }
+            Self::Battery => Role::Storage,
+            Self::Induction | Self::Drill | Self::Tesla => Role::Consumer,
+        }
+    }
+
+    /// Whether it makes power from the world for free (sun, wind, water), and so gives it
+    /// before the generators burn anything.
+    pub fn is_free(self) -> bool {
+        matches!(self, Self::Solar | Self::Wind | Self::WaterWheel)
+    }
+
+    /// Whether it keeps a state of its own, a `PowerCell`: stored energy, work done, a timer.
+    pub fn holds_cell(self) -> bool {
+        matches!(
+            self,
+            Self::Battery | Self::Generator | Self::Induction | Self::Drill | Self::Tesla | Self::Rod
+        )
+    }
+}
+
+impl BlockId {
+    /// What the block is, if it is an electrical one. The drill pipe is none: the drill's hole,
+    /// not part of a network.
+    pub fn power(self) -> Option<PowerKind> {
+        use PowerKind as K;
+        Some(match self {
+            Self::PowerCable => K::Cable,
+            Self::PowerPole => K::Pole,
+            Self::Breaker => K::Breaker,
+            Self::CombustionGenerator | Self::LitCombustionGenerator => K::Generator,
+            Self::SolarPanel => K::Solar,
+            Self::WindTurbine => K::Wind,
+            Self::WaterWheel => K::WaterWheel,
+            Self::LightningRod | Self::HotLightningRod => K::Rod,
+            Self::Battery => K::Battery,
+            Self::InductionFurnace | Self::LitInductionFurnace => K::Induction,
+            Self::Drill => K::Drill,
+            Self::TeslaCoil => K::Tesla,
+            _ => return None,
+        })
+    }
+
+    /// Whether a block of it keeps a `PowerCell` (`PowerKind::holds_cell`).
+    pub fn holds_power_cell(self) -> bool {
+        self.power().is_some_and(PowerKind::holds_cell)
+    }
+}
+
+/// The meaning of the bits of `BlockData::level` for each kind of electrical block.
+pub mod state {
+    /// A cable whose network moved energy in the last seconds.
+    pub const LIVE: u8 = 1;
+    /// A drill at work.
+    pub const WORKING: u8 = 1;
+    /// A breaker opened by hand.
+    pub const MANUAL_OPEN: u8 = 1;
+    /// A breaker the signal opens.
+    pub const SIGNAL_OPEN: u8 = 2;
+    /// The bars a battery shows, 0 to 4.
+    pub const BARS: u8 = 7;
+    /// Every state of an electrical block is below it.
+    pub const LEVELS: u8 = 8;
+}
+
+/// Whether a breaker of `level` is open, by hand or by the signal.
+pub fn is_open(level: u8) -> bool {
+    level & (state::MANUAL_OPEN | state::SIGNAL_OPEN) != 0
+}
+
+/// Whether `block` carries power to the electrical blocks it touches: any of them but an open
+/// breaker.
+pub fn conducts(block: &BlockData) -> bool {
+    match block.id.power() {
+        None => false,
+        Some(PowerKind::Breaker) => !is_open(block.level),
+        Some(_) => true,
+    }
+}
+
+/// Whether a cable at `pos` reaches out toward `pos + step`: an electrical block is there,
+/// whatever its state, so that opening a breaker re-meshes only the breaker.
+pub fn cable_reaches(world: &ChunkMap, pos: IVec3, step: IVec3) -> bool {
+    world
+        .get_block(pos + step)
+        .is_some_and(|block| block.id.power().is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{BlockData, BlockDirection, ItemType};
+
+    #[test]
+    fn every_engine_block_of_power_has_a_kind_and_an_item_or_a_variant_that_has_one() {
+        for id in BlockId::ENGINE.into_iter().filter(|id| id.power().is_some()) {
+            // the lit and hot variants drop their base block's item
+            let item = id.get_drop_table().first().map(|(_, item, _)| *item);
+            let placed = item.map(|item| item.get_default_type());
+            assert!(
+                matches!(placed, Some(ItemType::Block(b)) if b.power() == id.power()),
+                "{id:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_open_breaker_conducts_nothing_and_every_other_power_block_does() {
+        let block = |id: BlockId, level: u8| BlockData {
+            level,
+            ..BlockData::new(id, BlockDirection::Front)
+        };
+        for id in BlockId::ENGINE.into_iter().filter(|id| id.power().is_some()) {
+            assert!(conducts(&block(id, 0)), "{id:?}");
+        }
+        assert!(!conducts(&block(BlockId::Breaker, state::MANUAL_OPEN)));
+        assert!(!conducts(&block(BlockId::Breaker, state::SIGNAL_OPEN)));
+        assert!(!conducts(&block(BlockId::Stone, 0)), "not a power block");
+    }
+
+    #[test]
+    fn only_the_kinds_with_state_hold_a_cell() {
+        for id in BlockId::ENGINE {
+            assert_eq!(
+                id.holds_power_cell(),
+                id.power().is_some_and(PowerKind::holds_cell),
+                "{id:?}"
+            );
+        }
+        assert!(BlockId::Battery.holds_power_cell());
+        assert!(!BlockId::PowerCable.holds_power_cell());
+    }
+
+    #[test]
+    fn a_cable_reaches_every_power_block_an_open_breaker_too_and_nothing_else() {
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(16));
+        let at = IVec3::ZERO;
+        world.set_block(at, BlockData::new(BlockId::PowerCable, BlockDirection::Front));
+        let open = BlockData {
+            level: state::MANUAL_OPEN,
+            ..BlockData::new(BlockId::Breaker, BlockDirection::Front)
+        };
+        world.set_block(IVec3::X, open);
+        world.set_block(IVec3::Y, BlockData::new(BlockId::Battery, BlockDirection::Front));
+        world.set_block(IVec3::Z, BlockData::new(BlockId::Stone, BlockDirection::Front));
+        assert!(cable_reaches(&world, at, IVec3::X), "an open breaker");
+        assert!(cable_reaches(&world, at, IVec3::Y));
+        assert!(!cable_reaches(&world, at, IVec3::Z), "stone");
+        assert!(!cable_reaches(&world, at, IVec3::NEG_X), "air");
+    }
+}

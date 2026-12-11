@@ -36,12 +36,13 @@ pub mod ids {
     pub const GRAVITY: &str = "rustcraft:gravity";
     pub const MINIGAMES: &str = "rustcraft:minigames";
     pub const DISASTERS: &str = "rustcraft:disasters";
+    pub const ELECTRICITY: &str = "rustcraft:electricity";
     /// The Abyss, a pack (`assets/content/abyss/`).
     pub const ABYSS: &str = "abyss";
 }
 
 /// Every official module, in the order of `rustcraft/pack.toml`.
-pub const OFFICIAL_MODULES: [&str; 14] = [
+pub const OFFICIAL_MODULES: [&str; 15] = [
     ids::CORE,
     ids::SURVIVAL,
     ids::MAGIC,
@@ -56,7 +57,14 @@ pub const OFFICIAL_MODULES: [&str; 14] = [
     ids::GRAVITY,
     ids::MINIGAMES,
     ids::DISASTERS,
+    ids::ELECTRICITY,
 ];
+
+/// The official modules added after worlds were saved without them, each with the module whose
+/// worlds take it on: a manifest that does not list the first gets it on exactly when the second
+/// is on (`WorldManifest::adopt_new_modules`). A module added without an entry here reaches new
+/// worlds only, as the disasters did.
+const ADOPTED_MODULES: [(&str, &str); 1] = [(ids::ELECTRICITY, ids::ENGINEERING)];
 
 /// The experience of everything on, the game as it was before the modules.
 pub const FULL_EXPERIENCE: &str = "full";
@@ -393,6 +401,18 @@ impl WorldManifest {
     pub fn all_default() -> Self {
         ActiveFeatures::all_default().to_manifest(WorldRules::default())
     }
+
+    /// Lists the modules of `ADOPTED_MODULES` a manifest saved before them does not list, each
+    /// on exactly when the module it goes with is on. A module listed, on or off, is left as it
+    /// is: a world that turned it off keeps it off.
+    pub fn adopt_new_modules(&mut self) {
+        for (new, with) in ADOPTED_MODULES {
+            if !self.modules.contains_key(new) {
+                let on = self.modules.get(with) == Some(&true);
+                self.modules.insert(new.to_string(), on);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -429,6 +449,28 @@ mod tests {
         assert!(rules.pvp && rules.sliding && rules.bouncing && rules.blast_breaking);
         assert!(core_only.is_enabled(ids::CORE));
         assert!(!core_only.is_enabled(ids::MAGIC));
+    }
+
+    #[test]
+    fn a_world_saved_before_electricity_gets_it_with_engineering() {
+        let mut manifest = WorldManifest::all_default();
+        manifest.modules.remove(ids::ELECTRICITY);
+        manifest.adopt_new_modules();
+        assert_eq!(manifest.modules.get(ids::ELECTRICITY), Some(&true));
+        let mut without = WorldManifest::all_default();
+        without.modules.remove(ids::ELECTRICITY);
+        without.modules.insert(ids::ENGINEERING.into(), false);
+        without.adopt_new_modules();
+        assert_eq!(without.modules.get(ids::ELECTRICITY), Some(&false));
+    }
+
+    #[test]
+    fn a_world_that_turned_electricity_off_keeps_it_off() {
+        let mut manifest = WorldManifest::all_default();
+        manifest.modules.insert(ids::ELECTRICITY.into(), false);
+        assert_eq!(manifest.modules.get(ids::ENGINEERING), Some(&true));
+        manifest.adopt_new_modules();
+        assert_eq!(manifest.modules.get(ids::ELECTRICITY), Some(&false));
     }
 
     #[derive(Serialize, Deserialize, Debug, PartialEq)]

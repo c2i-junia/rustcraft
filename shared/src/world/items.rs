@@ -731,6 +731,37 @@ Camera,
 Photo,
 /// Placed in the world, makes a vehicle of its block (`vehicles`).
 VehicleCore,
+// Electricity (`world::power`): the items of its blocks, then its tools and parts
+/// Places its block, `BlockId::PowerCable`.
+PowerCable,
+/// Places its block, `BlockId::PowerPole`.
+PowerPole,
+/// Places its block, `BlockId::Breaker`.
+Breaker,
+/// Places its block, `BlockId::CombustionGenerator`.
+CombustionGenerator,
+/// Places its block, `BlockId::SolarPanel`.
+SolarPanel,
+/// Places its block, `BlockId::WindTurbine`.
+WindTurbine,
+/// Places its block, `BlockId::WaterWheel`.
+WaterWheel,
+/// Places its block, `BlockId::LightningRod`.
+LightningRod,
+/// Places its block, `BlockId::Battery`.
+Battery,
+/// Places its block, `BlockId::InductionFurnace`.
+InductionFurnace,
+/// Places its block, `BlockId::Drill`.
+Drill,
+/// Places its block, `BlockId::TeslaCoil`.
+TeslaCoil,
+/// Aimed at an electrical block, shows what the block and its network do.
+Multimeter,
+/// Strings an overhead line between two power poles.
+WireSpool,
+/// The part of most electrical recipes.
+CopperCoil,
 }
 
 impl ItemId {

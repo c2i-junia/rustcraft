@@ -586,6 +586,39 @@ engine_blocks! {
     VehicleBalloon,
     VehicleThruster,
     VehicleGyroscope,
+    // Electricity: see `power` (`docs/rfcs/electricity.md`)
+    /// Carries power between the electrical blocks it touches, on its six faces.
+    PowerCable,
+    /// A post whose overhead lines carry power to another pole.
+    PowerPole,
+    /// Cuts its network in two while open, by hand or by the signal.
+    Breaker,
+    /// Burns furnace fuel into power.
+    CombustionGenerator,
+    /// A combustion generator burning.
+    LitCombustionGenerator,
+    /// Makes power from the daylight under open sky.
+    SolarPanel,
+    /// Makes power from the wind, more the higher it stands; its rotor is drawn by the client.
+    WindTurbine,
+    /// Makes power from the moving water around it; its wheel is drawn by the client.
+    WaterWheel,
+    /// Takes the lightning strikes near it into the batteries of its network.
+    LightningRod,
+    /// A lightning rod just struck, glowing.
+    HotLightningRod,
+    /// Stores power, and gives it back when the network is short.
+    Battery,
+    /// A furnace that smelts with power instead of fuel.
+    InductionFurnace,
+    /// An induction furnace at work.
+    LitInductionFurnace,
+    /// Digs the 3x3 column below it with power.
+    Drill,
+    /// The pipe a drill lays down its hole, which has no item.
+    DrillPipe,
+    /// Strikes the hostile mobs near it with an arc, with power.
+    TeslaCoil,
 }
 
 impl BlockId {
