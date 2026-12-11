@@ -3,6 +3,7 @@
 //! pure logic over a `ChunkMap`: what each block is (`kinds`), its numbers (`specs`) and the
 //! state a device keeps (`cell`).
 
+pub mod balance;
 pub mod cell;
 pub mod kinds;
 pub mod specs;
