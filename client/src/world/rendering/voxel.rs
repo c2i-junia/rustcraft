@@ -3,6 +3,7 @@ use bevy::math::bounding::Aabb3d;
 use bevy::math::{IVec3, Vec3};
 pub use shared::content::Sway;
 use shared::content::{Shape, Tint};
+use shared::vehicles::parts::{self, PartKind};
 use shared::world::blocks::{
     BEDROLL, DOOR, HANGING_LANTERN, LANTERN, OPEN_DOOR, SIGN, SLAB, STAIR_BACK, TRAPDOOR,
 };
@@ -187,6 +188,13 @@ const TOP: usize = 0;
 const BOTTOM: usize = 1;
 const FRONT: usize = 2;
 
+/// Whether `block` is a part of a vehicle facing up or down (`parts::facing`): its direction
+/// only turns it about the vertical, and its front is drawn on its top or its bottom
+/// (`VoxelShape::fronted`).
+pub fn faces_up_or_down(block: &BlockData) -> bool {
+    PartKind::of(block.id).is_some_and(PartKind::faces_six_ways) && parts::facing(block).y != 0
+}
+
 impl VoxelShape {
     /// Creates a VoxelShape based on the given BlockData, as its look says
     /// (`shared::content::Look`): the shape and the textures, then their tint and their sway.
@@ -228,7 +236,7 @@ impl VoxelShape {
                 // faces are, then turned with them
                 match shared::world::joined_side_unturned(block) {
                     Some(step) => shape.joined_chest(step),
-                    None => shape,
+                    None => shape.fronted(block),
                 }
             }
             Shape::Flora => Self::flora(block).textured(texture),
@@ -313,6 +321,21 @@ impl VoxelShape {
             } else if left {
                 face.texture = "ChestTopOpenLeft".into();
             }
+        }
+        self
+    }
+
+    /// A whole block whose front is drawn on its top or its bottom when it faces up or down
+    /// (`faces_up_or_down`), and the texture of that side where its front was.
+    fn fronted(mut self, block: &BlockData) -> Self {
+        if faces_up_or_down(block) {
+            let end = if parts::facing(block).y > 0 {
+                TOP
+            } else {
+                BOTTOM
+            };
+            let front = self.faces[FRONT].texture.clone();
+            self.faces[FRONT].texture = std::mem::replace(&mut self.faces[end].texture, front);
         }
         self
     }
@@ -773,7 +796,7 @@ impl VoxelShape {
                 face.texture.clone_from(texture);
             }
             shape.faces[FRONT].texture = front;
-            shape
+            shape.fronted(block)
         };
         Some(match kind {
             PowerKind::Cable => {
@@ -1767,6 +1790,52 @@ mod tests {
             let icon = |folder: &str| textures.join(format!("{folder}/{item:?}.png")).is_file();
             assert!(icon("items") || icon("blocks"), "{item:?}");
         }
+    }
+
+    /// The bug caught: a part of a vehicle facing up or down (a thruster, a ship plug) drawn with
+    /// its front on the side its direction turns it to, rather than on its top or its bottom,
+    /// in any of its states.
+    #[test]
+    fn a_part_facing_up_or_down_shows_its_front_on_its_top_or_its_bottom() {
+        use shared::vehicles::parts::facing_block;
+        use shared::world::power::state::LEVELS;
+        let textures = |block: &BlockData| -> Vec<String> {
+            let shape = VoxelShape::create_from_block(block);
+            shape
+                .faces
+                .iter()
+                .map(|face| face.texture.clone())
+                .collect()
+        };
+        let mut fronted = 0;
+        for id in BlockId::ENGINE {
+            if !PartKind::of(id).is_some_and(PartKind::faces_six_ways) {
+                continue;
+            }
+            let states = if id.power().is_some() { LEVELS } else { 1 };
+            for state in 0..states {
+                let ahead = textures(&BlockData {
+                    level: state,
+                    ..BlockData::new(id, BlockDirection::Front)
+                });
+                if ahead.len() != 6 || ahead[FRONT] == ahead[TOP] {
+                    continue;
+                }
+                fronted += 1;
+                for (toward, end) in [(IVec3::Y, TOP), (IVec3::NEG_Y, BOTTOM)] {
+                    let mut block = facing_block(id, toward);
+                    block.level |= state;
+                    let faced = textures(&block);
+                    let case = format!("{id:?} in state {state} facing {toward}");
+                    assert_eq!(faced[end], ahead[FRONT], "{case}: its front");
+                    assert_eq!(faced[FRONT], ahead[end], "{case}: where it was");
+                    for side in (0..6).filter(|side| *side != end && *side != FRONT) {
+                        assert_eq!(faced[side], ahead[side], "{case}: the side {side}");
+                    }
+                }
+            }
+        }
+        assert!(fronted > 0, "a part with a front of its own");
     }
 
     #[test]

@@ -9,6 +9,7 @@ use bevy::{
     prelude::*,
 };
 use shared::{
+    vehicles::parts::{PartKind, FACING_DOWN, FACING_UP},
     world::{
         liquid::{corner_heights_by, FALLING_LEVEL, WATER},
         to_global_pos, BlockData, BlockDirection, BlockId, BlockTransparency, Chunk, ChunkMap,
@@ -22,7 +23,7 @@ use crate::world::{group_of, GROUP_WIDTH};
 use super::lighting::{Light, LightVolume, MAX_LIGHT};
 use super::lod::CoarseGroup;
 use super::materials::MAX_TILES;
-use super::voxel::{BiomeTint, Face, FaceColor, FaceDirection, Sway, VoxelShape};
+use super::voxel::{faces_up_or_down, BiomeTint, Face, FaceColor, FaceDirection, Sway, VoxelShape};
 
 /// The buffers of a chunk mesh while its faces are added one by one. The normals, the tiles
 /// and the lights are held in the formats of `NORMAL`, `TILE` and `LIGHT`, a fraction of
@@ -784,8 +785,8 @@ pub(crate) struct BlockLooks {
     /// By `BlockId::index`.
     looks: Vec<BlockLook>,
     /// The looks of the blocks of the signal and of electricity in each state
-    /// (`BlockData::level`) but the first, of the halves of large chests, of the heads of beds
-    /// and of falling water.
+    /// (`BlockData::level`) but the first, of the parts of vehicles facing up or down, of the
+    /// halves of large chests, of the heads of beds and of falling water.
     states: HashMap<(BlockId, u8), BlockLook>,
     /// The block texture of the cracks of each breaking stage, `None` where the pack lacks it.
     cracks: [Option<u32>; MAX_BREAKING_LEVEL as usize + 1],
@@ -820,6 +821,21 @@ impl BlockLooks {
                     .into_iter()
                     .filter(|id| id.power().is_some())
                     .flat_map(|id| (1..shared::world::power::state::LEVELS).map(move |l| (id, l))),
+            )
+            // and the parts of a vehicle facing up or down, in each state of electricity
+            .chain(
+                BlockId::ENGINE
+                    .into_iter()
+                    .filter(|id| PartKind::of(*id).is_some_and(PartKind::faces_six_ways))
+                    .flat_map(|id| {
+                        let states = match id.power() {
+                            Some(_) => shared::world::power::state::LEVELS,
+                            None => 1,
+                        };
+                        [FACING_UP, FACING_DOWN]
+                            .into_iter()
+                            .flat_map(move |way| (0..states).map(move |l| (id, way | l)))
+                    }),
             )
             // and the halves of a large chest, by the side of the other half
             .chain((1..=4).map(|level| (BlockId::Chest, level)))
@@ -895,14 +911,15 @@ impl BlockLooks {
             .unwrap_or(&self.looks[BlockId::Debug.index()])
     }
 
-    /// The look of `block`, in its state for a block of the signal or of electricity, a half of
-    /// a large chest, the head of a bed or falling water.
+    /// The look of `block`, in its state for a block of the signal or of electricity, a part of
+    /// a vehicle facing up or down, a half of a large chest, the head of a bed or falling water.
     fn of(&self, block: &BlockData) -> &BlockLook {
         if block.level != 0
             && (block.id.signal().is_some()
                 || block.id.power().is_some()
                 || block.id.is_bedroll()
-                || is_falling_water(block))
+                || is_falling_water(block)
+                || faces_up_or_down(block))
         {
             if let Some(look) = self.states.get(&(block.id, block.level)) {
                 return look;
@@ -1256,7 +1273,7 @@ pub(crate) enum Unmerged {
     Off,
     /// It lies inside its block: a plant, a cross.
     Inset,
-    /// Its block is turned.
+    /// Its block is turned, or a part facing up or down.
     Turned,
     /// Its block is being broken.
     Cracked,
@@ -1906,7 +1923,9 @@ fn chunk_faces<O: FaceObserver>(
         // A face that is not drawn the same everywhere stays one square, as do the faces of
         // the shapes that are not whole blocks
         let turned = block.direction != BlockDirection::Front;
-        let mergeable = merge != Merge::Off && !turned && cracks.is_none();
+        // a part facing up or down shows other textures on its sides than the others of its id
+        let vertical = faces_up_or_down(block);
+        let mergeable = merge != Merge::Off && !turned && !vertical && cracks.is_none();
         let block_pos = to_global_pos(chunk_pos, &local_block_pos);
         // Where the top of the block is when it is level, `None` on a sloping liquid
         let level_top = match corners {
@@ -1973,7 +1992,7 @@ fn chunk_faces<O: FaceObserver>(
                     Some(Unmerged::Inset)
                 } else if merge == Merge::Off {
                     Some(Unmerged::Off)
-                } else if turned {
+                } else if turned || vertical {
                     Some(Unmerged::Turned)
                 } else if cracks.is_some() {
                     Some(Unmerged::Cracked)
@@ -3190,6 +3209,102 @@ mod tests {
         ] {
             assert_eq!(mesh(direction), front, "{direction:?}");
         }
+    }
+
+    /// The bug caught: a part of a vehicle facing up or down (a thruster, a ship plug) meshed
+    /// with the look of one facing ahead, or its faces merged with those of one beside it that
+    /// faces ahead, which show another texture.
+    #[test]
+    fn parts_side_by_side_facing_up_ahead_and_down_each_show_their_own_front() {
+        use shared::vehicles::parts::{facing_block, PartKind};
+        use shared::world::power::state::LEVELS;
+        let lighting = Lighting {
+            volume: &LightVolume::open_sky(),
+            smooth: false,
+            merge_dark: false,
+        };
+        let cell = |x: i32| IVec3::new(x, 4, 4);
+        let mut fronted = 0;
+        for id in BlockId::ENGINE {
+            if !PartKind::of(id).is_some_and(PartKind::faces_six_ways) {
+                continue;
+            }
+            let states = if id.power().is_some() { LEVELS } else { 1 };
+            for state in 0..states {
+                let placed = |toward: IVec3| {
+                    let mut block = facing_block(id, toward);
+                    block.level |= state;
+                    block
+                };
+                let blocks = [
+                    (cell(4), placed(IVec3::Y)),
+                    (cell(5), placed(IVec3::NEG_Z)),
+                    (cell(6), placed(IVec3::NEG_Y)),
+                ];
+                let ahead = VoxelShape::create_from_block(&blocks[1].1);
+                // top, bottom, front, as `VoxelShape::full_cube`
+                let [top, bottom, front] = [0, 1, 2].map(|face| &ahead.faces[face].texture);
+                if ahead.faces.len() != 6 || front == top {
+                    continue;
+                }
+                fronted += 1;
+                let tiles: HashMap<String, u32> = blocks
+                    .iter()
+                    .flat_map(|(_, block)| VoxelShape::create_from_block(block).faces)
+                    .map(|face| face.texture)
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .zip(0..)
+                    .collect();
+                let mut world = ChunkMap::default();
+                let mut chunk = Chunk::new();
+                for (at, block) in blocks {
+                    chunk.set(at, block);
+                }
+                world.insert_chunk(IVec3::ZERO, chunk);
+                let ChunkFaces(solid, ..) = chunk_faces_at(
+                    &world,
+                    IVec3::ZERO,
+                    &BlockLooks::new(&tiles),
+                    lighting,
+                    &Unshown::new(),
+                )
+                .unwrap();
+                // the texture drawn on the side `normal` of the block at `at`
+                let drawn = |at: IVec3, normal: IVec3| {
+                    let middle = at.as_vec3() + 0.5 + normal.as_vec3() * 0.5;
+                    solid
+                        .indices
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .find_map(|triangle| {
+                            let corners =
+                                triangle.map(|index| Vec3::from(solid.vertices[index as usize]));
+                            let [a, b, c] = corners;
+                            let facing = (b - a).cross(c - a).normalize();
+                            let [low, high] = bounds(corners);
+                            let tile = solid.tiles[triangle[0] as usize][0] as u32;
+                            (facing.dot(normal.as_vec3()) > 0.99
+                                && middle.cmpge(low - 1e-3).all()
+                                && middle.cmple(high + 1e-3).all())
+                            .then(|| tiles.iter().find(|(_, index)| **index == tile).unwrap().0)
+                        })
+                };
+                let case = format!("{id:?} in state {state}");
+                assert_eq!(drawn(cell(4), IVec3::Y), Some(front), "{case}, up");
+                assert_eq!(drawn(cell(4), IVec3::NEG_Z), Some(top), "{case}, up: ahead");
+                assert_eq!(drawn(cell(5), IVec3::Y), Some(top), "{case}, ahead: top");
+                assert_eq!(drawn(cell(5), IVec3::NEG_Z), Some(front), "{case}, ahead");
+                assert_eq!(
+                    drawn(cell(5), IVec3::NEG_Y),
+                    Some(bottom),
+                    "{case}, ahead: bottom"
+                );
+                assert_eq!(drawn(cell(6), IVec3::NEG_Y), Some(front), "{case}, down");
+            }
+        }
+        assert!(fronted > 0, "a part with a front of its own");
     }
 
     fn mesh_of(blocks: &[(IVec3, BlockId)]) -> ChunkMeshResponse {
