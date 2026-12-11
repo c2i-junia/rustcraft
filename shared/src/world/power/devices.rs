@@ -685,13 +685,43 @@ mod tests {
         );
     }
 
-    /// The energy one coal gives through the generator at the origin, run until it is out.
-    fn energy_of_a_coal(run: &mut Run, given: impl Fn(&ChunkMap) -> u64) -> u64 {
-        for _ in 0..100_000 {
+    /// The energy one coal gives through the generator at the origin to a bank of batteries
+    /// that takes `load` a tick: the room of each is set again before each tick, so that the
+    /// bank never fills, and what they took is counted until the coal is out.
+    fn energy_of_a_coal(load: u64) -> u64 {
+        let battery = props(BlockId::Battery);
+        let generator = props(BlockId::CombustionGenerator);
+        // enough batteries to take the generator's whole rate, in the plane x = 2
+        let each = battery.rate.min(battery.capacity);
+        let count = generator.rate.div_ceil(each).max(1);
+        assert!(
+            count <= 16 * 16,
+            "{count} batteries do not fit the test's plane"
+        );
+        let bank: Vec<IVec3> = (0..count as i32)
+            .map(|k| IVec3::new(2, k / 16, k % 16))
+            .collect();
+        let mut world = generator_and_battery(1);
+        for &at in &bank[1..] {
+            put(&mut world, at, BlockId::Battery);
+        }
+        let mut run = Run::new(world);
+        let coal = u64::from(fuel_ticks(ItemId::Coal).unwrap()) * FUEL_MJ_PER_TICK;
+        let mut taken = 0;
+        for _ in 0..2 * coal.div_ceil(load.max(1)) + 10 {
+            let mut room = load;
+            for &at in &bank {
+                let here = room.min(each);
+                room -= here;
+                set_energy(&mut run.world, at, battery.capacity - here);
+            }
+            let before: u64 = bank.iter().map(|&at| energy(&run.world, at)).sum();
             run.ticks(1);
+            let after: u64 = bank.iter().map(|&at| energy(&run.world, at)).sum();
+            taken += after - before;
             let furnace = furnace(&run.world, IVec3::ZERO);
             if furnace.fuel.is_none() && furnace.burn_left == 0 {
-                return given(&run.world);
+                return taken;
             }
         }
         panic!("the coal never burnt out");
@@ -699,25 +729,10 @@ mod tests {
 
     #[test]
     fn a_coal_yields_the_same_energy_at_any_load() {
-        // a battery takes all the generator gives
-        assert!(props(BlockId::Battery).rate >= props(BlockId::CombustionGenerator).rate);
-        let mut run = Run::new(generator_and_battery(1));
-        let full_load = energy_of_a_coal(&mut run, |world| energy(world, BATTERY));
-
-        // an induction furnace takes less
-        let induction = props(BlockId::InductionFurnace);
-        assert!(induction.rate < props(BlockId::CombustionGenerator).rate);
-        let mut world = generator_and_battery(1);
-        world.remove_block(BATTERY);
-        put(&mut world, BATTERY, BlockId::InductionFurnace);
-        world.furnace_mut(BATTERY).unwrap().input = Some(stack(ItemId::Sand, 64));
-        let mut run = Run::new(world);
-        let part_load = energy_of_a_coal(&mut run, |world| {
-            let made = world.furnace(BATTERY).unwrap().output.map_or(0, |s| s.nb);
-            u64::from(made) * induction.cost + world.power_cell(BATTERY).unwrap().work
-        });
-
-        assert_eq!(full_load, part_load);
+        let rate = props(BlockId::CombustionGenerator).rate;
+        let full_load = energy_of_a_coal(rate);
+        let half_load = energy_of_a_coal(rate / 2);
+        assert_eq!(full_load, half_load);
         let coal = u64::from(fuel_ticks(ItemId::Coal).unwrap()) * FUEL_MJ_PER_TICK;
         assert_eq!(full_load, coal);
     }
