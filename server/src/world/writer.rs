@@ -28,7 +28,7 @@ use super::chunk_files::{
 };
 use super::container_files::{
     remove_containers, write_containers_pending, ChunkContainers, ChunkContents, Stored,
-    CONTAINERS_DIR, FURNACES_DIR,
+    CONTAINERS_DIR, FURNACES_DIR, POWER_DIR,
 };
 use super::format::{
     commit, write_meta_pending, write_pending, PendingFile, WorldMeta, WORLD_FILE,
@@ -291,7 +291,8 @@ fn write_region_files(
         let before = files.len();
         let contents = numbers.write_contents(contents);
         let written = write_held(world_dir, *chunk_pos, &contents.chests, &mut files)
-            .and_then(|()| write_held(world_dir, *chunk_pos, &contents.furnaces, &mut files));
+            .and_then(|()| write_held(world_dir, *chunk_pos, &contents.furnaces, &mut files))
+            .and_then(|()| write_held(world_dir, *chunk_pos, &contents.power, &mut files));
         if let Err(err) = written {
             error!("Failed to write {err}");
             // Its chests are not put in place without its furnaces, nor without the chunk
@@ -304,6 +305,9 @@ fn write_region_files(
         }
         if contents.furnaces.is_empty() {
             without_containers.push((FURNACES_DIR, *chunk_pos));
+        }
+        if contents.power.is_empty() {
+            without_containers.push((POWER_DIR, *chunk_pos));
         }
         in_region.push((*chunk_pos, numbers.blocks.write(chunk)));
     }
@@ -375,6 +379,7 @@ impl WorldWriter {
                 remove_interrupted_writes(&world_dir.join(CHUNKS_DIR));
                 remove_interrupted_writes(&world_dir.join(CONTAINERS_DIR));
                 remove_interrupted_writes(&world_dir.join(FURNACES_DIR));
+                remove_interrupted_writes(&world_dir.join(POWER_DIR));
                 cleaned = true;
             }
             let outcome = write_job(&world_dir, job);
@@ -630,6 +635,43 @@ mod tests {
     }
 
     #[test]
+    fn the_power_cells_of_a_chunk_are_written_with_it_and_removed_once_gone() {
+        use crate::world::container_files::{read_containers, POWER_DIR};
+        use shared::world::power::PowerCell;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let power_dir = tmp.path().join(POWER_DIR);
+        let charged = PowerCell {
+            energy: 1234,
+            ..Default::default()
+        };
+        let with_cell = SaveJob {
+            meta: meta(1),
+            players: Vec::new(),
+            mods: Vec::new(),
+            chunks: vec![(
+                IVec3::X,
+                stone_chunk(),
+                ChunkContents {
+                    power: vec![(IVec3::ONE, charged)],
+                    ..Default::default()
+                },
+            )],
+            numbers: Default::default(),
+        };
+        assert!(write_job(tmp.path(), with_cell).is_complete());
+        assert_eq!(
+            read_containers::<PowerCell>(&power_dir).unwrap(),
+            HashMap::from([(IVec3::new(17, 1, 1), charged)])
+        );
+
+        assert!(write_job(tmp.path(), job(&[IVec3::X])).is_complete());
+        assert!(read_containers::<PowerCell>(&power_dir)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
     fn a_chunk_whose_furnaces_cannot_be_written_keeps_its_old_chests_too() {
         use crate::world::container_files::{read_containers, FURNACES_DIR};
         use shared::world::{Container, Furnace};
@@ -649,6 +691,7 @@ mod tests {
                 ChunkContents {
                     chests: vec![(IVec3::ONE, Container::default())],
                     furnaces: vec![(IVec3::ONE, Furnace::default())],
+                    ..Default::default()
                 },
             )],
             numbers: Default::default(),
@@ -682,13 +725,17 @@ mod tests {
     }
 
     #[test]
-    fn a_world_without_chests_or_furnaces_has_no_folder_for_them() {
+    fn a_world_without_chests_furnaces_or_power_cells_has_no_folder_for_them() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(write_job(tmp.path(), job(&[IVec3::ZERO])).is_complete());
         assert!(!tmp.path().join(CONTAINERS_DIR).exists());
         assert!(!tmp
             .path()
             .join(crate::world::container_files::FURNACES_DIR)
+            .exists());
+        assert!(!tmp
+            .path()
+            .join(crate::world::container_files::POWER_DIR)
             .exists());
     }
 

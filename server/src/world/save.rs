@@ -122,7 +122,7 @@ pub fn keep_rules(world_map: &mut ServerWorldMap, rules: WorldRules) {
 
 /// Hands the metadata, with the seed and the generation settings of the world and the
 /// `weather`, the files of the players to save, the states of the mods `mods` and a copy of
-/// every dirty chunk, with its chests and furnaces, to the writer. A chunk is dirty until it
+/// every dirty chunk, with its chests, furnaces and power cells, to the writer. A chunk is dirty until it
 /// is handed over, so a second save queued while the first is being written does not copy it
 /// again unless it changed.
 fn queue_save(
@@ -159,6 +159,7 @@ fn queue_save(
             let contents = ChunkContents {
                 chests: by_local_pos(world_map.chunks.containers_of_chunk(pos)),
                 furnaces: by_local_pos(world_map.chunks.furnaces_of_chunk(pos)),
+                power: by_local_pos(world_map.chunks.power_cells_of_chunk(pos)),
             };
             Some((pos, chunk, contents))
         })

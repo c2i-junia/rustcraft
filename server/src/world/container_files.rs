@@ -1,7 +1,8 @@
 //! What the blocks of a chunk hold, a file per kind of block and per chunk in the folder of a
 //! world: the contents of the chests in `containers/<x>_<y>_<z>.bin`, the furnaces in
-//! `furnaces/<x>_<y>_<z>.bin`, named like the file of the chunk and encoded the same way:
-//! bincode, then lz4. Only a chunk that holds such a block has its file.
+//! `furnaces/<x>_<y>_<z>.bin`, the states of the electrical devices in `power/<x>_<y>_<z>.bin`,
+//! named like the file of the chunk and encoded the same way: bincode, then lz4. Only a chunk
+//! that holds such a block has its file.
 
 #[cfg(test)]
 use std::collections::HashMap;
@@ -12,7 +13,10 @@ use bevy::{log::warn, math::IVec3};
 use serde::{de::DeserializeOwned, Serialize};
 use shared::{
     decode_stored_limited, encode_stored,
-    world::{to_global_pos, BlockId, Chunk, ChunkMap, Container, Furnace, CHEST_SLOTS},
+    world::{
+        power::PowerCell, to_global_pos, BlockId, Chunk, ChunkMap, Container, Furnace,
+        CHEST_SLOTS,
+    },
     CHUNK_SIZE,
 };
 
@@ -28,6 +32,9 @@ pub const CONTAINERS_DIR: &str = "containers";
 
 /// Name of the folder of a world that holds its furnaces.
 pub const FURNACES_DIR: &str = "furnaces";
+
+/// Name of the folder of a world that holds the states of its electrical devices.
+pub const POWER_DIR: &str = "power";
 
 /// What a kind of block holds, kept in a file per chunk.
 pub trait Stored: Serialize + DeserializeOwned + Default {
@@ -80,6 +87,22 @@ impl Stored for Furnace {
     }
 }
 
+impl Stored for PowerCell {
+    const DIR: &'static str = POWER_DIR;
+    // Four varints
+    const MAX_ENCODED_ENTRY_BYTES: u64 = 16 + 4 * 10;
+    const LOST: &'static str = "its batteries and machines will be found empty";
+    const NAME: &'static str = "power device";
+
+    fn held_by(id: BlockId) -> bool {
+        id.holds_power_cell()
+    }
+
+    fn insert_into(chunks: &mut ChunkMap, pos: IVec3, value: Self) {
+        chunks.insert_power_cell(pos, value);
+    }
+}
+
 /// The blocks of one kind of a chunk: their local position and what they hold, sorted by
 /// position.
 pub type ChunkContainers<T = Container> = Vec<(IVec3, T)>;
@@ -89,6 +112,7 @@ pub type ChunkContainers<T = Container> = Vec<(IVec3, T)>;
 pub struct ChunkContents {
     pub chests: ChunkContainers,
     pub furnaces: ChunkContainers<Furnace>,
+    pub power: ChunkContainers<PowerCell>,
 }
 
 /// Largest decompressed size of a valid file: one in every cell of the chunk.
@@ -178,9 +202,9 @@ pub fn read_containers<T: Stored>(containers_dir: &Path) -> io::Result<HashMap<I
         .collect())
 }
 
-/// Loads `chunk` at `chunk_pos` into `chunks` with what its blocks hold, `contents`. A chest or
-/// a furnace found without a saved state is empty, and a state found where no such block
-/// stands is dropped.
+/// Loads `chunk` at `chunk_pos` into `chunks` with what its blocks hold, `contents`. A chest, a
+/// furnace or an electrical device found without a saved state is empty, and a state found
+/// where no such block stands is dropped.
 pub fn insert_with_contents(
     chunks: &mut ChunkMap,
     chunk_pos: IVec3,
@@ -189,9 +213,11 @@ pub fn insert_with_contents(
 ) {
     let chests = held_in::<Container>(&chunk);
     let furnaces = held_in::<Furnace>(&chunk);
+    let cells = held_in::<PowerCell>(&chunk);
     chunks.insert_chunk(chunk_pos, chunk);
     insert_held(chunks, chunk_pos, chests, contents.chests);
     insert_held(chunks, chunk_pos, furnaces, contents.furnaces);
+    insert_held(chunks, chunk_pos, cells, contents.power);
 }
 
 /// The local positions of the blocks of `chunk` that hold a `T`.
@@ -234,6 +260,7 @@ pub fn read_chunk_contents(world_dir: &Path, chunk_pos: IVec3) -> ChunkContents 
     ChunkContents {
         chests: read_chunk_containers(world_dir, chunk_pos),
         furnaces: read_chunk_containers(world_dir, chunk_pos),
+        power: read_chunk_containers(world_dir, chunk_pos),
     }
 }
 
@@ -311,6 +338,7 @@ mod tests {
                 // A furnace's state where a chest stands
                 (IVec3::new(3, 0, 0), lit.clone()),
             ],
+            ..Default::default()
         };
 
         let mut chunks = ChunkMap::default();
@@ -515,5 +543,75 @@ mod tests {
         );
         assert!((bytes.len() as u64) <= max_file_size::<Container>());
         assert_eq!(decode_containers::<Container>(&bytes).unwrap().len(), 4096);
+    }
+
+    #[test]
+    fn a_power_cell_reads_back_as_written() {
+        use shared::world::{BlockData, BlockDirection};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let world = tmp.path();
+        std::fs::create_dir_all(world.join(POWER_DIR)).unwrap();
+        // a cell in every cell of the chunk, each field at its most: within the limits
+        let fullest = PowerCell {
+            energy: u64::MAX,
+            work: u64::MAX,
+            depth: u16::MAX,
+            timer: u16::MAX,
+        };
+        let cells: ChunkContainers<PowerCell> = (0..CHUNK_SIZE)
+            .flat_map(|x| {
+                (0..CHUNK_SIZE).flat_map(move |y| (0..CHUNK_SIZE).map(move |z| (x, y, z)))
+            })
+            .map(|(x, y, z)| (IVec3::new(x, y, z), fullest))
+            .collect();
+        write_containers(&world.join(POWER_DIR), IVec3::NEG_X, &cells).unwrap();
+        assert_eq!(read_chunk_contents(world, IVec3::NEG_X).power, cells);
+
+        // and loaded where its block stands: a battery keeps its charge
+        let mut chunk = Chunk::new();
+        let charged = PowerCell {
+            energy: 1234,
+            ..Default::default()
+        };
+        chunk.set(
+            IVec3::new(1, 2, 3),
+            BlockData::new(BlockId::Battery, BlockDirection::Front),
+        );
+        chunk.set(
+            IVec3::new(4, 2, 3),
+            BlockData::new(BlockId::Battery, BlockDirection::Front),
+        );
+        let contents = ChunkContents {
+            power: vec![
+                (IVec3::new(1, 2, 3), charged),
+                // a state where nothing keeps one
+                (IVec3::new(5, 2, 3), charged),
+            ],
+            ..Default::default()
+        };
+        let mut chunks = ChunkMap::default();
+        insert_with_contents(&mut chunks, IVec3::X, chunk, contents);
+        assert_eq!(chunks.power_cell(IVec3::new(17, 2, 3)), Some(&charged));
+        assert_eq!(
+            chunks.power_cell(IVec3::new(20, 2, 3)),
+            Some(&PowerCell::default())
+        );
+        assert_eq!(chunks.power_cell(IVec3::new(21, 2, 3)), None);
+        assert!(chunks.take_changed_power_cells().is_empty());
+    }
+
+    #[test]
+    fn a_world_without_a_power_folder_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let world = tmp.path();
+        let chests = vec![(IVec3::ONE, holding(ItemId::Stone, 3))];
+        std::fs::create_dir_all(world.join(CONTAINERS_DIR)).unwrap();
+        write_containers(&world.join(CONTAINERS_DIR), IVec3::X, &chests).unwrap();
+
+        // A world saved before electricity has no folder for it
+        let read = read_chunk_contents(world, IVec3::X);
+        assert!(read.power.is_empty());
+        assert_eq!(read.chests, chests);
     }
 }

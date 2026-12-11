@@ -466,7 +466,12 @@ fn map_contents(
             .into_iter()
             .for_each(map_slot);
     }
-    ChunkContents { chests, furnaces }
+    // the power cells hold no item
+    ChunkContents {
+        chests,
+        furnaces,
+        power: contents.power,
+    }
 }
 
 /// The names of the kinds of mobs of the packs in `content`, by `n` of `MobKind::Pack(n)`.
@@ -662,6 +667,7 @@ mod tests {
         ChunkContents {
             chests: vec![(bevy::math::IVec3::ZERO, chest)],
             furnaces: vec![(bevy::math::IVec3::X, furnace)],
+            ..ChunkContents::default()
         }
     }
 

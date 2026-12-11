@@ -22,6 +22,7 @@ use crate::{
         liquid::{is_source, Liquid, LAVA, WATER},
         palette::{double_door_partner, hinged_right_when_placed},
         pearl::PearlThrow,
+        power::PowerCell,
         rails, raycast,
         signal::{self, state},
         zipline::{self, LinkRefusal},
@@ -1709,6 +1710,9 @@ fn place_block(
     }
     if block_id == BlockId::Furnace || block_id == BlockId::Alembic {
         world_map.insert_furnace(position, Furnace::default());
+    }
+    if block_id.holds_power_cell() {
+        world_map.insert_power_cell(position, PowerCell::default());
     }
     Ok((None, Some(position)))
 }

@@ -5,6 +5,7 @@ use bevy::math::{bounding::Aabb3d, IVec3, Vec3, Vec3A};
 use crate::world::blocks::FENCE;
 use crate::world::crystals::Crystal;
 use crate::world::depths::Underground;
+use crate::world::power::PowerCell;
 use crate::world::{
     global_block_to_chunk_pos, to_global_pos, to_local_pos, BlockData, BlockHitbox, BlockId,
     BlockTransparency, Chunk, Container, Furnace, Portals, WellColumns, Ziplines,
@@ -18,7 +19,8 @@ use crate::world::{
 /// It also holds the contents of the chests, by position. A container only exists where a chest
 /// stands: replacing or removing the chest, or removing its chunk, drops it. The server holds
 /// the contents of every chest, a client only those of the chest its player has open. The
-/// furnaces are held the same way, where a furnace, lit or out, stands.
+/// furnaces are held the same way, where a furnace, lit or out, stands, and the states of the
+/// electrical devices (`power::PowerCell`), where a block that keeps one stands.
 ///
 /// And it holds the portals of the world, whose chunks need not be loaded, and its ziplines.
 ///
@@ -33,6 +35,7 @@ pub struct ChunkMap {
     unsent: HashSet<IVec3>,
     containers: Held<Container>,
     furnaces: Held<Furnace>,
+    power_cells: Held<PowerCell>,
     portals: Portals,
     /// The chunk columns of the sky wells, where the reach of a player goes deeper
     /// (`ChunkReach::wells`): none until the server sets them.
@@ -79,6 +82,10 @@ pub struct ChunkMap {
     /// The chunks inserted since the last `take_loaded_chunks`, if the map keeps them: the
     /// server's signal evaluates the blocks of each chunk it loads (`signal::SignalSim`).
     loaded: Option<Vec<IVec3>>,
+    /// The chunks inserted since the last `take_power_loaded_chunks`, if the map keeps them: a
+    /// second log beside `loaded`, which the signal drains first, for the server's electricity
+    /// (`power`), whose networks take in the devices of each chunk loaded.
+    power_loaded: Option<Vec<IVec3>>,
     /// The blocks changed since the last `take_journal`, each with the block there before it,
     /// in the order they changed, if the map keeps them: the server's replays draw the world as
     /// it was (`server::ghosts`).
@@ -220,8 +227,8 @@ impl ChunkMap {
 
     /// Adds a chunk, replacing the one already at `chunk_pos`. This is not a block change.
     pub fn insert_chunk(&mut self, chunk_pos: IVec3, chunk: Chunk) {
-        if let Some(loaded) = &mut self.loaded {
-            loaded.push(chunk_pos);
+        for log in [&mut self.loaded, &mut self.power_loaded].into_iter().flatten() {
+            log.push(chunk_pos);
         }
         let mut bound = self.crystals.remove(&chunk_pos).is_some();
         if chunk.may_hold(|block| block.is_some_and(|b| b.id.is_gravity_crystal())) {
@@ -254,6 +261,7 @@ impl ChunkMap {
         }
         self.containers.remove_chunk(chunk_pos);
         self.furnaces.remove_chunk(chunk_pos);
+        self.power_cells.remove_chunk(chunk_pos);
         if self.crystals.remove(&chunk_pos).is_some() {
             self.reach_crystals();
         }
@@ -426,11 +434,17 @@ impl ChunkMap {
         if !block.id.holds_furnace() {
             self.furnaces.take(pos);
         }
+        // and so does a device that lights, goes out or cools down: one of another kind starts
+        // from nothing
+        let kind = |block: Option<BlockData>| block.and_then(|block| block.id.power());
+        if !block.id.holds_power_cell() || kind(before) != kind(Some(block)) {
+            self.power_cells.take(pos);
+        }
     }
 
     /// Empties `pos` and returns the block that was there, if any. The contents of a chest
-    /// there are dropped, and so is a furnace: take them first with `take_container` and
-    /// `take_furnace`.
+    /// there are dropped, and so are a furnace and a power cell: take them first with
+    /// `take_container`, `take_furnace` and `take_power_cell`.
     pub fn remove_block(&mut self, pos: IVec3) -> Option<BlockData> {
         let chunk = self.chunks.get_mut(&global_block_to_chunk_pos(&pos))?;
         let removed = chunk.remove(to_local_pos(&pos))?;
@@ -443,6 +457,7 @@ impl ChunkMap {
         }
         self.containers.take(pos);
         self.furnaces.take(pos);
+        self.power_cells.take(pos);
         self.cracks.set(pos, 0, None);
         self.part_large_chest(pos, Some(removed));
         Some(removed)
@@ -635,6 +650,49 @@ impl ChunkMap {
         self.furnaces.take_changed()
     }
 
+    /// The state of the electrical device at `pos`, if this map holds it.
+    pub fn power_cell(&self, pos: IVec3) -> Option<&PowerCell> {
+        self.power_cells.values.get(&pos)
+    }
+
+    /// The state of the electrical device at `pos`, to change: it is recorded as changed.
+    pub fn power_cell_mut(&mut self, pos: IVec3) -> Option<&mut PowerCell> {
+        self.power_cells.get_mut(pos)
+    }
+
+    /// Stores the state of the electrical device at `pos`, replacing what this map held for
+    /// it. Does nothing unless a block that keeps one stands at `pos`
+    /// (`BlockId::holds_power_cell`). This is not a change, as `insert_furnace`.
+    pub fn insert_power_cell(&mut self, pos: IVec3, cell: PowerCell) {
+        if self
+            .get_block(pos)
+            .is_some_and(|block| block.id.holds_power_cell())
+        {
+            self.power_cells.insert(pos, cell);
+        }
+    }
+
+    /// Removes the state of the electrical device at `pos` from this map and returns it; it is
+    /// recorded as changed if this map held it.
+    pub fn take_power_cell(&mut self, pos: IVec3) -> Option<PowerCell> {
+        self.power_cells.take(pos)
+    }
+
+    /// The states of the electrical devices of the chunk at `chunk_pos`, with their global
+    /// position.
+    pub fn power_cells_of_chunk(
+        &self,
+        chunk_pos: IVec3,
+    ) -> impl Iterator<Item = (IVec3, &PowerCell)> {
+        self.power_cells.of_chunk(chunk_pos)
+    }
+
+    /// The positions of the power cells that changed, were added or were dropped since the
+    /// previous call, each once, in no order.
+    pub fn take_changed_power_cells(&mut self) -> Vec<IVec3> {
+        self.power_cells.take_changed()
+    }
+
     /// Records `pos` as changed without changing it, so that whoever drains the log reports its
     /// current value. The server uses it when it refuses an interaction that a client may have
     /// predicted. Does nothing when the chunk of `pos` is not loaded.
@@ -663,6 +721,25 @@ impl ChunkMap {
     /// The chunks inserted since the last call, in order, if the map keeps them.
     pub fn take_loaded_chunks(&mut self) -> Vec<IVec3> {
         self.loaded.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Keeps the chunks inserted from now on, for `take_power_loaded_chunks`: a log of its own,
+    /// which `take_loaded_chunks` does not empty.
+    pub fn keep_power_loaded_chunks(&mut self) {
+        self.power_loaded.get_or_insert_with(Vec::new);
+    }
+
+    /// Whether the map keeps the chunks inserted for the power (`keep_power_loaded_chunks`).
+    pub fn keeps_power_loaded_chunks(&self) -> bool {
+        self.power_loaded.is_some()
+    }
+
+    /// The chunks inserted since the last call, in order, if the map keeps them for the power.
+    pub fn take_power_loaded_chunks(&mut self) -> Vec<IVec3> {
+        self.power_loaded
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// Keeps, or stops keeping, the blocks changed from now on with the block before each, for
@@ -1491,5 +1568,55 @@ mod tests {
                 "{direction:?}"
             );
         }
+    }
+
+
+    #[test]
+    fn a_power_cell_goes_with_its_block_and_stays_through_a_lit_swap() {
+        let pos = IVec3::new(1, 2, 3);
+        let charged = PowerCell {
+            work: 7,
+            ..Default::default()
+        };
+        let mut map = loaded(IVec3::ZERO, IVec3::new(31, 15, 15));
+        map.set_block(pos, block(BlockId::CombustionGenerator));
+        map.insert_power_cell(pos, charged);
+        // only where a block that keeps one stands
+        map.insert_power_cell(IVec3::new(4, 4, 4), charged);
+        assert_eq!(map.power_cell(IVec3::new(4, 4, 4)), None);
+
+        map.set_block(pos, block(BlockId::LitCombustionGenerator));
+        assert_eq!(map.power_cell(pos), Some(&charged), "lit, it keeps its state");
+        map.set_block(pos, block(BlockId::Battery));
+        assert_eq!(map.power_cell(pos), None, "another kind starts from nothing");
+        map.insert_power_cell(pos, charged);
+        map.set_block(pos, block(BlockId::Stone));
+        assert_eq!(map.power_cell(pos), None);
+
+        map.set_block(pos, block(BlockId::Battery));
+        map.insert_power_cell(pos, charged);
+        map.remove_block(pos);
+        assert_eq!(map.power_cell(pos), None, "broken");
+        map.set_block(pos, block(BlockId::Battery));
+        map.insert_power_cell(pos, charged);
+        map.remove_chunk(IVec3::ZERO);
+        assert_eq!(map.power_cell(pos), None, "unloaded");
+    }
+
+    #[test]
+    fn the_power_log_of_loaded_chunks_is_its_own() {
+        let mut map = ChunkMap::default();
+        map.keep_loaded_chunks();
+        map.keep_power_loaded_chunks();
+        assert!(map.keeps_power_loaded_chunks());
+        map.insert_chunk(IVec3::X, Chunk::new());
+        assert_eq!(map.take_loaded_chunks(), vec![IVec3::X]);
+        assert_eq!(map.take_power_loaded_chunks(), vec![IVec3::X]);
+        assert!(map.take_power_loaded_chunks().is_empty());
+        // a map that keeps none for the power
+        let mut map = ChunkMap::default();
+        map.keep_loaded_chunks();
+        map.insert_chunk(IVec3::X, Chunk::new());
+        assert!(map.take_power_loaded_chunks().is_empty());
     }
 }

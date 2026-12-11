@@ -236,10 +236,12 @@ pub fn broadcast_world_state(
             .map(global_block_to_chunk_pos),
     );
     // The contents of a chest and a furnace only reach the clients with the inventories
-    // (`OwnInventory`), but their chunk must be saved with them
+    // (`OwnInventory`), and the states of the electrical devices never, but their chunk must be
+    // saved with them
     let changed_contents = [
         chunks.take_changed_containers(),
         chunks.take_changed_furnaces(),
+        chunks.take_changed_power_cells(),
     ];
     world_map.dirty_chunks.extend(
         changed_contents
