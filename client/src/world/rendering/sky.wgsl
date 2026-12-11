@@ -97,3 +97,35 @@ fn horizon_direction(dir: vec3<f32>) -> vec3<f32> {
     let side = select(vec2(1.0, 0.0), dir.xz / max(flat, 1e-6), flat > 1e-4);
     return normalize(vec3(side.x, 0.03, side.y));
 }
+
+// `horizon_direction` for a horizon `dip` (a sine) under the camera's horizontal: up the vault,
+// the sky is drawn from higher in its air, and the ground of the planet starts lower.
+fn horizon_direction_under(dir: vec3<f32>, dip: f32) -> vec3<f32> {
+    if dip <= 0.0 {
+        return horizon_direction(dir);
+    }
+    let lowest = 0.03 - dip;
+    let at = normalize(dir);
+    if at.y >= lowest {
+        return at;
+    }
+    let flat = length(dir.xz);
+    let side = select(vec2(1.0, 0.0), dir.xz / max(flat, 1e-6), flat > 1e-4);
+    let across = sqrt(max(1.0 - lowest * lowest, 0.0));
+    return vec3(side.x * across, lowest, side.y * across);
+}
+
+// The colour of the sky that hides the ground of the planet toward `dir`, for a horizon `dip`
+// under the camera's horizontal (`horizon_direction_under`): the sky at the horizon, and up the
+// vault, darker the farther under the horizon, where space shows past the edge of the world
+// rather than the glow of the air along it, and read from a blurred mip, whose texels do not
+// streak that thin glow.
+fn sky_under_horizon(dir: vec3<f32>, dip: f32) -> vec3<f32> {
+    if dip <= 0.0 {
+        return sky_radiance(horizon_direction(dir), 0.0);
+    }
+    let up_the_vault = smoothstep(0.0, 0.1, dip);
+    let sky = sky_radiance(horizon_direction_under(dir, dip), 0.4 * up_the_vault);
+    let under = 0.03 - dip - normalize(dir).y;
+    return sky * (1.0 - smoothstep(0.0, 0.15, under) * up_the_vault);
+}

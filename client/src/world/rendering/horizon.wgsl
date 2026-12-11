@@ -8,7 +8,11 @@
     mesh_view_bindings::view,
     view_transformations::position_world_to_clip,
 }
-#import rustcraft::sky::{sky_radiance, horizon_direction}
+#import rustcraft::sky::sky_under_horizon
+
+// In `x`, how far under the camera's horizontal the ground of the planet starts, as a sine:
+// lower up the vault, where the sky is drawn from higher in its air (`HorizonMaterial`)
+@group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> lowered: vec4<f32>;
 
 struct Vertex {
     @builtin(instance_index) instance_index: u32,
@@ -36,6 +40,6 @@ fn vertex(vertex: Vertex) -> VertexOutput {
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dir = normalize(in.world_position - view.world_position);
     // Opaque under the horizon, faded out into the sky over it
-    let alpha = 1.0 - smoothstep(0.0, 0.12, dir.y);
-    return vec4(sky_radiance(horizon_direction(dir), 0.0), alpha);
+    let alpha = 1.0 - smoothstep(-lowered.x, 0.12 - lowered.x, dir.y);
+    return vec4(sky_under_horizon(dir, lowered.x), alpha);
 }

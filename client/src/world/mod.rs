@@ -30,6 +30,7 @@ pub mod sign_text;
 pub mod time;
 pub mod tnt;
 pub mod under_veil;
+pub mod vault_look;
 pub mod warm_up;
 pub mod weather;
 pub mod wind_rivers;
@@ -112,6 +113,7 @@ pub fn world_plugin(app: &mut App) {
             movers::movers_plugin,
             disasters::disasters_plugin,
             power::power_plugin,
+            vault_look::vault_look_plugin,
         ))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()

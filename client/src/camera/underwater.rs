@@ -7,6 +7,7 @@ use crate::world::lightning::Lightning;
 use crate::world::overcast::Overcast;
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
+use crate::world::vault_look::{vault_sky, VaultRise};
 use crate::world::weather::ClientWeather;
 use crate::world::{
     granted_render_distance, ClientWorldMap, RenderDistance, ServerRenderDistanceLimit,
@@ -87,7 +88,8 @@ const ZONE_FOG_END: f32 = 620.0;
 /// the edge of the chunks shown: it thickens over the last part of the render distance, and the
 /// world fades into the sky at its end: its colour is the one that shows as the sky once
 /// tonemapped (`sky_fog_color`). In rain, it closes in, and a flash of lightning
-/// lights it up. In a zone of the worldgen mods, the fog is the zone's (`zone_look`), and the
+/// lights it up; up the vault, it darkens to the black of space (`vault_look::vault_sky`). In a
+/// zone of the worldgen mods, the fog is the zone's (`zone_look`), and the
 /// sun and the moon are hidden. The fog is changed in place, as the sky changes every tick.
 pub fn underwater_fog_system(
     world_map: Res<ClientWorldMap>,
@@ -97,6 +99,7 @@ pub fn underwater_fog_system(
     lightning: Option<Res<Lightning>>,
     curve: Option<Res<ToneCurve>>,
     zone: Option<Res<crate::world::zone_look::ZoneAmbience>>,
+    rise: Option<Res<VaultRise>>,
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     mut cameras: Query<
@@ -141,6 +144,8 @@ pub fn underwater_fog_system(
                     weather_sky_color(sky_tick(time.0, under_veil.as_deref()), overcast),
                     flash,
                 );
+                // black up the vault, as the physical sky
+                let sky = vault_sky(sky, rise.as_deref().map_or(0., |rise| rise.0));
                 let fog = sky_fog_color(sky, curve.as_deref());
                 match zone_fog {
                     // a haze from near the camera, thicker than the sky's

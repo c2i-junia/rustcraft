@@ -32,6 +32,10 @@
 //! shots after it upside down, as a player's where the gravity pulls up (`up 1` back). Blank
 //! lines and lines starting with `#` are left out.
 //!
+//! A line `vault 400 1500` gives the client the vault of the world, its fade and its void
+//! (`docs/rfcs/space-rising.md`), as a pack that declares one would: to look at the Voûte
+//! without the pack.
+//!
 //! The pictures are drawn with the shaders at High, the physical sky and its horizon skirt
 //! with them, as in a player's game: the harness's default, Off, draws neither.
 
@@ -40,7 +44,7 @@ use web_time::{Duration, Instant};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use shared::players::game_mode::GameMode;
-use shared::world::WeatherKind;
+use shared::world::{Vault, WeatherKind};
 use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
 
 use super::game::enter_world_with;
@@ -85,6 +89,8 @@ struct Places {
     centre: Vec3,
     /// The render distance, in chunks.
     render: u32,
+    /// The vault the client is given, if the file gives one.
+    vault: Option<Vault>,
     stands: Vec<Stand>,
 }
 
@@ -93,6 +99,7 @@ fn parse(text: &str) -> Result<Places, String> {
     let (mut seed, mut centre, mut stands) = (None, None, Vec::<Stand>::new());
     let mut packs = Vec::new();
     let mut render = 16;
+    let mut vault = None;
     let mut hour = None;
     let mut weather = WeatherKind::Clear;
     let mut wait = 0.0;
@@ -130,6 +137,13 @@ fn parse(text: &str) -> Result<Places, String> {
                 render = words[1]
                     .parse()
                     .map_err(|err| format!("line {}: {err}", number + 1))?;
+            }
+            "vault" => {
+                let at = numbers(1, 2)?;
+                vault = Some(
+                    Vault::new(at[0] as i32, at[1] as i32)
+                        .ok_or(format!("line {}: a void above the fade", number + 1))?,
+                );
             }
             "time" => {
                 let at = numbers(1, 1)?[0];
@@ -221,6 +235,7 @@ fn parse(text: &str) -> Result<Places, String> {
         packs,
         centre: centre.ok_or("no centre")?,
         render,
+        vault,
         stands,
     })
 }
@@ -245,6 +260,12 @@ fn snapshot_the_places_of_a_file() {
         for (name, at) in &stand.summons {
             let at = from_centre(*at);
             h.command(&format!("/summon {name} {} {} {}", at.x, at.y, at.z));
+        }
+        if let Some(vault) = places.vault {
+            h.world_mut()
+                .resource_mut::<ClientWorldMap>()
+                .blocks
+                .set_vault(Some(vault));
         }
         // the chunks that came last are meshed, and lit, a while after
         settle_frames(&mut h, 20.);

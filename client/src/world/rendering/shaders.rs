@@ -55,6 +55,8 @@ use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::world::celestial::{celestial_light_system, smoothstep, CelestialRoot, SkyLight};
 use crate::world::lightning::{flash_ambient, flash_exposure, Lightning};
 use crate::world::overcast::Overcast;
+use crate::world::vault_look::globe::GlobeReach;
+use crate::world::vault_look::{ambient_gain, haze_presence, sky_dip, VaultRise};
 use crate::world::weather::ClientWeather;
 use crate::world::{
     daylight_ambient_system, granted_render_distance, ChunkMaterial, GlobalMaterial,
@@ -1205,6 +1207,7 @@ fn follow_cameras_with_haze(
         (With<PortalCamera>, Without<GodRayVolume>),
     >,
     roots: Query<&Transform, (With<CelestialRoot>, Without<GodRayVolume>)>,
+    rise: Option<Res<VaultRise>>,
     mut volumes: Query<(
         Entity,
         &GodRayVolume,
@@ -1257,6 +1260,8 @@ fn follow_cameras_with_haze(
     let density = 0.008 * 1f32.lerp(0.12, ((sun_height - 0.1) / 0.4).clamp(0., 1.));
     // No rays of light under an overcast sky: unlit, the haze would only darken the sky
     let density = density * Overcast::current(weather.as_deref()).celestial_visibility();
+    // Seen from high up the vault, the layer's box would show over the ground
+    let density = density * haze_presence(rise.map_or(0., |rise| rise.0));
     // Without rays, no layer: Bevy would still march the haze over the whole screen, for nothing.
     // The layers come back when the sky clears.
     let cameras = if density > 0. { cameras } else { Vec::new() };
@@ -1383,6 +1388,7 @@ fn scale_sky_light(
     >,
     mut cameras: Query<(&mut Exposure, Option<&mut EnvironmentMapLight>), With<Camera3d>>,
     mut ambient: ResMut<GlobalAmbientLight>,
+    rise: Option<Res<VaultRise>>,
 ) {
     let overcast = Overcast::current(weather.as_deref());
     if !features(&graphics).sky {
@@ -1419,7 +1425,9 @@ fn scale_sky_light(
             light.illuminance *= light_scale(ev100) * smoothstep(TWILIGHT, 2. * TWILIGHT, -sun.y);
         }
     }
-    ambient.brightness = SKY_AMBIENT * light_scale(ev100);
+    // up the vault, the black sky lights nothing: the ambient light makes up for it
+    ambient.brightness =
+        SKY_AMBIENT * light_scale(ev100) * ambient_gain(rise.map_or(0., |rise| rise.0));
     if sun.y >= 0. {
         ambient.color = overcast.ambient_color(Color::WHITE);
     } else {
@@ -1467,6 +1475,11 @@ pub struct HorizonMaterial {
     /// `WeatherShading`: the sky at the horizon is as overcast as the rest.
     #[storage(107, read_only)]
     weather: Handle<ShaderBuffer>,
+    /// In `x`, how far under the camera's horizontal the ground of the planet of the
+    /// atmosphere starts, as a sine: lower as the sky is lifted up the vault
+    /// (`vault_look::sky_dip`), the skirt with it, which would else paint a band over the sky.
+    #[uniform(100)]
+    lowered: Vec4,
 }
 
 impl Material for HorizonMaterial {
@@ -1541,36 +1554,54 @@ fn horizon_ring() -> Mesh {
 }
 
 /// Keeps the horizon skirt around the camera of the world, the player's (or the bench's), past
-/// the corners of the chunks shown, with the physical sky only. A portal camera draws it around
-/// itself (`horizon.wgsl`).
+/// the corners of the chunks shown, and past the globe painted under the vault (`globe`), with
+/// the physical sky only. A portal camera draws it around itself (`horizon.wgsl`).
 fn follow_camera_with_horizon(
     graphics: Res<GraphicsSettings>,
     render_distance: Res<RenderDistance>,
+    globe: Option<Res<GlobeReach>>,
+    rise: Option<Res<VaultRise>>,
     resources: Res<MaterialResource>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
-    mut skirts: Query<(Entity, &mut Transform), With<HorizonSkirt>>,
+    mut skirts: Query<
+        (Entity, &mut Transform, &MeshMaterial3d<HorizonMaterial>),
+        With<HorizonSkirt>,
+    >,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<HorizonMaterial>>,
     mut commands: Commands,
 ) {
     let camera = cameras.iter().next();
     let (Some(camera), true) = (camera, features(&graphics).sky) else {
-        for (skirt, _) in &skirts {
+        for (skirt, ..) in &skirts {
             commands.entity(skirt).despawn();
         }
         return;
     };
+    let lowered = Vec4::new(sky_dip(rise.map_or(0., |rise| rise.0)), 0., 0., 0.);
     let radius = render_distance.distance as f32 * 16. * 1.5;
+    let radius = radius.max(globe.map_or(0., |globe| globe.skirt_radius()));
     let transform =
         Transform::from_translation(camera.translation()).with_scale(Vec3::splat(radius));
     match skirts.single_mut() {
-        Ok((_, mut skirt)) => *skirt = transform,
+        Ok((_, mut skirt, material)) => {
+            *skirt = transform;
+            if materials
+                .get(material)
+                .is_some_and(|material| material.lowered != lowered)
+            {
+                if let Some(mut material) = materials.get_mut(material) {
+                    material.lowered = lowered;
+                }
+            }
+        }
         Err(_) => {
             commands.spawn((
                 HorizonSkirt,
                 Mesh3d(meshes.add(horizon_ring())),
                 MeshMaterial3d(materials.add(HorizonMaterial {
                     weather: resources.weather.clone(),
+                    lowered,
                 })),
                 transform,
                 bevy::light::NotShadowCaster,

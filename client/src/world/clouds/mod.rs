@@ -17,6 +17,7 @@ use crate::world::overcast::Overcast;
 use crate::world::shaders::{cloud_brightness, ShaderFeatures};
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
+use crate::world::vault_look::{cloud_presence, VaultRise};
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, MaterialResource, RenderDistance, ServerRenderDistanceLimit};
 use field::{drift, threshold};
@@ -294,10 +295,14 @@ fn rebuild_clouds_system(
 }
 
 /// Gives the materials of the clouds the tint of the hour and the weather, the fade of the
-/// reach, which closes in with the fog in rain, and the threshold of the weather.
+/// reach, which closes in with the fog in rain, and the threshold of the weather. Up the vault,
+/// they fade out under the camera (`vault_look::cloud_presence`): seen from high above, the
+/// edge of the disc they are drawn in would show.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn cloud_uniforms_system(
     time: Res<ClientTime>,
     under_veil: Option<Res<UnderVeil>>,
+    rise: Option<Res<VaultRise>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Option<Res<GraphicsSettings>>,
     render_distance: Res<RenderDistance>,
@@ -317,7 +322,8 @@ pub(crate) fn cloud_uniforms_system(
     let brightness = cloud_brightness(graphics.as_deref());
     let params = CloudParams {
         tint: (tint.truncate() * brightness).extend(tint.w),
-        opacity: OPACITY.lerp(RAIN_OPACITY, overcast.level),
+        opacity: OPACITY.lerp(RAIN_OPACITY, overcast.level)
+            * cloud_presence(rise.map_or(0., |rise| rise.0)),
         fade_start: FADE_START * reach,
         fade_end: reach,
         threshold: threshold(overcast),

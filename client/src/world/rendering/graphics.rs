@@ -315,7 +315,7 @@ const UNDER_VEIL_AMBIENT: f32 = 0.7;
 
 /// How much of the light of the day there is at `tick`: 1 while the sun is well up, 0 while it
 /// is well under the horizon, and fading at dawn and at dusk.
-fn daylight(tick: u64) -> f32 {
+pub fn daylight(tick: u64) -> f32 {
     ((sun_height(tick) + 0.1) / 0.35).clamp(0., 1.)
 }
 

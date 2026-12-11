@@ -2,7 +2,8 @@
 // everything else: the depth of the far plane, where only the sky is. The sun is a square with
 // a round glow, reddened as it nears the horizon; the moon a square of 16 by 16 pixels, like the
 // textures, which waxes and wanes over 8 days; the stars squares of a pixel or two that twinkle,
-// fixed to the sky as it turns. All three fade out under the horizon.
+// fixed to the sky as it turns. All three fade out under the horizon, which lies lower seen from
+// up the vault.
 
 #import bevy_pbr::{
     mesh_functions,
@@ -22,6 +23,9 @@ struct CelestialParams {
     // How bright it is drawn: brighter in the 16-bit float target of the physical sky, which is
     // tonemapped, than in the 8-bit one without it
     intensity: f32,
+    // How far under the camera's horizontal it still shows, as a sine: up the vault, the
+    // horizon lies lower
+    horizon: f32,
     // The colour of the sun or of the moon, of the light that reaches the ground
     color: vec4<f32>,
 }
@@ -167,7 +171,7 @@ fn stars(dir: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let world_dir = normalize(in.world_position - view.world_position);
-    let shown = above_horizon(world_dir.y) * params.visibility;
+    let shown = above_horizon(world_dir.y + params.horizon) * params.visibility;
     let at = in.uv * 2.0 - 1.0;
     var color = vec3(0.0);
     if params.kind == SUN {

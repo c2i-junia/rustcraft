@@ -35,6 +35,9 @@ pub struct ClientWeather {
     /// How much the ash of an eruption darkens the sky over the camera, from 0 to 1: a dark
     /// overcast without rain (`Overcast::of`).
     pub local_ash: f32,
+    /// How far above the weather of the vault the player's camera is (`VaultRise`), from 0 to 1:
+    /// none of it reaches the camera up there, as under a veil.
+    pub above_clouds: f32,
     /// What `rain` and `thunder` follow, on a smoothstep: they move linearly, at
     /// 1 / `TRANSITION_SECS` a second, so that a change turned back midway does not jump.
     rain_ramp: f32,
@@ -72,15 +75,17 @@ impl ClientWeather {
     }
 
     /// How much rain or snow falls where the camera is, from 0 to 1: `smoothstep(0.25, 1,
-    /// rain)`, so that the drops follow the sky, and start with a few; none under a veil.
+    /// rain)`, so that the drops follow the sky, and start with a few; none under a veil nor
+    /// above the clouds of the vault.
     pub fn precipitation(&self) -> f32 {
         self.falling() * self.open()
     }
 
-    /// How much of the weather reaches the player's camera, from 0 under a veil to 1 out of
-    /// every veil (`under_veil`).
+    /// How much of the weather reaches the player's camera, from 0 under a veil or above the
+    /// clouds of the vault to 1 out of every veil and under them (`under_veil`,
+    /// `above_clouds`).
     pub fn open(&self) -> f32 {
-        1.0 - self.under_veil.clamp(0.0, 1.0)
+        (1.0 - self.under_veil.clamp(0.0, 1.0)) * (1.0 - self.above_clouds.clamp(0.0, 1.0))
     }
 
     /// How much rain or snow falls from the sky, wherever the camera is.

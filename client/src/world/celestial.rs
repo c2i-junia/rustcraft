@@ -5,6 +5,7 @@ use crate::state::GameState;
 use crate::world::overcast::Overcast;
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
+use crate::world::vault_look::{horizon_dip, star_visibility, VaultRise};
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, ShaderQuality};
 use bevy::{
@@ -92,6 +93,9 @@ pub struct CelestialParams {
     pub visibility: f32,
     /// How bright it is drawn.
     pub intensity: f32,
+    /// How far under the camera's horizontal it still shows, as a sine: up the vault, the
+    /// horizon lies lower (`vault_look::horizon_dip`).
+    pub horizon: f32,
     /// The colour of the sun or of the moon.
     pub color: Vec4,
 }
@@ -311,13 +315,15 @@ fn sun_color(height: f32) -> Vec3 {
 }
 
 /// Colours the sun, phases the moon and shows the stars at night, unless the clouds of the
-/// rain hide them. The physical sky of the shaders draws a glow of its own around the sun and
+/// rain hide them; up the vault, the stars by day too, and the three of them under the
+/// camera's horizontal, down to the horizon seen from there. The physical sky of the shaders draws a glow of its own around the sun and
 /// the moon.
 pub fn update_celestial_materials(
     time: Res<ClientTime>,
     under_veil: Option<Res<UnderVeil>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Res<GraphicsSettings>,
+    rise: Option<Res<VaultRise>>,
     mut bodies: Query<(
         &MeshMaterial3d<CelestialMaterial>,
         Has<Stars>,
@@ -329,6 +335,7 @@ pub fn update_celestial_materials(
     let height = sun_height(tick);
     let physical_sky = graphics.shaders != ShaderQuality::Off;
     let visibility = Overcast::current(weather.as_deref()).celestial_visibility();
+    let rise = rise.map_or(0., |rise| rise.0);
     for (handle, stars, shown) in &mut bodies {
         let Some(material) = materials.get(handle) else {
             continue;
@@ -341,8 +348,10 @@ pub fn update_celestial_materials(
             1.
         };
         params.visibility = visibility;
+        params.horizon = horizon_dip(rise);
         if stars {
-            params.visibility *= 1. - smoothstep(-0.25, 0.05, height);
+            // by day too up the vault
+            params.visibility *= star_visibility(1. - smoothstep(-0.25, 0.05, height), rise);
             // Unseen by day, the sphere of the stars is not drawn at all: it spans the screen
             let wanted = if params.visibility > 0. {
                 Visibility::Inherited
