@@ -210,7 +210,10 @@ hub_files() {
         echo "(the commit of the hub's images is not known)"
         return
     fi
-    git -C "$repo" diff --name-only "$from" "$1" -- "${HUB_PATHS[@]}"
+    # apart, as HUB_PATHS leaves out Markdown: the build counts the files of `changes/` into the
+    # PROTOCOL_ID that the hub announces (an exclusion of git applies to every path)
+    git -C "$repo" diff --name-only "$from" "$1" -- "${HUB_PATHS[@]}" &&
+        git -C "$repo" diff --name-only "$from" "$1" -- crates/protocol/changes
 }
 
 kind=update
