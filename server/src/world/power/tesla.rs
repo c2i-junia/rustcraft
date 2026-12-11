@@ -1,7 +1,7 @@
 //! The Tesla coils on the server (`docs/rfcs/electricity.md`, "Using"): a coil charged whose
 //! countdown is out (`PowerEffects::tesla_ready`) strikes the nearest hostile mob tamed by no one
 //! within `TESLA_RANGE` of its top, in clear sight of it, for `TESLA_DAMAGE` and a small push,
-//! spending its buffer; never a player, a villager or a tame animal. Struck or not, it looks
+//! spending its buffer; never a player, a villager, a tame animal, a boss nor a guardian. Struck or not, it looks
 //! again a `TESLA_PERIOD_TICKS` later: at most once a second, against a list of the hostiles made
 //! once a tick, and at most `MOST_LOOKS` coils a tick. The players within `ARC_REACH` are sent
 //! the arc (`PowerMsg::Arc`).
@@ -38,12 +38,16 @@ pub fn top(coil: IVec3) -> Vec3 {
     coil.as_vec3() + Vec3::new(0.5, 0.9, 0.5)
 }
 
-/// The mobs a coil may strike, by id: the hostile ones no player tamed, where they are.
+/// The mobs a coil may strike, by id: the hostile ones no player tamed, where they are; never a
+/// boss nor the guardian of a structure.
 pub fn targets(map: &ServerWorldMap) -> Vec<(MobId, Vec3)> {
     let mut targets: Vec<_> = map
         .mobs
         .iter()
-        .filter(|(_, mob)| mob.kind.is_hostile() && mob.owner.is_none())
+        .filter(|(_, mob)| {
+            let kind = mob.kind;
+            kind.is_hostile() && !kind.is_boss() && !kind.is_guardian() && mob.owner.is_none()
+        })
         .map(|(&id, mob)| (id, mob.position))
         .collect();
     targets.sort_by_key(|&(id, _)| id);

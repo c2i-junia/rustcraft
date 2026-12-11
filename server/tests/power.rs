@@ -1044,6 +1044,37 @@ fn a_tesla_coil_never_hurts_a_player_a_villager_or_a_tame_animal() {
     );
 }
 
+#[test]
+fn a_tesla_coil_never_strikes_a_boss_nor_a_guardian() {
+    use shared::world::MobKind;
+    let hostile = |is: fn(MobKind) -> bool| {
+        MobKind::ALL
+            .into_iter()
+            .find(|&kind| is(kind) && kind.is_hostile())
+            .unwrap()
+    };
+    let mut world_map = coil_world();
+    let boss = add_mob(
+        &mut world_map,
+        hostile(MobKind::is_boss),
+        COIL + IVec3::new(3, 0, 0),
+        None,
+    );
+    let guardian = add_mob(
+        &mut world_map,
+        hostile(MobKind::is_guardian),
+        COIL + IVec3::new(-3, 0, 0),
+        None,
+    );
+    let mut app = night_app(world_map);
+    ticks(&mut app, 100);
+    for id in [boss, guardian] {
+        assert_eq!(mob_damage(&app, id), 0);
+    }
+    let capacity = BlockId::TeslaCoil.power_props().capacity;
+    assert_eq!(energy(&app, COIL), capacity, "nothing struck");
+}
+
 fn map_player_health(world_map: &ServerWorldMap) -> u32 {
     world_map.players[&ID].health
 }
