@@ -609,13 +609,14 @@ pub fn apply(
     };
     // the handbrake holds the wheels: they ask nothing of the engines
     let braking = grid.rise_brakes && controls.rise > 0.0;
-    // a propeller asks as much as it bites, up to its whole demand: nothing in the Void
+    // a propeller asks its whole demand wherever it bites, however thin the air; only one with
+    // nothing to bite, in the Void, asks nothing
     let demand: f32 = parts
         .iter()
         .filter_map(|part| {
             let (throttle, _) = throttle_of(part)?;
-            let gain = gain_at(to_world(part.centre())).min(1.0);
-            Some(throttle.abs() * PROPELLER_DEMAND * gain)
+            let bites = gain_at(to_world(part.centre())) > 0.0;
+            bites.then_some(throttle.abs() * PROPELLER_DEMAND)
         })
         .sum::<f32>()
         + if braking {
@@ -1212,6 +1213,41 @@ mod tests {
         );
         assert!(low.burn > 0.0, "in the air, it burns");
         assert_eq!(high.burn, 0.0, "in the Void, nothing");
+    }
+
+    /// The bug caught: propellers asking for less in the thinner air of the vault: planes burnt
+    /// less up there, and an airship of more propellers than engines pushed as hard as low
+    /// down, its propellers given more of the engines' power. A propeller that bites at all
+    /// asks as much as ever, and pushes as the air is thick.
+    #[test]
+    fn a_propeller_in_thin_air_asks_as_much_as_low_down_and_pushes_less() {
+        let engine = IVec3::ZERO;
+        let with = |id: BlockId, propellers: i32| {
+            let mut blocks = vec![(engine, BlockData::new(id, BlockDirection::Front))];
+            blocks.extend(
+                (0..propellers)
+                    .map(|x| part(BlockId::VehiclePropeller, IVec3::new(x, 0, 1), IVec3::Z)),
+            );
+            blocks
+        };
+        let world = vaulted();
+        let vault = vault();
+        let thin = (vault.fade_bottom + vault.void_bottom) as f32 / 2.0;
+        assert!(world.air_at(thin) > 0.0 && world.air_at(thin) < 1.0);
+        let fed = [(engine, 1.0)];
+        let running = Running { fed: &fed, ..FULL };
+        let low_and_high = |id: BlockId, propellers: i32| {
+            [10.0, thin]
+                .map(|y| push_with(&world, with(id, propellers), y, Vec3::ZERO, AHEAD, running))
+        };
+        let [low, high] = low_and_high(BlockId::VehicleEngine, 1);
+        assert_eq!(high.burn, low.burn, "it burns as much");
+        let [low, high] = low_and_high(BlockId::ElectricMotor, 1);
+        assert_eq!(high.drive, low.drive, "it asks the motor as much");
+        // an engine for two propellers, as the stock airship
+        let [low, high] = low_and_high(BlockId::VehicleEngine, 2);
+        let (low, high) = (ahead(&low), ahead(&high));
+        assert!(high > 0.0 && high < low, "{high} up there, {low} low down");
     }
 
     /// The bug caught: a car held by its handbrake (`rise`, on a car with no part that rises)
