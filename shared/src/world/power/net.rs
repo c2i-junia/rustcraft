@@ -1002,6 +1002,7 @@ mod tests {
                 shields: Vec::new(),
                 daylight: 15,
                 weather: WeatherKind::Clear,
+                drilling: true,
             };
             sim.step(&mut world, &ctx);
         }

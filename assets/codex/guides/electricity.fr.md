@@ -86,6 +86,8 @@ Elle ne creuse jamais une couche qu’elle ne peut pas creuser entière. Elle s�
 - devant un endroit qu’aucune explosion ne peut casser, comme la zone protégée d’un mod, un portail, ou n’importe où dans un monde où les explosions ne cassent aucun bloc : *Protégé* ;
 - au fond du monde : *Au fond*.
 
+Dans un monde dont la règle *drilling* est coupée (*/gamerule drilling false*), une foreuse ne creuse rien et ne demande aucune puissance : *Interdit par une règle*.
+
 {{recipe Drill}}
 
 ### La bobine Tesla
@@ -160,6 +162,7 @@ Tiens un [[Multimeter|multimètre]] et vise un bloc électrique à portée : une
 | Non relié | Elle ne touche aucun autre bloc électrique. |
 | Réseau trop grand | Son réseau dépasse la limite : rien n’y circule. |
 | Pas sur un véhicule | Une éolienne, une roue à aubes, un paratonnerre, une foreuse, une bobine Tesla ou un four à induction sur un véhicule : il lui faut le monde autour de lui, et il n’y fait rien. |
+| Interdit par une règle | Une foreuse dans un monde dont la règle *drilling* est coupée. |
 
 ## Bon à savoir
 

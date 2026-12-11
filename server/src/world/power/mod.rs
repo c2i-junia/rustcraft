@@ -157,12 +157,13 @@ pub fn power_system(
     }
     sim.rebuild(chunks);
     // a drill digs no more than a blast breaks: nothing while blasts break nothing
-    let shields = if rules.is_none_or(|rules| rules.blast_breaking) {
+    let shields = if rules.as_ref().is_none_or(|rules| rules.blast_breaking) {
         map.tnt.shields.clone()
     } else {
         vec![(IVec3::MIN, IVec3::MAX)]
     };
-    let context = context(map, &time, &weather, shields);
+    let drilling = rules.is_none_or(|rules| rules.drilling);
+    let context = context(map, &time, &weather, shields, drilling);
     let effects = power.sim.step(&mut map.chunks, &context);
     let chunks = &mut map.chunks;
     if let Some(signal) = signal.as_mut() {
@@ -214,6 +215,7 @@ fn context(
     time: &ServerTime,
     weather: &ServerWeather,
     shields: Vec<(IVec3, IVec3)>,
+    drilling: bool,
 ) -> PowerContext {
     let day = map.day_frozen_at.unwrap_or(time.0);
     PowerContext {
@@ -222,6 +224,7 @@ fn context(
         daylight: daylight(day),
         weather: weather.kind,
         shields,
+        drilling,
     }
 }
 

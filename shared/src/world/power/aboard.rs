@@ -207,6 +207,7 @@ mod tests {
                     daylight: self.daylight,
                     weather: self.weather,
                     shields: Vec::new(),
+                    drilling: true,
                 };
                 step_vehicle(&mut self.sims, ID, &mut self.vehicle, &self.world, &ctx);
             }

@@ -1075,6 +1075,22 @@ mod tests {
     }
 
     #[test]
+    fn gamerule_drilling_false_forbids_the_drills() {
+        let Ok(Command::GameRule {
+            name,
+            value: Some(value),
+        }) = parse_command("gamerule drilling false")
+        else {
+            panic!("not a rule set");
+        };
+        // as the server runs it
+        let mut rules = shared::world::WorldRules::default();
+        assert!(rules.drilling);
+        assert!(rules.set(&name, value));
+        assert!(!rules.drilling);
+    }
+
+    #[test]
     fn tp_takes_three_coordinates() {
         assert_eq!(
             parse_command("tp 10 ~ ~-2"),

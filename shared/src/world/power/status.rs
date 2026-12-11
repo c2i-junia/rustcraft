@@ -43,6 +43,8 @@ pub enum PowerStatus {
     /// furnace's dialog) on a vehicle's grid, where it does nothing
     /// (`PowerKind::works_aboard`, `docs/rfcs/electricity-aboard.md`).
     NotOnVehicles,
+    /// A drill in a world whose rule `drilling` is off.
+    ForbiddenByRule,
 }
 
 impl PowerStatus {
@@ -70,6 +72,7 @@ impl PowerStatus {
         Self::NotConnected,
         Self::NetworkTooBig,
         Self::NotOnVehicles,
+        Self::ForbiddenByRule,
     ];
 
     /// The key of its name in the lang files: `power.status.<snake_case>`.
@@ -97,6 +100,7 @@ impl PowerStatus {
             Self::NotConnected => "power.status.not_connected",
             Self::NetworkTooBig => "power.status.network_too_big",
             Self::NotOnVehicles => "power.status.not_on_vehicles",
+            Self::ForbiddenByRule => "power.status.forbidden_by_rule",
         }
     }
 }

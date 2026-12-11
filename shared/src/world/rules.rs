@@ -78,6 +78,9 @@ pub struct WorldRules {
     /// The giants break the blocks they tread on and go through (`server::mob::giants`): off,
     /// they walk over the world and leave it as it was.
     pub giant_breaking: bool,
+    /// The drills dig (`world::power::drill`): off, a drill asks for no power and digs nothing,
+    /// and says the rule forbids it.
+    pub drilling: bool,
     /// The players may throw the rift pearls (`world::pearl`): off, a right click with one
     /// throws nothing; a pearl already in flight still lands.
     pub rift_pearls: bool,
@@ -227,6 +230,7 @@ impl Default for WorldRules {
             climbing: true,
             blast_breaking: true,
             giant_breaking: true,
+            drilling: true,
             rift_pearls: true,
             air_jumping: true,
             rocketing: true,
@@ -248,7 +252,7 @@ impl Default for WorldRules {
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 33] = [
+    pub const NAMES: [&'static str; 34] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -270,6 +274,7 @@ impl WorldRules {
         "climbing",
         "blast_breaking",
         "giant_breaking",
+        "drilling",
         "rift_pearls",
         "air_jumping",
         "rocketing",
@@ -293,8 +298,8 @@ impl WorldRules {
 
     /// Every name `/gamerule` takes: the switches (`NAMES`), then the rules of a few words
     /// (`CHOICE_NAMES`).
-    pub const COMMAND_NAMES: [&'static str; 34] = {
-        let mut names = [""; 34];
+    pub const COMMAND_NAMES: [&'static str; 35] = {
+        let mut names = [""; 35];
         let mut i = 0;
         while i < Self::NAMES.len() {
             names[i] = Self::NAMES[i];
@@ -407,6 +412,7 @@ impl WorldRules {
             "climbing" => &mut self.climbing,
             "blast_breaking" => &mut self.blast_breaking,
             "giant_breaking" => &mut self.giant_breaking,
+            "drilling" => &mut self.drilling,
             "rift_pearls" => &mut self.rift_pearls,
             "air_jumping" => &mut self.air_jumping,
             "rocketing" => &mut self.rocketing,
@@ -545,6 +551,7 @@ mod tests {
                 climbing: false,
                 blast_breaking: false,
                 giant_breaking: false,
+                drilling: false,
                 rift_pearls: false,
                 air_jumping: false,
                 rocketing: false,

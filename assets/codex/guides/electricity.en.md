@@ -86,6 +86,8 @@ It never digs a layer it cannot dig whole. It stops, and says why:
 - at a place no explosion may break, as a mod's protected area, a portal, or anywhere in a world where explosions break no block: *Shielded*;
 - at the bottom of the world: *Reached the bottom*.
 
+In a world whose rule *drilling* is off (*/gamerule drilling false*), a drill digs nothing and asks for no power: *Forbidden by a rule*.
+
 {{recipe Drill}}
 
 ### Tesla coil
@@ -160,6 +162,7 @@ Hold a [[Multimeter]] and aim at an electrical block within reach: a card at the
 | Not connected | It touches no other electrical block. |
 | Network too big | Its network is past the limit: nothing flows. |
 | Not on vehicles | A wind turbine, a water wheel, a lightning rod, a drill, a Tesla coil or an induction furnace on a vehicle: it needs the world around it, and does nothing there. |
+| Forbidden by a rule | A drill in a world whose rule *drilling* is off. |
 
 ## Good to know
 

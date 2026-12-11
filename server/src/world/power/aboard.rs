@@ -25,7 +25,8 @@ pub fn vehicle_power_system(
         return;
     }
     shared::perf_scope!("server.power.vehicles");
-    let context = context(map, &time, &weather, Vec::new());
+    // no drill digs aboard whatever the rule (`NotOnVehicles`), which then shows
+    let context = context(map, &time, &weather, Vec::new(), true);
     // taken out of the world for the time of their step, which reads the world around them
     let mut vehicles = std::mem::take(map.chunks.vehicles_mut());
     power.vehicles.retain(|id, _| vehicles.contains(*id));

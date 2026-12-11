@@ -1074,6 +1074,34 @@ fn a_drill_digs_nothing_in_a_mods_blast_shield_nor_while_blasts_break_nothing() 
 }
 
 #[test]
+fn a_drill_digs_nothing_and_takes_nothing_while_the_rule_drilling_is_off() {
+    use shared::world::WorldRules;
+    let battery = DRILL + IVec3::X;
+    let mut app = tick_app(drill_world(), 1);
+    app.insert_resource(WorldRules {
+        drilling: false,
+        ..Default::default()
+    });
+    ticks(&mut app, 100);
+    assert_eq!(
+        status(&app, DRILL),
+        Some(shared::world::power::PowerStatus::ForbiddenByRule)
+    );
+    let layer = DRILL - IVec3::Y;
+    for step in shared::world::power::drill::RING {
+        assert_eq!(block_at(&app, layer + step).unwrap().id, BlockId::Stone);
+    }
+    assert_eq!(
+        energy(&app, battery),
+        BlockId::Battery.power_props().capacity
+    );
+    // the rule on again, it digs
+    app.insert_resource(WorldRules::default());
+    let chest = DRILL + IVec3::Y;
+    assert!(until(&mut app, 400, |app| !chest_items(app, chest).is_empty()));
+}
+
+#[test]
 fn a_broken_drill_takes_its_pipe_away() {
     let mut world_map = drill_world();
     // a shaft already dug: the drill lays its pipe down it

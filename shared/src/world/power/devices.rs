@@ -80,6 +80,8 @@ pub struct PowerContext {
     /// The boxes no blast breaks a block in, `(min, max)` with both corners in: no drill digs
     /// there either.
     pub shields: Vec<(IVec3, IVec3)>,
+    /// Whether the drills may dig (`WorldRules::drilling`): off, they ask nothing.
+    pub drilling: bool,
 }
 
 /// What a device of a network did in its last steps. Never saved.
@@ -828,7 +830,8 @@ type DrillJob = Result<(IVec3, u64), PowerStatus>;
 /// cell there, and room for what that drops. What it found last (`known`) holds but once a
 /// second and when its work is about to pay for its cell: a drill waiting or at work looks at
 /// the blocks around it no more often, and afresh when it digs (`dig` looks again at what the
-/// other drills of the tick changed).
+/// other drills of the tick changed). None while the world forbids drilling, which it looks at
+/// every tick.
 fn drill_job(
     world: &ChunkMap,
     pos: IVec3,
@@ -836,6 +839,9 @@ fn drill_job(
     ctx: &PowerContext,
     known: &mut Option<DrillJob>,
 ) -> DrillJob {
+    if !ctx.drilling {
+        return Err(PowerStatus::ForbiddenByRule);
+    }
     let props = block.id.power_props();
     let cell = world.power_cell(pos).copied().unwrap_or_default();
     // a pipe broken above where the drill digs is found again within a second
@@ -1069,6 +1075,8 @@ mod tests {
         /// The daylight and the weather of the ticks to come: noon under a clear sky.
         daylight: u8,
         weather: WeatherKind,
+        /// Whether the drills may dig (`WorldRules::drilling`).
+        drilling: bool,
     }
 
     impl Run {
@@ -1089,6 +1097,7 @@ mod tests {
                 effects: PowerEffects::default(),
                 daylight: signal::MAX_POWER,
                 weather: WeatherKind::Clear,
+                drilling: true,
             }
         }
 
@@ -1105,6 +1114,7 @@ mod tests {
                     daylight: self.daylight,
                     weather: self.weather,
                     shields: Vec::new(),
+                    drilling: self.drilling,
                 };
                 let effects = self.sim.step(&mut self.world, &ctx);
                 self.effects.gauges.extend(effects.gauges);
@@ -1519,6 +1529,23 @@ mod tests {
         );
         let drill = run.world.get_block(DRILL_AT).unwrap();
         assert_eq!(drill.level & state::WORKING, 0);
+    }
+
+    #[test]
+    fn with_drilling_off_a_drill_digs_nothing_takes_nothing_and_says_the_rule_forbids_it() {
+        let battery = DRILL_AT + IVec3::X;
+        let mut run = Run::new(drill_world(1));
+        run.drilling = false;
+        run.ticks(200);
+        assert!(run.effects.dug.is_empty());
+        assert_eq!(run.sim.status(DRILL_AT), Some(PowerStatus::ForbiddenByRule));
+        assert_eq!(
+            energy(&run.world, battery),
+            props(BlockId::Battery).capacity
+        );
+        // the rule on again, it digs
+        run.drilling = true;
+        assert!(run_until(&mut run, 2000, |run| !run.effects.dug.is_empty()));
     }
 
     #[test]

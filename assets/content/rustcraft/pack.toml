@@ -451,11 +451,17 @@ summary = { en = "Generators, batteries, cables, overhead lines and the machines
 files = ["electricity.ron"]
 features = ["electricity"]
 requires = ["rustcraft:engineering"]
-settings = []
 default_enabled = true
 locked = false
 extra_keybinds = 0
 extra_hud_gauges = 0
+
+[[modules.settings]]
+key = "drilling"
+kind = { Bool = true }
+rule = "drilling"
+label = { en = "Drills dig", fr = "Les foreuses creusent" }
+help = { en = "The drills dig the ground under them.", fr = "Les foreuses creusent le sol sous elles." }
 
 [[modules]]
 id = "rustcraft:space_living"
