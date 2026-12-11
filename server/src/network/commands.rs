@@ -150,7 +150,7 @@ pub enum Command {
     Agent(bool),
     /// `/claude <message>`: the message, as typed, to Claude Code on the computer of the solo
     /// player, which answers in the chat and acts through the agent bridge
-    /// (`crate::agent::claude`).
+    /// (`crate::agent::claude`). Empty for `/claude` alone, which opens the thread of Claude.
     Claude(String),
 }
 
@@ -446,7 +446,8 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["agent", "off"] => Ok(Command::Agent(false)),
         ["agent", ..] => Err(usage("agent")),
         ["claude", _, ..] => Ok(Command::Claude(after_words(line, 1).trim_end().to_string())),
-        ["claude"] => Err(usage("claude")),
+        // alone, it opens the thread of Claude
+        ["claude"] => Ok(Command::Claude(String::new())),
         ["vehicle", ref rest @ ..] => match crate::vehicles::command::parse(rest) {
             Some(command) => command.map(Command::Vehicle),
             None => Err(usage("vehicle")),
@@ -867,13 +868,16 @@ mod tests {
     }
 
     #[test]
-    fn claude_takes_the_rest_of_the_line_as_typed() {
+    fn claude_takes_the_rest_of_the_line_as_typed_and_alone_opens_the_thread() {
         assert_eq!(
             parse_command("claude  build me a house, here: 2 floors!"),
             Ok(Command::Claude("build me a house, here: 2 floors!".into()))
         );
-        assert_eq!(parse_command("claude"), Err(usage("claude")));
-        assert_eq!(parse_command("claude   "), Err(usage("claude")));
+        assert_eq!(parse_command("claude"), Ok(Command::Claude(String::new())));
+        assert_eq!(
+            parse_command("claude   "),
+            Ok(Command::Claude(String::new()))
+        );
     }
 
     #[test]
@@ -982,7 +986,7 @@ mod tests {
             match parse_command(command.name) {
                 Ok(_) => assert!(
                     command.args.is_empty()
-                        || ["orders", "party", "workshop", "night", "soiree"]
+                        || ["orders", "party", "workshop", "night", "soiree", "claude"]
                             .contains(&command.name),
                     "/{} runs without its arguments",
                     command.name

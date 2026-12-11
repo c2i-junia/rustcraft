@@ -13,15 +13,19 @@ use std::path::{Path, PathBuf};
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
 use bevy_renet::renet::{DisconnectReason, ServerEvent};
-use bevy_renet::RenetServerEvent;
+use bevy_renet::{RenetClient, RenetServer, RenetServerEvent};
 use serde_json::{json, Value};
 use server::agent::{api, claude, mcp_config_file, session_file, AgentBridge};
-use server::testing::{connect_local, tick_app};
+use server::modules::FeatureMessageRouter;
+use server::testing::{connect_local, send_input, tick_app};
 use server::ServerWorldMap;
-use shared::messages::ChatConversation;
+use shared::claude::{ClaudeNews, ClaudeOrder, ThreadLine};
+use shared::features::FeatureCodec;
+use shared::messages::{ChatConversation, PlayerFrameInput, ServerToClientMessage};
+use shared::players::armour::ArmourPiece;
 use shared::players::{Player, PLAYER_HEIGHT};
-use shared::world::{BlockId, ChunkMap};
-use shared::{GameFolderPaths, GameServerConfig, SoloHost};
+use shared::world::{BlockId, ChunkMap, ItemId, ItemStack};
+use shared::{GameFolderPaths, GameServerConfig, SoloHost, HOTBAR_SLOTS};
 
 const HOST: u64 = 1;
 const FRIEND: u64 = 2;
@@ -57,6 +61,11 @@ fn world() -> ServerWorldMap {
 
 /// The server of the solo world of `HOST`, in the game folder `folder`, both players joined.
 fn solo_server(folder: &Path) -> App {
+    solo_server_and_host(folder).0
+}
+
+/// `solo_server`, and the client of `HOST`, which reads what the server sends it.
+fn solo_server_and_host(folder: &Path) -> (App, RenetClient) {
     let mut app = tick_app(world(), 1);
     {
         let mut config = app.world_mut().resource_mut::<GameServerConfig>();
@@ -66,9 +75,9 @@ fn solo_server(folder: &Path) -> App {
     app.world_mut()
         .resource_mut::<GameFolderPaths>()
         .game_folder_path = folder.to_path_buf();
-    connect_local(&mut app, HOST);
+    let host = connect_local(&mut app, HOST);
     connect_local(&mut app, FRIEND);
-    app
+    (app, host)
 }
 
 /// `/agent on` or `off` typed by `author`, answered on the next tick.
@@ -114,6 +123,18 @@ fn post_to(
     token: &str,
     request: Value,
 ) -> (u16, Value) {
+    post_feeding(app, session, path, token, request, |_| {})
+}
+
+/// `post_to`, `feed` run before each update of the server: what the clients send meanwhile.
+fn post_feeding(
+    app: &mut App,
+    session: &Session,
+    path: &str,
+    token: &str,
+    request: Value,
+    mut feed: impl FnMut(&mut App),
+) -> (u16, Value) {
     let mut stream = TcpStream::connect(&session.address).expect("the bridge listens");
     let body = request.to_string();
     write!(
@@ -134,7 +155,10 @@ fn post_to(
                 let status = head.split(' ').nth(1).unwrap().parse().unwrap();
                 return (status, serde_json::from_str(body).unwrap());
             }
-            Err(err) if err.kind() == ErrorKind::WouldBlock => app.update(),
+            Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                feed(app);
+                app.update();
+            }
             Err(err) => panic!("{err}"),
         }
     }
@@ -216,6 +240,118 @@ fn a_build_where_the_player_aims_is_one_edit_its_undo_takes_back() {
     assert_eq!(block_at(&mut app, &session, aimed), floor);
     ask(&mut app, &session, json!({ "op": "redo" }));
     assert_eq!(block_at(&mut app, &session, place), "glass");
+}
+
+/// `ask`, the game of `HOST` sending its inputs meanwhile, as it does while it runs: an `act`
+/// is done with them.
+fn ask_with_hands(app: &mut App, session: &Session, request: Value) -> Value {
+    let mut time_ms = 0;
+    let (status, answer) = post_feeding(app, session, "/", &session.token, request, |app| {
+        time_ms += INPUT_MS;
+        host_input(app, time_ms);
+    });
+    assert_eq!(status, 200);
+    answer
+}
+
+/// The time between two inputs of a game, in ms.
+const INPUT_MS: u64 = 16;
+
+/// An input of the game of `HOST` at `time_ms` that changes nothing, as it sends one at each
+/// tick while the player stands.
+fn host_input(app: &mut App, time_ms: u64) {
+    let player = &app.world().resource::<ServerWorldMap>().players[&HOST];
+    let input = PlayerFrameInput {
+        time_ms,
+        delta_ms: INPUT_MS,
+        camera: player.camera_transform,
+        hotbar_slot: player.hotbar_slot,
+        ..Default::default()
+    };
+    send_input(app, HOST, input);
+}
+
+fn give(app: &mut App, slot: u32, item_id: ItemId, nb: u32) {
+    let stack = ItemStack {
+        item_id,
+        item_type: item_id.get_default_type(),
+        nb,
+    };
+    let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+    let player = world_map.players.get_mut(&HOST).unwrap();
+    player.inventory.inner.insert(slot, stack);
+}
+
+#[test]
+fn the_agent_puts_on_the_armour_of_its_player_and_places_a_block_with_its_hands() {
+    let (_dir, folder) = folder();
+    let mut app = solo_server(&folder);
+    let pieces: Vec<(ArmourPiece, ItemId)> = ArmourPiece::ALL
+        .into_iter()
+        .filter_map(|piece| {
+            let item = ItemId::all().find(|item| item.armour().is_some_and(|a| a.piece == piece));
+            item.map(|item| (piece, item))
+        })
+        .collect();
+    assert!(!pieces.is_empty());
+    let backpack: Vec<u32> = (HOTBAR_SLOTS..).take(pieces.len()).collect();
+    for ((_, item), slot) in pieces.iter().zip(&backpack) {
+        give(&mut app, *slot, *item, 1);
+    }
+    give(&mut app, 0, ItemId::Stone, 4);
+    switch(&mut app, HOST, true);
+    let session = session(&folder);
+
+    let inventory = ask(&mut app, &session, json!({ "op": "inventory" }));
+    let held: Vec<u32> = serde_json::from_value::<Vec<(u32, String)>>(inventory["slots"].clone())
+        .unwrap()
+        .into_iter()
+        .map(|(slot, _)| slot)
+        .collect();
+    assert!(
+        backpack.iter().all(|slot| held.contains(slot)),
+        "{inventory}"
+    );
+
+    // the pieces on, then a stone on the floor beside the player
+    let moves: Vec<Value> = backpack
+        .iter()
+        .map(|slot| json!({ "QuickMoveSlot": slot }))
+        .collect();
+    let floor = IVec3::new(2, 0, 0);
+    let answer = ask_with_hands(
+        &mut app,
+        &session,
+        json!({ "op": "act", "steps": [
+            { "inventory": moves },
+            { "hotbar": 0, "click": "use", "block": floor.to_array(), "face": "up" },
+        ] }),
+    );
+    assert_eq!(answer["ok"], true, "{answer}");
+    let world_map = app.world().resource::<ServerWorldMap>();
+    let player = &world_map.players[&HOST];
+    for (piece, item) in &pieces {
+        let worn = player
+            .inventory
+            .inner
+            .get(&piece.slot())
+            .map(|stack| stack.item_id);
+        assert_eq!(worn, Some(*item), "{piece:?}: {answer}");
+    }
+    assert!(!answer["changed"].as_array().unwrap().is_empty());
+    assert_eq!(
+        block_at(&mut app, &session, floor + IVec3::Y),
+        "stone",
+        "{answer}"
+    );
+
+    // out of reach: refused, nothing done
+    let far = ask_with_hands(
+        &mut app,
+        &session,
+        json!({ "op": "act", "steps": [{ "click": "hit", "block": [30, 0, 0] }] }),
+    );
+    assert_eq!(far["ok"], false);
 }
 
 #[test]
@@ -456,12 +592,16 @@ fn ask_claude(app: &mut App, author: u64, message: &str) {
         .claude_messages
         .push((author, message.to_string()));
     app.update();
+    let mut time_ms = 0;
     for _ in 0..MAX_CLAUDE_UPDATES {
         if !app.world().resource::<AgentBridge>().claude.is_running() {
             // the lines of its last events
             app.update();
             return;
         }
+        // the game of the player runs meanwhile: Claude's hands take its inputs
+        time_ms += INPUT_MS;
+        host_input(app, time_ms);
         app.update();
     }
     panic!("Claude did not answer {message} in {MAX_CLAUDE_UPDATES} updates");
@@ -540,6 +680,105 @@ fn claude_answers_its_player_in_the_chat_and_goes_on_with_the_conversation() {
     );
 }
 
+/// What the server told the game of `HOST` of the thread of Claude since the last call.
+fn news(app: &mut App, host: &mut RenetClient) -> Vec<ClaudeNews> {
+    let mut server = app.world_mut().resource_mut::<RenetServer>();
+    for packet in server.get_packets_to_send(HOST).unwrap() {
+        host.process_packet(&packet);
+    }
+    let mut news = Vec::new();
+    for channel in shared::STC_CHANNELS {
+        while let Some(payload) = host.receive_message(channel) {
+            if let Ok(ServerToClientMessage::Feature(message)) =
+                shared::payload_to_game_message(&payload)
+            {
+                news.extend(ClaudeNews::decode(&message));
+            }
+        }
+    }
+    news
+}
+
+/// A stand-in for `claude` that starts, says a word, calls a tool and then waits for good.
+#[cfg(unix)]
+fn slow_stand_in(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join("claude");
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+cat > /dev/null
+echo '{"type":"system","subtype":"init","session_id":"conversation-1"}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"on it"}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__rustcraft__here","input":{}}]}}'
+exec sleep 600
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[cfg(unix)]
+#[test]
+fn the_player_follows_the_thread_of_claude_and_stops_it() {
+    let (dir, folder) = folder();
+    let (mut app, mut host) = solo_server_and_host(&folder);
+    app.world_mut().resource_mut::<AgentBridge>().claude.program = Some(stand_in(dir.path()));
+
+    // a run told from its message to its end
+    ask_claude(&mut app, HOST, "build me a house");
+    let told = news(&mut app, &mut host);
+    let at = |wanted: &dyn Fn(&ClaudeNews) -> bool| told.iter().position(wanted);
+    let asked = at(
+        &|news| matches!(news, ClaudeNews::Line(ThreadLine::Asked(message)) if message == "build me a house"),
+    );
+    let working = at(&|news| *news == ClaudeNews::Working(true));
+    let said = at(&|news| matches!(news, ClaudeNews::Line(ThreadLine::Said(_))));
+    let ended = at(&|news| matches!(news, ClaudeNews::Line(ThreadLine::Ended { .. })));
+    let done = at(&|news| *news == ClaudeNews::Working(false));
+    assert!(asked.is_some() && working.is_some(), "{told:?}");
+    assert!(working < said && said < ended && ended < done, "{told:?}");
+    assert_eq!(told.last(), Some(&ClaudeNews::Working(false)));
+
+    // alone, /claude opens the thread
+    ask_claude(&mut app, HOST, "");
+    assert!(news(&mut app, &mut host).contains(&ClaudeNews::Show));
+
+    // a long run, which only its player stops
+    app.world_mut().resource_mut::<AgentBridge>().claude.program = Some(slow_stand_in(dir.path()));
+    app.world_mut()
+        .resource_mut::<ServerWorldMap>()
+        .claude_messages
+        .push((HOST, "wait".to_string()));
+    let mut called = false;
+    for _ in 0..MAX_CLAUDE_UPDATES {
+        app.update();
+        let told = news(&mut app, &mut host);
+        if told.iter().any(|news| matches!(news, ClaudeNews::Line(ThreadLine::Called { tool, .. }) if tool == "here")) {
+            called = true;
+            break;
+        }
+    }
+    assert!(called, "the call of the tool is told");
+    let stop = ClaudeOrder::Stop.encode().unwrap();
+    assert!(FeatureMessageRouter::route(app.world_mut(), FRIEND, &stop));
+    app.update();
+    assert!(
+        app.world().resource::<AgentBridge>().claude.is_running(),
+        "a friend stops nothing"
+    );
+    assert!(FeatureMessageRouter::route(app.world_mut(), HOST, &stop));
+    app.update();
+    assert!(!app.world().resource::<AgentBridge>().claude.is_running());
+    let told = news(&mut app, &mut host);
+    assert!(
+        told.contains(&ClaudeNews::Line(ThreadLine::Stopped)),
+        "{told:?}"
+    );
+    assert_eq!(told.last(), Some(&ClaudeNews::Working(false)));
+}
+
 /// The Claude Code of the computer, signed in, run by `/claude`: run it with
 /// `ANTHROPIC_MODEL=claude-haiku-5-5 cargo test -p server --test it agent_bridge:: -- --ignored`.
 #[test]
@@ -570,4 +809,36 @@ fn a_signed_in_claude_builds_what_its_player_asks() {
         "{lines:#?}"
     );
     assert!(lines.iter().any(|line| line.starts_with(claude::NAME)));
+}
+
+/// The Claude Code of the computer, signed in, asked in French to put the armour of its player
+/// on: it reads the inventory and uses the player's hands. Run as the test above.
+#[test]
+#[ignore = "runs the Claude Code of the computer, which must be signed in"]
+fn a_signed_in_claude_puts_on_the_armour_of_its_player() {
+    let (_dir, folder) = folder();
+    let mut app = solo_server(&folder);
+    let pieces: Vec<(ArmourPiece, ItemId)> = ArmourPiece::ALL
+        .into_iter()
+        .filter_map(|piece| {
+            let item = ItemId::all().find(|item| item.armour().is_some_and(|a| a.piece == piece));
+            item.map(|item| (piece, item))
+        })
+        .collect();
+    for ((_, item), slot) in pieces.iter().zip(HOTBAR_SLOTS + 3..) {
+        give(&mut app, slot, *item, 1);
+    }
+    ask_claude(&mut app, HOST, "équipe-moi mon armure");
+    let lines = chat_lines(&app);
+    println!("{lines:#?}");
+    let world_map = app.world().resource::<ServerWorldMap>();
+    let player = &world_map.players[&HOST];
+    for (piece, item) in &pieces {
+        let worn = player
+            .inventory
+            .inner
+            .get(&piece.slot())
+            .map(|stack| stack.item_id);
+        assert_eq!(worn, Some(*item), "{piece:?}: {lines:#?}");
+    }
 }

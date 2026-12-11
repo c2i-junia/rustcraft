@@ -1,8 +1,9 @@
 # The agent bridge: an AI agent acting in a solo world
 
 **Status:** lot 1 (the bridge, on the server) on `main` since 2026-12-11; `/claude` (talking to
-Claude from the game's chat, over an MCP endpoint of the bridge) built on `feat/claude-chat`,
-2026-12-11. The study (needs, approaches measured, lots L0–L6, decisions D1–D6) is the artifact
+Claude from the game's chat, over an MCP endpoint of the bridge) on `main` since 2026-12-11; the
+thread of Claude on the screen and the player's hands (`inventory`, `act`) built on
+`feat/claude-thread`, 2026-12-11. The study (needs, approaches measured, lots L0–L6, decisions D1–D6) is the artifact
 "Claude dans ton monde". As built: below.
 
 The player of a solo world asks an agent on the same computer to act in the world while they
@@ -41,6 +42,24 @@ in a terminal). The game never sees the account: it runs the program the player 
    at a time: another while Claude answers is refused. `/agent off` stops Claude at once and
    closes the bridge.
 
+### The thread
+
+While Claude works, a badge at the top right of the screen (`client/src/ui/hud/claude.rs`) says
+so: a beating light, the seconds it has taken, and what it does (the tool it called and waits
+for, else its last text). It lingers a few seconds once Claude ended or was stopped. A click on
+it, the cursor free (the chat open), or `/claude` alone, opens the thread: a dialog that shows
+the work as Claude Code's transcript does, the player's messages, Claude's texts, each tool
+called with its arguments made short and the answer under it (an error in red), and the end of
+each answer with its time and turns. It fills as Claude works; its Stop stops Claude, as
+`/agent off` does but leaves the bridge open.
+
+The server tells the game of the player who asked, alone, through the feature message
+`rustcraft:claude` (`shared::claude`): `ClaudeNews::Working(bool)`, `Line(ThreadLine)` and
+`Show`; the game sends `ClaudeOrder::Stop`, which the server takes from that player only. The
+lines are read from the JSON lines of Claude Code (`assistant` text and `tool_use`, the
+`tool_result`s of the `user` messages, the `result`), cut to 240 characters, the long arrays of
+an answer (the cells of a read) as their count. The game keeps the last 400 lines.
+
 Only the player of a solo world talks to Claude: a friend's `/claude` is refused, so nobody else
 drives the player's Claude, and the agent's own `command` refuses `/claude`. Timings measured with
 the default model: a small wooden house (249 blocks) in 21 s, a window added to it in 7 s.
@@ -53,7 +72,7 @@ an MCP client for it, which any Claude Code may use too:
 token: the Streamable HTTP transport of MCP, each JSON-RPC request answered in the body of its
 POST (`initialize`, `ping`, `tools/list`, `tools/call`; a notification gets 202; no `GET`
 stream, no session id). Its tools are the requests below but `ping` and `say`: `here`,
-`blocks`, `build`, `command`, `undo`, `redo`. A tool's result is the request's JSON answer as
+`blocks`, `build`, `command`, `undo`, `redo`, `inventory`, `act`. A tool's result is the request's JSON answer as
 text, an error of the tool when it is `"ok": false`.
 
 ## Using it
@@ -88,6 +107,36 @@ without the token, 503 once closed.
 | `undo`, `redo` | | as `build` |
 | `command` | `line` (with or without `/`) | `answer`: what the server answered the player, empty when it answered otherwise |
 | `say` | `text`, `name` (default `Claude`) | |
+| `inventory` | | `selected` (the hotbar slot in hand), `in_hand`, `cursor` (the stack picked up), `open` (`what`, `at`: the table, chest, furnace... open), `mode`, `slots` (`[slot, "item xN"]` of the slots that hold something) |
+| `act` | `steps` (1 to 32) | once done: `changed` (`[slot, before, after]`), `selected`, `in_hand`, `cursor`, `notes` (what a ray met before the block aimed at) |
+
+`here` also lists the `mobs` within 24 blocks (`id`, `kind`, `at`, `distance`), the nearest
+first, for `act` to aim at.
+
+### The player's hands
+
+`act` does what the player does with their hands, under the rules of the game: each step is
+merged into the player's own inputs as its client sends them, before the server simulates them
+(`agent::hands::Hands::lend`, in `handle_player_inputs_system`), so that the server checks it as
+it checks a click of the player. A step holds, all optional but one at least:
+
+- `inventory`: the actions of the open inventory, as the game sends them (`{"QuickMoveSlot":
+  75}`, `{"SwapWithHotbar": {"slot": 12, "hotbar": 0}}`, `{"LeftClickSlot": 3}`, `"Close"`,
+  `{"OpenChest": [x, y, z]}`), in the slot numbering the guide and the tools' descriptions spell
+  out (`api::slot_layout`). A quick move of a piece of armour puts it on.
+- `hotbar`: the slot in hand while the step holds.
+- `click` (`use`, the right button: place, eat, open, ride, sleep; `hit`, the left: break,
+  strike), aimed at a `block` (and its `face`), a `mob` (its `id`) or a `look` (a way).
+- `keys` (`forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `toggle_fly`, `glide`,
+  `use_accessory`, `slide`, `toggle_dampeners`) and `hold`, the seconds the buttons and keys are
+  held (0 to 10; one tick when 0).
+
+Each input takes one part of a step: its inventory actions first, as many as an input carries,
+then its buttons held `hold` seconds. The aim turns the camera the server simulates with, not
+the player's view. A step is refused before anything is done when its block or mob is farther
+than the reach of the hand (the guide says to `/tp` the player near first). The answer comes at
+the first input after the last step; an `act` whose player sends no input for 15 s (a paused
+game) is given up.
 
 Block names are those of the vehicles' blueprints: `oak_planks`, `brick_stairs@east`,
 `vehicle_flap@up@east`; `air` empties a cell. The names `blocks` returns are names `build` takes.
@@ -111,10 +160,13 @@ than `MAX_EDIT_CELLS`.
   same refusals. It is a server-side order, not one of the protocol.
 - A command is run by the dispatcher as a chat message of the player
   (`handlers::chat_message`, which now returns the command's answer), at its next update.
+- `hands.rs` holds the steps of the `act`s and lends them to the player's inputs; their answer
+  is written by `agent_replies_system`, from the slots before and after.
 - `mcp.rs` reads the JSON-RPC of `/mcp` into the same requests; `claude.rs` runs Claude Code
   (a process killed when its run is dropped, a thread reading its output) and reads its JSON
   lines; `claude_system`, after `agent_switch_system`, takes the `/claude` of the tick and writes
-  in the chat what the run told.
+  in the chat what the run told, and sends its player the lines of the thread;
+  `AgentModule` takes the `ClaudeOrder::Stop` of the game.
 
 ## Safety
 
@@ -125,7 +177,9 @@ acts as the player, with the player's rights: in a solo world, every command.
 
 ## Next
 
-- The rest of lot 1: a badge on the screen while an agent may act.
+- What the player does that `act` does not yet: the offers of a villager (`Trade`), the text of
+  a sign, the spells (`cast`), the respawn after a death. Walking with `keys` fights the
+  prediction of the player's own client, which sends the same inputs: the guide says to `/tp`.
 - Lot 2: the TypeScript library (`Bun`) over these requests, with shapes (walls, floors, roofs)
   and the blueprints of the vehicles.
 - Then, as the study lists: spawning mobs and vehicles with their own requests (no command

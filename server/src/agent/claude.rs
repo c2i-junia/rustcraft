@@ -4,7 +4,11 @@
 //! `claude -p` with the bridge as its only tools (the MCP endpoint, `super::mcp`: no shell, no
 //! file, none of the player's settings), and writes what Claude answers in the chat of every
 //! player, under its name. The conversation goes on from one message to the next until the world
-//! closes; `/agent off`, which closes the bridge, stops Claude.
+//! closes; `/agent off`, which closes the bridge, stops Claude, as the Stop of the thread does.
+//!
+//! What it does on the way, the tools it calls and their answers, makes the thread of the game
+//! (`shared::claude`): each event of its output is a line of it, the details made short
+//! (`call_detail`, `answer_detail`).
 
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -16,6 +20,7 @@ use std::thread::{self, JoinHandle};
 
 use serde_json::Value;
 use shared::messages::CHAT_MAX_MESSAGE_LENGTH;
+use shared::players::blocks::INTERACTION_DISTANCE;
 use shared::world::world_edit::may_put;
 use shared::world::{BlockData, BlockDirection, BlockId, ItemId};
 
@@ -31,6 +36,12 @@ pub enum Event {
     Session(String),
     /// Text Claude wrote for the players.
     Text(String),
+    /// Claude called a tool of the bridge: its name (`here`, `command`...) and its arguments.
+    Called { tool: String, input: Value },
+    /// The answer of the tool called last: whether it did it, and its text.
+    Answered { ok: bool, text: String },
+    /// Claude ended its answer, after `ms` milliseconds and `turns` turns.
+    Ended { ms: u64, turns: u32 },
     /// Why it could not answer.
     Failed(Failure),
 }
@@ -44,6 +55,17 @@ pub enum Failure {
     Outdated(String),
     /// Anything else, as it told it: out of its limits, a failure of the network, of its own.
     Other(String),
+}
+
+impl Failure {
+    /// The line of the language files that tells it, and its arguments.
+    pub fn lang(&self) -> (&'static str, Vec<String>) {
+        match self {
+            Self::NotSignedIn => ("claude.not_signed_in", vec![]),
+            Self::Outdated(why) => ("claude.outdated", vec![why.clone()]),
+            Self::Other(why) => ("claude.failed", vec![why.clone()]),
+        }
+    }
 }
 
 /// Why `/claude` could not start Claude Code.
@@ -139,7 +161,7 @@ impl ClaudeChat {
                     run.told_session = true;
                 }
                 Event::Failed(_) => run.failed = true,
-                Event::Text(_) => {}
+                _ => {}
             }
         }
         if ended {
@@ -297,31 +319,56 @@ impl Reading {
                 .into_iter()
                 .collect(),
             Some("assistant") => {
-                let texts = message["message"]["content"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|block| block["type"] == "text")
-                    .filter_map(|block| block["text"].as_str())
-                    .map(str::trim)
-                    .filter(|text| !text.is_empty())
-                    .map(str::to_string);
-                match message["error"].as_str() {
+                let blocks = message["message"]["content"].as_array();
+                let blocks = blocks.into_iter().flatten();
+                if let Some(kind) = message["error"].as_str() {
                     // the text tells the error, such as "Not logged in · Please run /login"
-                    Some(kind) => {
-                        let text: Vec<String> = texts.collect();
-                        self.fail(match kind {
-                            "authentication_failed" => Failure::NotSignedIn,
-                            _ => Failure::Other(text.join(" ")),
-                        })
-                    }
-                    None => texts.map(Event::Text).collect(),
+                    let text: Vec<&str> = blocks
+                        .filter(|block| block["type"] == "text")
+                        .filter_map(|block| block["text"].as_str())
+                        .map(str::trim)
+                        .collect();
+                    return self.fail(match kind {
+                        "authentication_failed" => Failure::NotSignedIn,
+                        _ => Failure::Other(text.join(" ")),
+                    });
                 }
+                blocks
+                    .filter_map(|block| match block["type"].as_str()? {
+                        "text" => {
+                            let text = block["text"].as_str()?.trim();
+                            (!text.is_empty()).then(|| Event::Text(text.to_string()))
+                        }
+                        "tool_use" => {
+                            let name = block["name"].as_str()?;
+                            let prefix = format!("mcp__{SERVER_NAME}__");
+                            Some(Event::Called {
+                                tool: name.strip_prefix(&prefix).unwrap_or(name).to_string(),
+                                input: block["input"].clone(),
+                            })
+                        }
+                        _ => None,
+                    })
+                    .collect()
             }
+            // the answers of the tools come back to Claude as the user's
+            Some("user") => message["message"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|block| block["type"] == "tool_result")
+                .map(|block| Event::Answered {
+                    ok: block["is_error"] != true,
+                    text: result_text(&block["content"]),
+                })
+                .collect(),
             Some("result") => {
                 self.answered = true;
                 if message["is_error"] != true {
-                    return Vec::new();
+                    return vec![Event::Ended {
+                        ms: message["duration_ms"].as_u64().unwrap_or_default(),
+                        turns: message["num_turns"].as_u64().unwrap_or_default() as u32,
+                    }];
                 }
                 match message["result"].as_str() {
                     Some(why) => self.fail(Failure::Other(why.to_string())),
@@ -364,6 +411,90 @@ impl Reading {
             false => Failure::Other(last),
         })
     }
+}
+
+/// The text of the content of a tool's result: a string, or text blocks.
+fn result_text(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|block| block["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// The most characters of the detail of a line of the thread.
+pub const DETAIL_CHARS: usize = 240;
+/// The most values of an array an answer shows: past them, their count.
+const SHOWN_VALUES: usize = 12;
+
+/// `text` cut at `DETAIL_CHARS` characters.
+fn short(text: &str) -> String {
+    match text.char_indices().nth(DETAIL_CHARS) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text.to_string(),
+    }
+}
+
+/// What a call of `tool` with `input` asked, made short for the thread: the line of a command,
+/// the cells and the blocks of a build, the corners of a read, the arguments of the others.
+pub fn call_detail(tool: &str, input: &Value) -> String {
+    let detail = match tool {
+        "command" => input["line"].as_str().unwrap_or_default().to_string(),
+        "build" => {
+            let cells = input["cells"].as_array().map_or(0, Vec::len) / 4;
+            let palette: Vec<&str> = input["palette"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            format!("{cells} cells: {}", palette.join(", "))
+        }
+        "blocks" => format!("{} → {}", input["min"], input["max"]),
+        _ => match input {
+            Value::Object(fields) if fields.is_empty() => String::new(),
+            Value::Null => String::new(),
+            input => input.to_string(),
+        },
+    };
+    short(&detail)
+}
+
+/// What the answer `text` of a tool said, made short for the thread: its error, or its fields
+/// but `ok`, the long arrays (the cells of a read) as their count.
+pub fn answer_detail(text: &str) -> String {
+    let Ok(mut answer) = serde_json::from_str::<Value>(text) else {
+        return short(text.trim());
+    };
+    if let Some(why) = answer["error"].as_str() {
+        return short(why);
+    }
+    fn shorten(value: &mut Value) {
+        match value {
+            Value::Array(values) if values.len() > SHOWN_VALUES => {
+                *value = Value::String(format!("{} values", values.len()));
+            }
+            Value::Array(values) => values.iter_mut().for_each(shorten),
+            Value::Object(fields) => fields.values_mut().for_each(shorten),
+            _ => {}
+        }
+    }
+    if let Some(fields) = answer.as_object_mut() {
+        fields.remove("ok");
+        // the answer of a command is the server's text alone
+        if let (1, Some(said)) = (fields.len(), fields.get("answer").and_then(Value::as_str)) {
+            return short(said);
+        }
+        if fields.is_empty() {
+            return String::new();
+        }
+    }
+    shorten(&mut answer);
+    short(&answer.to_string())
 }
 
 /// `text` as lines of the chat: a line for each of its lines, those too long for the chat cut
@@ -441,9 +572,18 @@ with `blocks` (small boxes) when it matters.
 makes a closed room, walls the sides only, air digs. Use `build` for the details: stairs, glass, \
 torches, blocks facing a way (`oak_stairs@east`).
 - Each build and each /fill is one step of the player's undo: `undo` takes the last one back.
-- No command makes mobs appear: give the player spawn eggs (/give sheep_spawn_egg 3) and tell \
-them to place the eggs.
+- Anything else the player does with their hands, you do with `act`, under the rules of the \
+game: read the slots with `inventory`, then give steps of inventory actions, clicks aimed at a \
+block or a mob, and keys. Put armour on with a QuickMoveSlot on each piece; put an item in hand \
+with SwapWithHotbar to the selected slot; use what is in hand with click use (place, eat with \
+hold 2, open a door, ride, sleep), hit with click hit. Leave the cursor empty: a stack picked up \
+goes back into a slot.
+- The hand of the player reaches {reach} blocks: /tp the player near a far target first.
+- No command makes mobs appear: /give spawn eggs, then place them with `act` (egg in hand, \
+click use on the top face of the ground), or give them to the player.
 - Leave the commands about other players (ban, kick, op, whitelist, transfer) unless asked.
+
+Slots of the inventory: {slots}.
 
 Commands, run with the `command` tool:
 {}
@@ -454,5 +594,7 @@ Spawn eggs: {}",
         commands.join("\n"),
         blocks.join(", "),
         eggs.join(", "),
+        reach = INTERACTION_DISTANCE,
+        slots = super::api::slot_layout(),
     )
 }

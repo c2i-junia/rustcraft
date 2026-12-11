@@ -443,7 +443,7 @@ const SERVER_AUTHOR: &str = "Server";
 /// The font that draws all of `text`: the pixel font, with the accents that fall back on
 /// RustCraft Accents, or Fira Mono when they lack one of its characters. A message is drawn in a
 /// single font, without a missing letter.
-fn font_for(text: &str) -> &'static str {
+pub(crate) fn font_for(text: &str) -> &'static str {
     if text
         .chars()
         .all(|c| PIXEL_FONT_CHARS.contains(c) || ACCENTS_FONT_CHARS.contains(c))

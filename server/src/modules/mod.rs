@@ -232,6 +232,7 @@ pub fn official_modules() -> Vec<Arc<dyn ServerModule>> {
         Arc::new(crate::photos::PhotosModule),
         Arc::new(crate::world_edit::WorldEditModule),
         Arc::new(crate::world::power::PowerModule),
+        Arc::new(crate::agent::AgentModule),
     ]
 }
 

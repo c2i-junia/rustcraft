@@ -89,8 +89,8 @@ pub enum Arg {
     /// The rest of the line, which may not be left out: the reason of a `/report`. It is the
     /// last argument of its command.
     Why,
-    /// The rest of the line, which may not be left out: what `/claude` tells Claude. It is the
-    /// last argument of its command.
+    /// The rest of the line, which may be left out: what `/claude` tells Claude (alone, it opens
+    /// the thread of Claude). It is the last argument of its command.
     Message,
     /// The address of a server, `host:port` (`rustcraft_protocol::normalize_address`).
     Address,
@@ -122,7 +122,7 @@ impl Arg {
             Arg::Destination => "<x|player>".into(),
             Arg::Reason => "[reason]".into(),
             Arg::Why => "<reason>".into(),
-            Arg::Message => "<message>".into(),
+            Arg::Message => "[message]".into(),
             Arg::Address => "<host:port>".into(),
             Arg::Name => "<name>".into(),
             Arg::Cosmetic => "<cosmetic>".into(),

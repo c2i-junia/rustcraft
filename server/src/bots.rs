@@ -591,7 +591,7 @@ fn place_aim(chunks: &ChunkMap, cell: IVec3, eyes: Vec3) -> Option<Vec3> {
 }
 
 /// A camera at `eyes` looking along `look`, which may be straight up or down.
-fn camera_at(eyes: Vec3, look: Vec3, yaw_hint: Vec3) -> Transform {
+pub(crate) fn camera_at(eyes: Vec3, look: Vec3, yaw_hint: Vec3) -> Transform {
     let look = if look.length_squared() < 1e-6 {
         yaw_hint
     } else {

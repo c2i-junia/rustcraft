@@ -11,6 +11,7 @@ mod bucket;
 mod capture;
 mod caves;
 mod chat;
+mod claude;
 mod clouds;
 mod cocoa;
 mod codex;

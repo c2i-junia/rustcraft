@@ -117,7 +117,7 @@ pub fn tools() -> Vec<Value> {
                 the cell of the feet; `eyes`, `look` and `facing` (north, south, east or west); \
                 `target`, the block aimed at within 96 blocks (`at`, the `face` hit and `place`, \
                 the empty cell before that face); the game mode, whether the player flies, the \
-                time and the other players.",
+                time, the other players and the nearest mobs (`id`, `kind`, `at`, `distance`).",
             "inputSchema": no_arguments(),
         }),
         json!({
@@ -173,6 +173,68 @@ pub fn tools() -> Vec<Value> {
             "name": "redo",
             "description": "Does again the last edit `undo` took back.",
             "inputSchema": no_arguments(),
+        }),
+        json!({
+            "name": "inventory",
+            "description": format!(
+                "The inventory of the player: `selected`, the hotbar slot in hand, and \
+                 `in_hand`, what it holds; `cursor`, the stack the cursor holds; `open`, the \
+                 table, chest or furnace open; `slots`, the slots that hold something, as \
+                 [slot, \"item xcount\"]. Slots: {}.",
+                super::api::slot_layout()
+            ),
+            "inputSchema": no_arguments(),
+        }),
+        json!({
+            "name": "act",
+            "description": "Does with the hands of the player what a player does, under the \
+                rules of the game, step after step. A step gives `inventory`, actions of the \
+                open inventory as the game sends them (\"Close\", {\"LeftClickSlot\": 9}, \
+                {\"RightClickSlot\": 9}, {\"QuickMoveSlot\": 9} to shift-click (it puts armour \
+                on and takes it off), {\"SwapWithHotbar\": {\"slot\": 12, \"hotbar\": 0}}, \
+                {\"DropSlot\": {\"slot\": 3, \"all\": true}}, {\"OpenChest\": [x, y, z]}, \
+                {\"OpenCraftingTable\": [x, y, z]}, {\"OpenFurnace\": [x, y, z]}, \
+                \"TakeCraftResult\", \"CraftAll\", {\"SwapHands\": 0}...), done first; then \
+                `click` (\"use\", the right button: place, use, eat, open, ride; \"hit\", the \
+                left: break, strike) aimed at a `block` (with its `face`: up, down, north, \
+                south, east, west), a `mob` (its id in `here`) or along a `look` [x, y, z], \
+                with the item of the `hotbar` slot in hand, and `keys` (forward, back, left, \
+                right, jump, sneak, sprint, toggle_fly, glide, use_accessory, slide), held \
+                `hold` seconds (0: one tick; eating holds 2). The player reaches 5 blocks. \
+                The answer gives the slots changed, [slot, before, after], what is in hand \
+                and on the cursor, and what the aim met instead of its block.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "inventory": { "type": "array" },
+                                "hotbar": { "type": "integer" },
+                                "click": { "enum": ["use", "hit"] },
+                                "block": corner(),
+                                "face": {
+                                    "enum": ["up", "down", "north", "south", "east", "west"],
+                                },
+                                "mob": { "type": "string" },
+                                "look": {
+                                    "type": "array",
+                                    "items": { "type": "number" },
+                                    "minItems": 3,
+                                    "maxItems": 3,
+                                },
+                                "keys": { "type": "array", "items": { "type": "string" } },
+                                "hold": { "type": "number" },
+                            },
+                            "additionalProperties": false,
+                        },
+                    },
+                },
+                "required": ["steps"],
+                "additionalProperties": false,
+            },
         }),
     ]
 }

@@ -32,6 +32,7 @@ pub mod boss;
 pub mod burning;
 pub mod chat;
 pub mod chat_completion;
+pub mod claude;
 pub mod codex;
 pub mod corner;
 pub mod debug;
@@ -80,7 +81,8 @@ pub use ui_mode::*;
 /// counter and the debug overlays.
 pub fn hud_plugin(app: &mut App) {
     app.add_plugins(FrameTimeDiagnosticsPlugin::default())
-        .add_plugins(WireframePlugin::default());
+        .add_plugins(WireframePlugin::default())
+        .add_plugins(claude::claude_thread_plugin);
     debug::blocks::check_wireframes_only_when_drawn(app);
     app.insert_resource(BlockDebugWireframeSettings { is_enabled: false })
         .insert_resource(WireframeConfig {

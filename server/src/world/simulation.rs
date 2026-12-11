@@ -582,10 +582,11 @@ pub fn handle_player_inputs_system(
         Option<Res<crate::mob::rewind::RoundTrips>>,
         Option<Res<shared::ActiveFeatures>>,
     ),
-    (queues, realtime, mut taken_log): (
+    (queues, realtime, mut taken_log, agent): (
         Option<ResMut<crate::network::input_queue::InputQueues>>,
         Option<Res<crate::init::RealtimeTick>>,
         Option<ResMut<crate::testing::TakenInputs>>,
+        Option<ResMut<crate::agent::AgentBridge>>,
     ),
 ) {
     // The inputs of the tick, by client in the order of their ids, then the server's own
@@ -612,6 +613,18 @@ pub fn handle_player_inputs_system(
         };
         (input, false)
     }));
+    // What the agent does with the hands of its player goes into the player's inputs
+    if let Some(mut agent) = agent {
+        let map = &*world_map;
+        agent.hands.lend(
+            tick_inputs
+                .iter_mut()
+                .map(|(ev, _)| (ev.client_id, &mut ev.input)),
+            &map.players,
+            &map.chunks,
+            &map.mobs,
+        );
+    }
     // Each input is simulated at the real-time tick its client predicted it at, within a few
     // ticks of the server's, which the movers stand at for it (`pushing`)
     let now = realtime.as_deref().map(|tick| tick.0);

@@ -1,21 +1,38 @@
 //! The requests of the agent bridge and their answers, as JSON (`docs/rfcs/agent-bridge.md`):
 //! what each request asks, and the pure functions that read the world for them.
 
+use std::collections::BTreeMap;
+
 use bevy::math::{IVec3, Vec3};
+use bevy::platform::collections::HashMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT};
+use shared::players::armour::ArmourPiece;
+use shared::players::inventory::{
+    anvil_slots, chest_slots, furnace_slots, second_half_slots, ENGRAVING_SLOT, OFFHAND_SLOT,
+};
 use shared::players::Player;
 use shared::vehicles::blueprint::{block_of_name, name_of_block};
 use shared::world::raycast::raycast_colliding_face;
 use shared::world::world_edit::{may_put, EditNews, MAX_EDIT_CELLS};
 use shared::world::{global_block_to_chunk_pos, ChunkMap, FaceDirectionExt};
+use shared::world::{
+    grid_slot, ItemId, ItemStack, MobId, ServerMob, CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
+};
+use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 
+use super::hands::Step;
 use crate::world_edit::{chat_answer, CellEdit};
 
 /// The most cells `blocks` reads at once.
 pub const READ_CELLS: u64 = 1 << 18;
 /// How far `here` looks for the block the player aims at, in blocks.
 pub const TARGET_REACH: f32 = 96.0;
+/// How far from the player `here` lists the mobs, in blocks.
+pub const MOBS_REACH: f32 = 24.0;
+/// The most mobs `here` lists, the nearest.
+pub const MOBS_LISTED: usize = 12;
 /// The longest name `say` writes under.
 pub const SAY_NAME_CHARS: usize = 16;
 /// The name `say` writes under when the request names none.
@@ -50,6 +67,11 @@ pub enum Request {
         #[serde(default)]
         name: Option<String>,
     },
+    /// The inventory of the player: what each slot holds, the slot in hand, the cursor.
+    Inventory,
+    /// Does with the hands of the player what it does with its inputs, step by step
+    /// (`super::hands`): its inventory, its buttons aimed at a block or a mob, its keys.
+    Act { steps: Vec<Step> },
 }
 
 /// A successful answer: `fields` and `"ok": true`.
@@ -115,6 +137,30 @@ pub fn player_view(chunks: &ChunkMap, player: &Player) -> Value {
         "mode": player.game_mode.name(),
         "flying": player.is_flying,
     })
+}
+
+/// The mobs within `MOBS_REACH` of `player`, the nearest first, `MOBS_LISTED` at most: their id
+/// (as text, a number too long for JSON), kind, centre and distance.
+pub fn mobs_near(player: &Player, mobs: &HashMap<MobId, ServerMob>) -> Value {
+    let mut near: Vec<(f32, MobId, &ServerMob)> = mobs
+        .iter()
+        .map(|(id, mob)| (mob.position.distance(player.position), *id, mob))
+        .filter(|(distance, ..)| *distance <= MOBS_REACH)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let near: Vec<Value> = near
+        .into_iter()
+        .take(MOBS_LISTED)
+        .map(|(distance, id, mob)| {
+            json!({
+                "id": id.to_string(),
+                "kind": mob.kind.name(),
+                "at": vec3(mob.position),
+                "distance": (distance * 10.0).round() / 10.0,
+            })
+        })
+        .collect();
+    Value::Array(near)
 }
 
 /// Another player, for `here`: its name and where its feet are.
@@ -230,4 +276,106 @@ pub fn say_name_allowed<'a>(name: &str, mut taken: impl Iterator<Item = &'a str>
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-'))
         && !taken.any(|other| other.eq_ignore_ascii_case(name))
+}
+
+/// The name of an item as `/give` takes it.
+pub fn item_name(id: ItemId) -> String {
+    id.content_name()
+        .map_or_else(|| format!("{id:?}"), str::to_string)
+}
+
+/// A stack as the answers write it: its item, and its count past one (`bread x12`).
+pub fn stack_name(stack: &ItemStack) -> String {
+    match stack.nb {
+        1 => item_name(stack.item_id),
+        nb => format!("{} x{nb}", item_name(stack.item_id)),
+    }
+}
+
+/// What each slot of `player`'s inventory holds, by slot.
+pub fn slots_of(player: &Player) -> BTreeMap<u32, String> {
+    player
+        .inventory
+        .inner
+        .iter()
+        .map(|(slot, stack)| (*slot, stack_name(stack)))
+        .collect()
+}
+
+/// The slots of the inventory, in the numbering of the inventory actions, told for the agent.
+pub fn slot_layout() -> String {
+    let range = |range: std::ops::Range<u32>| format!("{}-{}", range.start, range.end - 1);
+    let small_grid: Vec<String> = (0..2)
+        .flat_map(|row| (0..2).map(move |col| grid_slot(row, col).to_string()))
+        .collect();
+    let armour: Vec<String> = ArmourPiece::ALL
+        .iter()
+        .map(|piece| format!("{} {}", piece.slot(), piece.name().to_lowercase()))
+        .collect();
+    format!(
+        "{} hotbar, {} backpack; {} crafting grid, {CRAFTING_GRID_SIZE} by {CRAFTING_GRID_SIZE} \
+         row by row (the inventory's own 2 by 2 uses {}; 3 by 3 once a crafting table is opened); \
+         {} an open chest, {} its second half when large; {} an open furnace (input, fuel, \
+         output); armour {}; {ENGRAVING_SLOT} engraving table; {} anvil; {OFFHAND_SLOT} off \
+         hand; accessories {BACK_SLOT} back, {ACTIVE_SLOT} active, {} passive",
+        range(0..HOTBAR_SLOTS),
+        range(HOTBAR_SLOTS..MAX_INVENTORY_SLOTS),
+        range(CRAFTING_GRID_START..CRAFTING_GRID_START + CRAFTING_GRID_SIZE * CRAFTING_GRID_SIZE),
+        small_grid.join(", "),
+        range(chest_slots()),
+        range(second_half_slots()),
+        range(furnace_slots()),
+        armour.join(", "),
+        range(anvil_slots()),
+        range(passive_slots()),
+    )
+}
+
+/// The answer to `inventory`: the slot in hand and what it holds, the stack on the cursor, what
+/// is open, and the slots that hold something, as `[slot, stack]`.
+pub fn inventory_view(player: &Player) -> Value {
+    let inventory = &player.inventory;
+    let open = [
+        ("crafting_table", inventory.open_table),
+        ("chest", inventory.open_chest),
+        ("furnace", inventory.open_furnace),
+        ("engraving_table", inventory.open_engraver),
+        ("anvil", inventory.open_anvil),
+    ]
+    .into_iter()
+    .find_map(|(what, at)| at.map(|at| json!({ "what": what, "at": ivec3(at) })));
+    let slots: Vec<Value> = slots_of(player)
+        .into_iter()
+        .map(|(slot, stack)| json!([slot, stack]))
+        .collect();
+    ok(json!({
+        "selected": player.hotbar_slot,
+        "in_hand": inventory.inner.get(&player.hotbar_slot).map(stack_name),
+        "cursor": inventory.floating.as_ref().map(stack_name),
+        "open": open,
+        "mode": player.game_mode.name(),
+        "slots": slots,
+    }))
+}
+
+/// The answer to an `act`: the slots it changed (`[slot, before, after]`, null for empty), the
+/// slot in hand, the stack left on the cursor, and what its steps met on the way.
+pub fn act_answer(player: &Player, before: &BTreeMap<u32, String>, notes: Vec<String>) -> Value {
+    let after = slots_of(player);
+    let changed: Vec<Value> = before
+        .keys()
+        .chain(after.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|slot| before.get(slot) != after.get(slot))
+        .map(|slot| json!([slot, before.get(slot), after.get(slot)]))
+        .collect();
+    let inventory = &player.inventory;
+    ok(json!({
+        "changed": changed,
+        "selected": player.hotbar_slot,
+        "in_hand": inventory.inner.get(&player.hotbar_slot).map(stack_name),
+        "cursor": inventory.floating.as_ref().map(stack_name),
+        "notes": notes,
+    }))
 }

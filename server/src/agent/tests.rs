@@ -359,20 +359,93 @@ mod claude {
             r#"{"type":"system","subtype":"init","session_id":"abc","tools":[]}"#,
             r#"{"type":"rate_limit_event","rate_limit_info":{}}"#,
             r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""},{"type":"text","text":" On it. "},{"type":"tool_use","name":"mcp__rustcraft__here","input":{}}]}}"#,
-            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"{}"}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"{\"ok\":true}"}]}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__rustcraft__command","input":{"line":"/time set day"}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"no such time","is_error":true}]}}"#,
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Done: a house."}]}}"#,
             "not json",
-            r#"{"type":"result","subtype":"success","is_error":false,"result":"Done: a house."}"#,
+            r#"{"type":"result","subtype":"success","is_error":false,"result":"Done: a house.","duration_ms":4200,"num_turns":3}"#,
         ]);
         assert_eq!(
             events,
             [
                 Event::Session("abc".into()),
                 Event::Text("On it.".into()),
+                Event::Called {
+                    tool: "here".into(),
+                    input: serde_json::json!({})
+                },
+                Event::Answered {
+                    ok: true,
+                    text: r#"{"ok":true}"#.into()
+                },
+                Event::Called {
+                    tool: "command".into(),
+                    input: serde_json::json!({ "line": "/time set day" })
+                },
+                Event::Answered {
+                    ok: false,
+                    text: "no such time".into()
+                },
                 Event::Text("Done: a house.".into()),
+                Event::Ended { ms: 4200, turns: 3 },
             ]
         );
         assert_eq!(reading.end(""), None);
+    }
+
+    #[test]
+    fn the_thread_shows_calls_and_answers_short() {
+        use super::super::claude::{answer_detail, call_detail, DETAIL_CHARS};
+        use serde_json::json;
+        assert_eq!(
+            call_detail("command", &json!({ "line": "/time set day" })),
+            "/time set day"
+        );
+        assert_eq!(call_detail("here", &json!({})), "");
+        let build = call_detail(
+            "build",
+            &json!({ "palette": ["stone", "glass"], "cells": [0, 0, 0, 0, 1, 0, 0, 1] }),
+        );
+        assert!(
+            build.contains("stone") && build.contains("glass"),
+            "{build}"
+        );
+        // a long argument or answer is cut
+        let long = "x".repeat(DETAIL_CHARS * 3);
+        assert!(
+            call_detail("command", &json!({ "line": long }))
+                .chars()
+                .count()
+                <= DETAIL_CHARS + 1
+        );
+        assert!(answer_detail(&long).chars().count() <= DETAIL_CHARS + 1);
+        // an error is its text; the answer of a command, the server's text alone
+        assert_eq!(
+            answer_detail(r#"{"ok":false,"error":"too far"}"#),
+            "too far"
+        );
+        assert_eq!(
+            answer_detail(r#"{"ok":true,"answer":"Set the time"}"#),
+            "Set the time"
+        );
+        assert_eq!(answer_detail(r#"{"ok":true}"#), "");
+        // the cells of a read are counted, not shown
+        let cells: Vec<u32> = (0..1000).collect();
+        let read =
+            answer_detail(&json!({ "ok": true, "size": [10, 10, 10], "cells": cells }).to_string());
+        assert!(read.contains("size") && !read.contains("999"), "{read}");
+    }
+
+    #[test]
+    fn the_guide_tells_the_slot_of_each_piece_of_armour() {
+        let guide = guide("player", "world");
+        for piece in shared::players::armour::ArmourPiece::ALL {
+            assert!(
+                guide.contains(&piece.slot().to_string()),
+                "{piece:?} in {guide}"
+            );
+        }
     }
 
     #[test]
@@ -440,5 +513,293 @@ mod claude {
         let commands: Vec<&str> = guide.lines().filter(|line| line.starts_with('/')).collect();
         assert!(commands.iter().any(|line| line.starts_with("/fill ")));
         assert!(!commands.iter().any(|line| line.starts_with("/claude")));
+    }
+}
+
+mod hands {
+    use bevy::math::{IVec3, Vec3};
+    use bevy::platform::collections::HashMap;
+    use bevy::prelude::Transform;
+    use serde_json::json;
+    use shared::messages::{NetworkAction, PlayerFrameInput, PlayerId};
+    use shared::players::armour::ArmourPiece;
+    use shared::players::inventory::InventoryAction;
+    use shared::players::Player;
+    use shared::world::{BlockData, BlockDirection, BlockId, ChunkMap, ItemId, ItemStack};
+    use shared::{CHUNK_SIZE, MAX_INVENTORY_ACTIONS_PER_INPUT, REALTIME_TICKS_PER_SECOND};
+
+    use super::super::api::{act_answer, slots_of};
+    use super::super::hands::{Hands, Step, MAX_HOLD_SECS, STALL};
+
+    const PLAYER: PlayerId = 1;
+    const OTHER: PlayerId = 2;
+    /// Where the eyes of the players are: above the floor of `chunks`.
+    const EYES: Vec3 = Vec3::new(0.5, 3.6, 0.5);
+
+    fn step(value: serde_json::Value) -> Step {
+        serde_json::from_value(value).expect("a step")
+    }
+
+    fn players() -> HashMap<PlayerId, Player> {
+        [PLAYER, OTHER]
+            .into_iter()
+            .map(|id| {
+                let mut player =
+                    Player::new(id, format!("p{id}"), Vec3::ZERO, Transform::default());
+                player.position = EYES - Vec3::Y * (player.standing_eyes() - player.position).y;
+                (id, player)
+            })
+            .collect()
+    }
+
+    /// A floor of stone at y = 1, under the players.
+    fn chunks() -> ChunkMap {
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::splat(-1), IVec3::splat(CHUNK_SIZE - 1));
+        chunks.fill_box(IVec3::new(-4, 1, -4), IVec3::new(4, 1, 4), BlockId::Stone);
+        chunks
+    }
+
+    fn input(seq: u32) -> PlayerFrameInput {
+        PlayerFrameInput {
+            seq,
+            camera: Transform::from_translation(EYES),
+            ..Default::default()
+        }
+    }
+
+    /// The inputs of one tick of the server, `PLAYER`'s and `OTHER`'s, after `hands` lent theirs.
+    fn tick(
+        hands: &mut Hands,
+        players: &HashMap<PlayerId, Player>,
+        chunks: &ChunkMap,
+    ) -> [PlayerFrameInput; 2] {
+        let mut inputs = [input(0), input(0)];
+        let [mine, other] = &mut inputs;
+        hands.lend(
+            [(PLAYER, mine), (OTHER, other)].into_iter(),
+            players,
+            chunks,
+            &HashMap::default(),
+        );
+        inputs
+    }
+
+    #[test]
+    fn a_step_that_does_nothing_or_aims_out_of_reach_is_refused() {
+        let players = players();
+        let player = &players[&PLAYER];
+        let mobs = HashMap::default();
+        let check = |value| step(value).check(player, &mobs);
+        assert!(check(json!({ "click": "use", "block": [1, 1, 0], "face": "up" })).is_ok());
+        assert!(check(json!({ "inventory": [{ "QuickMoveSlot": 9 }] })).is_ok());
+        assert!(check(json!({})).is_err(), "nothing to do");
+        assert!(
+            check(json!({ "click": "use", "block": [60, 1, 0] })).is_err(),
+            "out of reach"
+        );
+        assert!(
+            check(json!({ "block": [1, 1, 0], "look": [1, 0, 0] })).is_err(),
+            "two aims"
+        );
+        assert!(
+            check(json!({ "click": "hit", "face": "up" })).is_err(),
+            "a face of no block"
+        );
+        assert!(check(json!({ "hotbar": shared::HOTBAR_SLOTS })).is_err());
+        assert!(check(json!({ "keys": ["jump"], "hold": MAX_HOLD_SECS + 1.0 })).is_err());
+        assert!(
+            check(json!({ "click": "hit", "mob": "12345" })).is_err(),
+            "no such mob"
+        );
+        // a field the game does not know is no step
+        assert!(serde_json::from_value::<Step>(json!({ "jump": true })).is_err());
+    }
+
+    #[test]
+    fn the_inventory_actions_of_a_step_come_before_its_click_aimed_at_the_block() {
+        let players = players();
+        let chunks = chunks();
+        let mut hands = Hands::default();
+        let block = IVec3::new(2, 1, 0);
+        hands.order(
+            7,
+            PLAYER,
+            vec![
+                step(json!({ "inventory": [{ "QuickMoveSlot": 9 }] })),
+                step(
+                    json!({ "hotbar": 3, "click": "use", "block": block.to_array(), "face": "up" }),
+                ),
+            ],
+        );
+        let [mine, other] = tick(&mut hands, &players, &chunks);
+        assert_eq!(mine.inventory_actions, [InventoryAction::QuickMoveSlot(9)]);
+        assert!(mine.inputs.is_empty(), "the click waits for the actions");
+        assert_eq!(other, input(0), "the hands are those of their player only");
+
+        let [mine, _] = tick(&mut hands, &players, &chunks);
+        assert!(mine.inventory_actions.is_empty());
+        assert!(mine.inputs.contains(&NetworkAction::RightClick));
+        assert_eq!(mine.hotbar_slot, 3);
+        // aimed at the top face of the block: the ray of the player meets it there
+        let top = block.as_vec3() + Vec3::new(0.5, 0.95, 0.5);
+        let way = (top - mine.camera.translation).normalize();
+        assert!(way.dot(mine.camera.forward().as_vec3()) > 0.999);
+        let hit = shared::world::raycast::raycast(
+            &chunks,
+            &mine.camera,
+            &players[&PLAYER].position,
+            mine.view_mode,
+        )
+        .expect("the ray meets the floor");
+        assert_eq!(hit.position, block);
+        assert!(
+            hands.take_finished().is_empty(),
+            "done once the server simulated it"
+        );
+
+        let [mine, _] = tick(&mut hands, &players, &chunks);
+        assert_eq!(mine, input(0), "nothing past the last step");
+        let done = hands.take_finished();
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].ticket, 7);
+        assert!(done[0].notes.is_empty(), "the ray met the block aimed at");
+    }
+
+    #[test]
+    fn a_block_in_the_way_of_the_aim_is_noted() {
+        let players = players();
+        let mut chunks = chunks();
+        // a wall between the eyes and the cell aimed at
+        let aimed = IVec3::new(3, 2, 0);
+        chunks.set_block(
+            IVec3::new(2, 3, 0),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        chunks.set_block(
+            IVec3::new(2, 2, 0),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        let mut hands = Hands::default();
+        hands.order(
+            1,
+            PLAYER,
+            vec![step(json!({ "click": "hit", "block": aimed.to_array() }))],
+        );
+        tick(&mut hands, &players, &chunks);
+        tick(&mut hands, &players, &chunks);
+        let done = hands.take_finished();
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].notes.len(), 1, "{:?}", done[0].notes);
+    }
+
+    #[test]
+    fn many_inventory_actions_and_a_long_hold_take_as_many_inputs_as_they_need() {
+        let players = players();
+        let chunks = chunks();
+        let mut hands = Hands::default();
+        let actions = MAX_INVENTORY_ACTIONS_PER_INPUT + 3;
+        let hold = 0.25;
+        hands.order(
+            1,
+            PLAYER,
+            vec![
+                step(json!({ "inventory": vec![json!({ "QuickMoveSlot": 9 }); actions] })),
+                step(json!({ "keys": ["forward", "sprint"], "hold": hold })),
+            ],
+        );
+        let mut given = Vec::new();
+        let mut held = 0;
+        // as many ticks as it may need, and some
+        for _ in 0..(actions + REALTIME_TICKS_PER_SECOND as usize) {
+            let [mine, _] = tick(&mut hands, &players, &chunks);
+            assert!(mine.inventory_actions.len() <= MAX_INVENTORY_ACTIONS_PER_INPUT);
+            assert!(mine.inventory_actions.is_empty() || mine.inputs.is_empty());
+            given.extend(mine.inventory_actions);
+            if mine.inputs.contains(&NetworkAction::MoveForward)
+                && mine.inputs.contains(&NetworkAction::Sprint)
+            {
+                held += 1;
+            }
+        }
+        assert_eq!(given.len(), actions);
+        assert_eq!(
+            held,
+            (hold * REALTIME_TICKS_PER_SECOND as f32).round() as usize
+        );
+        assert_eq!(hands.take_finished().len(), 1);
+    }
+
+    #[test]
+    fn an_input_the_server_already_simulated_takes_nothing() {
+        let mut players = players();
+        players.get_mut(&PLAYER).unwrap().last_input_seq = 10;
+        let chunks = chunks();
+        let mut hands = Hands::default();
+        hands.order(
+            1,
+            PLAYER,
+            vec![step(json!({ "click": "use", "look": [1, 0, 0] }))],
+        );
+        let mut old = input(10);
+        hands.lend(
+            [(PLAYER, &mut old)].into_iter(),
+            &players,
+            &chunks,
+            &HashMap::default(),
+        );
+        assert_eq!(old, input(10));
+        let mut new = input(11);
+        hands.lend(
+            [(PLAYER, &mut new)].into_iter(),
+            &players,
+            &chunks,
+            &HashMap::default(),
+        );
+        assert!(new.inputs.contains(&NetworkAction::RightClick));
+    }
+
+    #[test]
+    fn an_act_whose_player_sends_no_input_is_given_up() {
+        let mut hands = Hands::default();
+        hands.order(4, PLAYER, vec![step(json!({ "keys": ["jump"] }))]);
+        let now = std::time::Instant::now();
+        assert!(hands.take_stalled(now).is_empty());
+        assert_eq!(hands.take_stalled(now + STALL), [4]);
+        assert!(hands.clear().is_empty(), "given up once");
+    }
+
+    #[test]
+    fn the_answer_of_an_act_tells_the_slots_it_changed() {
+        let mut players = players();
+        let player = players.get_mut(&PLAYER).unwrap();
+        let helmet = ItemId::all()
+            .find(|item| {
+                item.armour()
+                    .is_some_and(|armour| armour.piece == ArmourPiece::Helmet)
+            })
+            .expect("a helmet");
+        player.inventory.inner.insert(
+            9,
+            ItemStack {
+                item_id: helmet,
+                item_type: helmet.get_default_type(),
+                nb: 1,
+            },
+        );
+        let before = slots_of(player);
+        let stack = player.inventory.inner.remove(&9).unwrap();
+        player
+            .inventory
+            .inner
+            .insert(ArmourPiece::Helmet.slot(), stack);
+        let answer = act_answer(player, &before, vec!["a note".into()]);
+        assert_eq!(answer["ok"], true);
+        let name = &before[&9];
+        assert_eq!(
+            answer["changed"],
+            json!([[9, name, null], [ArmourPiece::Helmet.slot(), null, name]])
+        );
+        assert_eq!(answer["notes"], json!(["a note"]));
     }
 }
