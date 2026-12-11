@@ -62,6 +62,55 @@ fn median(mut samples: Vec<f64>) -> f64 {
     samples[samples.len() / 2]
 }
 
+/// The chunks a player's reach is walked for after it steps into the next chunk, its reach all
+/// loaded, at the render distance `BENCH_RADIUS` (64 by default): each looked up again, or only
+/// those the reach gained (`ChunkLoader::ask_beyond`). Chunks of air: only the walk is measured,
+/// the caches emptied first, as the game's other threads leave them.
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_step_ask() {
+    let radius = std::env::var("BENCH_RADIUS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(64);
+    let before = shared::world::ChunkReach::new(PLAYER_CHUNK, radius, &Default::default());
+    let after =
+        shared::world::ChunkReach::new(PLAYER_CHUNK + IVec3::X, radius, &Default::default());
+    let around = |reach: &shared::world::ChunkReach| -> Vec<IVec3> {
+        super::broadcast_world::active_chunks_of(std::slice::from_ref(reach), Vec::new().into())
+            .collect()
+    };
+    let mut chunks = ChunkMap::default();
+    for c in around(&before).into_iter().chain(around(&after)) {
+        chunks.insert_chunk(c, Chunk::new());
+    }
+    let active = around(&after);
+    let mut flush = vec![0_u8; 256 << 20];
+    for (label, loaded) in [
+        ("each looked up", Vec::new()),
+        ("those gained only", vec![before.clone()]),
+    ] {
+        let mut samples = Vec::new();
+        for _ in 0..5 {
+            let mut loader = ChunkLoader::new(SEED);
+            let mut asked = 0;
+            for byte in flush.iter_mut().step_by(64) {
+                *byte = byte.wrapping_add(1);
+            }
+            black_box(&flush);
+            let start = Instant::now();
+            let complete = loader.ask_beyond(&active, &loaded, None, &chunks, &mut asked);
+            samples.push(micros(start) / 1e3);
+            assert!(complete);
+        }
+        println!(
+            "step at radius {radius}, {} chunks, {label}: {:.1} ms",
+            active.len(),
+            median(samples)
+        );
+    }
+}
+
 /// Generates every chunk a player sees within `BENCH_RADIUS`, as on joining,
 /// and splits the time between the chunks of air, of the surface and of stone underground.
 #[test]

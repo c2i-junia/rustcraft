@@ -367,9 +367,25 @@ impl ChunkLoader {
     /// known to be loaded or in flight: those of a large render distance would otherwise be
     /// looked at again on every tick until the last is loaded. `asked` then counts those asked
     /// for now. Says whether every chunk within reach is loaded.
+    #[cfg(test)]
     pub(super) fn ask(
         &mut self,
         active: &[IVec3],
+        saved: Saved<'_>,
+        chunks: &ChunkMap,
+        asked: &mut usize,
+    ) -> bool {
+        self.ask_beyond(active, &[], saved, chunks, asked)
+    }
+
+    /// `ask`, but the chunks within one of the reaches `loaded` (`ChunkReach::within`), whose
+    /// chunks were all loaded and which the server keeps since (`LoadedAround::loaded`), are
+    /// taken as loaded, not looked up: a player walking into the next chunk at a render
+    /// distance of 64 had the 300 000 chunks of its reach looked up again, 80 ms of a tick.
+    pub(super) fn ask_beyond(
+        &mut self,
+        active: &[IVec3],
+        loaded: &[ChunkReach],
         saved: Saved<'_>,
         chunks: &ChunkMap,
         asked: &mut usize,
@@ -384,6 +400,9 @@ impl ChunkLoader {
                 break;
             };
             *asked += 1;
+            if loaded.iter().any(|reach| reach.within(c, 0)) {
+                continue;
+            }
             if !chunks.is_chunk_loaded(c) && !self.in_flight.contains(&c) {
                 missing.push(c);
             }
@@ -436,6 +455,9 @@ pub struct LoadedAround {
     active: Option<Vec<IVec3>>,
     asked: usize,
     complete: bool,
+    /// The reaches before, when their chunks were all loaded: those within them and within the
+    /// reaches now were kept, and are loaded still (`ChunkLoader::ask_beyond`).
+    loaded: Vec<ChunkReach>,
 }
 
 /// The generator of the world being played, with the plans it has laid out.
@@ -676,8 +698,17 @@ pub fn handle_player_inputs_system(
             });
         }
         if loaded_around.around != around {
+            let loaded = if loaded_around.complete {
+                std::mem::take(&mut loaded_around.around)
+                    .into_iter()
+                    .map(|(_, reach)| reach)
+                    .collect()
+            } else {
+                Vec::new()
+            };
             *loaded_around = LoadedAround {
                 around,
+                loaded,
                 ..default()
             };
             // A player who joined or came into another chunk gets the chunks next to it in this
@@ -692,6 +723,7 @@ pub fn handle_player_inputs_system(
                 active,
                 asked,
                 complete,
+                loaded,
             } = &mut *loaded_around;
             let active = active.get_or_insert_with(|| {
                 let reaches: Vec<ChunkReach> =
@@ -699,7 +731,7 @@ pub fn handle_player_inputs_system(
                 let behind = broadcast_world::behind_portals(&reaches);
                 active_chunks_of(&reaches, behind).collect()
             });
-            *complete = loader.ask(active, saved, chunks, asked);
+            *complete = loader.ask_beyond(active, loaded, saved, chunks, asked);
         }
     }
     drop(ask_scope);
@@ -1919,6 +1951,37 @@ mod tests {
             None,
         );
         assert!(loader.in_flight.is_empty());
+    }
+
+    /// A player stepping into the next chunk once its reach is all loaded has only the chunks its
+    /// reach gained looked up and asked for: those of the reach before are kept, so loaded.
+    #[test]
+    fn after_a_step_only_the_chunks_the_reach_gained_are_looked_for() {
+        let before = ChunkReach::new(IVec3::ZERO, 2, &Default::default());
+        let after = ChunkReach::new(IVec3::X, 2, &Default::default());
+        let active: Vec<IVec3> =
+            active_chunks_of(std::slice::from_ref(&after), Vec::new().into()).collect();
+        let mut loader = ChunkLoader::with_most_in_flight(WorldGenerator::new(1), usize::MAX);
+        let mut asked = 0;
+
+        // none is loaded here: those within the reach before are taken as loaded all the same
+        let chunks = ChunkMap::default();
+        loader.ask_beyond(
+            &active,
+            std::slice::from_ref(&before),
+            None,
+            &chunks,
+            &mut asked,
+        );
+
+        let gained: HashSet<IVec3> = active
+            .iter()
+            .copied()
+            .filter(|&c| !before.within(c, 0))
+            .collect();
+        assert!(!gained.is_empty());
+        assert_eq!(loader.in_flight, gained);
+        assert_eq!(asked, active.len());
     }
 
     #[test]
