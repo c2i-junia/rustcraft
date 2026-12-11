@@ -88,19 +88,21 @@ impl VehicleViews {
 
     /// The vehicles whose charge and feeding of their motors are told at this world tick: those
     /// where they changed (`powers_changed`), and once a second every one with a charge or a
-    /// motor, at rest as it may be, since a motion that told a change may have been lost.
+    /// motor, at rest as it may be, since a motion that told a change may have been lost. Each
+    /// is told again at the tick of the second its id falls on, so that the vehicles told again
+    /// are spread over the second, not one burst too big for a message.
     fn powers_to_tell(&mut self, vehicles: &Vehicles) -> Vec<VehicleId> {
         let mut told = self.powers_changed(vehicles);
-        if self.world_ticks.is_multiple_of(WORLD_TICKS_PER_SECOND) {
-            told.extend(
-                vehicles
-                    .iter()
-                    .filter(|(_, vehicle)| {
-                        vehicle.charge.is_some() || !vehicle.power_fed.is_empty()
-                    })
-                    .map(|(id, _)| id),
-            );
-        }
+        let tick = self.world_ticks % WORLD_TICKS_PER_SECOND;
+        told.extend(
+            vehicles
+                .iter()
+                .filter(|(id, vehicle)| {
+                    id.0 % WORLD_TICKS_PER_SECOND == tick
+                        && (vehicle.charge.is_some() || !vehicle.power_fed.is_empty())
+                })
+                .map(|(id, _)| id),
+        );
         self.world_ticks += 1;
         told
     }
@@ -363,5 +365,40 @@ mod tests {
         vehicles.remove(id);
         views.powers_changed(&vehicles);
         assert!(views.powers.is_empty(), "a vehicle gone is forgotten");
+    }
+
+    /// The bug caught: every electric vehicle told again in the same world tick, one burst too
+    /// big for a message, sliced on an unreliable channel where a lost slice drops the motions
+    /// of the moving vehicles too; or a vehicle at rest never told again.
+    #[test]
+    fn the_powers_told_again_are_spread_over_the_second_and_each_told_once() {
+        let mut vehicles = Vehicles::default();
+        let battery = BlockData::new(BlockId::Battery, BlockDirection::Front);
+        let count = 3 * WORLD_TICKS_PER_SECOND;
+        for n in 0..count {
+            let mut vehicle =
+                Vehicle::from_blocks([(IVec3::ZERO, battery)], VehiclePose::at(Vec3::ZERO));
+            vehicle.charge = Some(10);
+            vehicles.insert(VehicleId(n), vehicle);
+        }
+        let mut views = VehicleViews::default();
+        let mut told = HashMap::<VehicleId, u32>::new();
+        for _ in 0..WORLD_TICKS_PER_SECOND {
+            let now = views.powers_to_tell(&vehicles);
+            assert!(
+                now.len() as u64 <= count.div_ceil(WORLD_TICKS_PER_SECOND),
+                "{} told in one tick",
+                now.len()
+            );
+            for id in now {
+                *told.entry(id).or_default() += 1;
+            }
+        }
+        assert_eq!(
+            told.len() as u64,
+            count,
+            "every vehicle told within a second"
+        );
+        assert!(told.values().all(|&times| times == 1), "{told:?}");
     }
 }

@@ -317,7 +317,11 @@ fn the_charge_aboard_reaches_the_clients_with_the_ships_motion_even_at_rest() {
     let mut app = tick_app(world_map, 1);
     let mut client = connect_local(&mut app, ID);
     ticks(&mut app, 3);
-    assert_eq!(charges(&received(&mut app, &mut client)), vec![Some(50)]);
+    // told by its sighting, and maybe again by the resend of the second (its tick falls where
+    // the vehicle's id says)
+    let told = charges(&received(&mut app, &mut client));
+    assert_eq!(told.first(), Some(&Some(50)), "{told:?}");
+    assert!(told.iter().all(|charge| *charge == Some(50)), "{told:?}");
 
     let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
     let vehicle = world_map.chunks.vehicles_mut().get_mut(SHIP).unwrap();
@@ -326,10 +330,10 @@ fn the_charge_aboard_reaches_the_clients_with_the_ships_motion_even_at_rest() {
     let told = charges(&received(&mut app, &mut client));
     assert_eq!(told.last(), Some(&Some(100)), "{told:?}");
     ticks(&mut app, 3);
-    assert_eq!(
-        charges(&received(&mut app, &mut client)),
-        Vec::<Option<u8>>::new(),
-        "told once, at rest"
+    let told = charges(&received(&mut app, &mut client));
+    assert!(
+        told.len() <= 1 && told.iter().all(|charge| *charge == Some(100)),
+        "told once, at rest, but for the resend of the second: {told:?}"
     );
 }
 
