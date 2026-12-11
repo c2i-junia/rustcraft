@@ -39,6 +39,8 @@ pub mod ids {
     pub const ELECTRICITY: &str = "rustcraft:electricity";
     /// The Abyss, a pack (`assets/content/abyss/`).
     pub const ABYSS: &str = "abyss";
+    /// Space, a pack (`assets/content/space/`).
+    pub const SPACE: &str = "space";
 }
 
 /// Every official module, in the order of `rustcraft/pack.toml`.

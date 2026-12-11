@@ -152,7 +152,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::content::manifest::{discover_pack_manifests, resolve_pack_order};
+    use crate::content::manifest::{discover_pack_manifests, resolve_pack_order, PackCategory};
     use crate::features::{ids, OFFICIAL_MODULES};
 
     fn data() -> PathBuf {
@@ -217,7 +217,14 @@ mod tests {
         let full = experiences.iter().find(|e| e.id == "full").unwrap();
         let all: BTreeSet<&str> = full.enabled_modules.iter().map(String::as_str).collect();
         assert_eq!(all, OFFICIAL_MODULES.into_iter().collect::<BTreeSet<_>>());
-        assert_eq!(full.enabled_packs, [ids::ABYSS]);
+        // and every pack of the content a new world has on
+        let defaults: BTreeSet<&str> = packs
+            .iter()
+            .filter(|p| p.manifest.category != PackCategory::Core && p.manifest.default_enabled)
+            .map(|p| p.manifest.id.as_str())
+            .collect();
+        let on: BTreeSet<&str> = full.enabled_packs.iter().map(String::as_str).collect();
+        assert_eq!(on, defaults);
         assert!(full.rule_overrides.is_empty());
         let classic = experiences.iter().find(|e| e.id == "classic").unwrap();
         let mut rules = WorldRules::default();

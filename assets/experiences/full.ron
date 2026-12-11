@@ -1,10 +1,10 @@
-// Everything: every official module and the Abyss, the game as it was before the modules.
+// Everything: every official module, the Abyss and Space.
 (
     id: "full",
     name: (en: "Full Rustcraft", fr: "Rustcraft complet"),
     summary: (
-        en: "Every module and the Abyss: the whole game.",
-        fr: "Tous les modules et l'Abysse : le jeu tout entier.",
+        en: "Every module, the Abyss and Space: the whole game.",
+        fr: "Tous les modules, l'Abysse et l'Espace : le jeu tout entier.",
     ),
     order: 2,
     enabled_modules: [
@@ -24,6 +24,6 @@
         "rustcraft:disasters",
         "rustcraft:electricity",
     ],
-    enabled_packs: ["abyss"],
+    enabled_packs: ["abyss", "space"],
     rule_overrides: {},
 )
