@@ -86,7 +86,9 @@ has come. A request to join brings the next tick forward to the turn it arrives 
    5 ticks for water and 30 for lava (`Liquid::ticks_per_step`), the cells next to a block that
    changed take the level their neighbours give them, lava 2 levels down a cell so that it
    reaches 3 cells, and lava touched by water hardens into obsidian (a source) or cobblestone
-   (`shared/src/world/liquid.rs`). A generated chunk changes no cell, so the lava lakes that
+   (`shared/src/world/liquid.rs`). The cells to look at are noted at the end of the tick
+   (`wake_liquids_system`), so that those a blast, a drill or a mod changed after the flow ran
+   count too. A generated chunk changes no cell, so the lava lakes that
    fill the caves up to y = 10 (`LAVA_LEVEL`) are not scheduled until something touches them.
    Then the weather counts down (`world/weather.rs`): a clear
    spell of 10 to 100 minutes is followed by rain (2 in 3) or a thunderstorm (1 in 3) of 5 to

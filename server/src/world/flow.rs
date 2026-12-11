@@ -44,32 +44,48 @@ struct Schedule {
     ticks_to_next_step: u32,
 }
 
-/// Runs a step of each liquid when its time comes, then schedules every cell changed during
-/// this tick, by a player or by a flow, and its six neighbours, for both liquids: water may
-/// harden lava, and either may flow into the cell. Not for a liquid none of them is near
-/// (`liquids_near`): a fill or a blast far from any does not keep the flow busy for minutes.
+/// Runs a step of each liquid when its time comes.
 pub fn liquid_flow_system(mut flow: ResMut<LiquidFlow>, mut world_map: ResMut<ServerWorldMap>) {
-    flow.tick(&mut world_map.chunks);
+    flow.step(&mut world_map.chunks);
+}
+
+/// Schedules the cells that every block changed since the last world tick may make flow
+/// (`LiquidFlow::wake`). Runs once nothing more changes a block in the tick, right before the
+/// broadcast empties the log of the changes: the blasts, the power, the mods and others change
+/// blocks after `liquid_flow_system`.
+pub fn wake_liquids_system(mut flow: ResMut<LiquidFlow>, world_map: Res<ServerWorldMap>) {
+    flow.wake(&world_map.chunks);
 }
 
 impl LiquidFlow {
-    /// One tick of `liquid_flow_system` on `chunks`: the tests of the packs run the flow by hand
-    /// (Skyblock's stone generator). The changed blocks are read, not taken: whoever broadcasts
-    /// them takes them after.
+    /// One tick of `liquid_flow_system` and `wake_liquids_system` on `chunks`: the tests of the
+    /// packs run the flow by hand (Skyblock's stone generator).
     pub fn tick(&mut self, chunks: &mut ChunkMap) {
-        self.water.tick(chunks);
-        self.lava.tick(chunks);
-
-        self.wake(chunks, chunks.changed_blocks());
+        self.step(chunks);
+        self.wake(chunks);
     }
 
-    /// Schedules the cells `changed` and their six neighbours, for each liquid that may be near
-    /// one (`liquids_near`): blocks changed this tick, or after this tick's flow ran, which its
-    /// next steps look at (the power's, `power_system`).
-    pub fn wake(&mut self, chunks: &ChunkMap, changed: impl IntoIterator<Item = IVec3>) {
+    fn step(&mut self, chunks: &mut ChunkMap) {
+        self.water.tick(chunks);
+        self.lava.tick(chunks);
+    }
+
+    /// Schedules every changed cell and its six neighbours, for both liquids: water may harden
+    /// lava, and either may flow into the cell. And under a liquid, the cells beside that liquid:
+    /// it spreads to them or not by what it lies on (`flow_step`). Not for a liquid none of them
+    /// is near (`liquids_near`): a fill or a blast far from any does not keep the flow busy for
+    /// minutes. The changed blocks are read, not taken: whoever broadcasts them takes them after.
+    fn wake(&mut self, chunks: &ChunkMap) {
         let mut held = HashMap::new();
-        for pos in changed {
+        for pos in chunks.changed_blocks() {
             let (water, lava) = liquids_near(chunks, &mut held, pos);
+            if !water && !lava {
+                continue;
+            }
+            let above = pos + IVec3::Y;
+            let bears_liquid = chunks
+                .get_block(above)
+                .is_some_and(|block| Liquid::of(block.id).is_some());
             // Water hardens lava and the powders whichever liquid steps (`harden`)
             for (schedule, near) in [(&mut self.water, water), (&mut self.lava, lava || water)] {
                 if near {
@@ -77,6 +93,12 @@ impl LiquidFlow {
                     schedule
                         .scheduled
                         .extend(SIX_OFFSETS.iter().map(|offset| pos + *offset));
+                    if bears_liquid {
+                        schedule.scheduled.extend(
+                            [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z]
+                                .map(|offset| above + offset),
+                        );
+                    }
                 }
             }
         }
@@ -177,7 +199,10 @@ impl Schedule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::world::{liquid::MAX_FLOW_LEVEL, BlockData, BlockDirection, BlockId};
+    use shared::world::{
+        liquid::{FALLING_LEVEL, MAX_FLOW_LEVEL},
+        BlockData, BlockDirection, BlockId,
+    };
 
     const TICKS_PER_FLOW_STEP: u32 = WATER.ticks_per_step;
 
@@ -569,6 +594,130 @@ mod tests {
         world.set_block(beside, BlockData::new(powder, BlockDirection::Front));
         run(&mut flow, &mut world, TICKS_PER_FLOW_STEP);
         assert_eq!(id_at(&world, beside), powder.hardened());
+    }
+
+    /// The TNT blows up after the flow ran in its tick (`SimulateStage::BlockChanges`).
+    #[test]
+    fn the_wall_of_a_lake_blown_up_by_a_tnt_lets_it_flow() {
+        let mut chunks = floor();
+        // a lake two blocks deep behind a wall of dirt, and a TNT at the foot of the wall
+        chunks.fill_box(IVec3::new(-8, 4, -8), IVec3::new(8, 5, 2), BlockId::Dirt);
+        chunks.fill_box(IVec3::new(-7, 4, -7), IVec3::new(7, 5, 1), BlockId::Water);
+        chunks.take_changed_blocks();
+        let mut map = ServerWorldMap {
+            chunks,
+            ..Default::default()
+        };
+        let wall = IVec3::new(0, 4, 2);
+        map.tnt.prime(wall + IVec3::Z, 1, &mut rand::thread_rng());
+        let mut app = crate::testing::tick_app(map, 1);
+        for _ in 0..4 * TICKS_PER_FLOW_STEP {
+            app.update();
+        }
+        let chunks = &app.world().resource::<ServerWorldMap>().chunks;
+        assert_ne!(id_at(chunks, wall), Some(BlockId::Dirt), "the wall broke");
+        assert!(water_level(chunks, wall).is_some(), "water in the breach");
+        // past it, the blast dug the floor too
+        let past = wall + IVec3::Z;
+        assert!((0..=past.y).any(|y| water_level(chunks, past.with_y(y)).is_some()));
+    }
+
+    /// Whatever blocks change, in whatever order, no cell is forgotten: once nothing is scheduled
+    /// any more, a step of the flow on any cell of the world changes nothing.
+    #[test]
+    fn a_flow_at_rest_has_no_cell_left_to_move() {
+        use rand::{rngs::StdRng, Rng, SeedableRng};
+
+        for seed in 0..20 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let mut world = floor();
+            let mut flow = LiquidFlow::default();
+            for _ in 0..150 {
+                for _ in 0..4 {
+                    let pos = IVec3::new(
+                        rng.gen_range(0..10),
+                        rng.gen_range(2..12),
+                        rng.gen_range(0..10),
+                    );
+                    match rng.gen_range(0..20) {
+                        0 => world.set_block(pos, WATER.at(0)),
+                        1 => world.set_block(pos, LAVA.at(0)),
+                        2..=10 => world.fill_box(pos, pos, BlockId::Stone),
+                        _ => {
+                            world.remove_block(pos);
+                        }
+                    }
+                }
+                run(&mut flow, &mut world, rng.gen_range(1..40));
+            }
+            run(&mut flow, &mut world, 60 * LAVA.ticks_per_step);
+            for liquid in [WATER, LAVA] {
+                let left = (-15..31)
+                    .flat_map(|x| (0..15).flat_map(move |y| (-15..31).map(move |z| (x, y, z))))
+                    .map(IVec3::from)
+                    .find_map(|pos| Some((pos, flow_step(&world, pos, liquid)?)));
+                assert_eq!(left, None, "{:?}, seed {seed}", liquid.block);
+            }
+        }
+    }
+
+    /// A channel of one block in width along x on the floor, from a source at its west end.
+    fn channel() -> (ChunkMap, LiquidFlow) {
+        let mut world = floor();
+        let mut flow = LiquidFlow::default();
+        let ends = (IVec3::new(-1, 0, -1), IVec3::new(8, 0, 1));
+        world.fill_box(ON_FLOOR + ends.0, ON_FLOOR + ends.1, BlockId::Stone);
+        for x in 0..8 {
+            world.remove_block(ON_FLOOR + IVec3::X * x);
+        }
+        world.set_block(ON_FLOOR, source());
+        run(&mut flow, &mut world, 20 * TICKS_PER_FLOW_STEP);
+        assert_eq!(water_level(&world, ON_FLOOR + IVec3::X * 6), Some(6));
+        (world, flow)
+    }
+
+    #[test]
+    fn a_hole_dug_under_a_stream_dries_it_past_the_hole_until_it_is_filled() {
+        let (mut world, mut flow) = channel();
+        let hole = ON_FLOOR + IVec3::X * 2 + IVec3::NEG_Y;
+        world.remove_block(hole);
+        run(&mut flow, &mut world, 20 * TICKS_PER_FLOW_STEP);
+        assert_eq!(water_level(&world, hole), Some(FALLING_LEVEL));
+        for x in 3..8 {
+            assert_eq!(
+                water_level(&world, ON_FLOOR + IVec3::X * x),
+                None,
+                "x = {x}"
+            );
+        }
+
+        world.set_block(hole, BlockData::new(BlockId::Stone, BlockDirection::Front));
+        run(&mut flow, &mut world, 20 * TICKS_PER_FLOW_STEP);
+        for x in 3..8 {
+            let level = Some(x as u8);
+            assert_eq!(water_level(&world, ON_FLOOR + IVec3::X * x), level);
+        }
+    }
+
+    #[test]
+    fn a_block_placed_in_a_waterfall_makes_it_spill_around_the_block() {
+        let mut world = floor();
+        let mut flow = LiquidFlow::default();
+        world.set_block(ON_FLOOR + IVec3::Y * 8, source());
+        run(&mut flow, &mut world, 30 * TICKS_PER_FLOW_STEP);
+        let placed = ON_FLOOR + IVec3::Y * 4;
+        world.set_block(
+            placed,
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        run(&mut flow, &mut world, 30 * TICKS_PER_FLOW_STEP);
+        for side in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+            assert!(water_level(&world, placed + IVec3::Y + side).is_some());
+            assert!(
+                water_level(&world, placed + side).is_some(),
+                "past its edge"
+            );
+        }
     }
 
     /// A dry fill of 32 768 blocks (`/fill`, a mod's `fill`, a chain of TNT) far from any liquid:

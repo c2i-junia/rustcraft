@@ -447,6 +447,11 @@ pub fn register_systems(app: &mut App) {
     .add_systems(
         FixedUpdate,
         (
+            // after every block change of the tick, which the broadcast forgets, but before the
+            // saved maps: their water stays as it was saved
+            world::flow::wake_liquids_system
+                .run_if(on_world_tick)
+                .in_set(FeatureSet::Flow),
             // the saved maps the mods placed, into the chunks loaded in the tick, before they
             // are sent
             crate::mods::lay_maps_system
