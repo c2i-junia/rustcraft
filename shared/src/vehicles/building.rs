@@ -297,9 +297,15 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(aims_at_grid(&player, &world, &input), Some(frame));
-            interact_on_grid(&mut player, &mut world, &input, frame, |player, grid, action| {
-                simulate_player_block_interactions(player, grid, action, CallerType::Server)
-            });
+            interact_on_grid(
+                &mut player,
+                &mut world,
+                &input,
+                frame,
+                |player, grid, action| {
+                    simulate_player_block_interactions(player, grid, action, CallerType::Server)
+                },
+            );
         }
         let grid = &world.vehicles().get(id).unwrap().grid;
         assert_eq!(grid.power_lines().iter().count(), 0);

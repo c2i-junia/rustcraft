@@ -208,13 +208,7 @@ mod tests {
                     weather: self.weather,
                     shields: Vec::new(),
                 };
-                step_vehicle(
-                    &mut self.sims,
-                    ID,
-                    &mut self.vehicle,
-                    &self.world,
-                    &ctx,
-                );
+                step_vehicle(&mut self.sims, ID, &mut self.vehicle, &self.world, &ctx);
             }
         }
 
@@ -426,9 +420,15 @@ mod tests {
             deck_frame: Some(frame),
             ..Default::default()
         };
-        interact_on_grid(&mut player, &mut world, &input, frame, |player, grid, action| {
-            simulate_player_block_interactions(player, grid, action, CallerType::Server)
-        });
+        interact_on_grid(
+            &mut player,
+            &mut world,
+            &input,
+            frame,
+            |player, grid, action| {
+                simulate_player_block_interactions(player, grid, action, CallerType::Server)
+            },
+        );
         assert!(world.vehicles().get(ID).unwrap().fuel > 0.0);
         assert!(!player.inventory.inner.contains_key(&0), "the coal poured");
     }
@@ -449,7 +449,10 @@ mod tests {
 
         let mut bare = Ride::new(
             world(),
-            vehicle(&[(IVec3::ZERO, BlockId::SolarPanel)], VehiclePose::default()),
+            vehicle(
+                &[(IVec3::ZERO, BlockId::SolarPanel)],
+                VehiclePose::default(),
+            ),
         );
         bare.ticks(2);
         assert_eq!(bare.vehicle.charge, None, "a device, but no battery");

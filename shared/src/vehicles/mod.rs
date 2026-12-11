@@ -756,19 +756,32 @@ mod tests {
         let battery = BlockData::new(BlockId::Battery, BlockDirection::Front);
         // a battery at each end of a row, the one at the short end cut off
         let row = (0..5).map(|x| (IVec3::new(x, 0, 0), planks()));
-        let ends = [(IVec3::new(-1, 0, 0), battery), (IVec3::new(5, 0, 0), battery)];
+        let ends = [
+            (IVec3::new(-1, 0, 0), battery),
+            (IVec3::new(5, 0, 0), battery),
+        ];
         let mut vehicle = Vehicle::from_blocks(row.chain(ends), VehiclePose::default());
         let charged = |energy| PowerCell {
             energy,
             ..PowerCell::default()
         };
-        vehicle.grid.insert_power_cell(IVec3::new(-1, 0, 0), charged(7));
-        vehicle.grid.insert_power_cell(IVec3::new(5, 0, 0), charged(9));
+        vehicle
+            .grid
+            .insert_power_cell(IVec3::new(-1, 0, 0), charged(7));
+        vehicle
+            .grid
+            .insert_power_cell(IVec3::new(5, 0, 0), charged(9));
         vehicle.set_block(IVec3::ZERO, None).unwrap();
         let cut = vehicle.split_off();
         assert_eq!(cut.len(), 1);
-        assert_eq!(cut[0].grid.power_cell(IVec3::new(-1, 0, 0)), Some(&charged(7)));
-        assert_eq!(vehicle.grid.power_cell(IVec3::new(5, 0, 0)), Some(&charged(9)));
+        assert_eq!(
+            cut[0].grid.power_cell(IVec3::new(-1, 0, 0)),
+            Some(&charged(7))
+        );
+        assert_eq!(
+            vehicle.grid.power_cell(IVec3::new(5, 0, 0)),
+            Some(&charged(9))
+        );
         assert_eq!(vehicle.grid.power_cell(IVec3::new(-1, 0, 0)), None);
     }
 

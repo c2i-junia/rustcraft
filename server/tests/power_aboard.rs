@@ -17,9 +17,7 @@ use shared::players::blocks::INTERACTION_DISTANCE;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::vehicles::{Vehicle, VehicleId, VehiclePose};
 use shared::world::power::{PowerCell, PowerKind, PowerMsg, PowerReading};
-use shared::world::{
-    BlockData, BlockDirection, BlockId, ChunkMap, Furnace, ItemId, ItemStack,
-};
+use shared::world::{BlockData, BlockDirection, BlockId, ChunkMap, Furnace, ItemId, ItemStack};
 
 const ID: u64 = 1;
 const SHIP: VehicleId = VehicleId(1);
@@ -90,11 +88,17 @@ fn vehicle(app: &App) -> &Vehicle {
 }
 
 fn energy_aboard(app: &App, cell: IVec3) -> u64 {
-    vehicle(app).grid.power_cell(cell).map_or(0, |cell| cell.energy)
+    vehicle(app)
+        .grid
+        .power_cell(cell)
+        .map_or(0, |cell| cell.energy)
 }
 
 fn energy(app: &App, pos: IVec3) -> u64 {
-    map(app).chunks.power_cell(pos).map_or(0, |cell| cell.energy)
+    map(app)
+        .chunks
+        .power_cell(pos)
+        .map_or(0, |cell| cell.energy)
 }
 
 fn ticks(app: &mut App, n: u64) {
@@ -154,7 +158,11 @@ fn a_vehicles_network_never_joins_the_worlds_even_when_their_cables_touch() {
     );
     let mut app = tick_app(world_map, 1);
     ticks(&mut app, 20);
-    assert_eq!(energy_aboard(&app, IVec3::X), 0, "the world charged the ship");
+    assert_eq!(
+        energy_aboard(&app, IVec3::X),
+        0,
+        "the world charged the ship"
+    );
     assert_eq!(
         map(&app).chunks.get_block(generator).unwrap().id,
         BlockId::CombustionGenerator,
@@ -179,7 +187,9 @@ fn a_vehicles_network_never_joins_the_worlds_even_when_their_cables_touch() {
     assert_eq!(energy(&app, battery), 0, "the ship charged the world");
     let power = app.world().resource::<Power>();
     let sim = &power.vehicles[&SHIP];
-    let net = sim.net(sim.net_of(IVec3::X).expect("the panel's network")).unwrap();
+    let net = sim
+        .net(sim.net_of(IVec3::X).expect("the panel's network"))
+        .unwrap();
     assert_eq!(net.storages, Vec::<IVec3>::new());
 }
 
@@ -284,7 +294,11 @@ fn charges(messages: &[ServerToClientMessage]) -> Vec<Option<u8>> {
 fn the_charge_aboard_reaches_the_clients_with_the_ships_motion_even_at_rest() {
     let mut world_map = world();
     let cell = IVec3::ZERO;
-    ship(&mut world_map, IVec3::new(3, 1, 3), &[(cell, BlockId::Battery)]);
+    ship(
+        &mut world_map,
+        IVec3::new(3, 1, 3),
+        &[(cell, BlockId::Battery)],
+    );
     let capacity = BlockId::Battery.power_props().capacity;
     let vehicle = world_map.chunks.vehicles_mut().get_mut(SHIP).unwrap();
     vehicle.grid.power_cell_mut(cell).unwrap().energy = capacity / 2;

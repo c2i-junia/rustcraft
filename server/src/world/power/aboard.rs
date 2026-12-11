@@ -30,13 +30,7 @@ pub fn vehicle_power_system(
     let mut vehicles = std::mem::take(map.chunks.vehicles_mut());
     power.vehicles.retain(|id, _| vehicles.contains(*id));
     for (id, vehicle) in vehicles.iter_mut() {
-        shared::world::power::step_vehicle(
-            &mut power.vehicles,
-            id,
-            vehicle,
-            &map.chunks,
-            &context,
-        );
+        shared::world::power::step_vehicle(&mut power.vehicles, id, vehicle, &map.chunks, &context);
     }
     *map.chunks.vehicles_mut() = vehicles;
 }

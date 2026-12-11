@@ -296,7 +296,8 @@ mod tests {
         let battery = BlockData::new(BlockId::Battery, BlockDirection::Front);
         // one in a chunk of the grid's other than the origin's
         let cells = [IVec3::ZERO, IVec3::new(-20, 3, 1)];
-        let mut vehicle = Vehicle::from_blocks(cells.map(|cell| (cell, battery)), VehiclePose::default());
+        let mut vehicle =
+            Vehicle::from_blocks(cells.map(|cell| (cell, battery)), VehiclePose::default());
         for (k, cell) in cells.into_iter().enumerate() {
             let state = PowerCell {
                 energy: 1000 * (k as u64 + 1),
@@ -312,7 +313,11 @@ mod tests {
         load_vehicles(tmp.path(), &mut loaded, &numbers.blocks);
         let back = loaded.vehicles().get(VehicleId(5)).expect("loaded");
         for cell in cells {
-            assert_eq!(back.grid.power_cell(cell), vehicle.grid.power_cell(cell), "{cell}");
+            assert_eq!(
+                back.grid.power_cell(cell),
+                vehicle.grid.power_cell(cell),
+                "{cell}"
+            );
         }
     }
 

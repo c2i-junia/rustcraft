@@ -210,7 +210,9 @@ pub fn meter_target(
             &frame.pose.to_local(position),
             view_mode,
         )?;
-        let centre = frame.pose.to_world(hit.position.as_vec3() + Vec3::splat(0.5));
+        let centre = frame
+            .pose
+            .to_world(hit.position.as_vec3() + Vec3::splat(0.5));
         return within_reach(centre).then_some((Some(frame.vehicle), hit.position, hit.block.id));
     }
     raycast::raycast(world, look, &position, view_mode)
@@ -239,14 +241,21 @@ fn aim_meter(
         .ok()
         .and_then(|hotbar| inventory.inner.get(&hotbar.selected))
         .map(|stack| stack.item_id);
-    let aimed = camera
-        .single()
-        .ok()
-        .zip(player.single().ok())
-        .and_then(|(camera, (player, body))| {
-            let look = view_mode.look(camera);
-            meter_target(player, body.translation, &look, &world_map.blocks, *view_mode)
-        });
+    let aimed =
+        camera
+            .single()
+            .ok()
+            .zip(player.single().ok())
+            .and_then(|(camera, (player, body))| {
+                let look = view_mode.look(camera);
+                meter_target(
+                    player,
+                    body.translation,
+                    &look,
+                    &world_map.blocks,
+                    *view_mode,
+                )
+            });
     let shown = card_shown(held, aimed.map(|(_, _, block)| block), *ui_mode);
     let at = aimed
         .filter(|_| shown)
@@ -959,8 +968,8 @@ mod tests {
         world.set_block(behind, battery);
         let position = Vec3::new(0.5, 0.5, 0.5);
         let player = Player::new(1, "tester".to_string(), position, Transform::default());
-        let look = Transform::from_translation(position)
-            .looking_at(Vec3::new(0.5, 0.5, -10.0), Vec3::Y);
+        let look =
+            Transform::from_translation(position).looking_at(Vec3::new(0.5, 0.5, -10.0), Vec3::Y);
         let aimed = meter_target(&player, position, &look, &world, ViewMode::FirstPerson);
         assert_eq!(aimed, Some((Some(ship), IVec3::ZERO, BlockId::Battery)));
 

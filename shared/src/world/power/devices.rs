@@ -562,8 +562,15 @@ pub(super) fn step_net(
                 let status = if stopped {
                     PowerStatus::StoppedBySignal
                 } else {
-                    match surroundings(world, devices, pos, &block, PowerKind::Rod, ctx.tick, aboard)
-                    {
+                    match surroundings(
+                        world,
+                        devices,
+                        pos,
+                        &block,
+                        PowerKind::Rod,
+                        ctx.tick,
+                        aboard,
+                    ) {
                         Surroundings::Sky(false) => PowerStatus::NoSky,
                         _ if block.id == BlockId::HotLightningRod => PowerStatus::Working,
                         _ => PowerStatus::Idle,
@@ -2154,7 +2161,15 @@ mod tests {
         };
         for &at in &farm {
             let block = *world.get_block(at).unwrap();
-            surroundings(&world, &mut devices, at, &block, PowerKind::Wind, tick, None);
+            surroundings(
+                &world,
+                &mut devices,
+                at,
+                &block,
+                PowerKind::Wind,
+                tick,
+                None,
+            );
             let next = until(&devices, at);
             assert!((tick + 1..=tick + ROTOR_CHECK_TICKS).contains(&next));
         }
@@ -2164,7 +2179,15 @@ mod tests {
         for &at in &farm {
             let block = *world.get_block(at).unwrap();
             let next = until(&devices, at);
-            surroundings(&world, &mut devices, at, &block, PowerKind::Wind, next, None);
+            surroundings(
+                &world,
+                &mut devices,
+                at,
+                &block,
+                PowerKind::Wind,
+                next,
+                None,
+            );
             assert_eq!(until(&devices, at), next + ROTOR_CHECK_TICKS);
         }
     }
