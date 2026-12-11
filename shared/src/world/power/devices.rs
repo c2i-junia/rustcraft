@@ -52,8 +52,11 @@ pub const SATISFACTION_SCALE: u16 = 100;
 /// What the world is like this tick, for the producers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PowerContext {
-    /// The world tick.
+    /// The world tick: the clock of the cables' and the readings' timers.
     pub tick: u64,
+    /// The tick of the time of day, which stands still while the day does: the clock of the
+    /// wind's gust, as the clients read it to turn the rotors (`world::wind_factor`).
+    pub day: u64,
     /// The power of the daylight, 0 to 15 (`signal::daylight`).
     pub daylight: u8,
     pub weather: WeatherKind,
@@ -148,7 +151,7 @@ fn free_offer(block: &BlockData, pos: IVec3, around: Surroundings, ctx: &PowerCo
     match around {
         Surroundings::Sky(sky) => scaled(sun_factor(ctx.daylight, ctx.weather, sky)),
         Surroundings::Rotor { blocked: true } => 0,
-        Surroundings::Rotor { blocked: false } => scaled(wind_factor(pos, ctx.weather, ctx.tick)),
+        Surroundings::Rotor { blocked: false } => scaled(wind_factor(pos, ctx.weather, ctx.day)),
         Surroundings::Water(points) => rate.saturating_mul(u64::from(points.min(MAX_WATER_SCORE))),
     }
 }
@@ -728,6 +731,7 @@ mod tests {
                 self.tick += 1;
                 let ctx = PowerContext {
                     tick: self.tick,
+                    day: self.tick,
                     daylight: self.daylight,
                     weather: self.weather,
                 };

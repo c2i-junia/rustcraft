@@ -360,6 +360,44 @@ fn a_solar_panel_charges_a_battery_by_day_and_not_by_night() {
     assert_eq!(energy(&app, battery), charged, "not by night");
 }
 
+/// The client turns a rotor at the wind of its time of day, which stands still with the day:
+/// the server's turbine gives it as steady, whatever its own clock.
+#[test]
+fn a_turbine_gives_steady_power_while_the_day_stands_still() {
+    use shared::world::power::world::WIND_FULL_HEIGHT;
+    use shared::world::{WorldRules, SEA_LEVEL};
+    let high = SEA_LEVEL + WIND_FULL_HEIGHT;
+    let chunks = ChunkMap::with_loaded_region(
+        IVec3::new(-16, high - 16, -16),
+        IVec3::new(15, high + 15, 15),
+    );
+    // no player: no terrain is generated around one
+    let mut world_map = ServerWorldMap {
+        name: "power".into(),
+        chunks,
+        ..Default::default()
+    };
+    let turbine = IVec3::new(0, high, 0);
+    put(&mut world_map.chunks, turbine, BlockId::WindTurbine);
+    let battery = turbine - BlockDirection::Front.offset();
+    put(&mut world_map.chunks, battery, BlockId::Battery);
+    let mut app = tick_app(world_map, 1);
+    app.insert_resource(WorldRules {
+        daylight_cycle: false,
+        ..Default::default()
+    });
+    ticks(&mut app, 3);
+
+    let mut gains = Vec::new();
+    for _ in 0..40 {
+        let before = energy(&app, battery);
+        ticks(&mut app, 1);
+        gains.push(energy(&app, battery) - before);
+    }
+    assert!(gains[0] > 0, "it turns");
+    assert!(gains.iter().all(|&gain| gain == gains[0]), "{gains:?}");
+}
+
 /// A strike drawn at `at`, as the weather draws one: the rod it lands on instead, if one.
 fn strike(app: &mut App, at: IVec3) -> Option<IVec3> {
     app.world_mut()

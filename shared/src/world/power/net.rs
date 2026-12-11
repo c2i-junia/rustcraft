@@ -837,6 +837,7 @@ mod tests {
         for tick in 0..20 {
             let ctx = PowerContext {
                 tick,
+                day: tick,
                 daylight: 15,
                 weather: WeatherKind::Clear,
             };

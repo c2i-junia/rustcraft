@@ -123,9 +123,11 @@ pub fn power_system(
         sim.check_unloaded(chunks);
     }
     sim.rebuild(chunks);
+    let day = map.day_frozen_at.unwrap_or(time.0);
     let context = PowerContext {
         tick: time.0,
-        daylight: daylight(map.day_frozen_at.unwrap_or(time.0)),
+        day,
+        daylight: daylight(day),
         weather: weather.kind,
     };
     let effects = sim.step(chunks, &context);
