@@ -15,7 +15,7 @@ use bincode::Options;
 use serde::{Deserialize, Serialize};
 
 use crate::content::manifest::{resolve_pack_order, DiscoveredPack, PackCategory};
-use crate::content::ExperiencePreset;
+use crate::content::{builtin_experiences, ExperiencePreset};
 use crate::messages::FeatureMessage;
 use crate::world::{CombatStyle, WorldRules};
 
@@ -117,17 +117,19 @@ impl Default for ActiveFeatures {
 }
 
 impl ActiveFeatures {
-    /// Everything on: every official module and the Abyss, what a world made before the
-    /// modules has.
+    /// Everything on: every official module and the packs of the full experience (those whose
+    /// manifest says `default_enabled`, which a test of the experiences holds), what a world
+    /// made before the modules has.
     pub fn all_default() -> Self {
+        let packs = full_experience_packs();
         Self {
             experience: FULL_EXPERIENCE.to_string(),
             enabled_modules: OFFICIAL_MODULES
                 .into_iter()
-                .chain([ids::ABYSS])
                 .map(str::to_string)
+                .chain(packs.iter().cloned())
                 .collect(),
-            enabled_packs: vec![ids::ABYSS.to_string()],
+            enabled_packs: packs.clone(),
             pack_versions: BTreeMap::new(),
         }
     }
@@ -245,6 +247,18 @@ impl ActiveFeatures {
             module_settings: BTreeMap::new(),
         }
     }
+}
+
+/// The packs of the built-in full experience, in its order: read once.
+fn full_experience_packs() -> &'static Vec<String> {
+    static PACKS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        builtin_experiences()
+            .into_iter()
+            .find(|experience| experience.id == FULL_EXPERIENCE)
+            .map(|experience| experience.enabled_packs)
+            .unwrap_or_default()
+    });
+    &PACKS
 }
 
 /// Bevy run condition that returns `true` when feature/module `id` is enabled in `ActiveFeatures`
@@ -415,14 +429,71 @@ impl WorldManifest {
             }
         }
     }
+
+    /// Turns on the packs that came after this world was made: those its experience, one of
+    /// `experiences` and not the custom one, has on, that `installed` holds, and that the
+    /// manifest does not list at all. A pack it lists is one the world has seen: on, or off
+    /// because its player turned it off (`PackEntry::enabled`), and it stays so. A custom world
+    /// keeps the packs its player picked. The packs on are put in the order they load. Returns
+    /// the ids of those turned on.
+    ///
+    /// So a world of the full experience made before Space gets it, which changes nothing
+    /// under the vault; the chunks it generated up there before stay as they were saved.
+    pub fn adopt_new_packs(
+        &mut self,
+        experiences: &[ExperiencePreset],
+        installed: &[DiscoveredPack],
+    ) -> Vec<String> {
+        let Some(experience) = experiences
+            .iter()
+            .find(|experience| experience.id == self.experience && !experience.custom)
+        else {
+            return Vec::new();
+        };
+        let mut adopted = Vec::new();
+        for id in &experience.enabled_packs {
+            if self.packs.iter().any(|pack| pack.id == *id) {
+                continue;
+            }
+            let Some(pack) = installed.iter().find(|pack| {
+                pack.manifest.id == *id && pack.manifest.category != PackCategory::Core
+            }) else {
+                continue;
+            };
+            self.packs.push(PackEntry {
+                id: id.clone(),
+                version: pack.manifest.version.clone(),
+                enabled: true,
+            });
+            adopted.push(id.clone());
+        }
+        if !adopted.is_empty() {
+            let manifests: Vec<_> = installed.iter().map(|pack| pack.manifest.clone()).collect();
+            let enabled: BTreeSet<String> = self
+                .packs
+                .iter()
+                .filter(|pack| pack.enabled)
+                .map(|pack| pack.id.clone())
+                .collect();
+            if let Ok(order) = resolve_pack_order(&manifests, &enabled) {
+                self.packs.sort_by_key(|pack| {
+                    order
+                        .iter()
+                        .position(|id| *id == pack.id)
+                        .unwrap_or(usize::MAX)
+                });
+            }
+        }
+        adopted
+    }
 }
 
 #[cfg(test)]
 mod tests {
 
     use super::*;
+    use crate::content::content;
     use crate::content::manifest::discover_pack_manifests;
-    use crate::content::{builtin_experiences, content};
 
     #[test]
     fn a_module_off_turns_off_the_rules_of_its_moves() {
@@ -602,9 +673,9 @@ mod tests {
         rules.set_by_name("hunger", "false").unwrap();
         rules.set_by_name("combat", "classic").unwrap();
         let mut features = ActiveFeatures::all_default();
-        features
-            .pack_versions
-            .insert(ids::ABYSS.to_string(), "1.0.0".to_string());
+        for pack in features.enabled_packs.clone() {
+            features.pack_versions.insert(pack, "1.0.0".to_string());
+        }
         features.enabled_modules.remove(ids::MAGIC);
         let mut manifest = features.to_manifest(rules);
         manifest
@@ -636,13 +707,87 @@ mod tests {
             features.enabled_modules,
             ActiveFeatures::all_default().enabled_modules
         );
-        assert_eq!(features.enabled_packs, [ids::ABYSS]);
-        assert_eq!(features.pack_versions[ids::ABYSS], "1.0.0");
+        assert_eq!(features.enabled_packs, full.enabled_packs);
+        assert!(features.is_enabled(ids::ABYSS) && features.is_enabled(ids::SPACE));
+        assert_eq!(
+            ActiveFeatures::all_default().enabled_packs,
+            features.enabled_packs,
+            "a world made before the manifests has the packs of a new one"
+        );
         let classic = experiences.iter().find(|e| e.id == "classic").unwrap();
         let features = ActiveFeatures::from_experience(classic, &packs);
         assert!(features.enabled_packs.is_empty());
         assert!(!features.is_enabled(ids::ABYSS) && !features.is_enabled(ids::MAGIC));
         assert!(features.is_enabled(ids::SURVIVAL));
+    }
+
+    #[test]
+    fn a_world_made_before_a_pack_of_its_experience_gets_it_and_a_pack_turned_off_stays_off() {
+        let data = crate::paths::source_assets();
+        let installed = discover_pack_manifests(&crate::content::folder(&data)).unwrap();
+        let experiences = builtin_experiences();
+        let full = experiences
+            .iter()
+            .find(|e| e.id == FULL_EXPERIENCE)
+            .unwrap();
+        let now = ActiveFeatures::from_experience(full, &installed).to_manifest(Default::default());
+        let (first, later) = now
+            .packs
+            .split_first()
+            .expect("the full experience has packs");
+        assert!(
+            !later.is_empty(),
+            "the full experience has packs after its first"
+        );
+        // A world of the full experience made when only its first pack existed
+        let mut old = now.clone();
+        old.packs.truncate(1);
+        let adopted = old.clone().adopt_new_packs(&experiences, &installed);
+        assert_eq!(
+            adopted,
+            later.iter().map(|pack| pack.id.clone()).collect::<Vec<_>>()
+        );
+        let mut grown = old.clone();
+        grown.adopt_new_packs(&experiences, &installed);
+        assert_eq!(grown.packs, now.packs, "on, and in the order they load");
+        assert_eq!(
+            ActiveFeatures::from_manifest(&grown).enabled_packs,
+            ActiveFeatures::from_manifest(&now).enabled_packs
+        );
+        // Seen once, it is listed: nothing more the next time
+        assert!(grown.adopt_new_packs(&experiences, &installed).is_empty());
+
+        // A pack its player turned off stays off
+        let mut off = now.clone();
+        off.packs[1].enabled = false;
+        let before = off.clone();
+        assert!(off.adopt_new_packs(&experiences, &installed).is_empty());
+        assert_eq!(off, before);
+        assert!(!ActiveFeatures::from_manifest(&off).is_enabled(&later[0].id));
+
+        // A custom world keeps what its player picked, and another experience its own packs
+        for experience in experiences.iter().filter(|e| e.id != FULL_EXPERIENCE) {
+            let mut other = old.clone();
+            other.experience = experience.id.clone();
+            let adopted = other.adopt_new_packs(&experiences, &installed);
+            if experience.custom {
+                assert!(adopted.is_empty(), "{}", experience.id);
+            }
+            for id in &adopted {
+                assert!(experience.enabled_packs.contains(id), "{}", experience.id);
+            }
+        }
+        // A pack that is not installed is not turned on
+        let mut bare = old.clone();
+        let only_first: Vec<DiscoveredPack> = installed
+            .iter()
+            .filter(|pack| pack.manifest.id != later[0].id)
+            .cloned()
+            .collect();
+        assert!(!bare
+            .adopt_new_packs(&experiences, &only_first)
+            .contains(&later[0].id));
+        assert_eq!(bare.packs[0], *first);
     }
 
     #[test]
@@ -721,7 +866,11 @@ mod tests {
         let with =
             crate::content::Content::load_packs_filtered(&base, Some(abyss.as_slice())).unwrap();
         assert!(with.module_content_counts(ids::ABYSS).blocks > 0);
+        assert_eq!(with.module_content_counts(ids::SPACE).blocks, 0);
+        // every pack of the content is on by default: all of them on bring them all
+        let defaults = ActiveFeatures::all_default().enabled_packs;
+        let on = crate::content::Content::load_packs_filtered(&base, Some(&defaults)).unwrap();
         let all = crate::content::Content::load_packs_filtered(&base, None).unwrap();
-        assert!(all.same_properties(&with));
+        assert!(all.same_properties(&on));
     }
 }

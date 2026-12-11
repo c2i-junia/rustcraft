@@ -505,6 +505,14 @@ fn run_with(
         world_map.kept_at_spawn =
             max_render_distance.min(crate::world::data::MOST_KEPT_AT_SPAWN) as i32;
     }
+    // The packs of its experience that came after the world was made, unless the packs are
+    // picked for it (the games of the network)
+    if let (Some(manifest), false) = (
+        world_map.manifest.as_mut(),
+        matches!(mods_source, ModSource::SelectedPacks(_)),
+    ) {
+        adopt_new_packs(manifest, &game_folder_paths);
+    }
     // What the world has on, which each joining player is told; everything for a world made
     // before the modules
     let features = world_map.manifest.as_ref().map_or_else(
@@ -705,6 +713,24 @@ fn missing_packs(manifest: &shared::WorldManifest, paths: &GameFolderPaths) -> V
         })
         .map(|pack| pack.id.clone())
         .collect()
+}
+
+/// Turns on in `manifest` the packs of its experience installed in the data folder of `paths`
+/// that it does not list (`WorldManifest::adopt_new_packs`): a world saves its manifest, so
+/// they are listed from then on, and one its player turns off stays off.
+fn adopt_new_packs(manifest: &mut shared::WorldManifest, paths: &GameFolderPaths) {
+    let Some(base) = content_folder(paths) else {
+        return;
+    };
+    let Ok(installed) = shared::content::discover_pack_manifests(&base) else {
+        return;
+    };
+    let adopted = manifest.adopt_new_packs(&shared::content::builtin_experiences(), &installed);
+    if !adopted.is_empty() {
+        info!(
+            "The world gets the packs {adopted:?} of its experience, which came after it was made"
+        );
+    }
 }
 
 /// Warns of each pack `manifest` has on that is not in the data folder of `paths`.
@@ -923,7 +949,7 @@ mod tests {
         let features = shared::ActiveFeatures::from_manifest(&manifest);
         assert_eq!(
             enabled_packs(&ModSource::Packs, Some(&manifest), &features),
-            Some(vec!["abyss".to_string()])
+            Some(all.enabled_packs.clone())
         );
         // a selection asked for wins
         let picked = ModSource::SelectedPacks(vec!["lobby".to_string()]);
