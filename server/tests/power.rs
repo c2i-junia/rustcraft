@@ -770,7 +770,9 @@ fn water_beside_a_drill_flows_into_the_cell_it_digs_and_stops_it() {
             .is_some_and(|block| block.id == BlockId::Water)),
         "the water flowed in"
     );
-    assert!(until(&mut app, steps, |app| status(app, DRILL)
+    // a drill looks again at its layer at least once a second
+    let second = shared::TICKS_PER_SECOND;
+    assert!(until(&mut app, 2 * second, |app| status(app, DRILL)
         == Some(shared::world::power::PowerStatus::Flooded)));
 }
 

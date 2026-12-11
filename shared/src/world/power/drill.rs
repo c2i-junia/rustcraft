@@ -97,27 +97,32 @@ fn shielded(shields: &[(IVec3, IVec3)], cell: IVec3) -> bool {
         .any(|&(min, max)| cell.cmpge(min).all() && cell.cmple(max).all())
 }
 
-/// Whether a portal of `world` stands on `cell` or opens onto it.
-fn holds_portal(world: &ChunkMap, cell: IVec3) -> bool {
-    world.portals().iter().any(|portal| {
-        portal
-            .cells()
-            .chain(portal.front_cells())
-            .any(|at| at == cell)
-    })
+/// The cells of the layer `y` of the drill at `drill` that a portal of `world` stands on or
+/// opens onto: the portals are looked at once for the 9 cells.
+fn portal_cells(world: &ChunkMap, drill: IVec3, y: i32) -> Vec<IVec3> {
+    world
+        .portals()
+        .iter()
+        .flat_map(|portal| portal.cells().chain(portal.front_cells()))
+        .filter(|cell| {
+            cell.y == y && (cell.x - drill.x).abs() <= 1 && (cell.z - drill.z).abs() <= 1
+        })
+        .collect()
 }
 
 /// What a drill finds at `cell`: the block to dig, none for air; or why it may not dig there.
+/// `portals` are the cells of its layer a portal holds (`portal_cells`).
 fn diggable(
     world: &ChunkMap,
     cell: IVec3,
     shields: &[(IVec3, IVec3)],
+    portals: &[IVec3],
 ) -> Result<Option<BlockData>, PowerStatus> {
     // what a chunk not loaded holds is not known: it waits
     if !world.is_chunk_loaded(global_block_to_chunk_pos(&cell)) {
         return Err(PowerStatus::Idle);
     }
-    if shielded(shields, cell) || holds_portal(world, cell) {
+    if shielded(shields, cell) || portals.contains(&cell) {
         return Err(PowerStatus::Shielded);
     }
     // the pipe of another drill beside it is passed over as air: that drill would lay it again
@@ -163,9 +168,10 @@ pub fn next_cell_in(
         return Err(PowerStatus::ReachedBottom);
     }
     let centre = IVec3::new(drill.x, y, drill.z);
+    let portals = portal_cells(world, drill, y);
     let mut next = None;
     for cell in RING.iter().map(|&step| centre + step).chain([centre]) {
-        let block = diggable(world, cell, shields)?;
+        let block = diggable(world, cell, shields, &portals)?;
         if next.is_none() && (block.is_some() || cell == centre) {
             next = Some(cell);
         }

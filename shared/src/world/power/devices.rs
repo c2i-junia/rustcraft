@@ -86,6 +86,8 @@ pub(super) struct DeviceState {
     pub(super) seen: Option<(Surroundings, u64)>,
     /// Whether a drill shows that it works (`state::WORKING`), by the rule of the cables.
     pub(super) live: Option<Live>,
+    /// A drill's job as it last looked for it (`drill_job`).
+    pub(super) job: Option<DrillJob>,
 }
 
 impl DeviceState {
@@ -95,6 +97,7 @@ impl DeviceState {
             rates: VecDeque::new(),
             seen: None,
             live: None,
+            job: None,
         }
     }
 }
@@ -517,7 +520,10 @@ pub(super) fn step_net(
         let want = match block.id.power() {
             Some(PowerKind::Induction) => induction_want(world, pos, &block, stopped),
             Some(PowerKind::Drill) => {
-                let found = drill_job(world, pos, &block, ctx);
+                let device = devices
+                    .entry(pos)
+                    .or_insert_with(|| DeviceState::new(PowerStatus::Idle));
+                let found = drill_job(world, pos, &block, ctx, &mut device.job);
                 let want = drill_want(world, pos, &block, &found, stopped);
                 job = Some(found);
                 want
@@ -736,18 +742,50 @@ type DrillJob = Result<(IVec3, u64), PowerStatus>;
 
 /// The cell the drill `block` at `pos` digs this tick and its cost, or why it digs none: its
 /// layer found from its pipe (walked down once a second, else from where it was last), its next
-/// cell there, and room for what that drops.
-fn drill_job(world: &ChunkMap, pos: IVec3, block: &BlockData, ctx: &PowerContext) -> DrillJob {
-    let depth = world.power_cell(pos).map_or(0, |cell| cell.depth);
+/// cell there, and room for what that drops. What it found last (`known`) holds but once a
+/// second and when its work is about to pay for its cell: a drill waiting or at work looks at
+/// the blocks around it no more often, and afresh when it digs (`dig` looks again at what the
+/// other drills of the tick changed).
+fn drill_job(
+    world: &ChunkMap,
+    pos: IVec3,
+    block: &BlockData,
+    ctx: &PowerContext,
+    known: &mut Option<DrillJob>,
+) -> DrillJob {
+    let props = block.id.power_props();
+    let cell = world.power_cell(pos).copied().unwrap_or_default();
     // a pipe broken above where the drill digs is found again within a second
     let walk = ctx.tick % crate::TICKS_PER_SECOND == first_wait(pos, crate::TICKS_PER_SECOND) - 1;
+    let due = match *known {
+        Some(Ok((_, cost))) => cell.work.saturating_add(props.rate) >= cost,
+        Some(Err(_)) => false,
+        None => true,
+    };
+    if let Some(job) = known.filter(|_| !walk && !due) {
+        return job;
+    }
+    let job = look_for_job(world, pos, props, cell.depth, walk, ctx);
+    *known = Some(job);
+    job
+}
+
+/// `drill_job` looked for, for a drill of `props` at `pos` that was `depth` layers down, its
+/// pipe walked down if `walk`.
+fn look_for_job(
+    world: &ChunkMap,
+    pos: IVec3,
+    props: super::specs::PowerProps,
+    depth: u16,
+    walk: bool,
+    ctx: &PowerContext,
+) -> DrillJob {
     let y = if walk {
         drill::layer(world, pos)
     } else {
         drill::layer_from(world, pos, depth)
     };
     let at = drill::next_cell_in(world, pos, y, &ctx.shields)?;
-    let props = block.id.power_props();
     let cost = match world.get_block(at) {
         Some(target) if drill::outputs_full(world, pos, target) => {
             return Err(PowerStatus::Full);

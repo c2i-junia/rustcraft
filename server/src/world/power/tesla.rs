@@ -55,13 +55,18 @@ pub fn targets(map: &ServerWorldMap) -> Vec<(MobId, Vec3)> {
 }
 
 /// What the coil at `coil` strikes among `targets`: the nearest to its top within `TESLA_RANGE`
-/// that it sees.
-pub fn target(world: &ChunkMap, coil: IVec3, targets: &[(MobId, Vec3)]) -> Option<(MobId, Vec3)> {
+/// that it sees, and that is still `alive`.
+pub fn target(
+    world: &ChunkMap,
+    coil: IVec3,
+    targets: &[(MobId, Vec3)],
+    alive: impl Fn(MobId) -> bool,
+) -> Option<(MobId, Vec3)> {
     let from = top(coil);
     let mut near: Vec<(f32, MobId, Vec3)> = targets
         .iter()
         .map(|&(id, at)| (from.distance(at), id, at))
-        .filter(|&(distance, ..)| distance <= TESLA_RANGE)
+        .filter(|&(distance, id, _)| distance <= TESLA_RANGE && alive(id))
         .collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     near.into_iter()
@@ -84,12 +89,8 @@ pub fn zap(
     };
     cell.timer = TESLA_PERIOD_TICKS;
     // one a strike of this tick killed is no target any more
-    let alive: Vec<(MobId, Vec3)> = targets
-        .iter()
-        .copied()
-        .filter(|(id, _)| map.mobs.contains_key(id))
-        .collect();
-    let Some((id, at)) = target(&map.chunks, coil, &alive) else {
+    let alive = |id: MobId| map.mobs.contains_key(&id);
+    let Some((id, at)) = target(&map.chunks, coil, targets, alive) else {
         return false;
     };
     if let Some(cell) = map.chunks.power_cell_mut(coil) {
