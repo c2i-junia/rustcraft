@@ -542,7 +542,10 @@ fn memory() -> serde_json::Value {
 /// ```
 ///
 /// `BENCH_RD` is the render distance (12 by default), `BENCH_SECONDS` the flight (20 s),
-/// `BENCH_OUT` the folder the report is copied to (`target/bench`), as `flight-<BENCH_LABEL>.txt`.
+/// `BENCH_OUT` the folder the report is copied to (`target/bench`), as `flight-<BENCH_LABEL>.txt`
+/// and `.json`. `BENCH_DISASTERS` (0 s by default) lets a tornado, an eruption and a tsunami
+/// change the blocks around the player for that long before the flight, which then leaves those
+/// chunks behind, with the world map open for the last `BENCH_MAP` seconds of it (0 s).
 #[test]
 #[ignore = "benchmark: run it in release with --ignored"]
 fn bench_flight() {
@@ -596,6 +599,28 @@ fn bench_flight() {
         }
     }
     let settled = start.elapsed().as_secs_f64();
+
+    let disasters = env("BENCH_DISASTERS", 0.);
+    if disasters > 0. {
+        for disaster in ["tornado 5 40", "eruption 5 60", "tsunami 5 50"] {
+            h.command(&format!("/disaster {disaster}"));
+        }
+        let map = env("BENCH_MAP", 0.).min(disasters);
+        let calm = Instant::now();
+        while calm.elapsed().as_secs_f64() < disasters - map {
+            h.frames(1);
+        }
+        if map > 0. {
+            h.press(KeyCode::KeyM);
+            let open = Instant::now();
+            while open.elapsed().as_secs_f64() < map {
+                h.frames(1);
+            }
+            h.press(KeyCode::KeyM);
+        }
+        h.command("/disaster stop");
+    }
+
     let flight_from = {
         let recorder = h.world().resource::<Recorder>();
         recorder.t(Instant::now())
@@ -659,19 +684,21 @@ fn bench_flight() {
     });
     // its thread writes it
     h.frames(30);
-    let report = std::fs::read_dir(&written)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .next()
-        .unwrap();
     let out = std::env::var("BENCH_OUT").map_or_else(
         |_| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/bench"),
         std::path::PathBuf::from,
     );
     std::fs::create_dir_all(&out).unwrap();
     let label = std::env::var("BENCH_LABEL").unwrap_or_else(|_| "run".into());
-    let copy = out.join(format!("flight-{label}.txt"));
-    std::fs::copy(&report, &copy).unwrap();
-    println!("report: {}", copy.display());
+    // the text and its JSON for the viewer
+    for report in std::fs::read_dir(&written)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+    {
+        let extension = report.extension().unwrap().to_string_lossy();
+        let copy = out.join(format!("flight-{label}.{extension}"));
+        std::fs::copy(&report, &copy).unwrap();
+        println!("report: {}", copy.display());
+    }
 }
