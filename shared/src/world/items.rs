@@ -787,6 +787,10 @@ AirRegenerator,
 ElectricMotor,
 /// Places its block, `BlockId::IonThruster`.
 IonThruster,
+/// Places its block, `BlockId::ShipPlug`.
+ShipPlug,
+/// Places its block, `BlockId::ShoreSocket`.
+ShoreSocket,
 }
 
 impl ItemId {

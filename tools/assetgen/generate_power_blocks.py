@@ -14,8 +14,10 @@ each with its `_emit.png` mask (white where it shines) when it has one.
   drill's bottom, the Tesla coil's base and top, the air regenerator (docs/rfcs/
   electricity-aboard.md: a fan behind a grille lit cyan, louvred sides, an intake on top), the
   electric motor (an engine's case with its windings behind a window, an end bell ringed cyan,
-  fins) and the ion thruster (a barrel between two coils, the grid of its optics lit cyan), and
-  the item icons.
+  fins), the ion thruster (a barrel between two coils, the grid of its optics lit cyan), the
+  ship plug (a steel collar round a connector of three copper pins) and the shore socket (a
+  stone bollard banded in steel round an outlet of three holes), each front dark and lit cyan
+  while energy flows, and the item icons.
 
 Cyan (`#7FE8FF` core, `#2FB8FF` halo) is electricity's colour, never the signal's copper red.
 Deterministic: no randomness but seeded noise.
@@ -533,6 +535,86 @@ def ion_nozzle():
     return t
 
 
+# --- Ship plug and shore socket --------------------------------------------
+PINS = ((5, 5), (9, 5), (7, 9))  # the top-left pixel of each of the three 2x2 pins
+
+
+def connector(t, live, pins):
+    """A round connector on `t`: a steel ring, cyan while `live`, round a dark face holding the
+    three `PINS`, copper pins when `pins` (the plug) or holes (the socket), lit while `live`."""
+    for y in range(16):
+        for x in range(16):
+            dx, dy = x - 7.5, y - 7.5
+            d = math.hypot(dx, dy)
+            if d > 6.6:
+                continue
+            if d > 5.5:
+                if live:
+                    t.set(x, y, CYAN[1] if dx + dy < 0 else CYAN[0])
+                else:
+                    t.set(x, y, IRON[5] if dx + dy < 0 else IRON[2])
+            else:
+                t.set(x, y, IRON[1] if d > 4.5 else WIRE[2])
+    for px, py in PINS:
+        for x, y in ((px, py), (px + 1, py), (px, py + 1), (px + 1, py + 1)):
+            lit = (x, y) == (px, py)  # the corner the light falls on
+            if live:
+                c = (CYAN[2] if lit else CYAN[1]) if pins else (CYAN[1] if lit else CYAN[0])
+            else:
+                c = (COPPER[3] if lit else COPPER[1]) if pins else WIRE[0]
+            t.set(x, y, c)
+    return t
+
+
+def plug_side():
+    """The plug's steel collar with a copper band round it and a cyan lamp: it carries power."""
+    t = steel_case()
+    for y in (4, 11):
+        for x in range(1, 15):
+            t.set(x, y, IRON[0])
+    for y in range(5, 11):
+        for x in range(1, 15):
+            t.set(x, y, COPPER[2] if (x + y) % 3 else COPPER[1])
+    t.set(13, 2, CYAN[1])
+    t.set(13, 13, CYAN[0])
+    return t
+
+
+def plug_front(live):
+    """The connector of the plug: three copper pins in a steel ring, lit cyan while energy
+    flows."""
+    return connector(steel_case(), live, pins=True)
+
+
+def socket_side():
+    """A stone bollard banded in steel, a copper conduit running up it."""
+    t = Tex.source("GenTop")
+    for y in (2, 3, 12, 13):  # the steel bands
+        for x in range(16):
+            t.set(x, y, IRON[5] if y in (2, 12) else IRON[2])
+    for y in range(4, 12):  # the conduit
+        t.set(7, y, COPPER[2])
+        t.set(8, y, COPPER[1])
+    return t
+
+
+def socket_top():
+    """The bollard's steel cap, bolted, a cyan lamp in its middle."""
+    t = steel_case()
+    t.bevel(2, 2, 13, 13, 3, IRON)
+    for x, y in ((3, 3), (12, 3), (3, 12), (12, 12)):
+        t.set(x, y, IRON[6])
+    t.rect(7, 7, 8, 8, CYAN[0])
+    t.set(7, 7, CYAN[1])
+    return t
+
+
+def socket_front(live):
+    """The outlet of the socket: three holes in a steel ring on the bollard's stone, lit cyan
+    while energy flows."""
+    return connector(socket_side(), live, pins=False)
+
+
 # --- Items -----------------------------------------------------------------
 def item_wire_spool():
     """Black wire wound on an oak reel, its end trailing."""
@@ -686,6 +768,13 @@ BLOCK_TEXTURES = {
     "ElectricMotorTop": motor_top,
     "IonThruster": ion_side,
     "IonThrusterNozzle": ion_nozzle,
+    "ShipPlug": plug_side,
+    "ShipPlugFront": lambda: plug_front(False),
+    "ShipPlugFrontLive": lambda: plug_front(True),
+    "ShoreSocket": socket_side,
+    "ShoreSocketTop": socket_top,
+    "ShoreSocketFront": lambda: socket_front(False),
+    "ShoreSocketFrontLive": lambda: socket_front(True),
     **{name: (lambda tile=tile: Tex.source(tile)) for name, tile in AS_IS.items()},
 }
 

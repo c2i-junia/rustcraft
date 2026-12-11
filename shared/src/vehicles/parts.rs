@@ -41,6 +41,9 @@ pub enum PartKind {
     /// An ion thruster: a thruster run by its vehicle's power networks, in any air and in the
     /// Void, burning nothing (`docs/rfcs/electricity-aboard.md`, A10).
     IonThruster,
+    /// A ship plug: plugged while its vehicle rests with its front against a shore socket
+    /// (`docs/rfcs/electricity-aboard.md`, A11).
+    Plug,
 }
 
 impl PartKind {
@@ -64,6 +67,7 @@ impl PartKind {
             BlockId::VehicleParachute => Self::Parachute,
             BlockId::ElectricMotor => Self::Motor,
             BlockId::IonThruster => Self::IonThruster,
+            BlockId::ShipPlug => Self::Plug,
             _ => return None,
         })
     }
@@ -81,6 +85,7 @@ impl PartKind {
                 | Self::Gear
                 | Self::Parachute
                 | Self::IonThruster
+                | Self::Plug
         )
     }
 

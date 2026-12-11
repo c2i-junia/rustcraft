@@ -89,6 +89,10 @@ pub fn draw_overlay(
             PartKind::IonThruster => {
                 gizmos.arrow(at, at - along(part.facing) * 0.5, AQUA);
             }
+            // a ship plug reaches the cell before it, where a shore socket plugs it
+            PartKind::Plug => {
+                gizmos.arrow(at, at + along(part.facing) * 0.6, AQUA);
+            }
             // a rocket nozzle pushes twice as hard
             PartKind::Nozzle => {
                 gizmos.arrow(at, at - along(part.facing) * 3.0, ORANGE);

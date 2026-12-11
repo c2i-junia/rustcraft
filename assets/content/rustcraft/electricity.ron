@@ -35,6 +35,11 @@
         // their rate times what the drive or the throttle asks of them, nothing in the world
         "electric_motor": (hardness: 3.0, tools: [Pickaxe], density: 3.0, power: (watts: 1000), faces: (all: "ElectricMotor", front: "ElectricMotorFront", top: "ElectricMotorTop", bottom: "ElectricMotorTop")),
         "ion_thruster": (look: Decoration, hardness: 3.0, tools: [Pickaxe], density: 2.0, power: (watts: 3000), faces: (all: "IonThruster", front: "IonThrusterNozzle")),
+        // The shore (`docs/rfcs/electricity-aboard.md`, A11): a plug aboard, resting against a
+        // socket in the world, carries up to `watts` of the socket's network into its own, through
+        // a buffer of `capacity` in the plug. The engine draws their fronts lit while energy flows
+        "ship_plug": (hardness: 3.0, tools: [Pickaxe], power: (watts: 4000, capacity: 8), faces: (all: "ShipPlug", front: "ShipPlugFront")),
+        "shore_socket": (hardness: 3.5, tools: [Pickaxe], power: (watts: 4000), faces: (all: "ShoreSocket", top: "ShoreSocketTop", bottom: "ShoreSocketTop", front: "ShoreSocketFront")),
     },
     items: {
         "power_cable": (category: Stations),
@@ -52,6 +57,8 @@
         "air_regenerator": (category: Stations),
         "electric_motor": (category: Stations),
         "ion_thruster": (category: Stations),
+        "ship_plug": (category: Stations),
+        "shore_socket": (category: Stations),
         "multimeter": (stack: 1, category: Tools),
         "wire_spool": (stack: 16, category: Tools),
         "copper_coil": (category: Materials),
@@ -77,6 +84,10 @@
         (out: "electric_motor", pattern: [" K ", "IEI", " K "], key: {'K': "copper_coil", 'I': "iron_ingot", 'E': "vehicle_engine"}),
         // a thruster whose flame gave way to coils and crystal, which ionise and throw
         (out: "ion_thruster", pattern: ["IKI", "STS", "IKI"], key: {'I': "iron_ingot", 'K': "copper_coil", 'S': "crystal_shard", 'T': "vehicle_thruster"}),
+        // a coil in an iron collar, its copper pins out front
+        (out: "ship_plug", pattern: [" W ", "IKI", "III"], key: {'W': "copper_wire", 'I': "iron_ingot", 'K': "copper_coil"}),
+        // a stone bollard that holds the outlet, fed through a coil
+        (out: "shore_socket", pattern: ["III", "WKW", "SSS"], key: {'I': "iron_ingot", 'W': "copper_wire", 'K': "copper_coil", 'S': "#cobble"}),
         (out: "multimeter", pattern: [" G ", "IWI", " I "], key: {'G': "glass", 'W': "copper_wire", 'I': "iron_ingot"}),
     ],
 )

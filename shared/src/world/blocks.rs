@@ -649,6 +649,11 @@ engine_blocks! {
     ElectricMotor,
     /// Pushes its vehicle away from its nozzle on power alone, in any air and in the Void.
     IonThruster,
+    // Electricity aboard: the shore (`docs/rfcs/electricity-aboard.md`, A11)
+    /// Carries the power of the shore socket its front rests against into its vehicle's network.
+    ShipPlug,
+    /// Gives the power of its network to the ship plug resting against it.
+    ShoreSocket,
 }
 
 impl BlockId {

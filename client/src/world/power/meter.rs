@@ -758,6 +758,8 @@ fn item_of(kind: PowerKind) -> ItemId {
         PowerKind::Regenerator => ItemId::AirRegenerator,
         PowerKind::Motor => ItemId::ElectricMotor,
         PowerKind::IonThruster => ItemId::IonThruster,
+        PowerKind::Plug => ItemId::ShipPlug,
+        PowerKind::Socket => ItemId::ShoreSocket,
     }
 }
 

@@ -756,7 +756,8 @@ impl VoxelShape {
     /// with an arm to each of its six sides, live or not; the pole a post under a crossarm
     /// with its insulators; the breaker closed or open; the battery with its bars; the solar
     /// panel a slab; the rod a thin stem under a ball; the Tesla coil a base, a coil and a
-    /// toroid. `None` for the whole blocks whose content faces suffice.
+    /// toroid; the ship plug and the shore socket their connector, lit or not. `None` for the
+    /// whole blocks whose content faces suffice.
     fn of_power(block: &BlockData, kind: PowerKind) -> Option<VoxelShape> {
         use shared::world::power::{is_open, state};
         let level = block.level;
@@ -842,6 +843,15 @@ impl VoxelShape {
                 faces.extend(with("TeslaCoil", &[of([5., 3., 5.], [11., 12., 11.])]));
                 faces.extend(with("TeslaCoilTop", &[of([2., 12., 2.], [14., 16., 14.])]));
                 VoxelShape { faces }
+            }
+            // their connector lit while energy flows
+            PowerKind::Plug | PowerKind::Socket => {
+                let front = format!("{:?}Front", block.id);
+                cube_with_front(if level & state::LIVE != 0 {
+                    front + "Live"
+                } else {
+                    front
+                })
             }
             PowerKind::Generator
             | PowerKind::Wind

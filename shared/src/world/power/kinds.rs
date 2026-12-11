@@ -33,6 +33,12 @@ pub enum PowerKind {
     /// The ion thruster of a vehicle (`vehicles::parts::PartKind::IonThruster`): it asks what its
     /// throttle asked of it (`super::aboard`), nothing in the world.
     IonThruster,
+    /// The ship plug of a vehicle (`vehicles::parts::PartKind::Plug`): it gives what the shore
+    /// socket its front rests against put in its buffer (`PowerCell::energy`).
+    Plug,
+    /// The shore socket, in the world: it asks for the room of the buffer of the ship plug
+    /// resting against it.
+    Socket,
 }
 
 /// What a block does in its network's balance.
@@ -52,16 +58,20 @@ impl PowerKind {
     pub fn role(self) -> Role {
         match self {
             Self::Cable | Self::Pole | Self::Breaker => Role::Conductor,
-            Self::Generator | Self::Solar | Self::Wind | Self::WaterWheel | Self::Rod => {
-                Role::Producer
-            }
+            Self::Generator
+            | Self::Solar
+            | Self::Wind
+            | Self::WaterWheel
+            | Self::Rod
+            | Self::Plug => Role::Producer,
             Self::Battery => Role::Storage,
             Self::Induction
             | Self::Drill
             | Self::Tesla
             | Self::Regenerator
             | Self::Motor
-            | Self::IonThruster => Role::Consumer,
+            | Self::IonThruster
+            | Self::Socket => Role::Consumer,
         }
     }
 
@@ -73,7 +83,8 @@ impl PowerKind {
 
     /// Whether it works on a vehicle's grid (`docs/rfcs/electricity-aboard.md`): all but the
     /// devices that need the world around them (a rotor's disk, water, the strikes, digging, the
-    /// mobs, a furnace's dialog, the world's rooms), which say `PowerStatus::NotOnVehicles` there and do nothing.
+    /// mobs, a furnace's dialog, the world's rooms, the shore), which say
+    /// `PowerStatus::NotOnVehicles` there and do nothing.
     pub fn works_aboard(self) -> bool {
         !matches!(
             self,
@@ -84,6 +95,7 @@ impl PowerKind {
                 | Self::Tesla
                 | Self::Induction
                 | Self::Regenerator
+                | Self::Socket
         )
     }
 
@@ -100,10 +112,12 @@ impl PowerKind {
                 | Self::Wind
                 | Self::WaterWheel
                 | Self::Regenerator
+                | Self::Socket
         )
     }
 
-    /// Whether it keeps a state of its own, a `PowerCell`: stored energy, work done, a timer.
+    /// Whether it keeps a state of its own, a `PowerCell`: stored energy (a plug's buffer), work
+    /// done, a timer.
     pub fn holds_cell(self) -> bool {
         matches!(
             self,
@@ -114,6 +128,7 @@ impl PowerKind {
                 | Self::Tesla
                 | Self::Rod
                 | Self::Regenerator
+                | Self::Plug
         )
     }
 }
@@ -139,6 +154,8 @@ impl BlockId {
             Self::AirRegenerator => K::Regenerator,
             Self::ElectricMotor => K::Motor,
             Self::IonThruster => K::IonThruster,
+            Self::ShipPlug => K::Plug,
+            Self::ShoreSocket => K::Socket,
             _ => return None,
         })
     }

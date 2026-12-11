@@ -36,7 +36,7 @@ pub struct PowerDef {
     /// water wheel, per point of water.
     #[serde(default, deserialize_with = "present")]
     pub watts: Option<f32>,
-    /// A battery's store, a Tesla coil's buffer, or a lightning rod's strike.
+    /// A battery's store, a Tesla coil's or a ship plug's buffer, or a lightning rod's strike.
     #[serde(default, deserialize_with = "present")]
     pub capacity: Option<f32>,
     /// What a smelt or a dug block costs.
@@ -80,7 +80,7 @@ pub fn props_of(def: &PowerDef, kind: Option<PowerKind>) -> Result<PowerProps, S
         cost: convert("cost", def.cost, MJ_PER_KJ, base.cost)?,
     };
     match kind {
-        Some(kind @ (PowerKind::Battery | PowerKind::Tesla | PowerKind::Rod))
+        Some(kind @ (PowerKind::Battery | PowerKind::Tesla | PowerKind::Rod | PowerKind::Plug))
             if props.capacity == 0 =>
         {
             Err(format!(
@@ -114,6 +114,9 @@ impl PowerKind {
             Self::Regenerator => (1000, 0, 0),
             Self::Motor => (1000, 0, 0),
             Self::IonThruster => (3000, 0, 0),
+            // a plug's buffer
+            Self::Plug => (4000, 8, 0),
+            Self::Socket => (4000, 0, 0),
         };
         PowerProps {
             rate: watts * MJ_PER_TICK_PER_WATT,

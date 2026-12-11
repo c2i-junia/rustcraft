@@ -571,6 +571,8 @@ pub(super) fn step_net(
                 free.push((pos, around, sun));
                 supply.free.push(offer);
             }
+            // a ship plug gives nothing yet
+            Some(PowerKind::Plug) => record(devices, pos, PowerStatus::Idle, 0),
             // a lightning rod gives its strikes, outside the balance: it says whether it may take
             // one, and works while it glows from the last
             _ => {
