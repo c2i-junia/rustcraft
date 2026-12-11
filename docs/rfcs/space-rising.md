@@ -395,3 +395,103 @@ east face: a crater cut sideways, ice at its heart), `edge` (the north-east edge
 y 3 000). The sky was already black (lot 3 at work). The side faces and the edge are dim and the
 edge's terraces read as stripes in the grazing light: the sky light still comes down +Y only;
 lot 3's light of the Void, from every side, is what lights them.
+
+## As built — lot 3 (The look of the Voûte)
+
+Built on `feat/space-rise`, 2026-12-11. All of it is in the client, most under
+`client/src/world/vault_look/`; nothing in `shared/`.
+
+**One number.** `VaultRise` (a resource; `vault_look::rise_at(vault, y) = 1 - weight_at(y)`):
+how far up the vault the camera of the world is (the player's, not a portal camera's), 0 up to
+`fade_bottom` and without a vault, 1 from `void_bottom` up; `vault_rise_system` sets it in
+`PreUpdate` from `ChunkMap::vault()`. Every curve of the look is a pure function of it in
+`vault_look/mod.rs`, each exactly today's at 0: `sky_lift`, `sky_dip`, `vault_sky`
+(`sky_darkness`), `star_visibility`, `horizon_dip`, `cloud_presence`, `above_the_weather`,
+`haze_presence`, `ambient_gain`, and in `globe.rs` `curvature` and `presence`. Lot 4's impostor
+reads `VaultRise` and these the same way.
+
+**The black sky.** Bevy's physical sky is kept and drawn as from higher in its air:
+`lift_the_sky` moves the `Atmosphere` entity's `GlobalTransform` (which Bevy's
+`extract_atmosphere` turns into `world_to_atmosphere`) down by `sky_lift(rise) = 100 km ×
+rise²`, so that the camera stands at the top of Bevy's 100 km of air at `void_bottom`: the sky
+goes dark blue, then black, the sun stays, and the environment map and what reads it (the
+chunks' fade, the water) follow. Bevy's planet then starts `sky_dip(rise)` (a sine) under the
+camera's horizontal: the horizon skirt (`HorizonMaterial::lowered`, `horizon.wgsl`) lowers its
+top as much and takes its colour from `sky.wgsl`'s new `sky_under_horizon(dir, dip)` (the sky
+just above that lower horizon, `horizon_direction_under`, from a blurred mip, darkening to black
+deeper under it); `horizon_direction` and the look at `dip` 0 are unchanged. The haze layer of
+the light shafts fades out (`haze_presence`). The black sky no longer fills the faces turned
+from the sun: `scale_sky_light` multiplies the physical sky's ambient light by
+`ambient_gain(rise)` (×7 in the Void). Shaders Off: `underwater_fog_system` darkens the sky of
+the hour toward black (`vault_sky`), the clear colour and the fog with it.
+
+**Stars and sun.** `CelestialParams::horizon` (`horizon_dip`, up to 1.1 in the Void):
+`celestial.wgsl` fades the sun, the moon and the stars under `-horizon` instead of the
+horizontal. Stars: `star_visibility(night, rise) = max(night, smoothstep(0.1, 0.9, rise))`, so
+they show by day from about y 510 and fully from the Void.
+
+**Weather and clouds.** `ClientWeather::above_clouds` (set with the rise, `above_the_weather`,
+whole 55 blocks over the fade): `open()` is `(1 - under_veil)(1 - above_clouds)`, so the rain,
+the snow, their sound and the overcast stop above the clouds of the vault, as under a veil. The
+clouds' opacity is scaled by `cloud_presence` (gone by rise 0.3, y 730): the edge of their disc
+never shows from above.
+
+**The globe** (`vault_look/globe.rs`, `globe.wgsl`). Built and drawn only while `rise > 0`;
+nothing on the ground, nothing without a vault (the entity is despawned, `GlobeReach(None)`).
+One mesh of rings around the camera's column (`globe_mesh`): `SIDES` 160 vertices a ring, the
+first a cell apart (`cell = height / 40`, 4 to 128 blocks), then as far apart as the vertices of
+a ring, out past the horizon of the sphere or `FARTHEST` 8 192 blocks: 8 000 to 17 000
+vertices. Each vertex reads the column at the node of a power-of-two grid as fine as its ring
+(`TerrainSurfaces::column(x, z)`: the sky wells' surface where they have one, else the noise
+height, and the biome): land at its height in its biome's `map_colour`, the sea flat at
+`SEA_LEVEL` shading to deep blue, a well under sea level darkening as it deepens (the Abyss is a
+pit), all `INSET` 2 blocks under the surface so that loaded chunks cover it. Vertices are at
+their place in the world, so the ground slides under the player block for block; the mesh is
+built again on the async compute pool (55 to 130 ms there, never on the main thread) only when
+the camera is more than 4 cells from where it was built, its cells' size changed by a quarter,
+or it must reach farther (`GlobeShape::fits`). It keeps its own `TerrainSurfaces` from
+`WorldBiomes` and `WorldSkyWells` (the meshing's exist only once a chunk is meshed, never for a
+player who joins up there). Material: `GlobeMaterial = ExtendedMaterial<StandardMaterial,
+GlobeLook>`, lit by Bevy's sun, moon and ambient, no fog, prepass or shadows,
+`NoFrustumCulling`. `globe.wgsl` bends each vertex, around the camera that draws it, onto a
+sphere of radius `1 / curvature(rise)` (`rise² / 4 000`: flat at the fade, 4 000 blocks from the
+Void up); `presence(rise)` (whole by rise 0.2) fades it in from the horizon's colour, its far
+edge fades into `sky_under_horizon` over `[0.55, 1] × FARTHEST`, and `GlobeParams::daylight`
+(`graphics::daylight`, now public) dims it to 0.15 at night. The skirt stands past it
+(`GlobeReach::skirt_radius`). Player builds are not on it.
+
+**The light of the Void** (`lighting.rs`, `LightVolume::light_from_every_side`). When the map
+has a vault, after the light comes down from above, the cells from `void_bottom` up take the
+open sky's light along +y, ±x and ±z from outside the box the mesher lights, less what each
+cell stops, then the light spreads as before: the sides and underside of a body are lit, rocks
+over rocks cast no column of shade, a cave closed along every axis stays dark. The copies of
+the map the meshing and the dropped items' light read (`render.rs`, `dropped_items/light.rs`)
+now carry the vault; before, `ChunkMap::default()` dropped it. Cost
+(`bench_light_of_the_void`, release, a chunk's 3×3×3 volume, machine shared): 0.25 ms a chunk
+under the sky, 0.68 ms in the Void, on the meshing workers.
+
+**Tests.** `vault_look`: below the fade and without a vault every curve is today's; in the Void
+the sky is black, the stars shine by day, the clouds are gone, the ambient grows and the lift
+passes Bevy's air; star visibility never falls and the sky never brightens with height; no rain
+nor snow above the clouds; the physical sky stands where Bevy puts it below the fade and sinks
+above. `globe`: flat at the fade and bending more with height; a built globe serves until the
+camera moves far or climbs much; the mesh faces up, reaches its extent and lies under the
+ground; the sea is flat and a sky well is a pit. `lighting`: in the Void a cell open along a
+side takes the whole sky and a cave stays dark (and nothing changes without a vault or below
+it). `places` parses a `vault F V` line (a vault set on the client, for worlds without a pack).
+
+**Pictures** (`--release`, seed 42 with the pack `space`, centred on the Pâle's column as its
+`places.txt`, over the spawn and beside the Pâle; in
+`target/ui-snapshots/e2e__places__snapshot_the_places_of_a_file/`): `01_y600` (the globe flat,
+dim under the last of the air), `02_y1200` (curved, black sky with stars, the blue limb of the
+air), `03_y3000` and `04_y3000_down` (a small planet in black space among the Éboulis, land,
+seas and biomes), `05_y3000_night` and `06_y3000_night_scree` (the same at midnight, dark as
+the asteroids), `07_void_pale_side`, `08_void_side_face` and `11_void_underside` (the Pâle's
+side and underside readable, the underside lit by the light of the Void).
+
+**Known limits.** The blue limb of Bevy's air stands at `sky_dip` (7 to 10° under the
+horizontal), above the globe's own limb (30 to 55° under it from y 1 200 up): a band of black
+space lies between them. The clouds' look is not carried onto the globe. Lightning flashes
+still light the sky up there. Player builds are not on the globe. The Void light leaks through
+the unloaded chunks around the lit box (they count as open sky). Unloaded ground under y 380
+still shows the dark skirt below the horizon, as before this lot.
