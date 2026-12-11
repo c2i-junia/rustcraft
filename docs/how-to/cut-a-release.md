@@ -81,14 +81,16 @@ version, which the game's binary embeds at build time:
      when it is longer than GitHub takes);
    - `archives` runs `archives.yml`: `rustcraft-v0.27-linux-x86_64.tar.gz` and
      `rustcraft-v0.27-windows-x86_64.zip` (`tools/dev/generate_release.py`, which refuses an archive
-     that lacks a binary, a license or the built mod of a pack);
+     that lacks a binary, a license or the built mod of a pack), and the launcher's binaries
+     `rustcraft-launcher-linux-x86_64` and `rustcraft-launcher-windows-x86_64.exe`;
    - `server-image` runs `docker-image.yml`: `ghcr.io/<repo>/rustcraft-server:v0.27`, `:0.27` (which
      `v0.27.1` moves) and `:latest`. They are public at once, before the draft is published;
    - `attest-image` and `draft-release` sign where the image and the archives were built
      (provenance attestations);
    - `draft-release` computes `SHA256SUMS.txt` and drafts the GitHub release.
 6. **Publish the draft** on GitHub (Releases), once you have played the archives. Anyone can check
-   one: `gh attestation verify rustcraft-v0.27-linux-x86_64.tar.gz --repo <repo>`.
+   one: `gh attestation verify rustcraft-v0.27-linux-x86_64.tar.gz --repo <repo>`. Publishing it
+   starts `launcher-index.yml`, which offers it in the launcher.
 7. **Update the site and the wiki** if they say the version.
 
 To give up a version not published yet: delete the draft, then the tag
@@ -132,8 +134,33 @@ By hand:
 - **stop the channel**: disable the workflow, then `gh release delete nightly --cleanup-tag`;
 - **a nightly on this machine**: `RUSTCRAFT_VERSION=$(cargo xtask version --nightly) just play`.
 
-The releases must not be made immutable in the settings of the repository: the nightly and the
-browser's builds (`web-builds`) replace theirs.
+The releases must not be made immutable in the settings of the repository: the nightly, the
+launcher's builds (`nightly-builds`) and the browser's builds (`web-builds`) replace theirs.
+
+## The launcher's index
+
+The Rustcraft Launcher (`launcher/`) reads one file,
+`https://github.com/<repo>/releases/download/nightly-builds/index.json`: the versions it can
+install, newest first, each with its archives (URL, size, SHA-256), commit, network protocol,
+world format and notes, and the launcher itself.
+
+The pre-release `nightly-builds` (never `latest`) holds:
+
+- each nightly under its own version, kept by `tools/dev/nightly_release.py` after it publishes it:
+  `rustcraft-<version>-linux-x86_64.tar.gz`, `rustcraft-<version>-windows-x86_64.zip`,
+  `rustcraft-<version>.json` (commit, build time, protocol, world format) and `notes-<version>.md`
+  (the fragments). A nightly is removed 14 days after the newest one (`KEEP_DAYS`);
+- the launcher of the last nightly, `rustcraft-launcher-linux-x86_64`,
+  `rustcraft-launcher-windows-x86_64.exe` and `rustcraft-launcher.json` (its version);
+- `notes-<version>.md` of each stable release, copied from its page;
+- `index.json`.
+
+`tools/dev/launcher_index.py` writes the index again whole from what GitHub holds: the nightlies
+of `nightly-builds` whose JSON and both archives are there, and the published stable releases whose
+two archives are there. The protocol and world format of a stable release are read from git at its
+tag (null for a tag from before `crates/protocol/changes/`). The `index` job of `nightly.yml` runs it
+after each nightly, and `launcher-index.yml` when a release is published by hand, or by hand
+(`gh workflow run launcher-index.yml`). `--dry-run PATH` writes it locally and uploads nothing.
 
 ## The server image
 

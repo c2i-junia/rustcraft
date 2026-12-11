@@ -1,0 +1,39 @@
+name: Launcher index
+
+# The launcher's index.json (tools/dev/launcher_index.py), in the release `nightly-builds`: the
+# versions the launcher can install. nightly.yml writes it after each nightly; this writes it when a
+# stable release is published by hand, so that it is offered at once, or by hand (Actions >
+# Launcher index > Run workflow). A release published by the workflows' token starts nothing here.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+# With the index job of nightly.yml: each run writes the whole index from what GitHub holds, so a run
+# that waits only needs to come after the other
+concurrency:
+  group: launcher-index
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    # The protocol of a stable release is read from git at its tag, which the script fetches
+    - name: Write the launcher's index
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 tools/dev/launcher_index.py

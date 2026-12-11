@@ -2,6 +2,7 @@ name: Archives
 
 # The archives of the game for Linux and Windows, as artifacts `archive-linux` and `archive-windows`
 # of the run that calls it: nightly.yml and release.yml, which publish them in a job of their own.
+# Each artifact also holds the launcher of its system (launcher/), `rustcraft-launcher-<system>`.
 # Here the scripts of the build run, with no right to write to the repository.
 on:
   workflow_call:
@@ -34,9 +35,11 @@ jobs:
         - system: linux
           runner: ubuntu-latest
           extension: tar.gz
+          exe: ''
         - system: windows
           runner: windows-latest
           extension: zip
+          exe: .exe
 
     steps:
     - name: Checkout code
@@ -78,11 +81,19 @@ jobs:
       env:
         RUSTCRAFT_VERSION: ${{ inputs.version }}
 
-    - name: Keep the archive
+    # A workspace of its own, with its own Cargo.lock and target/; `cp` is a command of both shells
+    - name: Build the launcher
+      run: |
+        cargo build --release --manifest-path launcher/Cargo.toml
+        cp launcher/target/release/rustcraft-launcher${{ matrix.exe }} rustcraft-launcher-${{ matrix.system }}-x86_64${{ matrix.exe }}
+
+    - name: Keep the archive and the launcher
       uses: actions/upload-artifact@v7
       with:
         name: archive-${{ matrix.system }}
-        path: rustcraft-${{ inputs.name }}-${{ matrix.system }}-x86_64.${{ matrix.extension }}
+        path: |
+          rustcraft-${{ inputs.name }}-${{ matrix.system }}-x86_64.${{ matrix.extension }}
+          rustcraft-launcher-${{ matrix.system }}-x86_64${{ matrix.exe }}
         retention-days: 7
         compression-level: 0
         if-no-files-found: error

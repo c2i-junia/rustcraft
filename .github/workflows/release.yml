@@ -116,6 +116,8 @@ jobs:
       with:
         persist-credentials: false
 
+    # The archives and the launcher's binaries (archives.yml), all `rustcraft-*`: checksummed,
+    # attested and drafted alike
     - name: Download the archives
       uses: actions/download-artifact@v8
       with:

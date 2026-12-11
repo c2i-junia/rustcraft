@@ -2,7 +2,8 @@ name: Nightly
 
 # The nightly channel (docs/how-to/cut-a-release.md): once a day (UTC), the newest commit of main
 # whose CI is green, when it is not the one published already, becomes the pre-release `nightly`
-# (archives for Linux and Windows) and the server image `:nightly`.
+# (archives for Linux and Windows) and the server image `:nightly`. It is kept under its version in
+# the release `nightly-builds`, with the launcher, and the launcher's index.json is written again.
 #
 # GitHub starts a schedule late, by hours, or never (none started on 2026-12-11), mostly at the top
 # of the hour: so the end of each CI run of main starts it too, and the first start of a day that
@@ -48,6 +49,10 @@ jobs:
     outputs:
       commit: ${{ steps.commit.outputs.commit }}
       version: ${{ steps.version.outputs.version }}
+      protocol_id: ${{ steps.version.outputs.protocol_id }}
+      protocol_hash: ${{ steps.version.outputs.protocol_hash }}
+      world_format: ${{ steps.version.outputs.world_format }}
+      launcher_version: ${{ steps.version.outputs.launcher_version }}
 
     steps:
     # The newest commit of main is rarely the one to take: its CI still runs, or never will (a run
@@ -101,13 +106,33 @@ jobs:
       if: steps.commit.outputs.commit
       uses: ./.github/actions/setup-xtask
 
+    # What the launcher is told of the build. launcher_index.py counts the protocol of a stable
+    # release from git as the build does: checked here
     - name: Name the version and write its notes
       id: version
       if: steps.commit.outputs.commit
       run: |
         version=$(cargo xtask version --nightly)
         cargo xtask notes > notes.md
-        echo "version=$version" >> "$GITHUB_OUTPUT"
+        read -r protocol_id protocol_hash <<< "$(cargo xtask protocol --print)"
+        counted=$(python3 -c 'import os, sys; sys.path.insert(0, "tools/dev"); import launcher_index as l; p = l.protocol_of(os.listdir(l.CHANGES)); print(p["id"], p["hash"])')
+        if [ "$counted" != "$protocol_id $protocol_hash" ]; then
+          echo "::error::launcher_index.py counts the protocol $counted, the build $protocol_id $protocol_hash"
+          exit 1
+        fi
+        world_format=$(sed -nE 's/^pub const FORMAT_VERSION: u32 = ([0-9]+);/\1/p' shared/src/world/meta.rs)
+        if [ -z "$world_format" ]; then
+          echo "::error::No FORMAT_VERSION in shared/src/world/meta.rs: say where it went here"
+          exit 1
+        fi
+        launcher_version=$(python3 -c 'import tomllib; print(tomllib.load(open("launcher/Cargo.toml", "rb"))["package"]["version"])')
+        {
+          echo "version=$version"
+          echo "protocol_id=$protocol_id"
+          echo "protocol_hash=$protocol_hash"
+          echo "world_format=$world_format"
+          echo "launcher_version=$launcher_version"
+        } >> "$GITHUB_OUTPUT"
         echo "### $version, from $(git rev-parse --short=7 HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Keep the notes
@@ -182,9 +207,41 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         COMMIT: ${{ needs.plan.outputs.commit }}
         VERSION: ${{ needs.plan.outputs.version }}
+        PROTOCOL_ID: ${{ needs.plan.outputs.protocol_id }}
+        PROTOCOL_HASH: ${{ needs.plan.outputs.protocol_hash }}
+        WORLD_FORMAT: ${{ needs.plan.outputs.world_format }}
+        LAUNCHER_VERSION: ${{ needs.plan.outputs.launcher_version }}
       run: >-
         python3 tools/dev/nightly_release.py publish
         --version "$VERSION" --commit "$COMMIT" --notes notes.md --dist dist
+        --protocol-id "$PROTOCOL_ID" --protocol-hash "$PROTOCOL_HASH"
+        --world-format "$WORLD_FORMAT" --launcher-version "$LAUNCHER_VERSION"
+
+  # The launcher's index.json, in the group of launcher-index.yml: each run writes it whole from
+  # what GitHub holds, so a run that waits for another only needs to come after it
+  index:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    concurrency:
+      group: launcher-index
+      cancel-in-progress: false
+
+    permissions:
+      contents: write
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    # The protocol of a stable release is read from git at its tag, which the script fetches
+    - name: Write the launcher's index
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 tools/dev/launcher_index.py
 
   rollback:
     if: inputs.rollback && github.ref == 'refs/heads/main'
