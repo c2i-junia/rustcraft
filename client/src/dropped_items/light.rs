@@ -132,6 +132,7 @@ pub(crate) fn light_chunk(
     surfaces: Option<Arc<crate::world::lighting::TerrainSurfaces>>,
 ) -> Work<LightVolume> {
     let mut nearby = ChunkMap::default();
+    nearby.set_vault(blocks.vault());
     for read in chunks_lighting(blocks, &[chunk_pos]) {
         if let Some(chunk) = blocks.chunk(read) {
             nearby.insert_chunk(read, chunk.clone());

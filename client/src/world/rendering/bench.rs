@@ -1534,3 +1534,80 @@ fn bench_opaque_pass() {
         }),
     );
 }
+
+/// Rocks of stone floating in the air of the chunks from -2 to 2 on each axis, a few blocks to a
+/// dozen across, as the asteroids of the Void, the deepest holding a cave.
+fn floating_rocks() -> ChunkMap {
+    let mut world = ChunkMap::default();
+    for x in -2..=2 {
+        for y in -2..=2 {
+            for z in -2..=2 {
+                world.insert_chunk(IVec3::new(x, y, z), Chunk::new());
+            }
+        }
+    }
+    let stone = BlockData::new(BlockId::Stone, BlockDirection::Front);
+    let rocks = [
+        (IVec3::new(0, 0, 0), 9),
+        (IVec3::new(-20, 14, 6), 6),
+        (IVec3::new(18, -16, -12), 11),
+        (IVec3::new(4, 24, -22), 5),
+        (IVec3::new(-24, -20, 20), 8),
+        (IVec3::new(26, 6, 24), 7),
+    ];
+    for (centre, radius) in rocks {
+        for x in -radius..=radius {
+            for y in -radius..=radius {
+                for z in -radius..=radius {
+                    let at = IVec3::new(x, y, z);
+                    let distance = at.as_vec3().length();
+                    if distance <= radius as f32 && distance > radius as f32 * 0.4 {
+                        world.set_block(centre + at, stone);
+                    }
+                }
+            }
+        }
+    }
+    world
+}
+
+/// The time the light of a chunk takes over floating rocks (`LightVolume::of_chunks`, which the
+/// meshing works out for each group), under the sky as on the ground and in the Void, where the
+/// sky shines from every side (`light_from_every_side`).
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_light_of_the_void() {
+    use super::lighting::{LightVolume, TerrainPrior};
+    let mut world = floating_rocks();
+    let chunks: Vec<IVec3> = (-1..=1)
+        .flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| IVec3::new(x, y, z))))
+        .collect();
+    let mut results = Vec::new();
+    for (name, vault) in [
+        ("under the sky", None),
+        ("in the void", shared::world::Vault::new(-400, -300)),
+    ] {
+        world.set_vault(vault);
+        let mut samples = Vec::new();
+        for _ in 0..ROUNDS * 4 {
+            let start = Instant::now();
+            for chunk in &chunks {
+                black_box(LightVolume::of_chunks(
+                    &world,
+                    &[*chunk],
+                    &mut TerrainPrior::new(None),
+                ));
+            }
+            samples.push(millis(start) / chunks.len() as f64);
+        }
+        println!(
+            "{name}: {:.3} ms a chunk",
+            samples.iter().sum::<f64>() / samples.len() as f64
+        );
+        results.push(json!({ "name": name, "per_chunk_ms": summary(samples) }));
+    }
+    write_results(
+        "light_of_the_void",
+        json!({ "label": label(), "scenes": results }),
+    );
+}

@@ -1851,6 +1851,8 @@ pub(super) fn spawn_meshing_tasks(
                 .collect::<Vec<IVec3>>()
         });
         let mut nearby = ChunkMap::default();
+        // with the vault, under whose Void the sky lights from every side
+        nearby.set_vault(blocks.vault());
         for chunk_pos in reads.into_iter().flatten() {
             if !nearby.is_chunk_loaded(chunk_pos) {
                 if let Some(chunk) = blocks.chunk(chunk_pos) {

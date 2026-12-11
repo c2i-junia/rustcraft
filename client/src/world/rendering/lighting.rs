@@ -78,6 +78,16 @@ impl TerrainSurfaces {
         well_surface(&self.wells, column.x, column.y)
     }
 
+    /// The column at `(x, z)` alone, as the globe of the vault paints it (`vault_look::globe`):
+    /// its surface, as `of` gives it, its biome, and whether a sky well lowered it.
+    pub fn column(&self, x: i32, z: i32) -> (i32, shared::world::BiomeId, bool) {
+        let shape = self.noises.column_shape(x, z);
+        match well_surface(&self.wells, x, z) {
+            Some(height) => (height, shape.biome, true),
+            None => (shape.height, shape.biome, false),
+        }
+    }
+
     /// The surface of the chunk column `chunk_column`.
     fn of(&self, chunk_column: IVec2) -> Arc<ChunkSurface> {
         if let Some(surface) = self.columns.lock().unwrap().get(&chunk_column) {
@@ -510,6 +520,12 @@ impl LightVolume {
             }
         }
 
+        // Above the Void, the sky is on every side: the light only rises, and what is fully
+        // lit from above still has nothing to give
+        if let Some(vault) = blocks.vault() {
+            self.light_from_every_side(vault.void_bottom);
+        }
+
         // A cell spreads light if a cell next to it would take more: the cells of a column
         // above the fully lit ones of its own and of its neighbours have nothing to give
         let mut buckets = vec![Vec::new(); MAX_LIGHT as usize + 1];
@@ -537,6 +553,72 @@ impl LightVolume {
             }
         }
         spread::<true>(&mut self.cells, strides, buckets);
+    }
+
+    /// From the height `void` up, lights the cells from the sky on every side, as from above
+    /// (`docs/rfcs/space-rising.md`, the light of the Void): along each axis, from out of the
+    /// box, the open sky's light goes in straight, less what each cell stops, so that a rock
+    /// floating over another casts no dark column onto it and the sides and the underside of a
+    /// body are lit. A cave, closed along every axis, stays dark. The lines along x and z go a
+    /// plane of cells after the other, in the order the cells lie.
+    fn light_from_every_side(&mut self, void: i32) {
+        let height = self.size.y.max(0) as usize;
+        let first = (void - self.min.y).clamp(0, self.size.y.max(0)) as usize;
+        if first >= height {
+            return;
+        }
+        let (width, depth) = (self.size.x as usize, self.size.z as usize);
+        let column = |x: usize, z: usize| IVec3::new(x as i32, 0, z as i32);
+        let through = |level: u8, cell: &mut Cell| {
+            let level = match cell.opacity {
+                OPAQUE => 0,
+                cell_opacity => level.saturating_sub(cell_opacity),
+            };
+            cell.sky = cell.sky.max(level);
+            level
+        };
+        // Up each column, from under the box
+        for x in 0..width {
+            for z in 0..depth {
+                let start = self.index(column(x, z));
+                let mut level = MAX_LIGHT;
+                for cell in &mut self.cells[start + first..start + height] {
+                    level = through(level, cell);
+                    if level == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        // Along z, both ways, a line of levels by height
+        let mut line = vec![MAX_LIGHT; height];
+        for x in 0..width {
+            for forward in [true, false] {
+                line.fill(MAX_LIGHT);
+                for step in 0..depth {
+                    let z = if forward { step } else { depth - 1 - step };
+                    let start = self.index(column(x, z));
+                    for y in first..height {
+                        line[y] = through(line[y], &mut self.cells[start + y]);
+                    }
+                }
+            }
+        }
+        // Along x, both ways, a plane of levels by column and height
+        let mut plane = vec![MAX_LIGHT; depth * height];
+        for forward in [true, false] {
+            plane.fill(MAX_LIGHT);
+            for step in 0..width {
+                let x = if forward { step } else { width - 1 - step };
+                for z in 0..depth {
+                    let start = self.index(column(x, z));
+                    for y in first..height {
+                        let level = &mut plane[z * height + y];
+                        *level = through(*level, &mut self.cells[start + y]);
+                    }
+                }
+            }
+        }
     }
 
     /// Lights the cells from the blocks that give light, `emitters`.
@@ -838,6 +920,29 @@ mod tests {
                 assert_eq!(light.light(centre + IVec3::X).sky, 0, "{centre}");
             }
         }
+    }
+
+    #[test]
+    fn in_the_void_a_cell_open_along_a_side_takes_the_whole_sky_and_a_cave_stays_dark() {
+        let under_the_floor = IVec3::new(5, -1, 5);
+        let in_the_cave = IVec3::new(6, 6, 6);
+        let mut blocks = floor();
+        blocks.extend(hollow_box());
+        let mut world = world(&blocks);
+        // under the Void, as before: the floor shades what is under it, the cave is dark
+        for vault in [None, shared::world::Vault::new(100, 200)] {
+            world.set_vault(vault);
+            let light = light_of(&world);
+            assert_eq!(light.light(under_the_floor).sky, 0, "{vault:?}");
+            assert_eq!(light.light(in_the_cave).sky, 0, "{vault:?}");
+        }
+        // in the Void, open sideways under the floor: the whole sky; in the cave, none
+        world.set_vault(shared::world::Vault::new(-300, -100));
+        let light = light_of(&world);
+        assert_eq!(light.light(under_the_floor).sky, MAX_LIGHT);
+        assert_eq!(light.light(IVec3::new(20, -12, -9)).sky, MAX_LIGHT);
+        assert_eq!(light.light(in_the_cave).sky, 0);
+        assert_eq!(light.light(IVec3::new(5, 0, 5)).sky, 0, "the floor itself");
     }
 
     #[test]
