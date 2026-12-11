@@ -214,6 +214,9 @@ impl ClientWorldMap {
     /// when done then, as the group has no render any more. Otherwise the group is to be meshed
     /// again.
     pub fn unload_chunk(&mut self, chunk_pos: IVec3, commands: &mut Commands) {
+        // The client sends no block: what the server would send from is forgotten here, not
+        // walked again for each chunk that goes
+        self.blocks.forget_unsent();
         self.blocks.remove_chunk(chunk_pos);
         let group = group_of(chunk_pos);
         let Some(render) = self.render.get_mut(&group) else {
@@ -311,6 +314,35 @@ mod tests {
         );
         assert!(map.blocks.is_chunk_loaded(other));
         assert!(world.get_entity(kept.unwrap()).is_ok());
+    }
+
+    /// The client sends no block: the changes it applied are not kept to send, which each
+    /// chunk unloaded walked, and the blocks changed in the chunks it keeps are still drawn.
+    #[test]
+    fn unloading_a_chunk_leaves_no_block_change_waiting_to_be_sent() {
+        let mut world = World::new();
+        let mut map = ClientWorldMap::default();
+        let (gone, kept) = (IVec3::ZERO, IVec3::X);
+        for pos in [gone, kept] {
+            map.blocks.insert_chunk(pos, Chunk::new());
+            map.chunk_arrived(pos);
+        }
+        let changed = kept * CHUNK_SIZE + IVec3::ONE;
+        let stone = BlockData::new(
+            shared::world::BlockId::Stone,
+            shared::world::BlockDirection::Front,
+        );
+        map.blocks.set_block(changed, stone);
+        map.blocks.set_crack(changed, 1, None);
+
+        let mut queue = CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &world);
+        map.unload_chunk(gone, &mut commands);
+        queue.apply(&mut world);
+
+        assert!(map.blocks.take_unsent_blocks().is_empty());
+        assert!(map.blocks.take_unsent_cracks().is_empty());
+        assert_eq!(map.blocks.take_changed_blocks(), vec![changed]);
     }
 
     #[test]

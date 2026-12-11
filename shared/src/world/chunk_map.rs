@@ -713,6 +713,16 @@ impl ChunkMap {
         self.cracks.take_unsent()
     }
 
+    /// Empties the logs `take_unsent_blocks` and `take_unsent_cracks` read, for a map that sends
+    /// nothing (the client's): left to grow, they made each `remove_chunk` walk every block
+    /// changed since the world was entered.
+    pub fn forget_unsent(&mut self) {
+        if !self.unsent.is_empty() {
+            self.unsent.clear();
+        }
+        self.cracks.forget_unsent();
+    }
+
     /// Height of the highest block in the column of `position`, 0 for an empty column.
     pub fn get_height_ground(&self, position: Vec3) -> i32 {
         (0..256)
@@ -967,6 +977,24 @@ mod tests {
         assert_eq!(map.get_block(kept), Some(&block(BlockId::Dirt)));
         assert_eq!(map.take_changed_blocks(), vec![kept]);
         assert!(map.remove_chunk(IVec3::ZERO).is_none());
+    }
+
+    #[test]
+    fn forgetting_what_to_send_keeps_the_changes_to_draw() {
+        let mut map = loaded(IVec3::ZERO, IVec3::new(15, 15, 15));
+        let at = IVec3::new(3, 4, 5);
+        map.set_block(at, block(BlockId::Stone));
+        map.set_crack(at, 1, None);
+
+        map.forget_unsent();
+
+        assert!(map.take_unsent_blocks().is_empty());
+        assert!(map.take_unsent_cracks().is_empty());
+        assert_eq!(map.take_changed_blocks(), vec![at]);
+        assert_eq!(map.take_changed_cracks().len(), 1);
+        // and what changes next is logged to send again
+        map.set_block(at, block(BlockId::Dirt));
+        assert_eq!(map.take_unsent_blocks(), vec![at]);
     }
 
     fn holding(nb: u32) -> Container {

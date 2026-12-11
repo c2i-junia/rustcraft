@@ -88,6 +88,13 @@ impl MiningCracks {
         sorted(self.unsent.drain())
     }
 
+    /// Empties the log `take_unsent` reads (`ChunkMap::forget_unsent`).
+    pub(crate) fn forget_unsent(&mut self) {
+        if !self.unsent.is_empty() {
+            self.unsent.clear();
+        }
+    }
+
     /// Forgets the cracks of the chunk at `chunk_pos`, and their changes.
     pub(crate) fn remove_chunk(&mut self, chunk_pos: IVec3) {
         let of_chunk = |pos: &IVec3| global_block_to_chunk_pos(pos) == chunk_pos;
