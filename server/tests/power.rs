@@ -391,6 +391,8 @@ fn a_line_across_a_pole_whose_chunk_is_not_loaded_carries_nothing() {
         IVec3::new(36, 1, 20),
     ];
     let (mut world_map, battery) = line_world(&poles);
+    // no player: no chunk is generated where the middle one was, without its pole
+    world_map.players.clear();
     let middle = global_block_to_chunk_pos(&poles[1]);
     assert_ne!(middle, global_block_to_chunk_pos(&poles[0]));
     assert_ne!(middle, global_block_to_chunk_pos(&poles[2]));
@@ -401,6 +403,49 @@ fn a_line_across_a_pole_whose_chunk_is_not_loaded_carries_nothing() {
 
     chunks_mut(&mut app).insert_chunk(middle, chunk);
     assert!(until(&mut app, 100, |app| energy(app, battery) > 0));
+}
+
+#[test]
+fn a_line_whose_pole_went_unseen_is_dropped_as_the_world_or_the_poles_chunk_loads() {
+    use shared::world::power::PowerLine;
+    use shared::world::{global_block_to_chunk_pos, to_local_pos};
+    // a pole with a line to a pole gone, as a world saved after a mod took it away, to a pole
+    // standing, and to a pole in a chunk not loaded
+    let a = IVec3::new(4, 1, 20);
+    let gone = IVec3::new(8, 1, 20);
+    let standing = IVec3::new(4, 1, 24);
+    let far = IVec3::new(20, 1, 20);
+    let mut world_map = world();
+    // no player: no chunk is generated where the far one was
+    world_map.players.clear();
+    let chunks = &mut world_map.chunks;
+    for pole in [a, standing, far] {
+        put(chunks, pole, BlockId::PowerPole);
+    }
+    for end in [gone, standing, far] {
+        assert!(chunks.power_lines_mut().insert(PowerLine::new(a, end)));
+    }
+    let far_chunk = global_block_to_chunk_pos(&far);
+    assert_ne!(far_chunk, global_block_to_chunk_pos(&a));
+    let mut chunk = chunks.remove_chunk(far_chunk).unwrap();
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, 2);
+    let strung = |app: &App, end: IVec3| {
+        map(app)
+            .chunks
+            .power_lines()
+            .contains(&PowerLine::new(a, end))
+    };
+    assert!(!strung(&app, gone), "loaded without the line to nothing");
+    assert!(strung(&app, standing));
+    assert!(strung(&app, far), "its pole is not known gone");
+
+    // the far pole went while its chunk was away
+    chunk.remove(to_local_pos(&far));
+    chunks_mut(&mut app).insert_chunk(far_chunk, chunk);
+    ticks(&mut app, 2);
+    assert!(!strung(&app, far));
+    assert!(strung(&app, standing));
 }
 
 /// A generator burning coal, a cable, a breaker, a cable and a battery in a row along x, and a

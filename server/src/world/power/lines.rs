@@ -1,6 +1,9 @@
 //! The overhead lines on the server (`shared::world::power::lines`), as the ziplines' cables
 //! (`world::ziplines`): the lines of a pole broken are taken away and drop a wire spool each,
-//! and the clients are told of every change, and of all the lines as they join.
+//! those found tied to no pole as a chunk loads are dropped, and the clients are told of every
+//! change, and of all the lines as they join.
+
+use std::collections::HashSet;
 
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
@@ -43,6 +46,30 @@ pub fn cut_power_lines(chunks: &mut ChunkMap) -> Vec<(PowerLine, IVec3)> {
         );
     }
     cut
+}
+
+/// Takes away the lines tied in the chunks `loaded`, just loaded, to a cell that is no power
+/// pole: one gone where the change log could not tell it (`cut_power_lines`), as a pole a mod
+/// took away after the cut of its tick, or one broken in a tick saved before its cut. No spool
+/// falls: no player saw the line go.
+pub fn drop_loose_power_lines(chunks: &mut ChunkMap, loaded: &[IVec3]) {
+    if loaded.is_empty() || chunks.power_lines().is_empty() {
+        return;
+    }
+    let loaded: HashSet<IVec3> = loaded.iter().copied().collect();
+    let is_loose = |end: IVec3| {
+        loaded.contains(&global_block_to_chunk_pos(&end))
+            && chunks.get_block(end).map(|b| b.id) != Some(BlockId::PowerPole)
+    };
+    let loose: Vec<PowerLine> = chunks
+        .power_lines()
+        .iter()
+        .filter(|line| is_loose(line.a) || is_loose(line.b))
+        .copied()
+        .collect();
+    for line in &loose {
+        chunks.power_lines_mut().remove(line);
+    }
 }
 
 /// `cut_power_lines`, once the blocks of the tick changed: each line cut drops a wire spool where

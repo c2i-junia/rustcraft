@@ -5,8 +5,8 @@
 //! generator lit, a cable live, a battery's bars, a furnace's items) reaches the clients as block
 //! updates and with the open furnace, and is saved with its chunk. What the drills dig goes into
 //! their containers, and a drill broken takes its pipe away (`drill`); the Tesla coils charged
-//! strike the hostile mobs near them (`tesla`). The overhead lines of a pole broken are cut, and
-//! the clients told of the lines (`lines`). At the end of the tick it answers the multimeters
+//! strike the hostile mobs near them (`tesla`). The overhead lines of a pole broken are cut, those
+//! tied to no pole in a chunk loaded dropped, and the clients told of the lines (`lines`). At the end of the tick it answers the multimeters
 //! that aimed at a block (`PowerMsg::Probe`) with what they read.
 
 pub mod drill;
@@ -123,11 +123,14 @@ pub fn power_system(
         chunks.keep_power_loaded_chunks();
         let mut loaded: Vec<IVec3> = chunks.chunk_positions().collect();
         loaded.sort_by_key(|c| (c.x, c.y, c.z));
+        lines::drop_loose_power_lines(chunks, &loaded);
         for chunk_pos in loaded {
             sim.load_chunk(chunks, chunk_pos);
         }
     }
-    for chunk_pos in chunks.take_power_loaded_chunks() {
+    let loaded = chunks.take_power_loaded_chunks();
+    lines::drop_loose_power_lines(chunks, &loaded);
+    for chunk_pos in loaded {
         sim.load_chunk(chunks, chunk_pos);
     }
     for pos in chunks.take_power_changed_blocks() {
