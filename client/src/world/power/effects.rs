@@ -1,9 +1,10 @@
 //! What the busy electrical devices near the camera throw into the air
 //! (`docs/rfcs/electricity.md`, Client): smoke over a generator that burns, dust and sparks at
-//! the head of a drill at work, sparks off a rod still hot from a strike. The devices are found
-//! as the rotors are (`rotors::nearest_rotors`): every `SCAN_SECONDS`, or at once when a block of
-//! a busy kind changes, looking only in the chunks whose palette may hold one. The hums of
-//! `sound` come from the same list.
+//! the head of a drill at work, sparks off a rod still hot from a strike; an air regenerator at
+//! work throws nothing, it is only heard. The devices are found as the rotors are
+//! (`rotors::nearest_rotors`): every `SCAN_SECONDS`, or at once when a block of a busy kind
+//! changes, looking only in the chunks whose palette may hold one. The hums of `sound` come from
+//! the same list.
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -49,6 +50,8 @@ pub enum Busy {
     Digging { head: IVec3 },
     /// A rod still hot from a strike.
     Hot,
+    /// An air regenerator at work (`docs/rfcs/electricity-aboard.md`, A12).
+    Breathing,
 }
 
 impl Busy {
@@ -62,11 +65,13 @@ impl Busy {
             BlockId::Drill if block.level & state::WORKING != 0 => Some(Self::Digging {
                 head: drill_head(world, at),
             }),
+            BlockId::AirRegenerator if block.level & state::WORKING != 0 => Some(Self::Breathing),
             _ => None,
         }
     }
 
-    /// Whether it hums: a machine at work, not a rod.
+    /// Whether it hums: a machine at work, not a rod (a regenerator with a loop of its own,
+    /// `sound::hum_sound`).
     pub fn hums(self) -> bool {
         !matches!(self, Self::Hot)
     }
@@ -89,7 +94,13 @@ fn drill_head(world: &ChunkMap, at: IVec3) -> IVec3 {
 fn may_be_busy(id: BlockId) -> bool {
     matches!(
         id.power(),
-        Some(PowerKind::Generator | PowerKind::Induction | PowerKind::Drill | PowerKind::Rod)
+        Some(
+            PowerKind::Generator
+                | PowerKind::Induction
+                | PowerKind::Drill
+                | PowerKind::Rod
+                | PowerKind::Regenerator
+        )
     )
 }
 
@@ -305,7 +316,7 @@ pub fn throw_particles(
                     ));
                 }
             }
-            Busy::Smelting => {}
+            Busy::Smelting | Busy::Breathing => {}
         }
     }
 }
