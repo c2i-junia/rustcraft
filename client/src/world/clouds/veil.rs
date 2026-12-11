@@ -19,7 +19,7 @@ use bevy::{
 use std::sync::{Arc, OnceLock};
 
 use shared::world::{SkyWell, Veil, SKY_WELL_STEP};
-use shared::TICKS_PER_SECOND;
+use shared::{CHUNK_SIZE, TICKS_PER_SECOND};
 
 use super::veil_noise;
 use super::{cloud_tint, overcast_cloud_color};
@@ -31,7 +31,10 @@ use crate::world::shaders::{cloud_brightness, Antialiasing, ShaderFeatures};
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
 use crate::world::weather::ClientWeather;
-use crate::world::{GraphicsSettings, MaterialResource, ShaderQuality, WorldSkyWells};
+use crate::world::{
+    granted_render_distance, GraphicsSettings, MaterialResource, RenderDistance,
+    ServerRenderDistanceLimit, ShaderQuality, WorldSkyWells,
+};
 
 /// How far the sea spreads from the cells of its well lowered under the veil's bottom, in cells
 /// of the well (8 blocks): one sample per cell misses the air beside a wall or a spire that
@@ -437,7 +440,8 @@ pub struct VeilParams {
     /// The colour of the fog of distance, and in `w` which: 0 none, 1 a linear fog, 2 the fade
     /// of the chunks into the physical sky.
     pub fog_color: Vec4,
-    /// Where the fog of distance starts and where it is whole, in blocks.
+    /// Where the fog of distance starts and where it is whole, in blocks, and in `z` how far
+    /// along x and z the chunks are shown, 0 if it is not known.
     pub fog: Vec4,
     /// The steps of the march through the clouds, of the search for their envelope, the taps
     /// toward the light, and the flags: 1 the erosion near the eye, 2 the steps scattered from
@@ -809,6 +813,8 @@ pub(crate) fn veil_uniforms_system(
     fixed: Option<Res<Time<Fixed>>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Option<Res<GraphicsSettings>>,
+    render_distance: Option<Res<RenderDistance>>,
+    server_limit: Option<Res<ServerRenderDistanceLimit>>,
     cameras: Query<(&DistanceFog, &GlobalTransform), (With<Camera3d>, Without<PortalCamera>)>,
     materials: Option<Res<MaterialResource>>,
     mut buffers: Option<ResMut<Assets<ShaderBuffer>>>,
@@ -838,7 +844,10 @@ pub(crate) fn veil_uniforms_system(
     let tick = sky_tick(time.0, under_veil.as_deref());
     let (light, sun, sky_top, sky_under) = sea_light(tick, overcast, graphics.as_deref());
     let camera = cameras.iter().next();
-    let (fog_color, fog) = match camera.map(|(fog, _)| fog) {
+    // Every chunk within the render distance of the player's chunk is shown, and no other
+    let shown = granted_render_distance(render_distance.as_deref(), server_limit.as_deref())
+        * CHUNK_SIZE as u32;
+    let (fog_color, mut fog) = match camera.map(|(fog, _)| fog) {
         Some(fog) => match fog.falloff {
             // With the physical sky the fog is clear and the chunks fade into the sky instead,
             // over a smoothstep (`sky_fog`, `chunk.wgsl`): 2 in `w` says so
@@ -853,6 +862,7 @@ pub(crate) fn veil_uniforms_system(
         },
         None => (Vec4::ZERO, Vec4::ZERO),
     };
+    fog.z = shown as f32;
     let quality = graphics
         .as_deref()
         .map_or(ShaderQuality::Off, |g| g.shaders);

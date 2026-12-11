@@ -78,6 +78,8 @@ const HAZE_MOST: f32 = 0.65;
 const HAZE_SKY: f32 = 1.6;
 // The farthest end of a fog that hides all, in water, in lava or in the sea
 const SHORT_FOG: f32 = 16.0;
+// Where the sea starts fading out toward the end of the chunks shown, as a part of the way to it
+const SHOWN_FADE: f32 = 0.8;
 // How dense the mist of the tongues is, as a part of the clouds'
 const MIST: f32 = 0.22;
 // The size of the masses and of the heads, in blocks a texture
@@ -444,6 +446,27 @@ fn chunk_fog(distance: f32) -> f32 {
     return clamp((distance - veil.fog.x) / max(veil.fog.y - veil.fog.x, 1e-3), 0.0, 1.0);
 }
 
+// How far along the ground the chunks are shown, in blocks, 0 if it is not known: no farther than
+// the render distance, nor than the end of the fog that hides them. The rock around the sea ends
+// there, so a sea beyond it would float in the sky.
+fn shown_reach() -> f32 {
+    var reach = veil.fog.z;
+    if veil.fog_color.w > 0.5 && veil.fog.y > SHORT_FOG {
+        reach = select(veil.fog.y, min(reach, veil.fog.y), reach > 0.0);
+    }
+    return reach;
+}
+
+// How much of the sea `across` blocks away along the ground has faded out toward the end of the
+// chunks shown.
+fn far_fade(across: f32) -> f32 {
+    let reach = shown_reach();
+    if reach <= 0.0 {
+        return 0.0;
+    }
+    return smoothstep(reach * SHOWN_FADE, reach, across);
+}
+
 // The point of the view at `ndc` and depth `depth`, in the world.
 fn world_at(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
     let p = view.world_from_clip * vec4(ndc, depth, 1.0);
@@ -492,7 +515,13 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
     let lo = vec3(veil.area.x, veil.heights.y, veil.area.y);
     let hi = vec3(veil.area.x + veil.area.z, veil.heights.z, veil.area.y + veil.area.w);
     let span = box_span(ray, lo, hi);
-    let end = select(min(span.y, scene), span.y, through > 0.001);
+    var end = select(min(span.y, scene), span.y, through > 0.001);
+    // (nothing of the sea shows past the end of the chunks shown)
+    let across = length(ray.dir.xz);
+    let reach = shown_reach();
+    if reach > 0.0 {
+        end = min(end, reach / max(across, 1e-4));
+    }
     let jitter = dither(position.xy);
     // The rays of light under the sea, in front of it
     let rays = shafts(ray, scene, jitter);
@@ -713,11 +742,14 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
         }
         light = mix(light, color * (1.0 - transmittance), fog * (1.0 - beneath));
     }
-    // The depth of the sea where it hides most of what is behind, if in front of the world
+    // Toward the end of the chunks shown, the sea fades out into what is behind it
+    let shown = 1.0 - far_fade(entry * across);
+    // The depth of the sea where it hides most of what is behind, if in front of the world and
+    // not mostly faded out
     var written = depth;
-    if covered >= 0.0 {
+    if covered >= 0.0 && far_fade(covered * across) < 0.5 {
         written = max(depth, depth_at(ray, covered));
     }
-    return Drawn(vec4(light + rays, 1.0 - transmittance), written);
+    return Drawn(vec4(light * shown + rays, (1.0 - transmittance) * shown), written);
 }
 #endif
