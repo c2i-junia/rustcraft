@@ -32,7 +32,7 @@ use super::world::{
 use super::{state, PowerCell, PowerKind, PowerStatus};
 use crate::world::ticks::sees_sky;
 use crate::world::{
-    fuel_ticks, signal, BlockData, BlockId, ChunkMap, Furnace, Station, WeatherKind,
+    fuel_ticks, signal, splitmix64, BlockData, BlockId, ChunkMap, Furnace, Station, WeatherKind,
 };
 
 /// A cable goes out after this many ticks without energy moving in its network,
@@ -84,8 +84,10 @@ impl DeviceState {
 }
 
 /// What a free producer reads of the blocks around it. It is read again only every
-/// `SKY_REFRESH_TICKS` for the sky and `ROTOR_CHECK_TICKS` for a rotor or a wheel, and afresh
-/// when its network is flooded again: a block placed or broken near it shows within that time.
+/// `SKY_REFRESH_TICKS` for the sky and `ROTOR_CHECK_TICKS` for a rotor or a wheel (the first
+/// time after a wait of its own, at most that, so that the producers flooded together do not all
+/// look on one tick), and afresh when its network is flooded again: a block placed or broken
+/// near it shows within that time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Surroundings {
     /// A solar panel or a lightning rod: whether it sees the sky (`ticks::sees_sky`).
@@ -139,8 +141,23 @@ fn surroundings(
             ROTOR_CHECK_TICKS,
         ),
     };
-    device.seen = Some((seen, tick.saturating_add(every)));
+    let wait = match device.seen {
+        // the first look: the devices flooded together look again each on a tick of its own
+        None => first_wait(pos, every),
+        Some(_) => every,
+    };
+    device.seen = Some((seen, tick.saturating_add(wait)));
     seen
+}
+
+/// How long a free producer at `pos` that looks at its surroundings every `every` ticks waits
+/// after its first look: 1 to `every` ticks, from a hash of its place.
+fn first_wait(pos: IVec3, every: u64) -> u64 {
+    if every == 0 {
+        return 0;
+    }
+    let column = (u64::from(pos.x as u32) << 32) | u64::from(pos.z as u32);
+    1 + splitmix64(splitmix64(column) ^ u64::from(pos.y as u32)) % every
 }
 
 /// What the free producer `block` at `pos`, which reads `around`, offers this tick, rounded
@@ -1564,6 +1581,38 @@ mod tests {
         run.ticks(SKY_REFRESH_TICKS.max(ROTOR_CHECK_TICKS));
         assert_eq!(run.sim.status(panel), Some(PowerStatus::Working));
         assert_eq!(run.sim.status(turbine), Some(PowerStatus::Working));
+    }
+
+    /// The turbines of a farm flooded together do not all look at their rotors again on the
+    /// same tick, then each looks again at its cadence.
+    #[test]
+    fn producers_flooded_together_look_around_again_on_ticks_of_their_own() {
+        use super::super::world::ROTOR_CHECK_TICKS;
+        let mut world = tall_world();
+        let north = BlockDirection::Front;
+        let farm: Vec<IVec3> = (0..8).map(|i| IVec3::new(i * 6, HIGH, 0)).collect();
+        for &at in &farm {
+            put_facing(&mut world, at, BlockId::WindTurbine, north);
+        }
+        let mut devices = HashMap::new();
+        let tick = 1000;
+        let until = |devices: &HashMap<IVec3, DeviceState>, at: IVec3| {
+            devices[&at].seen.expect("it looked").1
+        };
+        for &at in &farm {
+            let block = *world.get_block(at).unwrap();
+            surroundings(&world, &mut devices, at, &block, PowerKind::Wind, tick);
+            let next = until(&devices, at);
+            assert!((tick + 1..=tick + ROTOR_CHECK_TICKS).contains(&next));
+        }
+        let first: std::collections::HashSet<u64> = farm.iter().map(|&at| until(&devices, at)).collect();
+        assert!(first.len() > 1, "they all look again on one tick");
+        for &at in &farm {
+            let block = *world.get_block(at).unwrap();
+            let next = until(&devices, at);
+            surroundings(&world, &mut devices, at, &block, PowerKind::Wind, next);
+            assert_eq!(until(&devices, at), next + ROTOR_CHECK_TICKS);
+        }
     }
 
     #[test]

@@ -6,8 +6,9 @@
 //! At most `MAX_ROTORS`, the nearest within `ROTOR_DISTANCE` of the camera, found again every
 //! `SCAN_SECONDS` or at once when a turbine or a wheel is placed or broken, looking only in the
 //! chunks whose palette may hold one. What each reads of the blocks around it (whether its rotor's
-//! disk is free, the water around its wheel) is read again at each scan, and at once when a block
-//! near it changes. Blades turning fast are drawn as a blurred disk.
+//! disk is free, the water around its wheel, the signal) is read when it is found, and again at
+//! once when a block near it changes; a scan reads it again only if some of the chunks around it
+//! were not there to read. Blades turning fast are drawn as a blurred disk.
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -103,15 +104,38 @@ impl Rotor {
         })
     }
 
-    /// Whether a block changed at `pos` may change what it reads: one in the room of its blades
-    /// or of another turbine's next to them, or around its wheel, the blocks that give it the
-    /// signal among them.
-    fn reaches(&self, pos: IVec3) -> bool {
-        let (centre, reach) = match self.kind {
+    /// The cube of the blocks whose change may change what it reads, as its centre and its
+    /// half side: the room of its blades and of another turbine's next to them, or around its
+    /// wheel, the blocks that give it the signal among them.
+    fn reach(&self) -> (IVec3, i32) {
+        match self.kind {
             RotorKind::Blades { .. } => (self.at + self.facing, 2 * ROTOR_RADIUS + 2),
             RotorKind::Paddles { .. } => (self.at, 1),
-        };
+        }
+    }
+
+    /// Whether a block changed at `pos` may change what it reads.
+    fn reaches(&self, pos: IVec3) -> bool {
+        let (centre, reach) = self.reach();
         (pos - centre).abs().max_element() <= reach
+    }
+
+    /// Whether what it read still holds for `block` in `world` while no block near it changed:
+    /// `block` is still that rotor, and every chunk it reads was there to read.
+    fn holds_for(&self, world: &ChunkMap, block: &BlockData) -> bool {
+        let same = matches!(
+            (self.kind, block.id.power()),
+            (RotorKind::Blades { .. }, Some(PowerKind::Wind))
+                | (RotorKind::Paddles { .. }, Some(PowerKind::WaterWheel))
+        );
+        let (centre, reach) = self.reach();
+        let low = global_block_to_chunk_pos(&(centre - IVec3::splat(reach)));
+        let high = global_block_to_chunk_pos(&(centre + IVec3::splat(reach)));
+        same && self.facing == block.direction.offset()
+            && (low.x..=high.x).all(|x| {
+                (low.y..=high.y)
+                    .all(|y| (low.z..=high.z).all(|z| world.chunk(IVec3::new(x, y, z)).is_some()))
+            })
     }
 
     /// Where it turns about: the centre of the cell ahead of a turbine, of a wheel's axle.
@@ -157,8 +181,16 @@ fn has_rotor(block: &BlockData) -> bool {
 }
 
 /// The rotors of `world` within `radius` blocks of `eye`, the nearest first, `most` at most, with
-/// what each reads around it. Looks only in the chunks about `eye` whose palette may hold one.
-pub fn nearest_rotors(world: &ChunkMap, eye: Vec3, radius: f32, most: usize) -> Vec<Rotor> {
+/// what each reads around it: what it read in `known`, the rotors found before, while that still
+/// holds (`Rotor::holds_for`), read again else. Looks only in the chunks about `eye` whose palette
+/// may hold one.
+pub fn nearest_rotors(
+    world: &ChunkMap,
+    eye: Vec3,
+    radius: f32,
+    most: usize,
+    known: &[Rotor],
+) -> Vec<Rotor> {
     let reach = (radius / CHUNK_SIZE as f32).ceil() as i32;
     let centre = global_block_to_chunk_pos(&eye.floor().as_ivec3());
     let mut found: Vec<(f32, IVec3, BlockData)> = Vec::new();
@@ -187,7 +219,12 @@ pub fn nearest_rotors(world: &ChunkMap, eye: Vec3, radius: f32, most: usize) -> 
     found.truncate(most);
     found
         .into_iter()
-        .filter_map(|(_, at, block)| Rotor::read(world, at, &block))
+        .filter_map(|(_, at, block)| {
+            let kept = known
+                .iter()
+                .find(|rotor| rotor.at == at && rotor.holds_for(world, &block));
+            kept.copied().or_else(|| Rotor::read(world, at, &block))
+        })
         .collect()
 }
 
@@ -342,23 +379,24 @@ fn find_rotors(
         touched.push(change.position);
     }
     if !scan {
-        let mut rotors = near.0.clone();
-        let mut fresh = false;
-        for rotor in &mut rotors {
-            if !touched.iter().any(|&pos| rotor.reaches(pos)) {
-                continue;
-            }
-            let read = world
-                .blocks
-                .get_block(rotor.at)
-                .and_then(|block| Rotor::read(&world.blocks, rotor.at, block));
-            if let Some(read) = read.filter(|read| read != rotor) {
-                *rotor = read;
-                fresh = true;
-            }
+        if touched.is_empty() {
+            return;
         }
-        if fresh {
-            near.0 = rotors;
+        let fresh: Vec<(usize, Rotor)> = near
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, rotor)| touched.iter().any(|&pos| rotor.reaches(pos)))
+            .filter_map(|(i, rotor)| {
+                let read = world
+                    .blocks
+                    .get_block(rotor.at)
+                    .and_then(|block| Rotor::read(&world.blocks, rotor.at, block))?;
+                (read != *rotor).then_some((i, read))
+            })
+            .collect();
+        for (i, read) in fresh {
+            near.0[i] = read;
         }
         return;
     }
@@ -367,11 +405,19 @@ fn find_rotors(
     };
     *since = 0.0;
     shared::perf_scope!("client.power.rotors.find");
+    // what a rotor near a block that changed read, it reads again
+    let known: Vec<Rotor> = near
+        .0
+        .iter()
+        .filter(|rotor| !touched.iter().any(|&pos| rotor.reaches(pos)))
+        .copied()
+        .collect();
     let found = nearest_rotors(
         &world.blocks,
         camera.translation(),
         ROTOR_DISTANCE,
         MAX_ROTORS,
+        &known,
     );
     if near.0 != found {
         near.0 = found;
@@ -591,7 +637,7 @@ mod tests {
             BlockData::new(BlockId::WindTurbine, north),
         );
 
-        let found = nearest_rotors(&world, eye, 40.0, MAX_ROTORS);
+        let found = nearest_rotors(&world, eye, 40.0, MAX_ROTORS, &[]);
         let at: Vec<IVec3> = found.iter().map(|rotor| rotor.at).collect();
         assert_eq!(at, [near, blocked, wheel]);
         assert_eq!(found[0].kind, RotorKind::Blades { blocked: false });
@@ -599,7 +645,47 @@ mod tests {
         assert_eq!(found[2].kind, RotorKind::Paddles { water: 0 });
         assert_eq!(found[0].facing, north.offset());
         // the nearest only
-        let nearest = nearest_rotors(&world, eye, 40.0, 1);
+        let nearest = nearest_rotors(&world, eye, 40.0, 1, &[]);
         assert_eq!(nearest, found[..1]);
+    }
+
+    /// A scan keeps what a rotor it finds again read (a block changed near it reads it again
+    /// in between), unless its block is not that rotor any more or some of the chunks around it
+    /// were not there to read.
+    #[test]
+    fn a_rotor_found_again_keeps_what_it_read_and_a_new_one_reads_it() {
+        let high = SEA_LEVEL + WIND_FULL_HEIGHT;
+        let mut world = ChunkMap::with_loaded_region(
+            IVec3::new(-64, high - 16, -16),
+            IVec3::new(63, high + 15, 15),
+        );
+        let eye = Vec3::new(0.5, high as f32 + 0.5, 0.5);
+        let north = BlockDirection::Front;
+        let kept = IVec3::new(10, high, 0);
+        let turned = IVec3::new(-10, high, 0);
+        let new = IVec3::new(20, high, 0);
+        // at the edge of the loaded chunks: the blocks around it in the next chunk are not there
+        let edge = IVec3::new(0, high, 14);
+        for at in [kept, turned, new, edge] {
+            world.set_block(at, BlockData::new(BlockId::WindTurbine, north));
+        }
+        // what each was known to read: all wrong, all free in the world
+        let stale = |at: IVec3, facing: IVec3| Rotor {
+            at,
+            facing,
+            kind: RotorKind::Blades { blocked: true },
+            stopped: false,
+        };
+        let known = [
+            stale(kept, north.offset()),
+            stale(turned, IVec3::X),
+            stale(edge, north.offset()),
+        ];
+        let found = nearest_rotors(&world, eye, 40.0, MAX_ROTORS, &known);
+        let kind = |at: IVec3| found.iter().find(|rotor| rotor.at == at).unwrap().kind;
+        assert_eq!(kind(kept), RotorKind::Blades { blocked: true });
+        assert_eq!(kind(turned), RotorKind::Blades { blocked: false });
+        assert_eq!(kind(new), RotorKind::Blades { blocked: false });
+        assert_eq!(kind(edge), RotorKind::Blades { blocked: false });
     }
 }
