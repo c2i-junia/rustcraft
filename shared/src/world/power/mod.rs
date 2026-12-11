@@ -3,7 +3,8 @@
 //! pure logic over a `ChunkMap`: what each block is (`kinds`), its numbers (`specs`), the state a
 //! device keeps (`cell`), the networks (`net`), their balance each tick (`balance`), what each
 //! device does with its share (`devices`), what each is doing (`status`), and what the
-//! multimeter reads of them (`msg`), in the units players read (`units`).
+//! multimeter reads of them (`msg`), in the units players read (`units`), and the world as the
+//! free producers read it: sun, wind and water (`world`).
 
 pub mod balance;
 pub mod cell;
@@ -14,6 +15,7 @@ pub mod net;
 pub mod specs;
 pub mod status;
 pub mod units;
+pub mod world;
 
 pub use cell::PowerCell;
 pub use devices::{battery_fullness, PowerContext, PowerEffects};
