@@ -192,6 +192,14 @@ pub struct Vehicle {
     /// last world tick (`docs/rfcs/electricity-aboard.md`, A8): false while it has none. Set by
     /// the server, and sent; not saved.
     pub powered: bool,
+    /// What each of its electric motors and ion thrusters asked of its networks since the last
+    /// world tick, by grid cell, as a share of its rated power (0 to 1): the most its physics
+    /// asked over its steps (`ask_power`, `docs/rfcs/electricity-aboard.md`, Ticks, 1). Taken by
+    /// the server's networks aboard at each world tick; not saved, not sent.
+    pub power_asked: Vec<(IVec3, f32)>,
+    /// What each of them got at the last world tick, by grid cell, as a share of its rated power
+    /// (Ticks, 3): what its physics drives and pushes with until the next. Not saved, not sent.
+    pub power_fed: Vec<(IVec3, f32)>,
     /// The ergol in its tanks (`ergol`), which weighs: `set_ergol`.
     ergol: f32,
     mass: MassReport,
@@ -225,6 +233,8 @@ impl Vehicle {
             chute_open: false,
             charge: None,
             powered: false,
+            power_asked: Vec::new(),
+            power_fed: Vec::new(),
             ergol: 0.0,
             mass: MassReport::default(),
             mass_revision: 0,
@@ -501,6 +511,15 @@ impl Vehicle {
         self.free_fuel || self.fuel > 0.0
     }
 
+    /// Records that its electric motor or ion thruster at `cell` asks `share` of its rated power
+    /// (`power_asked`): the most asked since the last world tick is kept.
+    pub fn ask_power(&mut self, cell: IVec3, share: f32) {
+        match self.power_asked.iter_mut().find(|(at, _)| *at == cell) {
+            Some((_, asked)) => *asked = asked.max(share),
+            None => self.power_asked.push((cell, share)),
+        }
+    }
+
     /// Whether its hull rests on the ground of `world`: a corner of a block of its collider (a
     /// wheel or a propeller is none, `PartKind::is_out_of_collider`) within `HULL_CLEARANCE` of a
     /// block under it. Its wheels do not carry a vehicle so: its hull drags.
@@ -597,6 +616,15 @@ const FACES: [IVec3; 6] = [
     IVec3::Z,
     IVec3::NEG_Z,
 ];
+
+/// The share of its rated power that `shares` gives the motor or ion thruster at `cell`
+/// (`Vehicle::power_asked`, `Vehicle::power_fed`): 0 when it is not there.
+pub fn power_share(shares: &[(IVec3, f32)], cell: IVec3) -> f32 {
+    shares
+        .iter()
+        .find(|(at, _)| *at == cell)
+        .map_or(0.0, |&(_, share)| share)
+}
 
 /// Whether `cell` is within the grid's limits.
 pub fn in_grid(cell: IVec3) -> bool {

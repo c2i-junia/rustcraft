@@ -14,7 +14,7 @@ use bevy::math::{IVec3, Vec3};
 use super::specs::FUEL_MJ_PER_TICK;
 use super::world::in_the_void;
 use super::{PowerContext, PowerSim};
-use crate::vehicles::{Vehicle, VehicleId, VehiclePose};
+use crate::vehicles::{power_share, Vehicle, VehicleId, VehiclePose};
 use crate::world::ticks::sees_sky;
 use crate::world::ChunkMap;
 
@@ -27,17 +27,28 @@ pub struct Aboard<'a> {
     /// The energy in the vehicle's tank, in mJ, which its generators burn (A6): none when it
     /// burns for free (`Vehicle::free_fuel`).
     pub tank: Option<u64>,
+    /// What its electric motors and ion thrusters asked since the last world tick, by grid cell,
+    /// as a share of their rated power (`Vehicle::power_asked`).
+    pub asked: &'a [(IVec3, f32)],
 }
 
 impl<'a> Aboard<'a> {
-    /// `vehicle` in `world`, as it is now.
+    /// `vehicle` in `world`, as it is now, its motors and ion thrusters asking nothing.
     pub fn of(vehicle: &Vehicle, world: &'a ChunkMap) -> Self {
         let tank = f64::from(vehicle.fuel.max(0.0)) * FUEL_MJ_PER_TICK as f64;
         Self {
             world,
             pose: vehicle.pose,
             tank: (!vehicle.free_fuel).then_some(tank as u64),
+            asked: &[],
         }
+    }
+
+    /// What the motor or ion thruster at `cell` asks, in mJ this tick: its share asked of its
+    /// rated power `rate`.
+    pub(super) fn asked(&self, cell: IVec3, rate: u64) -> u64 {
+        let share = f64::from(power_share(self.asked, cell).clamp(0.0, 1.0));
+        (rate as f64 * share).round() as u64
     }
 
     /// The world point at the centre of the grid cell `cell`.
@@ -83,6 +94,9 @@ impl Sun {
 /// grid. Then the blocks changed on it are taken in, its networks rebuilt and stepped, what its
 /// generators burnt taken out of its tank, the look changes told to the clients without
 /// weighing the vehicle again (A3), and the charge of its batteries kept for its rider (A8).
+/// Its motors and ion thrusters ask what its physics asked of them since the last world tick
+/// (`Vehicle::power_asked`, taken), and what they got is left for its physics
+/// (`Vehicle::power_fed`), with whether they got at least half of it (`Vehicle::powered`).
 pub fn step_vehicle(
     sims: &mut HashMap<VehicleId, PowerSim>,
     id: VehicleId,
@@ -92,7 +106,11 @@ pub fn step_vehicle(
 ) {
     // the edits of its grid not taken in yet change its blocks: they weigh it again
     vehicle.take_in_edits();
-    let aboard = Aboard::of(vehicle, world);
+    let asked = std::mem::take(&mut vehicle.power_asked);
+    let aboard = Aboard {
+        asked: &asked,
+        ..Aboard::of(vehicle, world)
+    };
     let fresh = !vehicle.grid.keeps_power_loaded_chunks() || !sims.contains_key(&id);
     let sim = sims.entry(id).or_insert_with(PowerSim::for_vehicle);
     let grid = &mut vehicle.grid;
@@ -114,7 +132,11 @@ pub fn step_vehicle(
         sim.notify(grid, pos);
     }
     sim.rebuild(grid);
-    let burnt = sim.step_aboard(grid, ctx, &aboard).burnt;
+    let effects = sim.step_aboard(grid, ctx, &aboard);
+    let burnt = effects.burnt;
+    // a vehicle that asked nothing of its motors is powered, if it has any
+    vehicle.powered = !effects.fed.is_empty() && effects.drive_got * 2 >= effects.drive_asked;
+    vehicle.power_fed = effects.fed;
     if burnt > 0 && !vehicle.free_fuel {
         let ticks = burnt as f64 / FUEL_MJ_PER_TICK as f64;
         vehicle.fuel = (vehicle.fuel - ticks as f32).max(0.0);
@@ -465,5 +487,133 @@ mod tests {
             self.ticks(wait);
             self.charged_in(n)
         }
+
+        /// `n` ticks, its physics asking `asked` of its motors and ion thrusters before each,
+        /// as the steps between two world ticks do (`Vehicle::ask_power`).
+        fn driven(&mut self, asked: &[(IVec3, f32)], n: u64) {
+            for _ in 0..n {
+                for &(cell, share) in asked {
+                    self.vehicle.ask_power(cell, share);
+                }
+                self.ticks(1);
+            }
+        }
+
+        /// What the motor or ion thruster at `cell` got at the last tick.
+        fn fed(&self, cell: IVec3) -> f32 {
+            crate::vehicles::power_share(&self.vehicle.power_fed, cell)
+        }
+    }
+
+    const MOTOR: IVec3 = IVec3::X;
+
+    /// A motor beside a battery holding `energy`, at night: nothing else feeds it.
+    fn motor_ride(energy: u64) -> Ride {
+        let mut ship = vehicle(
+            &[(BATTERY, BlockId::Battery), (MOTOR, BlockId::ElectricMotor)],
+            VehiclePose::at(Vec3::Y * HIGH),
+        );
+        ship.grid.power_cell_mut(BATTERY).unwrap().energy = energy;
+        let mut ride = Ride::new(world(), ship);
+        ride.daylight = 0;
+        ride
+    }
+
+    /// The bugs caught: a motor fed what its drive never asked, one that draws while its
+    /// vehicle stands idle, or one whose vehicle is never told it got what it asked.
+    #[test]
+    fn a_motor_draws_what_its_drive_asked_and_nothing_idle() {
+        let full = BlockId::Battery.power_props().capacity;
+        let mut ride = motor_ride(full);
+        ride.ticks(5);
+        assert_eq!(ride.energy(BATTERY), full, "idle, it draws nothing");
+        assert_eq!(ride.fed(MOTOR), 0.0);
+        assert_eq!(ride.status(MOTOR), Some(PowerStatus::Idle));
+        assert!(ride.vehicle.powered, "it asked nothing, and lacks nothing");
+
+        ride.driven(&[(MOTOR, 1.0)], 5);
+        let flat_out = full - ride.energy(BATTERY);
+        assert!(flat_out > 0, "driven, it draws");
+        assert!(ride.fed(MOTOR) > 0.99, "{}", ride.fed(MOTOR));
+        assert!(ride.vehicle.powered);
+        assert_eq!(ride.status(MOTOR), Some(PowerStatus::Working));
+
+        // half the drive, half the draw
+        let before = ride.energy(BATTERY);
+        ride.driven(&[(MOTOR, 0.5)], 5);
+        let half = before - ride.energy(BATTERY);
+        assert!(half < flat_out && half > 0, "{half} of {flat_out}");
+        assert!((ride.fed(MOTOR) - 0.5).abs() < 0.01, "{}", ride.fed(MOTOR));
+
+        // let go again
+        let before = ride.energy(BATTERY);
+        ride.ticks(5);
+        assert_eq!(ride.energy(BATTERY), before, "idle again, it draws nothing");
+        assert_eq!(ride.fed(MOTOR), 0.0);
+    }
+
+    /// The bugs caught: a motor fed by an empty battery, a starved one fed in full, or a rider
+    /// never told that the motors lack power.
+    #[test]
+    fn a_starved_motor_gets_less_than_it_asked_and_its_vehicle_is_not_powered() {
+        let mut empty = motor_ride(0);
+        empty.driven(&[(MOTOR, 1.0)], 5);
+        assert_eq!(empty.fed(MOTOR), 0.0, "an empty battery feeds nothing");
+        assert!(!empty.vehicle.powered);
+        assert_eq!(empty.status(MOTOR), Some(PowerStatus::Starved));
+
+        // a panel at noon, far weaker than the motor
+        let sunny = vehicle(
+            &[
+                (MOTOR + IVec3::Y, BlockId::SolarPanel),
+                (MOTOR, BlockId::ElectricMotor),
+            ],
+            VehiclePose::at(Vec3::Y * HIGH),
+        );
+        let mut sunny = Ride::new(world(), sunny);
+        sunny.driven(&[(MOTOR, 1.0)], 5);
+        let fed = sunny.fed(MOTOR);
+        assert!(
+            fed > 0.0 && fed < 0.5,
+            "a panel feeds a little of it: {fed}"
+        );
+        assert!(!sunny.vehicle.powered, "not half of what it asked");
+    }
+
+    /// The bug caught: an ion thruster fed for its neighbour's throttle, which a ship pushing
+    /// one way only must not pay for.
+    #[test]
+    fn each_ion_thruster_draws_for_its_own_throttle() {
+        let (pushing, resting) = (IVec3::X, IVec3::NEG_X);
+        let full = BlockId::Battery.power_props().capacity;
+        let mut ship = vehicle(
+            &[
+                (BATTERY, BlockId::Battery),
+                (pushing, BlockId::IonThruster),
+                (resting, BlockId::IonThruster),
+            ],
+            VehiclePose::at(Vec3::Y * HIGH),
+        );
+        ship.grid.power_cell_mut(BATTERY).unwrap().energy = full;
+        let mut ride = Ride::new(world(), ship);
+        ride.daylight = 0;
+        // within what a battery gives
+        ride.driven(&[(pushing, 0.5)], 5);
+        assert!(
+            (ride.fed(pushing) - 0.5).abs() < 0.01,
+            "{}",
+            ride.fed(pushing)
+        );
+        assert_eq!(ride.fed(resting), 0.0);
+        assert_eq!(ride.status(resting), Some(PowerStatus::Idle));
+        assert!(ride.energy(BATTERY) < full);
+    }
+
+    /// The bug caught: a vehicle with no motor told it is powered, which its rider reads.
+    #[test]
+    fn a_vehicle_without_a_motor_is_never_powered() {
+        let mut ride = Ride::new(world(), vehicle(&solar(), VehiclePose::at(Vec3::Y * HIGH)));
+        ride.ticks(5);
+        assert!(!ride.vehicle.powered);
     }
 }

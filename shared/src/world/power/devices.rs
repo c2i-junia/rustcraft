@@ -18,6 +18,9 @@
 //!   not take. It shows that it works by the rule of the cables.
 //! - An air regenerator wants its rated power while its room takes air, as the rooms found it
 //!   on the last tick, and keeps what it gets for them to turn into air (`super::regen`).
+//! - An electric motor or an ion thruster aboard a vehicle wants its rated power times what the
+//!   vehicle's physics asked of it (`Aboard::asked`), nothing in the world; what it gets, as a
+//!   share of its rated power, goes back to the physics (`PowerEffects::fed`).
 //! - A Tesla coil charges its buffer up to its capacity at its rate; full, and its countdown
 //!   (`PowerCell::timer`) out, it is ready (`PowerEffects::tesla_ready`): the server looks for
 //!   what it strikes, and sets the countdown again.
@@ -253,6 +256,12 @@ pub struct PowerEffects {
     pub tesla_ready: Vec<IVec3>,
     /// What the generators aboard drew from the vehicle's tank, in mJ (`Aboard::tank`).
     pub burnt: u64,
+    /// What each electric motor and ion thruster aboard got, by its cell, as a share of its
+    /// rated power (`Vehicle::power_fed`).
+    pub fed: Vec<(IVec3, f32)>,
+    /// What they asked and got together, in mJ (`Vehicle::powered`).
+    pub drive_asked: u64,
+    pub drive_got: u64,
 }
 
 /// How full the battery at `pos` is, as a power: 0 when empty, 1 to 15 else, as a gauge reads
@@ -621,6 +630,12 @@ pub(super) fn step_net(
                     asked.unwrap_or(0)
                 }
             }
+            // what its vehicle's drive or throttle asked of it (`Aboard::asked`): nothing in the
+            // world
+            Some(PowerKind::Motor | PowerKind::IonThruster) => match aboard {
+                Some(aboard) if !stopped => aboard.asked(pos, block.id.power_props().rate),
+                _ => 0,
+            },
             _ => 0,
         };
         consumers.push((pos, block, stopped, job));
@@ -720,6 +735,18 @@ pub(super) fn step_net(
             }
             Some(PowerKind::Tesla) => charge_coil(world, pos, block, got, stopped, effects),
             Some(PowerKind::Regenerator) => regen::deliver(world, pos, got),
+            // its vehicle's physics drives or pushes with it until the next tick
+            Some(PowerKind::Motor | PowerKind::IonThruster) if aboard.is_some() => {
+                let rate = block.id.power_props().rate;
+                let share = if rate > 0 {
+                    (got as f64 / rate as f64) as f32
+                } else {
+                    0.0
+                };
+                effects.fed.push((pos, share));
+                effects.drive_asked += want;
+                effects.drive_got += got;
+            }
             _ => {}
         }
         let status = match job {
