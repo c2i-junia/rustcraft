@@ -22,6 +22,8 @@ extern crate test;
 
 #[path = "abyss_pack.rs"]
 mod abyss_pack;
+#[path = "agent_bridge.rs"]
+mod agent_bridge;
 #[path = "arena_pack.rs"]
 mod arena_pack;
 #[path = "bedwars_pack.rs"]

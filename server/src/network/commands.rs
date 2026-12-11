@@ -145,6 +145,9 @@ pub enum Command {
     Undo,
     /// `/redo`: the last edit the author took back is done again.
     Redo,
+    /// `/agent <on|off>`: opens the world to an agent on the computer of the solo player, or
+    /// closes it (`crate::agent`).
+    Agent(bool),
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -435,6 +438,9 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["undo", ..] => Err(usage("undo")),
         ["redo"] => Ok(Command::Redo),
         ["redo", ..] => Err(usage("redo")),
+        ["agent", "on"] => Ok(Command::Agent(true)),
+        ["agent", "off"] => Ok(Command::Agent(false)),
+        ["agent", ..] => Err(usage("agent")),
         ["vehicle", ref rest @ ..] => match crate::vehicles::command::parse(rest) {
             Some(command) => command.map(Command::Vehicle),
             None => Err(usage("vehicle")),
@@ -643,6 +649,7 @@ pub fn run_command(
         | Command::Fill { .. }
         | Command::Undo
         | Command::Redo
+        | Command::Agent(_)
         | Command::Disaster(_) => String::new(),
     }
 }
@@ -850,6 +857,15 @@ mod tests {
         }
         assert!(parse_command("fill 0 0 0 1 1 1 no_such_block").is_err());
         assert!(parse_command("fill 0 0 x 1 1 1 stone").is_err());
+    }
+
+    #[test]
+    fn agent_takes_on_or_off_only() {
+        assert_eq!(parse_command("agent on"), Ok(Command::Agent(true)));
+        assert_eq!(parse_command("agent off"), Ok(Command::Agent(false)));
+        for wrong in ["agent", "agent yes", "agent on now"] {
+            assert_eq!(parse_command(wrong), Err(usage("agent")), "{wrong}");
+        }
     }
 
     #[test]

@@ -238,6 +238,67 @@ fn a_door_or_an_unknown_block_is_refused_as_material() {
 }
 
 #[test]
+fn an_agents_build_is_one_step_its_undo_takes_back_whole() {
+    let mut chunks = world();
+    let mut edits = WorldEdits::default();
+    // two cells of air in two chunks, and one of the stone floor dug
+    let cells = [
+        IVec3::new(-1, 8, 0),
+        IVec3::new(0, 8, 0),
+        IVec3::new(0, 7, 0),
+    ];
+    let area = EditBox::new(IVec3::new(-1, 7, 0), IVec3::new(0, 8, 0));
+    let before = blocks_of(&chunks, area);
+    let mut edit = CellEdit::default();
+    edit.put(cells[0], Some(block("glass")));
+    edit.put(cells[1], Some(block("sand")));
+    edit.put(cells[1], Some(block("glass")));
+    edit.put(cells[2], None);
+    edits.order_cells(ALICE, edit, Origin::Agent(1));
+    let news = run(&mut edits, &mut chunks);
+    assert_eq!(done(&news), vec![(EditKind::Paste, cells.len() as u64)]);
+    assert_eq!(chunks.get_block(cells[0]).copied(), Some(block("glass")));
+    assert_eq!(
+        chunks.get_block(cells[1]).copied(),
+        Some(block("glass")),
+        "a cell given twice takes its last block"
+    );
+    assert_eq!(chunks.get_block(cells[2]), None);
+    edits.order(ALICE, EditOrder::Undo, Origin::Chat);
+    run(&mut edits, &mut chunks);
+    assert_eq!(blocks_of(&chunks, area), before);
+}
+
+#[test]
+fn an_agents_build_with_a_cell_out_of_the_world_or_a_door_changes_nothing() {
+    let mut chunks = world();
+    let mut edits = WorldEdits::default();
+    let at = IVec3::new(0, 8, 0);
+    let mut out = CellEdit::default();
+    out.put(at, Some(block("glass")));
+    out.put(IVec3::new(500, 8, 0), Some(block("glass")));
+    edits.order_cells(ALICE, out, Origin::Agent(1));
+    assert_eq!(
+        run(&mut edits, &mut chunks),
+        vec![EditNews::Refused(EditRefusal::NotLoaded)]
+    );
+    if let Some(tall) = BlockId::all().find(|id| id.is_tall() && id.name().is_some()) {
+        let mut door = CellEdit::default();
+        door.put(at, Some(block("glass")));
+        door.put(
+            at + IVec3::X,
+            Some(BlockData::new(tall, BlockDirection::Front)),
+        );
+        edits.order_cells(ALICE, door, Origin::Agent(2));
+        assert_eq!(
+            run(&mut edits, &mut chunks),
+            vec![EditNews::Refused(EditRefusal::WrongBlock)]
+        );
+    }
+    assert_eq!(chunks.get_block(at), None);
+}
+
+#[test]
 fn a_large_edit_spreads_over_ticks_and_the_next_order_of_its_author_waits_for_it() {
     let mut chunks = world();
     let area = EditBox::new(IVec3::new(-32, 8, -32), IVec3::new(31, 40, 31));

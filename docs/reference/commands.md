@@ -10,6 +10,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 
 | Command | Usage | Who |
 |---------|-------|-----|
+| `/agent` | `/agent <on\|off>` | operators |
 | `/ban` | `/ban <player> [reason]` | operators |
 | `/deop` | `/deop <player>` | operators |
 | `/difficulty` | `/difficulty <peaceful\|easy\|normal\|hard>` | operators |

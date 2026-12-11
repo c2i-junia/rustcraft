@@ -115,18 +115,8 @@ impl Blueprint {
     pub fn blocks(&self) -> Result<Vec<(IVec3, BlockData)>, String> {
         let mut palette = BTreeMap::new();
         for (key, cell) in &self.palette {
-            let mut words = cell.split('@');
-            let name = words.next().unwrap_or_default();
-            let mut facings = words.map(|toward| {
-                Facing::named(toward).ok_or_else(|| {
-                    format!("palette '{key}': {toward} is not a facing (north, south, east, west, up, down)")
-                })
-            });
-            let toward = facings.next().transpose()?.unwrap_or(Facing::North);
-            let side = facings.next().transpose()?;
-            let id = BlockId::from_name(name)
-                .ok_or_else(|| format!("palette '{key}': no block is named {name}"))?;
-            palette.insert(*key, block_facing(id, toward, side));
+            let block = block_of_name(cell).map_err(|err| format!("palette '{key}': {err}"))?;
+            palette.insert(*key, block);
         }
         let origin = IVec3::new(self.origin.0, self.origin.1, self.origin.2);
         let mut blocks = Vec::new();
@@ -164,25 +154,14 @@ impl Blueprint {
             .reduce(IVec3::max)
             .unwrap_or(lo);
         let size = hi - lo + IVec3::ONE;
-        let mut keys: BTreeMap<(String, Facing, Option<Facing>), char> = BTreeMap::new();
+        let mut keys: BTreeMap<String, char> = BTreeMap::new();
         let mut palette = BTreeMap::new();
         let mut layers = vec![vec![vec![' '; size.x as usize]; size.z as usize]; size.y as usize];
         for (cell, block) in blocks {
-            let name = block.id.name().unwrap_or("debug").to_string();
-            let toward = Facing::of_step(facing(block));
-            let side = (matches!(toward, Facing::Up | Facing::Down)
-                && block.direction != BlockDirection::Front)
-                .then(|| Facing::of_step(block.direction.offset()));
+            let name = name_of_block(block);
             let next = KEYS.chars().nth(keys.len()).unwrap_or('?');
-            let key = *keys.entry((name.clone(), toward, side)).or_insert_with(|| {
-                palette.insert(
-                    next,
-                    match (toward, side) {
-                        (Facing::North, None) => name.clone(),
-                        (_, None) => format!("{name}@{}", toward.name()),
-                        (_, Some(side)) => format!("{name}@{}@{}", toward.name(), side.name()),
-                    },
-                );
+            let key = *keys.entry(name.clone()).or_insert_with(|| {
+                palette.insert(next, name);
                 next
             });
             let at = *cell - lo;
@@ -204,6 +183,36 @@ impl Blueprint {
     }
 }
 
+/// The block a palette names: `name`, `name@toward` or `name@toward@side` (the module's doc),
+/// facing north when no facing is named; or why it names none. The agent bridge names blocks the
+/// same way (`server::agent`).
+pub fn block_of_name(cell: &str) -> Result<BlockData, String> {
+    let mut words = cell.split('@');
+    let name = words.next().unwrap_or_default();
+    let mut facings = words.map(|toward| {
+        Facing::named(toward)
+            .ok_or_else(|| format!("{toward} is not a facing (north, south, east, west, up, down)"))
+    });
+    let toward = facings.next().transpose()?.unwrap_or(Facing::North);
+    let side = facings.next().transpose()?;
+    let id = BlockId::from_name(name).ok_or_else(|| format!("no block is named {name}"))?;
+    Ok(block_facing(id, toward, side))
+}
+
+/// How a palette names `block`, which `block_of_name` reads back.
+pub fn name_of_block(block: &BlockData) -> String {
+    let name = block.id.name().unwrap_or("debug");
+    let toward = Facing::of_step(facing(block));
+    let side = (matches!(toward, Facing::Up | Facing::Down)
+        && block.direction != BlockDirection::Front)
+        .then(|| Facing::of_step(block.direction.offset()));
+    match (toward, side) {
+        (Facing::North, None) => name.to_string(),
+        (_, None) => format!("{name}@{}", toward.name()),
+        (_, Some(side)) => format!("{name}@{}@{}", toward.name(), side.name()),
+    }
+}
+
 /// The block `id` facing `toward`: up and down only for the parts that face six ways, which
 /// may then face a `side` too.
 fn block_facing(id: BlockId, toward: Facing, side: Option<Facing>) -> BlockData {
@@ -221,19 +230,6 @@ fn block_facing(id: BlockId, toward: Facing, side: Option<Facing>) -> BlockData 
             id,
             BlockDirection::toward(side.step()).unwrap_or(BlockDirection::Front),
         ),
-    }
-}
-
-/// `facing` for a blueprint: Ord for the keys of the palette.
-impl PartialOrd for Facing {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Facing {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (*self as u8).cmp(&(*other as u8))
     }
 }
 

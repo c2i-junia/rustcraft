@@ -20,6 +20,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 - */tp <x> <y> <z>*: takes you to these coordinates; */tp <player>* takes you to a player.
 - */giant <titan|wyrm|behemoth> [size]*: brings a giant in front of you; */giant kill* fells the nearest. See [[guide:giants|the giants]].
 - */fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [fill] [shape]*: fills the box between two corners with a block, or *air*; */undo* and */redo* take back your last edit and do it again. See [[guide:architect|the Architect mode]].
+- */agent <on|off>*: in singleplayer, lets a program on your computer, an AI agent such as Claude Code, act in your world as you while you play: see where you are, read the blocks, build, run commands, write in the chat. Each of its builds is an edit that */undo* takes back. Off until you turn it on; */agent off*, or leaving the world, turns it off.
 - */list*: names the players online. Open to everyone.
 - */report <player> <reason>*: reports a player to the moderators of the official server. Open to everyone.
 - */op <player>*, */deop <player>*: makes a player an operator, or no longer one.

@@ -249,6 +249,10 @@ impl CommandSyntax {
 /// (`server::network::commands::refusal`).
 pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
+        name: "agent",
+        args: &[Arg::Word(&["on", "off"])],
+    },
+    CommandSyntax {
         name: "ban",
         args: &[Arg::Player, Arg::Reason],
     },

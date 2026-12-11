@@ -74,6 +74,7 @@ pub fn setup_resources_and_events(app: &mut App) {
         .add_message::<PlayerInputsEvent>()
         .add_message::<ServerEventMessage>()
         .init_resource::<JoinRequests>()
+        .init_resource::<crate::agent::AgentBridge>()
         .init_resource::<world::flow::LiquidFlow>()
         .init_resource::<world::ticks::BlockTicks>()
         .init_resource::<world::cracks::Cracks>()
@@ -364,10 +365,15 @@ pub fn register_systems(app: &mut App) {
                         // the disasters' edits before the flow, so that the water fills the
                         // holes they make in the tick they are made
                         world::disasters::disasters_system.in_set(FeatureSet::Disasters),
-                        // the operators' edits too, before the flow and the signal
+                        // the operators' edits too, before the flow and the signal, with the
+                        // agent's (`agent`): its requests of the tick ordered before they run,
+                        // answered once they ended
                         (
+                            crate::agent::agent_switch_system,
+                            crate::agent::agent_requests_system,
                             crate::world_edit::world_edit_access_system,
                             crate::world_edit::world_edit_system,
+                            crate::agent::agent_replies_system,
                         )
                             .chain()
                             .in_set(FeatureSet::WorldEdit),
@@ -716,7 +722,10 @@ fn handle_client_messages_system(
         ResMut<InputQueues>,
         Option<Res<shared::ActiveFeatures>>,
     ),
-    mut content_files: Option<ResMut<ContentFiles>>,
+    (mut content_files, mut agent): (
+        Option<ResMut<ContentFiles>>,
+        Option<ResMut<crate::agent::AgentBridge>>,
+    ),
     (mut commands, loaded, mut transfers, mut rules, mut chat_rate, realm, parties): (
         Commands,
         Option<Res<LoadedGenerator>>,
@@ -733,6 +742,39 @@ fn handle_client_messages_system(
     // The worldgen mods are loaded before a join is answered, which carries their sky wells:
     // the server loads them when it starts, the apps of the tests at the first join
     let mut generator_ready = loaded.is_some_and(|loaded| loaded.0.seed() == seed.0);
+    // a message of the chat from `client_id`, a player's or one the agent bridge sends as it
+    macro_rules! chat_message {
+        ($clients:expr, $client_id:expr, $chat_msg:expr) => {
+            handlers::chat_message(
+                $clients,
+                $client_id,
+                $chat_msg,
+                &mut chat_conversation,
+                &mut world_map,
+                &mut time,
+                &mut weather,
+                &mut mods,
+                (
+                    *seed,
+                    generation.as_deref().unwrap_or(&default_generation),
+                    &locator,
+                ),
+                Access {
+                    permissions: &mut permissions,
+                    dismissals: &mut dismissals,
+                    is_owner: config.is_owner($client_id),
+                    auth: &config.auth,
+                    lookups: &mut lookups,
+                },
+                content_files.as_deref_mut(),
+                &mut transfers,
+                &mut rules,
+                (&mut chat_rate, realm.as_deref(), parties.as_deref()),
+                &game_folder_paths,
+                features.as_deref(),
+            )
+        };
+    }
     for client_id in server.clients_id() {
         // The order of `receive_game_message`, with the requests to join taken early. The
         // inputs come on a channel of their own: those sent before the request to join are
@@ -833,34 +875,7 @@ fn handle_client_messages_system(
                     }
                 }
                 ClientToServerMessage::ChatMessage(chat_msg) => {
-                    handlers::chat_message(
-                        clients,
-                        client_id,
-                        chat_msg,
-                        &mut chat_conversation,
-                        &mut world_map,
-                        &mut time,
-                        &mut weather,
-                        &mut mods,
-                        (
-                            *seed,
-                            generation.as_deref().unwrap_or(&default_generation),
-                            &locator,
-                        ),
-                        Access {
-                            permissions: &mut permissions,
-                            dismissals: &mut dismissals,
-                            is_owner: config.is_owner(client_id),
-                            auth: &config.auth,
-                            lookups: &mut lookups,
-                        },
-                        content_files.as_deref_mut(),
-                        &mut transfers,
-                        &mut rules,
-                        (&mut chat_rate, realm.as_deref(), parties.as_deref()),
-                        &game_folder_paths,
-                        features.as_deref(),
-                    );
+                    chat_message!(clients, client_id, chat_msg);
                 }
                 ClientToServerMessage::Exit => {
                     handlers::exit(
@@ -939,6 +954,25 @@ fn handle_client_messages_system(
                     handlers::feature_message(&mut commands, client_id, msg);
                 }
             }
+        }
+    }
+    // The commands of the agent, as its player typed them (`agent`)
+    if let Some(agent) = agent.as_deref_mut() {
+        for (ticket, player, line) in agent.take_commands() {
+            let answer = if lobby.players.contains_key(&player) {
+                let clients = Clients {
+                    server: &mut server,
+                    lobby: &mut lobby,
+                };
+                chat_message!(
+                    clients,
+                    player,
+                    shared::messages::ChatMessageRequest { content: line }
+                )
+            } else {
+                None
+            };
+            agent.answer_command(ticket, answer);
         }
     }
     // Those of the clients that left

@@ -622,6 +622,9 @@ fn keep_rules_of_command(
     crate::world::save::keep_rules(world_map, rules);
 }
 
+/// Takes the chat message of `client_id`: runs a command, or sends a line to every player.
+/// Returns what a command answered its author, empty when it answered otherwise or not yet, and
+/// `None` for a line or a command not run.
 pub(super) fn chat_message(
     clients: Clients,
     client_id: ClientId,
@@ -640,19 +643,15 @@ pub(super) fn chat_message(
     game_folder_paths: &GameFolderPaths,
     // what the world has on, everything when the server keeps none
     features: Option<&shared::ActiveFeatures>,
-) {
+) -> Option<String> {
     let Clients { server, lobby } = clients;
-    let Some(current_author) = lobby.players.get(&client_id) else {
-        return;
-    };
+    let current_author = lobby.players.get(&client_id)?;
     let author = current_author.name.clone();
     let author_account = current_author.account;
 
     if let Some(line) = command_line(&chat_msg.content) {
         // An authenticated client always has its player in the world
-        let Some(player) = world_map.players.get_mut(&client_id) else {
-            return;
-        };
+        let player = world_map.players.get_mut(&client_id)?;
         let clock = time.0;
         let sky = weather.kind;
         let from = player.position.floor().as_ivec3();
@@ -862,6 +861,11 @@ pub(super) fn chat_message(
                 }
                 String::new()
             }
+            // the bridge opens or closes on its next world tick, and answers then
+            Ok(Command::Agent(on)) => {
+                world_map.agent_switches.push((client_id, on));
+                String::new()
+            }
             Ok(Command::Workshop(action)) => match (parties, author_account) {
                 (Some(parties), Some(account)) => {
                     parties.workshop(client_id, account, action);
@@ -1035,7 +1039,7 @@ pub(super) fn chat_message(
             );
         }
         if answer.is_empty() {
-            return;
+            return Some(answer);
         }
         if feedback {
             let line = system_line("feedback", &[&author, &answer]);
@@ -1045,13 +1049,13 @@ pub(super) fn chat_message(
                 }
             }
         }
-        let answer = FullChatMessage {
+        let line = FullChatMessage {
             author: SERVER_AUTHOR.to_string(),
-            content: answer,
+            content: answer.clone(),
             timestamp: unix_time_ms(),
         };
-        server.send_game_message(client_id, ServerToClientMessage::ChatMessage(answer));
-        return;
+        server.send_game_message(client_id, ServerToClientMessage::ChatMessage(line));
+        return Some(answer);
     }
 
     let refusal = if access.permissions.is_muted(author_account) {
@@ -1069,7 +1073,7 @@ pub(super) fn chat_message(
             timestamp: unix_time_ms(),
         };
         server.send_game_message(client_id, ServerToClientMessage::ChatMessage(answer));
-        return;
+        return None;
     }
     // the winner of a Game Night wears its crown before its name
     let author = match (parties, author_account) {
@@ -1080,13 +1084,14 @@ pub(super) fn chat_message(
         record_chat_message(chat_conversation, &author, chat_msg.content, unix_time_ms())
     else {
         warn!("Rejected chat message from client {}", client_id);
-        return;
+        return None;
     };
     // Only authenticated clients: the others are not in the lobby yet.
     for &id in lobby.players.keys() {
         server.send_game_message(id, ServerToClientMessage::ChatMessage(message.clone()));
     }
     mods.heard(client_id, &message.content);
+    None
 }
 
 /// A message of a feature module from `client_id` (`ClientToServerMessage::Feature`): routed to

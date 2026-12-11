@@ -830,6 +830,7 @@ fn load_world(
             disasters
         },
         world_edit: Default::default(),
+        agent_switches: Vec::new(),
         home: Default::default(),
         recharges: Default::default(),
         feed_waits: Default::default(),

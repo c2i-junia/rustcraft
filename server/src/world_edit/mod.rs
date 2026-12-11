@@ -66,11 +66,51 @@ const PROGRESS_TICKS: u32 = 10;
 /// been lost while their client was loading the world.
 const ACCESS_REMINDER_TICKS: u32 = 200;
 
-/// Where an order came from: its outcome is told in the chat to a command typed there.
+/// Where an order came from: its outcome is told in the chat to a command typed there, and to
+/// the agent bridge for an agent's, by its ticket (`crate::agent`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     Tool,
     Chat,
+    Agent(u32),
+}
+
+/// An order of the queue: one of an operator (`EditOrder`), or cells an agent puts.
+enum Order {
+    Edit(EditOrder),
+    Cells(CellEdit),
+}
+
+/// Cells to put, each with its block or air, as one edit: an agent's build (`crate::agent`).
+#[derive(Debug, Clone, Default)]
+pub struct CellEdit {
+    cells: HashMap<IVec3, Option<BlockData>>,
+}
+
+impl CellEdit {
+    /// Puts `block` at `at` (air for `None`), in place of what the edit put there before.
+    pub fn put(&mut self, at: IVec3, block: Option<BlockData>) {
+        self.cells.insert(at, block);
+    }
+
+    /// How many cells it puts.
+    pub fn len(&self) -> usize {
+        self.cells.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+
+    /// The box of its cells, none when it has none.
+    fn area(&self) -> Option<EditBox> {
+        let mut cells = self.cells.keys();
+        let first = *cells.next()?;
+        let (min, max) = cells.fold((first, first), |(min, max), at| {
+            (min.min(*at), max.max(*at))
+        });
+        Some(EditBox::new(min, max))
+    }
 }
 
 /// What an edit puts in the cells it goes through.
@@ -91,6 +131,8 @@ enum Work {
     },
     /// What a record kept, put back.
     Restore,
+    /// The cells of an agent's build.
+    Cells(Arc<HashMap<IVec3, Option<BlockData>>>),
 }
 
 /// A part of an edit: the cells of a box within one chunk (of the `copy`-th placement of a
@@ -186,6 +228,7 @@ impl Job {
                     })
                 }
                 Work::Restore => ChunkRecord::default(),
+                Work::Cells(cells) => apply_box(chunks, low, high, |at, _| cells.get(&at).copied()),
             },
         };
         self.done += cells;
@@ -238,8 +281,8 @@ impl History {
 #[derive(Default)]
 pub struct WorldEdits {
     /// The orders received since the last tick, with their authors, in order.
-    pub orders: Vec<(PlayerId, EditOrder, Origin)>,
-    waiting: HashMap<PlayerId, VecDeque<(EditOrder, Origin)>>,
+    orders: Vec<(PlayerId, Order, Origin)>,
+    waiting: HashMap<PlayerId, VecDeque<(Order, Origin)>>,
     jobs: VecDeque<Job>,
     histories: HashMap<PlayerId, History>,
     clipboards: HashMap<PlayerId, Arc<SavedMap>>,
@@ -247,6 +290,9 @@ pub struct WorldEdits {
     uploads: HashMap<PlayerId, Upload>,
     /// What each player was last told of its access, and the ticks since.
     told: HashMap<PlayerId, (bool, u32)>,
+    /// The outcomes of the agent's orders, by ticket, for the agent bridge to take
+    /// (`crate::agent`): each order's last news, done or refused.
+    pub agent_news: Vec<(u32, EditNews)>,
 }
 
 /// A blueprint coming in parts (`EditOrder::LoadBlueprint`): its name, the parts it comes in,
@@ -330,7 +376,18 @@ impl WorldEdits {
             },
             order => order,
         };
-        self.orders.push((author, order, origin));
+        self.orders.push((author, Order::Edit(order), origin));
+    }
+
+    /// Takes the cells `edit` of `author` as one order, run on the next tick: one step of its
+    /// history, which its undo takes back whole.
+    pub fn order_cells(&mut self, author: PlayerId, edit: CellEdit, origin: Origin) {
+        self.orders.push((author, Order::Cells(edit), origin));
+    }
+
+    /// Whether no order waits and no edit is under way.
+    pub fn is_idle(&self) -> bool {
+        self.orders.is_empty() && self.waiting.is_empty() && self.jobs.is_empty()
     }
 
     /// Adds a part of a blueprint to the author's: the whole blueprint as one order with its last
@@ -514,11 +571,15 @@ impl WorldEdits {
     fn start(
         &mut self,
         author: PlayerId,
-        order: EditOrder,
+        order: Order,
         origin: Origin,
         chunks: &mut ChunkMap,
         outcome: &mut TickOutcome,
     ) -> Result<Option<Job>, EditRefusal> {
+        let order = match order {
+            Order::Edit(order) => order,
+            Order::Cells(edit) => return start_cells(author, edit, origin, chunks).map(Some),
+        };
         let fits = |area: &EditBox| {
             let cells = area.volume();
             match cells <= MAX_EDIT_CELLS {
@@ -773,6 +834,51 @@ impl WorldEdits {
     }
 }
 
+/// The edit that puts the cells of `edit`: refused when it holds too many, a block an edit may
+/// not lay, or a cell of a chunk not loaded.
+fn start_cells(
+    author: PlayerId,
+    edit: CellEdit,
+    origin: Origin,
+    chunks: &ChunkMap,
+) -> Result<Job, EditRefusal> {
+    let cells = edit.len() as u64;
+    if cells > MAX_EDIT_CELLS {
+        return Err(EditRefusal::TooLarge { cells });
+    }
+    if !edit.cells.values().flatten().all(may_put) {
+        return Err(EditRefusal::WrongBlock);
+    }
+    // each chunk met, with the box of its cells
+    let mut parts: HashMap<IVec3, (IVec3, IVec3)> = HashMap::default();
+    for at in edit.cells.keys() {
+        let part = parts
+            .entry(global_block_to_chunk_pos(at))
+            .or_insert((*at, *at));
+        *part = (part.0.min(*at), part.1.max(*at));
+    }
+    if !parts.keys().all(|chunk| chunks.is_chunk_loaded(*chunk)) {
+        return Err(EditRefusal::NotLoaded);
+    }
+    let mut parts: Vec<(IVec3, IVec3)> = parts.into_values().collect();
+    // in the order of the chunks, so that an edit runs the same each time
+    parts.sort_unstable_by_key(|(low, _)| global_block_to_chunk_pos(low).to_array());
+    let tasks = parts
+        .into_iter()
+        .map(|(low, high)| Task::Cells { low, high, copy: 0 })
+        .collect();
+    let area = edit.area();
+    let mut job = Job::new(
+        author,
+        origin,
+        EditKind::Paste,
+        Work::Cells(Arc::new(edit.cells)),
+        tasks,
+    );
+    job.area = area;
+    Ok(job)
+}
+
 /// Has every client that holds one of `chunks` sent it again whole, with the next chunks it is
 /// sent: its block updates of the tick are dropped (`broadcast_block_changes_system` sends
 /// those of the chunks it holds only).
@@ -892,6 +998,11 @@ pub fn world_edit_system(
     );
     for (id, news, origin) in &outcome.news {
         send(&mut server, *id, news);
+        if let Origin::Agent(ticket) = origin {
+            if matches!(news, EditNews::Done { .. } | EditNews::Refused(_)) {
+                edits.agent_news.push((*ticket, news.clone()));
+            }
+        }
         if *origin == Origin::Chat {
             if let Some(content) = chat_answer(news) {
                 let line = FullChatMessage {

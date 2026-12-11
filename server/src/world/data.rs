@@ -187,6 +187,9 @@ pub struct ServerWorldMap {
     /// The operators' edits of the world: received, under way, and what each may undo
     /// (`world_edit`). Not saved.
     pub world_edit: crate::world_edit::WorldEdits,
+    /// The `/agent on` and `/agent off` of the tick, by author, answered on the next world tick
+    /// (`agent::agent_switch_system`). Not saved.
+    pub agent_switches: Vec<(PlayerId, bool)>,
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,
