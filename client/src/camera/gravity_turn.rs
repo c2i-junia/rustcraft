@@ -452,6 +452,7 @@ mod tests {
                 .init_resource::<Zoom>()
                 .init_resource::<ClientWorldMap>()
                 .init_resource::<GravityTurn>()
+                .init_resource::<crate::vehicles::pilot::Pilot>()
                 .add_systems(First, give_the_turned_view_back)
                 .add_systems(
                     Update,

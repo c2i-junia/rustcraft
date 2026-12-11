@@ -6,6 +6,7 @@
 use accesskit::Role;
 use bevy::prelude::*;
 use shared::players::{game_mode::GameMode, Player};
+use shared::vehicles::flight::Way;
 use shared::vehicles::{Controls, VehicleId};
 use shared::world::BlockId;
 
@@ -183,6 +184,7 @@ fn prefabs_at_work_under_the_builders_overlay() {
                     forward: 1.0,
                     ..Controls::IDLE
                 };
+                vehicle.throttles[Way::Ahead.index()] = 1.0;
             }
             h.frames(1);
         }

@@ -81,6 +81,7 @@ mod shaders;
 mod shield;
 mod skins;
 mod solo;
+mod space_flight;
 mod space_living;
 mod spells;
 mod staging;

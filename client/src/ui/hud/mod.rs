@@ -40,6 +40,7 @@ pub mod duel_bars;
 pub mod effects;
 pub mod experience;
 pub mod first_steps;
+pub mod flight;
 pub mod food;
 pub mod fps_counter;
 pub mod gauges;
@@ -182,7 +183,14 @@ pub fn hud_plugin(app: &mut App) {
         .add_systems(SpawnHud, setup_chunk_ghost)
         .add_systems(SpawnHud, burning::spawn_burning_flames)
         .add_systems(SpawnHud, sleep::spawn_sleep_veil)
-        .add_systems(SpawnHud, mount::spawn_mount_line)
+        .add_systems(
+            SpawnHud,
+            (
+                mount::spawn_mount_line,
+                flight::spawn_flight_panel,
+                flight::marks::spawn_flight_marks,
+            ),
+        )
         .add_systems(SpawnHud, hit_marker::spawn_hit_marks)
         .add_systems(
             Update,
@@ -216,7 +224,11 @@ pub fn hud_plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            mount::update_mount_line
+            (
+                mount::update_mount_line,
+                flight::update_flight_panel,
+                flight::schematic::update_schematic,
+            )
                 .after(GameSet::Reconciliation)
                 .run_if(in_state(GameState::Game)),
         )
@@ -388,7 +400,10 @@ pub fn hud_plugin(app: &mut App) {
     grapple_mark::grapple_mark_plugin(app);
     app.add_systems(
         PostUpdate,
-        grapple_mark::show_grapple_mark
+        (
+            grapple_mark::show_grapple_mark,
+            flight::marks::show_flight_marks,
+        )
             .before(bevy::ui::UiSystems::Prepare)
             .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .run_if(in_state(GameState::Game)),

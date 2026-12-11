@@ -147,16 +147,19 @@ pub fn drop_selected_item_system(
 }
 
 /// The key of the hands (F) in the game trades the item of the selected hotbar slot with that of
-/// the off hand. Only during gameplay, as Drop.
+/// the off hand. Only during gameplay, as Drop, and not from the helm of a ship in space, which
+/// its key rolls.
 pub fn swap_hands_system(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     key_map: Res<KeyMap>,
     ui_mode: Res<UIMode>,
     inventory: Res<Inventory>,
     hotbar: Query<&Hotbar>,
+    pilot: Option<Res<crate::vehicles::pilot::Pilot>>,
     mut frame_inputs: ResMut<CurrentFrameInputs>,
 ) {
     if *ui_mode != UIMode::Closed
+        || pilot.is_some_and(|pilot| pilot.steering().is_some())
         || !is_action_just_pressed(GameAction::SwapHands, &keyboard_input, &key_map)
     {
         return;

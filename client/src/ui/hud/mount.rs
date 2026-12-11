@@ -6,7 +6,8 @@
 //! the power they ask, and, out of Creative, its fuel and its ergol; in a
 //! cockpit,
 //! the flight display adds its vertical speed and the weight felt aboard
-//! (`docs/rfcs/space-living.md`, 5.2).
+//! (`docs/rfcs/space-living.md`, 5.2). Those of a ship with jets are on its own panel (`flight`):
+//! the line then tells only how to stand up, and in space, for a while, how to fly.
 
 use bevy::prelude::*;
 use shared::players::{riding::Riding, Player};
@@ -19,15 +20,39 @@ use shared::vehicles::{
 use shared::world::{BlockId, ChunkMap, MobKind};
 
 use crate::i18n::{mob_name, tr, trf};
+use crate::input::data::GameAction;
 use crate::mob::{Mob, MobEntities};
 use crate::player::CurrentPlayerMarker;
-use crate::state::GameState;
+use crate::state::{GameState, KeyMap};
 use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::armour::armour_band;
+use crate::ui::hud::flight::has_jets;
+use crate::ui::hud::health::health_band;
+use crate::ui::hud::hotbar::item_name_band;
+use crate::ui::hud::inventory::{bound_key, hotbar_top};
 use crate::ui::theme;
+use crate::vehicles::pilot::Pilot;
 use crate::world::ClientWorldMap;
 
-/// How far above the bottom of the screen the line is, over the bars of the player.
-const BOTTOM: f32 = 112.0;
+/// The width of the line, in percent of the window: a longer one goes on under itself.
+const WIDTH: f32 = 44.0;
+/// How long a pilot in space is told its keys, in seconds of flight.
+const KEYS_TOLD: f32 = 45.0;
+
+/// The height over the hotbar, the hearts, the armour and the name of the item held, above the
+/// bottom of the window, in logical px.
+pub fn clear_of_the_bars() -> f32 {
+    hotbar_top() + health_band() + armour_band() + item_name_band() + theme::space_s()
+}
+
+/// `value` to a tenth, as the language writes it: French has a decimal comma.
+pub fn decimal(value: f32) -> String {
+    let written = format!("{value:.1}");
+    if crate::i18n::language() == crate::i18n::Language::French {
+        return written.replace('.', ",");
+    }
+    written
+}
 
 #[derive(Component)]
 pub struct MountLine;
@@ -37,7 +62,7 @@ pub fn spawn_mount_line(mut commands: Commands, assets: Res<AssetServer>) {
         Name::new(tr("hud.mount")),
         Node {
             position_type: PositionType::Absolute,
-            bottom: px(BOTTOM),
+            bottom: px(clear_of_the_bars()),
             left: px(0.),
             right: px(0.),
             justify_content: JustifyContent::Center,
@@ -57,6 +82,11 @@ pub fn spawn_mount_line(mut commands: Commands, assets: Res<AssetServer>) {
             TextShadow {
                 offset: Vec2::splat(2.0),
                 color: theme::bevel_lo(),
+            },
+            TextLayout::justify(Justify::Center),
+            Node {
+                width: percent(WIDTH),
+                ..default()
             },
             Pickable::IGNORE,
         )],
@@ -126,11 +156,7 @@ pub fn vehicle_text(
         let up = -gravity.normalize_or(Vec3::NEG_Y);
         let climb = vehicle.velocity.dot(up).round() as i32;
         parts.push(trf("hud.vehicle.climb", &[("speed", &climb)]));
-        let mut g = format!("{:.1}", gravity.length() / standard_gravity());
-        // French writes a decimal comma
-        if crate::i18n::language() == crate::i18n::Language::French {
-            g = g.replace('.', ",");
-        }
+        let g = decimal(gravity.length() / standard_gravity());
         parts.push(trf("hud.vehicle.weight", &[("g", &g)]));
     }
     // Creative's batteries run out as any
@@ -176,13 +202,37 @@ fn runs_on_power(vehicle: &Vehicle) -> bool {
     })
 }
 
+/// The keys a ship flies with in space, as `key_map` has them.
+fn space_keys(key_map: Option<&KeyMap>) -> String {
+    let key = |action| bound_key(key_map, action);
+    trf(
+        "hud.flight.keys",
+        &[
+            ("ahead", &key(GameAction::MoveForward)),
+            ("back", &key(GameAction::MoveBackward)),
+            ("left", &key(GameAction::MoveLeft)),
+            ("right", &key(GameAction::MoveRight)),
+            ("up", &key(GameAction::Jump)),
+            ("down", &key(GameAction::Sprint)),
+            ("roll_left", &key(GameAction::RollLeft)),
+            ("roll_right", &key(GameAction::RollRight)),
+            ("lock", &key(GameAction::LockTarget)),
+            ("look", &key(GameAction::FreeLook)),
+            ("dampeners", &key(GameAction::ToggleDampeners)),
+        ],
+    )
+}
+
 /// Writes the line while the local player rides or drives, and empties it once it is off.
+#[allow(clippy::too_many_arguments)]
 pub fn update_mount_line(
     player: Query<&Player, With<CurrentPlayerMarker>>,
     entities: Res<MobEntities>,
     mobs: Query<&Mob>,
     world: Res<ClientWorldMap>,
+    (time, pilot, key_map): (Res<Time>, Res<Pilot>, Option<Res<KeyMap>>),
     mut lines: Query<&mut Text, With<MountLine>>,
+    mut told: Local<f32>,
 ) {
     let Ok(mut line) = lines.single_mut() else {
         return;
@@ -202,14 +252,26 @@ pub fn update_mount_line(
                 .blocks()
                 .any(|(_, block)| block.id == BlockId::VehicleWheel);
             let dragging = wheeled && vehicle.hull_on_ground(&world.blocks);
-            let cockpit = in_sealed_cockpit(player, &world.blocks);
-            vehicle_text(
-                vehicle,
-                &world.blocks,
-                cockpit,
-                !player.game_mode.is_creative(),
-                dragging,
-            )
+            let leave = tr("hud.vehicle.leave");
+            if has_jets(vehicle) {
+                if pilot.steering().is_none() {
+                    leave.to_string()
+                } else if *told < KEYS_TOLD {
+                    *told += time.delta_secs();
+                    format!("{}  ·  {leave}", space_keys(key_map.as_deref()))
+                } else {
+                    String::new()
+                }
+            } else {
+                let cockpit = in_sealed_cockpit(player, &world.blocks);
+                vehicle_text(
+                    vehicle,
+                    &world.blocks,
+                    cockpit,
+                    !player.game_mode.is_creative(),
+                    dragging,
+                )
+            }
         }
         (None, None) => String::new(),
     };

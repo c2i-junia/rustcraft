@@ -61,6 +61,9 @@ pub(crate) fn unobstructed_distance(
     distance
 }
 
+/// How far over the ship its chase camera in space is, as a share of its distance.
+const CHASE_OVER: f32 = 0.2;
+
 /// How far the camera of a glider rolls, in radians, for a turn of a radian a second, and at
 /// most; and how fast it follows the turn, as an exponential rate. The roll is drawn only: about
 /// the look, it changes nothing of where the glider goes.
@@ -97,6 +100,7 @@ pub fn camera_control_system(
     (zoom, settings): (Res<Zoom>, Res<ViewSettings>),
     world_map: Res<ClientWorldMap>,
     (time, mut roll, mut turn): (Res<Time>, Local<f32>, ResMut<GravityTurn>),
+    mut pilot: ResMut<crate::vehicles::pilot::Pilot>,
     ring: Option<Res<crate::spells::Ring>>,
 ) {
     // The window can be missing while the app is closing, the player while it is spawning
@@ -130,6 +134,52 @@ pub fn camera_control_system(
     let max_pitch = MAX_PITCH_DEGREES.to_radians();
 
     for (mut camera_transform, mut controller) in camera_query.iter_mut() {
+        // aboard a ship in space, the view is the one of its deck or of its pilot
+        if let Some(ride) = pilot.bypass_change_detection().ride_mut() {
+            let sensitivity =
+                settings.radians_per_pixel() * zoom.look_scale(settings.fov_radians());
+            ride.mouse(-delta.x * sensitivity, delta.y * sensitivity);
+            let view = ride.view();
+            let ship = world_map.blocks.vehicles().get(ride.ship);
+            *camera_transform = match (*view_mode, ship) {
+                (ViewMode::FirstPerson, ship) => {
+                    let up = ship.map_or(Vec3::Y, |ship| ship.pose.dir_to_world(Vec3::Y));
+                    controller.distance = 0.0;
+                    Transform::from_translation(player_position + up * eyes.length())
+                        .with_rotation(view)
+                }
+                (mode, ship) => {
+                    controller.distance =
+                        crate::vehicles::chase_distance(player, &world_map.blocks)
+                            .unwrap_or(THIRD_PERSON_DISTANCE);
+                    // around the ship, from a little over it: what is ahead shows
+                    let middle = ship
+                        .filter(|_| ride.steers)
+                        .map_or(player_position, |ship| ship.centre_of_mass())
+                        + view * Vec3::Y * (controller.distance * CHASE_OVER);
+                    let view = match mode {
+                        ViewMode::ThirdPersonFront => {
+                            view * Quat::from_rotation_y(std::f32::consts::PI)
+                        }
+                        _ => view,
+                    };
+                    let behind = view * Vec3::Z;
+                    let distance = unobstructed_distance(
+                        &world_map.blocks,
+                        middle,
+                        behind,
+                        controller.distance,
+                    );
+                    Transform::from_translation(middle + behind * distance).with_rotation(view)
+                }
+            };
+            // where the player looks, for all that reads it, and for the view once it is out
+            controller.gravity = player.gravity;
+            let look = Look::upright(player.gravity.rotation().inverse() * view, false);
+            controller.angle_x = look.yaw;
+            controller.angle_y = look.pitch;
+            continue;
+        }
         if controller.gravity != player.gravity {
             let look = Look {
                 yaw: controller.angle_x,

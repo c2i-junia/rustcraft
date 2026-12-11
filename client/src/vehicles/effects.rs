@@ -1,6 +1,6 @@
 //! What the vehicles throw into the air (`docs/rfcs/vehicles.md`, Client): the smoke of their
 //! engines at work (never of their electric motors), the flame of their thrusters and the bigger
-//! one of their rocket nozzles, the cyan glow of their ion thrusters fed with power
+//! one of their rocket nozzles, the small white one of their maneuvering thrusters, the cyan glow of their ion thrusters fed with power
 //! (`docs/rfcs/electricity-aboard.md`, A10), the spray of a hull going through water, the
 //! dust of their wheels on the ground, and the pieces of the blocks an impact tears off
 //! (`VehicleNews::Torn`). Drawn for every vehicle near the camera, from the controls and the
@@ -10,6 +10,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use rand::Rng;
 use shared::messages::vehicle::VehicleNews;
+use shared::vehicles::flight::{Axes, Way};
 use shared::vehicles::parts::{parts_of, Part, PartKind};
 use shared::vehicles::{Vehicle, VehicleId};
 use shared::world::liquid::liquid_height;
@@ -30,6 +31,8 @@ const FLAME_RATE: f32 = 40.0;
 const PLUME_SCALE: f32 = 2.0;
 /// How much smaller the glow of an ion thruster is than a thruster's flame.
 const ION_SCALE: f32 = 0.6;
+/// And that of a maneuvering thruster.
+const PUFF_SCALE: f32 = 0.6;
 /// Specks a second of spray, and of dust, at `FULL_SPEED` and over.
 const SPRAY_RATE: f32 = 40.0;
 const DUST_RATE: f32 = 20.0;
@@ -39,13 +42,15 @@ const QUIET_SPEED: f32 = 2.0;
 /// Pieces thrown by each block torn off, and the most blocks shown so.
 const PIECES: usize = 6;
 const MOST_TORN: usize = 12;
-/// The most engines, thrusters, wheels and hull cells of one vehicle that throw anything.
+/// The most engines, and wheels, of one vehicle that throw anything, and the most jets.
 const MOST_SOURCES: usize = 6;
+const MOST_JETS: usize = 36;
 
 const SMOKE: [u8; 3] = [92, 90, 88];
 const FLAME: [u8; 3] = [255, 150, 50];
 /// Electricity's cyan (`tools/assetgen/generate_power_blocks.py`).
 const ION_GLOW: [u8; 3] = [127, 232, 255];
+const PUFF: [u8; 3] = [196, 222, 255];
 const SPRAY: [u8; 3] = [230, 240, 245];
 
 /// The meshes and materials of the particles, made once.
@@ -89,16 +94,14 @@ impl Looks {
 }
 
 /// The parts of a vehicle that throw anything, read again when its blocks change: its engines,
-/// its thrusters, its wheels, and the cells of its hull with nothing under them.
+/// its jets, its wheels, and the cells of its hull with nothing under them.
 #[derive(Default)]
 pub struct Sources {
     revision: u64,
-    /// The vehicle's forward, in grid axes: its helm's facing, else `-Z`.
-    forward: Vec3,
+    axes: Axes,
     engines: Vec<Part>,
-    thrusters: Vec<Part>,
-    nozzles: Vec<Part>,
-    ions: Vec<Part>,
+    /// Its thrusters, nozzles and ion thrusters, and the way each pushes.
+    jets: Vec<(Part, Way)>,
     wheels: Vec<Part>,
     keel: Vec<IVec3>,
 }
@@ -120,26 +123,20 @@ impl Sources {
             .filter(|cell| vehicle.block(*cell - IVec3::Y).is_none())
             .collect();
         keel.sort_by_key(|cell| cell.to_array());
+        let axes = Axes::of(&parts);
         Self {
             revision: vehicle.revision(),
-            forward: forward_of(&parts),
+            axes,
             engines: kind(PartKind::Engine),
-            thrusters: kind(PartKind::Thruster),
-            nozzles: kind(PartKind::Nozzle),
-            ions: kind(PartKind::IonThruster),
+            jets: parts
+                .iter()
+                .filter_map(|part| Some((*part, axes.way_of(part)?)))
+                .take(MOST_JETS)
+                .collect(),
             wheels: kind(PartKind::Wheel),
             keel,
         }
     }
-}
-
-/// A vehicle's forward, in grid axes, from its `parts`: its helm's facing, else `-Z`.
-pub(crate) fn forward_of(parts: &[Part]) -> Vec3 {
-    parts
-        .iter()
-        .find(|part| part.kind == PartKind::Helm)
-        .filter(|helm| helm.side.y == 0 && helm.side != IVec3::ZERO)
-        .map_or(Vec3::NEG_Z, |helm| helm.side.as_vec3())
 }
 
 /// How many particles to throw this frame at `rate` a second: the whole ones, and one more by
@@ -224,31 +221,21 @@ pub fn throw_particles(
                 ));
             }
         }
-        // the flame of the thrusters, out of their nozzles, the plume of the rocket nozzles,
-        // bigger, on their ergol, and the cyan glow of the ion thrusters, smaller, while the
-        // power aboard feeds them
-        let flame = looks.material(&mut materials, FLAME, true);
-        let glow = looks.material(&mut materials, ION_GLOW, true);
-        let jets = parts
-            .thrusters
-            .iter()
-            .map(|part| (part, 1.0, vehicle.has_fuel(), &flame))
-            .chain(
-                parts
-                    .nozzles
-                    .iter()
-                    .map(|part| (part, PLUME_SCALE, vehicle.has_ergol(), &flame)),
-            )
-            .chain(
-                parts
-                    .ions
-                    .iter()
-                    .map(|part| (part, ION_SCALE, vehicle.powered, &glow)),
-            );
-        for (thruster, scale, fed, material) in jets {
-            let out = pose.dir_to_world(thruster.facing.as_vec3());
-            let nozzle = pose.to_world(thruster.centre()) + out * 0.6;
-            let push = thruster_throttle(vehicle, parts.forward, thruster, fed);
+        // the flame of the jets, out of their mouths, as hard as each pushes
+        for (jet, way) in &parts.jets {
+            let push = push_of(vehicle, &parts.axes, jet, *way);
+            if push <= 0.0 {
+                continue;
+            }
+            let (scale, colour) = match jet.kind {
+                PartKind::Nozzle => (PLUME_SCALE, FLAME),
+                PartKind::Maneuvering => (PUFF_SCALE, PUFF),
+                PartKind::IonThruster => (ION_SCALE, ION_GLOW),
+                _ => (1.0, FLAME),
+            };
+            let flame = looks.material(&mut materials, colour, true);
+            let out = pose.dir_to_world(jet.facing.as_vec3());
+            let nozzle = pose.to_world(jet.centre()) + out * 0.6;
             for _ in 0..count(FLAME_RATE * scale * push, secs, &mut rng) {
                 let spread = Vec3::new(
                     rng.gen_range(-1.0..1.0),
@@ -257,7 +244,7 @@ pub fn throw_particles(
                 );
                 commands.queue(spawn_particle(
                     cube.clone(),
-                    material.clone(),
+                    flame.clone(),
                     nozzle + spread * 0.15 * scale,
                     rng.gen_range(0.15..0.3) * scale,
                     rng.gen_range(0.12..0.25) * scale,
@@ -328,36 +315,21 @@ pub fn throw_particles(
     }
 }
 
-/// The throttle a thruster, a rocket nozzle or an ion thruster reads, `forward` being the
-/// vehicle's forward in grid axes: its push away from its nozzle, as the server reads it
-/// (`server::vehicles::forces`), from the control of the way it pushes; none unless `fed`. Its
-/// sound reads it too (`audio::vehicles`).
-pub(crate) fn thruster_throttle(
-    vehicle: &Vehicle,
-    forward: Vec3,
-    thruster: &Part,
-    fed: bool,
-) -> f32 {
-    if !fed {
+/// How hard `jet` pushes, `axes` being the vehicle's: as its group does (`Vehicle::throttles`),
+/// but in a turn in the air, where only those that yaw the vehicle that way push, as the server
+/// has it (`server::vehicles::forces`); an ion thruster only on the power aboard.
+fn push_of(vehicle: &Vehicle, axes: &Axes, jet: &Part, way: Way) -> f32 {
+    if jet.kind == PartKind::IonThruster && !vehicle.powered {
         return 0.0;
     }
-    let controls = vehicle.controls;
-    let right = forward.cross(Vec3::Y);
-    let toward = -thruster.facing.as_vec3();
-    let read = if toward.dot(forward).abs() > 0.5 {
-        controls.forward * toward.dot(forward).signum()
-    } else if toward.y.abs() > 0.5 {
-        controls.rise * toward.y.signum()
-    } else {
-        let offset = thruster.centre() - vehicle.mass().centre;
-        let ahead = if offset.dot(forward) >= 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-        controls.turn * toward.dot(right).signum() * ahead
-    };
-    read.clamp(0.0, 1.0)
+    let turn = vehicle.controls.turn;
+    if turn != 0.0 && matches!(way, Way::Left | Way::Right) {
+        let ahead = (jet.centre() - vehicle.mass().centre).dot(axes.forward) >= 0.0;
+        if (turn > 0.0) != (ahead == (way == Way::Right)) {
+            return 0.0;
+        }
+    }
+    vehicle.throttles[way.index()]
 }
 
 /// Throws the pieces of the blocks an impact tore off, of their colours, out of where they were.

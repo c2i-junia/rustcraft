@@ -12,6 +12,7 @@ mod effects;
 mod mesh;
 mod moving;
 mod overlay;
+pub mod pilot;
 mod track;
 
 use std::f32::consts::{PI, TAU};
@@ -27,7 +28,6 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState};
 use crate::world::ClientWorldMap;
 
-pub(crate) use effects::{forward_of, thruster_throttle};
 pub use mesh::{VehicleMeshes, VehicleRoot};
 pub use track::VehicleTracks;
 
@@ -44,6 +44,7 @@ pub fn vehicles_plugin(app: &mut App) {
         .add_message::<VehicleMotionsSeen>()
         .init_resource::<VehicleTracks>()
         .init_resource::<VehicleMeshes>()
+        .init_resource::<pilot::Pilot>()
         .add_plugins(overlay::overlay_plugin)
         // Read while the world loads too: the vehicles near the player when it joins (one saved
         // with the world) are told then, once
@@ -70,7 +71,22 @@ pub fn vehicles_plugin(app: &mut App) {
             )
                 .run_if(in_state(GameState::Game)),
         )
-        .add_systems(OnExit(GameState::Game), forget_vehicles)
+        .add_systems(
+            Update,
+            (
+                pilot::ask_flight
+                    .after(crate::player::update_frame_inputs_system)
+                    .in_set(GameSet::Input),
+                pilot::ride_ships
+                    .after(GameSet::Reconciliation)
+                    .before(GameSet::Camera),
+            )
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            OnExit(GameState::Game),
+            (forget_vehicles, pilot::forget_the_ride),
+        )
         // and those a cancelled loading was told of
         .add_systems(OnEnter(GameState::PreGameLoading), forget_vehicles);
 }
@@ -120,6 +136,7 @@ fn apply_vehicle_news(
         for motion in &motions.motions {
             if let Some(vehicle) = world.blocks.vehicles_mut().get_mut(motion.id) {
                 vehicle.controls = motion.controls();
+                vehicle.throttles = motion.throttles();
                 vehicle.anchored = motion.anchored;
                 vehicle.fuel = f32::from(motion.fuel);
                 vehicle.free_fuel = motion.free_fuel;

@@ -93,6 +93,20 @@ pub struct BodyTurn {
     last: Vec3,
 }
 
+/// The turn of the vehicle a player at `position` sits in, or rides in space, where its deck may
+/// be turned any way: its body is turned with it.
+fn deck_under(player: &Player, position: Vec3, world: &shared::world::ChunkMap) -> Option<Quat> {
+    let (_, vehicle) = match player.deck {
+        Some(deck) => (deck.vehicle, world.vehicles().get(deck.vehicle)?),
+        None => world.vehicles().near(position, 0.0).next()?,
+    };
+    let turns = match player.sitting {
+        Some(seat) => vehicle.block(seat.at).is_some(),
+        None => shared::vehicles::flight::in_space(world, position.y, false),
+    };
+    turns.then_some(vehicle.pose.rotation)
+}
+
 /// Turns the body of each player to its gravity, the others' to the one of the state they are
 /// drawn at (`interpolation`). When the gravity changes, the body turns from where it was over
 /// the view's turn (`ViewSettings::gravity_turn_ms`), at once after a teleport or a respawn, and
@@ -100,6 +114,7 @@ pub struct BodyTurn {
 pub fn turn_bodies_to_their_gravity(
     time: Res<Time>,
     settings: Res<ViewSettings>,
+    world: Option<Res<crate::world::ClientWorldMap>>,
     mut players: Query<(
         &Player,
         Option<&RemoteMotion>,
@@ -126,7 +141,10 @@ pub fn turn_bodies_to_their_gravity(
         } else {
             turn.elapsed += time.delta_secs();
         }
-        let target = gravity.rotation();
+        let target = world
+            .as_deref()
+            .and_then(|world| deck_under(player, position, &world.blocks))
+            .unwrap_or_else(|| gravity.rotation());
         let rotation = if duration > 0.0 && turn.elapsed < duration {
             turn.from
                 .slerp(target, ease_in_out(turn.elapsed / duration))

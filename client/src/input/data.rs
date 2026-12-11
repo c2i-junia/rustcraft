@@ -77,9 +77,17 @@ pub enum GameAction {
     /// The spell wheel of a staff: tapped, the glyph ready before is ready again; held, the wheel
     /// of the glyphs shows and picks the ready one (`crate::spells`).
     SpellWheel,
-    /// Turns the dampeners of the jetpack on or off (`shared::players::space_moves`): off, a
-    /// drifter coasts on its momentum.
+    /// Turns the dampeners of the jetpack on or off (`shared::players::space_moves`), or those of
+    /// the ship flown in space (`crate::vehicles::pilot`): off, one coasts on its momentum.
     ToggleDampeners,
+    /// Roll the ship flown in space to the left and to the right.
+    RollLeft,
+    RollRight,
+    /// Keeps the ship flown in space beside the body nearest to the middle of the view, or lets it
+    /// go.
+    LockTarget,
+    /// Held at the helm of a ship in space: the mouse turns the view, not the ship.
+    FreeLook,
     /// Turns the Architect mode on and off: the world edit of the operators in Creative
     /// (`crate::world_edit`).
     ArchitectMode,
@@ -131,7 +139,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 45] = [
+    pub const LISTED: [GameAction; 49] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -145,6 +153,10 @@ impl GameAction {
         GameAction::UseAccessory,
         GameAction::SpellWheel,
         GameAction::ToggleDampeners,
+        GameAction::RollLeft,
+        GameAction::RollRight,
+        GameAction::LockTarget,
+        GameAction::FreeLook,
         GameAction::ToggleInventory,
         GameAction::Drop,
         GameAction::SwapHands,
@@ -227,6 +239,10 @@ impl GameAction {
             GameAction::SlideOrRoll => tr("action.slide_or_roll"),
             GameAction::SpellWheel => tr("action.spell_wheel"),
             GameAction::ToggleDampeners => tr("action.toggle_dampeners"),
+            GameAction::RollLeft => tr("action.roll_left"),
+            GameAction::RollRight => tr("action.roll_right"),
+            GameAction::LockTarget => tr("action.lock_target"),
+            GameAction::FreeLook => tr("action.free_look"),
             GameAction::ArchitectMode => tr("action.architect"),
         }
     }
@@ -246,6 +262,10 @@ impl GameAction {
             | GameAction::UseAccessory
             | GameAction::SpellWheel
             | GameAction::ToggleDampeners
+            | GameAction::RollLeft
+            | GameAction::RollRight
+            | GameAction::LockTarget
+            | GameAction::FreeLook
             | GameAction::SlideOrRoll => ActionCategory::Movement,
             GameAction::Escape
             | GameAction::ToggleInventory
@@ -290,7 +310,10 @@ impl GameAction {
         use shared::features::ids;
         match self {
             GameAction::SpellWheel => Some(ids::MAGIC),
-            GameAction::ToggleDampeners => Some(ids::AIR_MOBILITY),
+            GameAction::RollLeft
+            | GameAction::RollRight
+            | GameAction::LockTarget
+            | GameAction::FreeLook => Some(ids::SPACE_SHIPS),
             GameAction::ToggleReady
             | GameAction::BackToLobby
             | GameAction::RoomOption1
@@ -333,6 +356,7 @@ impl GameAction {
             | GameAction::OpenFriends
             | GameAction::OpenThreads
             | GameAction::UseAccessory
+            | GameAction::ToggleDampeners
             | GameAction::SlideOrRoll
             | GameAction::ArchitectMode => None,
         }

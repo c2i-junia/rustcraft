@@ -38,17 +38,17 @@ use crate::vehicles::VehicleMeshes;
 use crate::world::arrival::Arriving;
 use crate::world::ClientWorldMap;
 
-const SEED: u32 = 42;
+pub(super) const SEED: u32 = 42;
 const RENDER: u32 = 12;
 /// The centre column of the Pâle of seed 42 (`common::Pale::new(42).centre`), and a height
 /// over its top face.
 const PALE_TOP: Vec3 = Vec3::new(258.5, 4396.0, -756.5);
 
-fn packs() -> Vec<String> {
+pub(super) fn packs() -> Vec<String> {
     vec!["space".to_string()]
 }
 
-fn local_player(w: &World) -> Player {
+pub(super) fn local_player(w: &World) -> Player {
     w.try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
         .unwrap()
         .single(w)
@@ -74,7 +74,7 @@ fn drawn(w: &World) -> Vec<VehicleId> {
 }
 
 /// Launches a Sparrow in front of the player and waits for it to be drawn.
-fn launch_sparrow(h: &mut Harness) -> VehicleId {
+pub(super) fn launch_sparrow(h: &mut Harness) -> VehicleId {
     let before = drawn(h.world());
     h.command("/vehicle spawn sparrow");
     h.wait_until("the Sparrow drawn", SERVER, |w| {
@@ -120,7 +120,11 @@ fn until(h: &mut Harness, condition: impl Fn(&World) -> bool) -> bool {
 }
 
 /// Runs frames until `condition` holds, or `seconds` went by.
-fn until_within(h: &mut Harness, seconds: u64, condition: impl Fn(&World) -> bool) -> bool {
+pub(super) fn until_within(
+    h: &mut Harness,
+    seconds: u64,
+    condition: impl Fn(&World) -> bool,
+) -> bool {
     let start = web_time::Instant::now();
     while start.elapsed().as_secs() < seconds {
         if condition(h.world()) {
@@ -401,7 +405,7 @@ fn a_lit_air_generator_in_a_room_on_the_pale() {
 }
 
 /// The files of a game in French: the pictures of this wave are for a French reader.
-const IN_FRENCH: [(&str, &str); 1] = [("interface.ron", "(language: Some(French))")];
+pub(super) const IN_FRENCH: [(&str, &str); 1] = [("interface.ron", "(language: Some(French))")];
 
 /// The centre column of the Pâle of seed 42, 130 blocks east: on its top face, where it starts to
 /// bend down toward its east face.
@@ -429,7 +433,7 @@ fn wear_the_suit(player: &mut Player) {
 
 /// Fades out the lines of the chat over the game, as a minute after they came: the answers of
 /// the commands that built the scene are not in the picture.
-fn quiet_chat(h: &mut Harness) {
+pub(super) fn quiet_chat(h: &mut Harness) {
     let Some(long_ago) = web_time::Instant::now().checked_sub(web_time::Duration::from_secs(60))
     else {
         return;
@@ -453,7 +457,7 @@ fn slot_of(w: &World, item: ItemId) -> Option<u32> {
 
 /// The top of the cockpit of the vehicle `id` (the centre of its half-high block's top) and the
 /// vehicle's forward, in the world.
-fn cockpit(w: &World, id: VehicleId) -> (Vec3, Vec3) {
+pub(super) fn cockpit(w: &World, id: VehicleId) -> (Vec3, Vec3) {
     let world = w.resource::<ClientWorldMap>();
     let vehicle = world.blocks.vehicles().get(id).expect("the Sparrow");
     let (cell, _) = vehicle

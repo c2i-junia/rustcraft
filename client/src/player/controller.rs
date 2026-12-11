@@ -246,9 +246,9 @@ pub fn player_movement_system(
     *sprinting = keeps_sprinting(*sprinting, sprint_key, &frame_inputs.0, player.is_flying);
     // At the helm of a vehicle, the sprint key sinks it (`vehicles::Controls::rise`)
     let at_helm = shared::vehicles::aboard::helm_of(&player, &world_map.blocks).is_some();
-    if *sprinting
-        || (at_helm && keys_move && is_action_pressed(GameAction::Sprint, keyboard_input, &key_map))
-    {
+    // while it is held alone: a sprint that lasts would go on sinking it
+    let sinks = keys_move && is_action_pressed(GameAction::Sprint, keyboard_input, &key_map);
+    if (at_helm && sinks) || (!at_helm && *sprinting) {
         frame_inputs.0.inputs.insert(NetworkAction::Sprint);
     }
 

@@ -77,6 +77,11 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::UseAccessory, vec![KeyCode::KeyV]);
     // Every letter is taken: the key under Escape, by the left hand on the movement keys
     map.insert(GameAction::ToggleDampeners, vec![KeyCode::Backquote]);
+    // At the helm of a ship in space, where their other uses mean nothing (`SHARED_KEYS`)
+    map.insert(GameAction::RollLeft, vec![KeyCode::KeyZ]);
+    map.insert(GameAction::RollRight, vec![KeyCode::KeyX]);
+    map.insert(GameAction::LockTarget, vec![KeyCode::KeyG]);
+    map.insert(GameAction::FreeLook, vec![KeyCode::AltLeft]);
     map.insert(GameAction::SpellWheel, vec![KeyCode::KeyR]);
     map.insert(GameAction::FlyUp, vec![KeyCode::Space]);
     map.insert(GameAction::FlyDown, vec![KeyCode::ShiftLeft]);
@@ -125,7 +130,8 @@ pub fn get_bindings(game_folder_paths: &GameFolderPaths) -> KeyMap {
 
 /// The bindings `saved` over the default ones. An action the saved map does not know (one added
 /// since it was saved) gets its default keys but those the player already gave another action:
-/// a new action never shares a key silently, the player binds it in Controls.
+/// a new action never shares a key silently but with the actions it shares it with on purpose
+/// (`SHARED_KEYS`), the player binds it in Controls.
 fn over_defaults(saved: Option<KeyMap>) -> KeyMap {
     let mut binds = default_bindings();
     if let Some(mut saved) = saved {
@@ -155,10 +161,13 @@ fn over_defaults(saved: Option<KeyMap>) -> KeyMap {
                 (action, kept)
             })
             .collect();
-        let taken: Vec<KeyCode> = saved.iter().flat_map(|(_, keys)| keys).copied().collect();
         for (action, keys) in &mut binds.map {
             if !saved.iter().any(|(known, _)| known == action) {
-                keys.retain(|key| !taken.contains(key));
+                keys.retain(|key| {
+                    !saved.iter().any(|(other, theirs)| {
+                        theirs.contains(key) && !share_on_purpose(*action, *other)
+                    })
+                });
             }
         }
         binds.map.extend(saved);
@@ -196,8 +205,18 @@ pub fn clear_key(map: &mut KeyMap, action: GameAction, slot: usize) {
     }
 }
 
-/// Pairs that share a key on purpose: Space jumps on foot and flies up in fly mode.
-pub const SHARED_KEYS: [(GameAction, GameAction); 1] = [(GameAction::Jump, GameAction::FlyUp)];
+/// Pairs that share a key on purpose: Space jumps on foot and flies up in fly mode, and a pilot
+/// in space, seated, neither slides, nor holds anything, nor waits for a mini-game.
+pub const SHARED_KEYS: [(GameAction, GameAction); 4] = [
+    (GameAction::Jump, GameAction::FlyUp),
+    (GameAction::SlideOrRoll, GameAction::RollLeft),
+    (GameAction::SwapHands, GameAction::RollRight),
+    (GameAction::ToggleReady, GameAction::LockTarget),
+];
+
+fn share_on_purpose(a: GameAction, b: GameAction) -> bool {
+    SHARED_KEYS.contains(&(a, b)) || SHARED_KEYS.contains(&(b, a))
+}
 
 /// What else a key bound to an action does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -211,15 +230,12 @@ pub enum KeyUse {
 /// For each action, the keys it shares with other actions or with the hotbar digits, and with
 /// which. Escape always pauses: it is the key of the action `Escape`.
 pub fn conflicts(map: &KeyMap) -> BTreeMap<GameAction, Vec<(KeyCode, KeyUse)>> {
-    let shared_on_purpose = |a: GameAction, b: GameAction| {
-        SHARED_KEYS.contains(&(a, b)) || SHARED_KEYS.contains(&(b, a))
-    };
     let mut found = BTreeMap::new();
     for (&action, keys) in &map.map {
         let mut shared = Vec::new();
         for &key in keys {
             for (&other, other_keys) in &map.map {
-                if other != action && other_keys.contains(&key) && !shared_on_purpose(action, other)
+                if other != action && other_keys.contains(&key) && !share_on_purpose(action, other)
                 {
                     shared.push((key, KeyUse::Action(other)));
                 }

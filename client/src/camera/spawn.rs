@@ -83,6 +83,7 @@ pub fn camera_plugin(app: &mut App) {
         )
         .init_resource::<EyeThroughPortal>()
         .init_resource::<GravityTurn>()
+        .init_resource::<crate::vehicles::pilot::Pilot>()
         .init_resource::<StagedEye>()
         .init_resource::<Spectating>()
         .init_resource::<SpectatorCamera>()
