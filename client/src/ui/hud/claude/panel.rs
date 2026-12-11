@@ -31,6 +31,7 @@ use crate::network::session::SessionOrigin;
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::{UIMode, UiDialog};
+use crate::ui::menus::pause::PauseMenu;
 use crate::ui::theme;
 use crate::ui::widgets::button::{small_button, ButtonVariant};
 use crate::ui::widgets::drawer::{
@@ -176,14 +177,17 @@ impl Leaving<'_, '_> {
     }
 }
 
-/// The key of the threads opens their drawer in a world of the player's own, and closes it;
-/// Escape goes back.
+/// The key of the threads opens their drawer in a world of the player's own, over the game or its
+/// pause menu, and closes it; Escape goes back.
+#[allow(clippy::too_many_arguments)]
 fn panel_keys(
     keys: Res<ButtonInput<KeyCode>>,
     key_map: Res<KeyMap>,
     ui_mode: Option<Res<UIMode>>,
     origin: Option<Res<SessionOrigin>>,
     typing: Query<(), With<EditableText>>,
+    pause: Query<(), With<PauseMenu>>,
+    parents: Query<&ChildOf>,
     focus: Res<InputFocus>,
     mut leaving: Leaving,
 ) {
@@ -202,8 +206,18 @@ fn panel_keys(
     }
     // Claude plays in the worlds of this computer only
     let own_world = origin.as_deref().is_none_or(SessionOrigin::is_world);
-    if key && own_world && ui_mode.is_some_and(|mode| *mode == UIMode::Closed) {
+    if !key || !own_world {
+        return;
+    }
+    // where the focus is: in the pause menu, and not in a screen opened over it
+    let focused = focus.get();
+    let in_pause_menu = std::iter::successors(focused, |&entity| {
+        parents.get(entity).ok().map(ChildOf::parent)
+    })
+    .any(|entity| pause.contains(entity));
+    if in_pause_menu || ui_mode.is_some_and(|mode| *mode == UIMode::Closed) {
         leaving.threads.show = Some(View::List);
+        leaving.threads.opener = focused.filter(|_| in_pause_menu);
     }
 }
 
@@ -242,8 +256,8 @@ pub(super) fn show_panel(
                 &DrawerSettings {
                     label: tr("claude.panel.title"),
                     width: WIDTH,
-                    // it opens over the game, where nothing has the focus
-                    restore_focus: None,
+                    // over the game, nothing has the focus
+                    restore_focus: threads.opener,
                     still: motion_reduced(settings.as_deref()),
                 },
             );
@@ -266,6 +280,7 @@ pub(super) fn show_panel(
         }
     };
     threads.show = None;
+    threads.opener = None;
     spawn_title(&mut commands, panel, &font);
     let focused = match view {
         View::List => spawn_list(&mut commands, panel, &threads, came_from, &font),

@@ -1,6 +1,7 @@
 //! The pause menu, over the game, which goes on beneath it: one panel named after the world or
 //! the server, with back to the game, the Journal, the settings and leaving, and for a world the
-//! state of its save. The friends are a button of the top-right corner, the tools of the
+//! state of its save. The friends and, in a world of the player's own, Claude are buttons of the
+//! top-right corner, the tools of the
 //! developer mode a pill of the top-left one. Escape opens it during gameplay and closes it.
 
 use crate::i18n::{tr, trf};
@@ -31,6 +32,7 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::{load_font, FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::chat::fade_chat_messages_system;
+use crate::ui::hud::claude::button::{spawn_claude_button, ClaudeButton};
 use crate::ui::hud::item_browser::browser_takes_escape;
 use crate::ui::hud::minimap::MinimapRoot;
 use crate::ui::hud::reticle::show_reticle;
@@ -46,6 +48,7 @@ use crate::ui::quit::QuittingCard;
 use crate::ui::settings::InterfaceSettings;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, set_label, ButtonVariant};
+use crate::ui::widgets::corner_button::spawn_corner;
 use crate::ui::widgets::dev_pill::{spawn_dev_pill, DevPill};
 use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
 use crate::ui::widgets::friends_button::{spawn_friends_button, FriendsButton};
@@ -64,6 +67,8 @@ const BACK_HINT: &str = "Back to game";
 const JOURNAL_HINT: &str = "Journal";
 /// What the key of the friends does, in the key hints.
 const FRIENDS_HINT: &str = "Friends";
+/// What the key of the threads of Claude does, in the key hints.
+const CLAUDE_HINT: &str = "Claude";
 
 /// The label of "Save now", and of "Save and quit to title", while the world is being saved; the
 /// state of the save meanwhile.
@@ -311,15 +316,17 @@ pub fn pause_subtitle(
 }
 
 /// The key hints of the pause menu, as their keys and their action: Escape, then the keys of the
-/// Journal and of the friends, when the player has one for them.
+/// Journal, of the friends and of the threads of Claude, when the player has one for them.
 pub fn pause_hints<'a>(
     journal_key: Option<&'a str>,
     friends_key: Option<&'a str>,
+    claude_key: Option<&'a str>,
 ) -> Vec<(&'a str, &'static str)> {
     [
         Some(("Esc", BACK_HINT)),
         journal_key.map(|key| (key, JOURNAL_HINT)),
         friends_key.map(|key| (key, FRIENDS_HINT)),
+        claude_key.map(|key| (key, CLAUDE_HINT)),
     ]
     .into_iter()
     .flatten()
@@ -549,7 +556,7 @@ pub struct SaveStateLine;
 struct SaveStateDot;
 
 /// Spawns the pause menu of the session of `context`, the focus on Back to game: the panel, the
-/// key hints, the Friends button, and the developer pill when it has a tool to show. In the
+/// key hints, the Friends and Claude buttons, and the developer pill when it has a tool to show. In the
 /// waiting room of a mini-game, Ready and Back to lobby follow Back to game.
 pub(crate) fn spawn_pause_menu(commands: &mut Commands, context: &PauseContext) {
     let assets = &context.assets;
@@ -689,19 +696,32 @@ pub(crate) fn spawn_pause_menu(commands: &mut Commands, context: &PauseContext) 
     if offers_saving(origin, bench) {
         spawn_save_row(commands, panel, &font, small);
     }
-    let (journal_key, friends_key) = (
+    // Claude plays in the worlds of this computer only
+    let claude = !bench && origin.is_none_or(SessionOrigin::is_world);
+    let (journal_key, friends_key, claude_key) = (
         context.key(GameAction::OpenCodex),
         context.key(GameAction::OpenFriends),
+        claude
+            .then(|| context.key(GameAction::OpenThreads))
+            .flatten(),
     );
     commands.spawn((
         hint_bar_of(
-            &pause_hints(journal_key.as_deref(), friends_key.as_deref()),
+            &pause_hints(
+                journal_key.as_deref(),
+                friends_key.as_deref(),
+                claude_key.as_deref(),
+            ),
             font.clone(),
             assets.load(MONO_FONT_PATH),
         ),
         ChildOf(root),
     ));
-    spawn_friends_button(commands, root, font.clone());
+    let corner = spawn_corner(commands, root);
+    spawn_friends_button(commands, corner, font.clone());
+    if claude {
+        spawn_claude_button(commands, corner, font.clone());
+    }
     spawn_dev_tools(commands, root, &context.dev_tools(), font);
     keep_focus_inside(commands, root, first);
 }
@@ -1062,11 +1082,17 @@ fn watch_save_now(
 }
 
 /// While the game is left for the title, the pause menu waits: every button is disabled, the
-/// Friends one too, the leaving one reads "Saving...", and its hints, which no key follows any
+/// Friends and Claude ones too, the leaving one reads "Saving...", and its hints, which no key follows any
 /// more, are hidden.
 fn show_leaving(
     buttons: Query<(Entity, &PauseButton), Without<InteractionDisabled>>,
-    friends: Query<Entity, (With<FriendsButton>, Without<InteractionDisabled>)>,
+    corner: Query<
+        Entity,
+        (
+            Or<(With<FriendsButton>, With<ClaudeButton>)>,
+            Without<InteractionDisabled>,
+        ),
+    >,
     menus: Query<&Children, With<PauseMenu>>,
     mut hints: Query<&mut Visibility, With<HintBar>>,
     mut commands: Commands,
@@ -1078,10 +1104,12 @@ fn show_leaving(
             button.queue(set_label(tr(SAVING)));
         }
     }
-    for children in &menus {
-        for button in friends.iter_many(children) {
+    if !menus.is_empty() {
+        for button in &corner {
             commands.entity(button).insert(InteractionDisabled);
         }
+    }
+    for children in &menus {
         let mut bars = hints.iter_many_mut(children);
         while let Some(mut visibility) = bars.fetch_next() {
             visibility.set_if_neq(Visibility::Hidden);
@@ -1400,10 +1428,13 @@ mod tests {
         let keys = |hints: Vec<(&str, &str)>| -> Vec<String> {
             hints.iter().map(|(key, _)| key.to_string()).collect()
         };
-        assert_eq!(keys(pause_hints(Some("J"), Some("F2"))), ["Esc", "J", "F2"]);
+        assert_eq!(
+            keys(pause_hints(Some("J"), Some("F2"), None)),
+            ["Esc", "J", "F2"]
+        );
         // an action without a key has no hint
-        assert_eq!(keys(pause_hints(None, Some("F2"))), ["Esc", "F2"]);
-        assert_eq!(keys(pause_hints(None, None)), ["Esc"]);
+        assert_eq!(keys(pause_hints(None, Some("F2"), None)), ["Esc", "F2"]);
+        assert_eq!(keys(pause_hints(None, None, None)), ["Esc"]);
     }
 
     #[test]

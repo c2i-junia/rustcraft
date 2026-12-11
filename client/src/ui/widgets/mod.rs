@@ -7,6 +7,7 @@ use crate::ui::settings::InterfaceSettings;
 use crate::ui::theme;
 
 pub mod button;
+pub mod corner_button;
 pub mod dev_pill;
 pub mod dialog;
 pub mod drawer;

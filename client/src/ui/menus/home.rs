@@ -28,6 +28,7 @@ use crate::ui::assets::{load_font, load_title_image, MONO_FONT_PATH};
 use crate::ui::settings::InterfaceSettings;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
+use crate::ui::widgets::corner_button::spawn_corner;
 use crate::ui::widgets::dev_pill::spawn_dev_pill;
 use crate::ui::widgets::dialog::{spawn_dialog, Dialog, DialogClosed};
 use crate::ui::widgets::focus::{ArrowNav, FocusRing};
@@ -379,7 +380,8 @@ pub fn home_setup(
         ))
         .entry::<Node>()
         .and_modify(|mut node| node.align_self = AlignSelf::Stretch);
-    spawn_friends_button(&mut commands, root, font.clone());
+    let corner = spawn_corner(&mut commands, root);
+    spawn_friends_button(&mut commands, corner, font.clone());
     // a page has no bench: it runs no server
     if !IS_WEB
         && interface.developer_mode

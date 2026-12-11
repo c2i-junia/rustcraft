@@ -8,7 +8,7 @@ use bevy::{
     ui_widgets::{observe, Activate},
 };
 
-use super::button::{button, ButtonVariant};
+use super::corner_button::{spawn_corner_button, CornerButton};
 use crate::friends::Friends;
 use crate::i18n::{tr, trf};
 use crate::ui::menus::friends::OpenFriendsPanel;
@@ -39,13 +39,6 @@ pub struct OpenFriends {
     pub opener: Option<Entity>,
 }
 
-/// The least width of the button, so that it does not move as the count changes.
-const MIN_WIDTH: f32 = 200.0;
-/// How far the button is from the corner: close enough to stay clear of the logo of the main
-/// menu in the smallest window.
-const CORNER: f32 = 8.0;
-/// The side of the dot.
-const DOT: f32 = 10.0;
 /// How far the mark of what waits goes past the corner of the button.
 const WAITING_OVERHANG: f32 = 10.0;
 
@@ -62,65 +55,26 @@ pub fn open_friends(open: On<OpenFriends>, mut commands: Commands) {
     });
 }
 
-/// Spawns a Friends button in the top-right corner of `parent`, and returns it.
+/// Spawns a Friends button in `parent`, a corner of a screen (`corner_button::spawn_corner`), and
+/// returns it.
 pub fn spawn_friends_button(commands: &mut Commands, parent: Entity, font: Handle<Font>) -> Entity {
     let small = TextFont {
         font: font.clone().into(),
         font_size: px(theme::font_s()).into(),
         ..default()
     };
-    let button = commands
-        .spawn((
-            button(tr(FRIENDS_LABEL), ButtonVariant::Default, font),
-            FriendsButton::default(),
-            observe(|event: On<Activate>, mut commands: Commands| {
-                commands.trigger(OpenFriends {
-                    opener: Some(event.entity),
-                });
-            }),
-            ChildOf(parent),
-        ))
-        .id();
-    commands
-        .entity(button)
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.position_type = PositionType::Absolute;
-            node.top = px(CORNER);
-            node.right = px(CORNER);
-            node.min_width = px(MIN_WIDTH);
-            node.column_gap = px(theme::space_m());
-        });
-    let dot = commands
-        .spawn((
-            Node {
-                width: px(DOT),
-                height: px(DOT),
-                ..default()
-            },
-            BackgroundColor(theme::muted()),
-            Pickable::IGNORE,
-        ))
-        .id();
-    // before the label
-    commands.entity(button).insert_children(0, &[dot]);
-    // in a node of its own: a button colours the texts that are its children
-    let online = commands
-        .spawn((
-            Node {
-                display: Display::None,
-                ..default()
-            },
-            Pickable::IGNORE,
-            ChildOf(button),
-        ))
-        .id();
-    commands.spawn((
-        Text::default(),
-        small.clone(),
-        TextColor(theme::muted()),
-        Pickable::IGNORE,
-        ChildOf(online),
+    let CornerButton {
+        button,
+        dot,
+        aside: online,
+    } = spawn_corner_button(commands, parent, tr(FRIENDS_LABEL), font);
+    commands.entity(button).insert((
+        FriendsButton::default(),
+        observe(|event: On<Activate>, mut commands: Commands| {
+            commands.trigger(OpenFriends {
+                opener: Some(event.entity),
+            });
+        }),
     ));
     let waiting = commands
         .spawn((

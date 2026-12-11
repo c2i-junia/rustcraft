@@ -59,14 +59,14 @@ fn rect(world: &World, entity: Entity) -> Rect {
 
 impl Harness {
     /// How many entities carry `C`, shown or not.
-    fn count<C: Component>(&mut self) -> usize {
+    pub(super) fn count<C: Component>(&mut self) -> usize {
         let world = self.world_mut();
         world.query_filtered::<(), With<C>>().iter(world).count()
     }
 
     /// The focused entity.
     #[track_caller]
-    fn focused(&self) -> Entity {
+    pub(super) fn focused(&self) -> Entity {
         self.world()
             .resource::<InputFocus>()
             .get()

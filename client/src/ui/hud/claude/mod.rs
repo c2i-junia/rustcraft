@@ -5,7 +5,8 @@
 //! Each thread at work has a badge at the top right with the time it has taken and what it does
 //! (`badges`). The threads show in a drawer, the one of the friends (`panel`): their list, then
 //! the one chosen as Claude Code's transcript shows it (`transcript`), and a field that writes to
-//! it. Its key, `/claude` alone and a click on a badge open it.
+//! it. Its key, `/claude` alone, a click on a badge and the Claude button of the pause menu
+//! (`button`) open it.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -20,6 +21,7 @@ use crate::state::GameState;
 use crate::ui::widgets::shortened::Shortened;
 
 pub mod badges;
+pub mod button;
 pub mod panel;
 pub mod threads;
 pub mod transcript;
@@ -33,6 +35,7 @@ pub fn claude_threads_plugin(app: &mut App) {
         })
         .add_systems(Update, receive_news);
     badges::plugin(app);
+    button::plugin(app);
     panel::plugin(app);
     transcript::plugin(app);
 }

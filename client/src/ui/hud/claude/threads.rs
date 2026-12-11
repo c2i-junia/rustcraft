@@ -24,6 +24,8 @@ pub struct ClaudeThreads {
     threads: Vec<Thread>,
     /// What the drawer is asked to show, opening if it is closed.
     pub show: Option<View>,
+    /// What gets the focus back once the drawer that opens for `show` closes, if anything.
+    pub opener: Option<Entity>,
 }
 
 impl Default for ClaudeThreads {
@@ -35,6 +37,7 @@ impl Default for ClaudeThreads {
                 state: ThreadState::Done,
             })],
             show: None,
+            opener: None,
         }
     }
 }

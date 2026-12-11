@@ -18,10 +18,13 @@ use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::network::IncomingFeatureMessage;
 use crate::ui::hud::claude::badges::ClaudeBadge;
+use crate::ui::hud::claude::button::ClaudeButton;
 use crate::ui::hud::claude::panel::{ClaudePanel, MessageField, StopThread, ThreadCard};
 use crate::ui::hud::claude::threads::View;
 use crate::ui::hud::claude::transcript::Transcript;
+use crate::ui::menus::pause::PauseMenu;
 use crate::ui::widgets::drawer::Drawer;
+use crate::ui::widgets::friends_button::FriendsButton;
 
 fn tell(h: &mut Harness, news: impl IntoIterator<Item = ClaudeNews>) {
     for news in news {
@@ -72,6 +75,14 @@ fn wait_for_view(h: &mut Harness, view: View) {
     // the titles are cut to their room as the layout measures them
     h.frames(6);
     h.assert_layout_sane();
+}
+
+/// Waits until the drawer slid out.
+fn wait_for_no_drawer(h: &mut Harness) {
+    h.wait_until("the drawer gone", SCREEN, |w| {
+        w.try_query::<&ClaudePanel>()
+            .is_some_and(|mut panels| panels.iter(w).next().is_none())
+    });
 }
 
 #[test]
@@ -200,11 +211,28 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
 
     // then out of the drawer, which its key opens again
     h.press(KeyCode::Escape);
-    h.wait_until("the drawer gone", SCREEN, |w| {
-        w.try_query::<&ClaudePanel>()
-            .is_some_and(|mut panels| panels.iter(w).next().is_none())
-    });
+    wait_for_no_drawer(&mut h);
     h.press(KeyCode::F12);
     wait_for_view(&mut h, View::List);
     assert!(h.is_visible(&L::marker::<MessageField>()));
+    h.press(KeyCode::Escape);
+    wait_for_no_drawer(&mut h);
+
+    // the pause menu has its button under that of the friends, which opens them over the menu
+    // and has the focus back once they close
+    h.press(KeyCode::Escape);
+    let claude = L::marker::<ClaudeButton>().within(L::marker::<PauseMenu>());
+    h.wait_for(&claude, SCREEN);
+    h.frames(4);
+    h.assert_layout_sane();
+    h.snapshot("claude_pause");
+    let friends = L::marker::<FriendsButton>();
+    assert!(h.center_of(&friends).y < h.center_of(&claude).y);
+    h.click(&claude);
+    wait_for_view(&mut h, View::List);
+    h.snapshot("claude_list_over_pause");
+    h.press(KeyCode::Escape);
+    wait_for_no_drawer(&mut h);
+    assert_eq!(h.count::<PauseMenu>(), 1);
+    assert_eq!(h.focused(), h.get(&claude));
 }
