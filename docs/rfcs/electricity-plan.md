@@ -64,9 +64,12 @@ Where the RFC leaves a choice, this plan makes it. The owner of the design shoul
 9. **The induction furnace dialog** reuses the `Furnace` fields. `burn_left`/`burn_total` carry
    its satisfaction (0..=100 out of 100), which the client draws as a bolt where the flame was.
    `cook` carries its progress, scaled to `INDUCTION_COOK_TICKS` (100). No new message is needed.
-10. **The generator's burn.** A coal's ticks drain one tick per `rate` mJ delivered, kept in
-    `PowerCell::work`. A coal therefore yields 32 kJ at any load, and an idle generator keeps its
-    flame paused. It is lit while `burn_left > 0`, as a furnace is.
+10. **The generator's burn.** A fuel holds `FUEL_JOULES_PER_TICK` (20 J) per furnace tick
+    (`fuel_ticks`): a coal 32 kJ whatever the generator's rated power (1.5 kW). Its ticks drain one
+    per 20 J delivered, the remainder kept in `PowerCell::work`, so an idle generator keeps its
+    flame paused. It is lit while `burn_left > 0`, as a furnace is. (Retuned 2026-12-11: the RFC's
+    table now gives 1.5 kW, 150 W, 1.2 kW, 80 W a point, 400 kJ, 800 W, a 2 kJ Tesla buffer at
+    2 kW; the content file follows the RFC.)
 11. **Funnels.** A generator takes fuel from the sides only, nothing from above, and gives
     nothing below. An induction furnace takes its input from above, nothing from the sides, and
     gives its output below.

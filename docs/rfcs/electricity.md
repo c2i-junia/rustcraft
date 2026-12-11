@@ -172,7 +172,9 @@ requires `rustcraft:engineering`: the copper coil is made of the signal's copper
 signal bridge needs the signal. A world's manifest lists its modules and a module it does not
 list is off (`ActiveFeatures::from_manifest`), so a module added later reaches only new worlds
 (as the disasters did) unless a manifest migration turns it on (D12). The numbers below are the
-starting tuning, in the content file.
+starting tuning, in the content file. They were retuned on 2026-12-11 after the vision
+artifact's sandbox showed the first ones starving a base: one generator now runs two induction
+furnaces, six solar panels one at noon, and a battery a furnace through most of a night.
 
 Look: the concept art of the vision artifact designed every block in 16-px pixel art; its tiles
 (`scratchpad/concept/renders/parts/` of the study session, copied into the branch as the
@@ -198,15 +200,15 @@ starting point of `generate_power_blocks.py`) are the reference.
 
 | Block | Rated | Rule |
 |---|---|---|
-| **Combustion generator** (`combustion_generator`, lit `lit_combustion_generator`) | 400 W | Burns any furnace fuel (its `Furnace::fuel` slot, filled by hand or by a funnel from a side), at a furnace's rate times the share of its power in use: 32 kJ from a coal at full load. Lit while burning; smoke. |
-| **Solar panel** (`solar_panel`, a slab) | 60 W | Times the daylight of the signal's sensor (`daylight`, 0 at night, 15 at noon) over 15, times the weather (rain 0.5, thunder 0.25), only under open sky (`sees_sky`, cached and refreshed every 5 s). |
-| **Wind turbine** (`wind_turbine`, the nacelle; its rotor is drawn) | 500 W | Times the height (0 at sea level, full 64 blocks above it), times the weather (clear 0.6, rain 0.9, thunder 1.2), times a slow gust of ±20 % (a pure function of the world tick and the position). Its rotor, 3 blocks in radius, faces its direction and needs its disk free of blocks and of another rotor (checked every 2 s): Blocked otherwise. |
-| **Water wheel** (`water_wheel`, the axle; its wheel is drawn) | 40 W a point, 640 W at most | Its wheel, 3 blocks across, stands in the plane across its axle; each of the 8 cells around the axle holding flowing water (level 1–7) scores 1, falling water (level 8) 2. The Abyss's falls are real falling water. |
+| **Combustion generator** (`combustion_generator`, lit `lit_combustion_generator`) | 1.5 kW | Burns any furnace fuel (its `Furnace::fuel` slot, filled by hand or by a funnel from a side). A fuel holds 20 J per tick it would burn in a furnace (`FUEL_JOULES_PER_TICK`): a coal 32 kJ, about 21 s at full load; it burns only for the energy used, so a coal smelts as many items in an induction furnace as in a furnace (8), only faster. Lit while burning; smoke. |
+| **Solar panel** (`solar_panel`, a slab) | 150 W | Times the daylight of the signal's sensor (`daylight`, 0 at night, 15 at noon) over 15, times the weather (rain 0.5, thunder 0.25), only under open sky (`sees_sky`, cached and refreshed every 5 s). |
+| **Wind turbine** (`wind_turbine`, the nacelle; its rotor is drawn) | 1.2 kW | Times the height (0 at sea level, full 64 blocks above it), times the weather (clear 0.6, rain 0.9, thunder 1.2), times a slow gust of ±20 % (a pure function of the world tick and the position). Its rotor, 3 blocks in radius, faces its direction and needs its disk free of blocks and of another rotor (checked every 2 s): Blocked otherwise. |
+| **Water wheel** (`water_wheel`, the axle; its wheel is drawn) | 80 W a point, 1.28 kW at most | Its wheel, 3 blocks across, stands in the plane across its axle; each of the 8 cells around the axle holding flowing water (level 1–7) scores 1, falling water (level 8) 2. The Abyss's falls are real falling water. |
 | **Lightning rod** (`lightning_rod`) | 500 kJ a strike | A strike drawn within `ROD_REACH` (64) blocks of a rod that sees the sky lands on the nearest such rod instead (`LightningStrike` at its tip, as today): no fire, no damage there. Its energy goes into the batteries of its network. Glows hot 5 s (`hot_lightning_rod`). |
 
 ### Storing
 
-- **Battery** (`battery`): 200 kJ, takes and gives up to 2 kW. Its front shows 0 to 4 bars
+- **Battery** (`battery`): 400 kJ, takes and gives up to 2 kW. Its front shows 0 to 4 bars
   (`level` bits, with hysteresis). Broken, it loses its charge (charged items are later). A
   gauge behind which a battery stands reads its fullness 0–15: `signal::fullness` reads only
   containers today and is extended to ask the power module for a battery's cell; the power sim
@@ -215,7 +217,7 @@ starting point of `generate_power_blocks.py`) are the reference.
 ### Using
 
 - **Induction furnace** (`induction_furnace`, lit `lit_induction_furnace`): a furnace with no
-  fuel: 1 kW, smelts in 100 ticks at full power (a furnace 200), slower when starved. Same
+  fuel: 800 W, smelts in 100 ticks at full power (a furnace 200), 4 kJ an item, slower when starved. Same
   dialog with the fuel slot replaced by a power gauge, same funnel rules for input and output.
 - **Drill** (`drill`): digs the 3×3 column below it, a layer at a time from the top, down to
   the bottom of the world, at 2 kW; a block costs 1 kJ plus 1.5 kJ per point of hardness. Drops
@@ -224,7 +226,7 @@ starting point of `generate_power_blocks.py`) are the reference.
   centre column; broken, the drill takes its pipe away. It stops (with a status) at an
   unbreakable block, a liquid, a block that holds something (a chest, a furnace...), a mod's
   blast shield (`Tnts::shields`), or a full container.
-- **Tesla coil** (`tesla_coil`): charges a 5 kJ buffer at up to 1 kW; once a second, if
+- **Tesla coil** (`tesla_coil`): charges a 2 kJ buffer at up to 2 kW; once a second, if
   charged, strikes the nearest hostile mob (`MobKind::is_hostile`) within 8 blocks in sight of
   its top for 6 damage and a small push, spending the buffer. Never players, villagers, tame
   animals. An arc is drawn (`PowerArc`) and heard.
