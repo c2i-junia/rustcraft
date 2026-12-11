@@ -12,7 +12,8 @@ use crate::vehicles::VehicleId;
 /// The id of the messages of electricity: the module's.
 pub const POWER_FEATURE: &str = ids::ELECTRICITY;
 
-/// A message of electricity. Its variants are all declared at once, at version 1.
+/// A message of electricity. Its variants were all declared at once, at version 1; version 2
+/// names the vehicle of a probe and of a reading (`docs/rfcs/electricity-aboard.md`, A7).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum PowerMsg {
     /// Client to server: a multimeter aims at the block `at`, a cell of the grid of `vehicle`
@@ -32,6 +33,7 @@ pub enum PowerMsg {
 
 impl FeatureCodec for PowerMsg {
     const FEATURE: &'static str = POWER_FEATURE;
+    const VERSION: u16 = 2;
 }
 
 /// What the multimeter reads of the electrical block at `at`, a cell of the grid of `vehicle`

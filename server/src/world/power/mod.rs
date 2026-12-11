@@ -7,19 +7,26 @@
 //! their containers, and a drill broken takes its pipe away (`drill`); the Tesla coils charged
 //! strike the hostile mobs near them (`tesla`). The overhead lines of a pole gone are cut, those
 //! tied to no pole in a chunk loaded dropped, and the clients told of the lines (`lines`). At the end of the tick it answers the multimeters
-//! that aimed at a block (`PowerMsg::Probe`) with what they read.
+//! that aimed at a block (`PowerMsg::Probe`) with what they read, of the world or aboard a
+//! vehicle.
+//!
+//! Each vehicle's grid has networks of its own, stepped right after the world's (`aboard`).
 
+pub mod aboard;
 pub mod drill;
 pub mod lines;
 pub mod strikes;
 pub mod tesla;
+
+use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::features::{ids, FeatureCodec};
 use shared::messages::{FeatureMessage, ServerToClientMessage};
 use shared::players::blocks::INTERACTION_DISTANCE;
-use shared::world::power::{PowerContext, PowerMsg, PowerSim};
+use shared::vehicles::VehicleId;
+use shared::world::power::{PowerContext, PowerMsg, PowerReading, PowerSim};
 use shared::world::signal::daylight;
 use shared::world::WorldRules;
 use shared::TICKS_PER_SECOND;
@@ -41,9 +48,12 @@ const PROBE_REACH: f32 = INTERACTION_DISTANCE + 1.0;
 #[derive(Resource, Default)]
 pub struct Power {
     pub sim: PowerSim,
+    /// The networks of each vehicle's grid (`docs/rfcs/electricity-aboard.md`, A1), stepped by
+    /// `aboard::vehicle_power_system`: dropped with their vehicle, never saved.
+    pub vehicles: HashMap<VehicleId, PowerSim>,
     /// The multimeters aiming at a block, by client, to answer at the end of the tick: the last
-    /// probe of each client only.
-    pub probes: Vec<(u64, IVec3)>,
+    /// probe of each client only, with the vehicle whose grid holds the block, if one.
+    pub probes: Vec<(u64, Option<VehicleId>, IVec3)>,
     /// Where the pipes of drills broken go on down into a chunk not loaded: they are taken away
     /// once it is (`drill::pull_pipe`). Not saved.
     pub pulls: Vec<IVec3>,
@@ -84,11 +94,11 @@ impl ServerModule for PowerModule {
             return false;
         }
         match PowerMsg::decode(msg) {
-            Ok(PowerMsg::Probe { at }) => {
+            Ok(PowerMsg::Probe { at, vehicle }) => {
                 if let Some(mut power) = world.get_resource_mut::<Power>() {
                     // a client that sends many in a tick is answered once
-                    power.probes.retain(|&(id, _)| id != client_id);
-                    power.probes.push((client_id, at));
+                    power.probes.retain(|&(id, ..)| id != client_id);
+                    power.probes.push((client_id, vehicle, at));
                 }
             }
             Ok(_) => debug!("Client {client_id} sent a power message only the server sends"),
@@ -120,6 +130,7 @@ pub fn power_system(
     if !chunks.keeps_power_loaded_chunks() {
         *sim = PowerSim::default();
         power.pulls.clear();
+        power.vehicles.clear();
         chunks.keep_power_loaded_chunks();
         let mut loaded: Vec<IVec3> = chunks.chunk_positions().collect();
         loaded.sort_by_key(|c| (c.x, c.y, c.z));
@@ -145,21 +156,15 @@ pub fn power_system(
         sim.check_unloaded(chunks);
     }
     sim.rebuild(chunks);
-    let day = map.day_frozen_at.unwrap_or(time.0);
     // a drill digs no more than a blast breaks: nothing while blasts break nothing
     let shields = if rules.is_none_or(|rules| rules.blast_breaking) {
         map.tnt.shields.clone()
     } else {
         vec![(IVec3::MIN, IVec3::MAX)]
     };
-    let context = PowerContext {
-        tick: time.0,
-        day,
-        daylight: daylight(day),
-        weather: weather.kind,
-        shields,
-    };
-    let effects = sim.step(chunks, &context);
+    let context = context(map, &time, &weather, shields);
+    let effects = power.sim.step(&mut map.chunks, &context);
+    let chunks = &mut map.chunks;
     if let Some(signal) = signal.as_mut() {
         for &pos in &effects.gauges {
             signal.sim.notify_container(chunks, pos);
@@ -202,18 +207,55 @@ pub fn power_system(
     answer_probes(power, map, &mut server);
 }
 
+/// What the world is like this world tick for the power networks of `map`, the drills kept out
+/// of `shields`.
+fn context(
+    map: &ServerWorldMap,
+    time: &ServerTime,
+    weather: &ServerWeather,
+    shields: Vec<(IVec3, IVec3)>,
+) -> PowerContext {
+    let day = map.day_frozen_at.unwrap_or(time.0);
+    PowerContext {
+        tick: time.0,
+        day,
+        daylight: daylight(day),
+        weather: weather.kind,
+        shields,
+    }
+}
+
 /// Sends each multimeter that aimed at a block this tick what it reads there, when its player is
-/// within `PROBE_REACH` of an electrical block; drops the others. The client never reads its own.
+/// within `PROBE_REACH` of an electrical block of the world, or of the grid of the vehicle it
+/// names (as its networks were at their last step); drops the others. The client never reads
+/// its own.
 fn answer_probes(power: &mut Power, map: &ServerWorldMap, server: &mut RenetServer) {
-    for (client_id, at) in std::mem::take(&mut power.probes) {
+    for (client_id, vehicle, at) in std::mem::take(&mut power.probes) {
         let Some(player) = map.players.get(&client_id) else {
             continue;
         };
         let centre = at.as_vec3() + Vec3::splat(0.5);
+        let read = match vehicle {
+            None => Some((centre, power.sim.reading(&map.chunks, at))),
+            Some(id) => map.chunks.vehicles().get(id).map(|aboard| {
+                let reading = power
+                    .vehicles
+                    .get(&id)
+                    .and_then(|sim| sim.reading(&aboard.grid, at))
+                    .map(|reading| PowerReading {
+                        vehicle: Some(id),
+                        ..reading
+                    });
+                (aboard.pose.to_world(centre), reading)
+            }),
+        };
+        let Some((centre, reading)) = read else {
+            continue;
+        };
         if player.eye_position().distance(centre) > PROBE_REACH {
             continue;
         }
-        let Some(reading) = power.sim.reading(&map.chunks, at) else {
+        let Some(reading) = reading else {
             continue;
         };
         match PowerMsg::Reading(reading).encode() {

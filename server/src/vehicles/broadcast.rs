@@ -1,7 +1,9 @@
 //! What the clients hear of the vehicles (`docs/rfcs/vehicles.md`, Network): each is told of
 //! the vehicles near it with all their blocks (`VehicleNews::Spawned`), of the blocks changed on
 //! them at once (`VehicleNews::Blocks`), of those gone or out of its view (`Removed`), and of
-//! their motions at the world rate (`VehicleMotions`, on the snapshot channel).
+//! their motions at the world rate (`VehicleMotions`, on the snapshot channel): those of the
+//! vehicles that move, and of those whose anchor turned or whose charge changed, at rest as
+//! they may be.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -36,6 +38,9 @@ pub struct VehicleViews {
     /// Whether each vehicle was anchored when last seen, and by its landing gear: a change is
     /// told to the players near it.
     anchors: HashMap<VehicleId, (bool, bool)>,
+    /// The charge of each vehicle and whether its motors were fed, when last seen: a change is
+    /// told with its motion, for its rider's HUD.
+    powers: HashMap<VehicleId, (Option<u8>, bool)>,
 }
 
 impl VehicleViews {
@@ -61,6 +66,21 @@ impl VehicleViews {
         }
         self.anchors.retain(|id, _| vehicles.contains(*id));
         turned
+    }
+
+    /// The vehicles whose charge or feeding of their motors changed since the last call
+    /// (`Vehicle::charge`, `Vehicle::powered`). A vehicle seen for the first time is not one of
+    /// them.
+    fn powers_changed(&mut self, vehicles: &Vehicles) -> Vec<VehicleId> {
+        let mut changed = Vec::new();
+        for (id, vehicle) in vehicles.iter() {
+            let now = (vehicle.charge, vehicle.powered);
+            if self.powers.insert(id, now).is_some_and(|was| was != now) {
+                changed.push(id);
+            }
+        }
+        self.powers.retain(|id, _| vehicles.contains(*id));
+        changed
     }
 }
 
@@ -187,6 +207,9 @@ pub fn broadcast_vehicles_system(
     if !world_tick {
         return;
     }
+    // the charge aboard, which changes at the world ticks
+    let powers = views.powers_changed(world_map.chunks.vehicles());
+    views.moving.extend(powers);
 
     let vehicles = world_map.chunks.vehicles();
     let resting = |id: VehicleId| {
@@ -298,5 +321,25 @@ mod tests {
         vehicles.remove(id);
         views.anchors_turned(&vehicles);
         assert!(views.anchors.is_empty(), "a vehicle gone is forgotten");
+    }
+
+    /// The bug caught: the charge of a vehicle at rest never told, or told at every tick.
+    #[test]
+    fn a_change_of_the_charge_is_told_once_and_never_at_first_sight() {
+        let mut vehicles = Vehicles::default();
+        let battery = BlockData::new(BlockId::Battery, BlockDirection::Front);
+        let id = VehicleId(1);
+        let mut vehicle =
+            Vehicle::from_blocks([(IVec3::ZERO, battery)], VehiclePose::at(Vec3::ZERO));
+        vehicle.charge = Some(10);
+        vehicles.insert(id, vehicle);
+        let mut views = VehicleViews::default();
+        assert!(views.powers_changed(&vehicles).is_empty(), "first sight");
+        vehicles.get_mut(id).unwrap().charge = Some(11);
+        assert_eq!(views.powers_changed(&vehicles), vec![id]);
+        assert!(views.powers_changed(&vehicles).is_empty(), "told once");
+        vehicles.remove(id);
+        views.powers_changed(&vehicles);
+        assert!(views.powers.is_empty(), "a vehicle gone is forgotten");
     }
 }

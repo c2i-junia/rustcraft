@@ -385,12 +385,16 @@ pub fn register_systems(app: &mut App) {
                         .chain(),
                     // the signal after every other change of the blocks of the tick, which wakes
                     // it, then the funnels and the conveyors, then the power networks, whose
-                    // generators the funnels fed
+                    // generators the funnels fed, and right after them those aboard the
+                    // vehicles
                     (
                         world::flow::liquid_flow_system.in_set(FeatureSet::Flow),
                         world::signal::signal_system.in_set(FeatureSet::Signal),
                         world::logistics::logistics_system.in_set(FeatureSet::Logistics),
                         world::power::power_system.in_set(FeatureSet::Power),
+                        world::power::aboard::vehicle_power_system
+                            .in_set(FeatureSet::Power)
+                            .in_set(FeatureSet::Vehicles),
                         // the TNT lit by every change of the tick, and the blasts, before the
                         // portals whose walls they broke are looked at
                         world::explosion::tnt_system.in_set(FeatureSet::Tnt),

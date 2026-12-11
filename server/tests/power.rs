@@ -727,7 +727,7 @@ fn a_rod_glows_hot_after_a_strike_and_cools_down() {
 /// Sends the probe of a multimeter aimed at `at` from the client of the player `ID`, as the
 /// server receives it.
 fn probe(app: &mut App, at: IVec3) {
-    let msg = PowerMsg::Probe { at }.encode().unwrap();
+    let msg = PowerMsg::Probe { at, vehicle: None }.encode().unwrap();
     assert!(FeatureMessageRouter::route(app.world_mut(), ID, &msg));
 }
 

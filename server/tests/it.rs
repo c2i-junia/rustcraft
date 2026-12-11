@@ -94,6 +94,8 @@ mod pit_pack;
 mod placeholder_block;
 #[path = "power.rs"]
 mod power;
+#[path = "power_aboard.rs"]
+mod power_aboard;
 #[path = "recipes_live.rs"]
 mod recipes_live;
 #[path = "redline_pack.rs"]
