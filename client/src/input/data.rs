@@ -78,6 +78,9 @@ pub enum GameAction {
     /// Turns the dampeners of the jetpack on or off (`shared::players::space_moves`): off, a
     /// drifter coasts on its momentum.
     ToggleDampeners,
+    /// Turns the Architect mode on and off: the world edit of the operators in Creative
+    /// (`crate::world_edit`).
+    ArchitectMode,
 }
 
 /// The actions of the options of the rules of the waiting room, the first option first: Match and
@@ -126,7 +129,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 43] = [
+    pub const LISTED: [GameAction; 44] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -160,6 +163,7 @@ impl GameAction {
         GameAction::OpenFriends,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
+        GameAction::ArchitectMode,
         GameAction::ToggleViewMode,
         GameAction::Zoom,
         GameAction::RenderDistanceMinus,
@@ -219,6 +223,7 @@ impl GameAction {
             GameAction::SlideOrRoll => tr("action.slide_or_roll"),
             GameAction::SpellWheel => tr("action.spell_wheel"),
             GameAction::ToggleDampeners => tr("action.toggle_dampeners"),
+            GameAction::ArchitectMode => tr("action.architect"),
         }
     }
 
@@ -247,7 +252,8 @@ impl GameAction {
             | GameAction::OpenMap
             | GameAction::OpenCodex
             | GameAction::MinimapZoomIn
-            | GameAction::MinimapZoomOut => ActionCategory::Interface,
+            | GameAction::MinimapZoomOut
+            | GameAction::ArchitectMode => ActionCategory::Interface,
             GameAction::ToggleReady
             | GameAction::BackToLobby
             | GameAction::RoomOption1
@@ -321,7 +327,8 @@ impl GameAction {
             | GameAction::OpenProfile
             | GameAction::OpenFriends
             | GameAction::UseAccessory
-            | GameAction::SlideOrRoll => None,
+            | GameAction::SlideOrRoll
+            | GameAction::ArchitectMode => None,
         }
     }
 }

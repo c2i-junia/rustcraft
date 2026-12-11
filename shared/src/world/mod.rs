@@ -58,6 +58,7 @@ pub mod trade;
 mod utils;
 pub mod weather;
 pub mod wind;
+pub mod world_edit;
 pub mod zipline;
 pub mod zones;
 

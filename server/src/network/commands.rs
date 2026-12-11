@@ -132,6 +132,19 @@ pub enum Command {
     /// `/vehicle spawn <name>`, `save <name>`, `anchor`, `remove`, `list`: the vehicles near
     /// the author (`crate::vehicles::command`).
     Vehicle(crate::vehicles::command::VehicleCommand),
+    /// `/fill <x1> <y1> <z1> <x2> <y2> <z2> <block|air> [fill] [shape]`: the box between the two
+    /// corners (relative to the author's feet where they say `~`), both included, filled with
+    /// the block as `fill` and `shape` say, an edit of the author (`crate::world_edit`).
+    Fill {
+        corners: [[Coordinate; 3]; 2],
+        material: shared::world::world_edit::Material,
+        fill: shared::world::world_edit::Fill,
+        shape: shared::world::world_edit::Shape,
+    },
+    /// `/undo`: the last edit of the author is taken back (`crate::world_edit`).
+    Undo,
+    /// `/redo`: the last edit the author took back is done again.
+    Redo,
 }
 
 /// The answer to a player who may not run the command `name`, or `None` when the player may.
@@ -391,6 +404,37 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             })
         }
         ["savemap", ..] => Err(usage("savemap")),
+        ["fill", x1, y1, z1, x2, y2, z2, block, ref rest @ ..] if rest.len() <= 2 => {
+            use shared::world::world_edit::{Fill, Shape};
+            let coordinate = |word: &str| {
+                Coordinate::parse(word).ok_or_else(|| format!("Invalid coordinate: {word}"))
+            };
+            let corners = [
+                [coordinate(x1)?, coordinate(y1)?, coordinate(z1)?],
+                [coordinate(x2)?, coordinate(y2)?, coordinate(z2)?],
+            ];
+            let material = crate::world_edit::command_material(block)
+                .ok_or_else(|| format!("Unknown block: {block}"))?;
+            let (mut fill, mut shape) = (Fill::Solid, Shape::Cuboid);
+            for word in rest {
+                match (Fill::from_name(word), Shape::from_name(word)) {
+                    (Some(named), _) => fill = named,
+                    (_, Some(named)) => shape = named,
+                    _ => return Err(usage("fill")),
+                }
+            }
+            Ok(Command::Fill {
+                corners,
+                material,
+                fill,
+                shape,
+            })
+        }
+        ["fill", ..] => Err(usage("fill")),
+        ["undo"] => Ok(Command::Undo),
+        ["undo", ..] => Err(usage("undo")),
+        ["redo"] => Ok(Command::Redo),
+        ["redo", ..] => Err(usage("redo")),
         ["vehicle", ref rest @ ..] => match crate::vehicles::command::parse(rest) {
             Some(command) => command.map(Command::Vehicle),
             None => Err(usage("vehicle")),
@@ -596,6 +640,9 @@ pub fn run_command(
         | Command::TeleportToPlayer(_)
         | Command::Workshop(_)
         | Command::Vehicle(_)
+        | Command::Fill { .. }
+        | Command::Undo
+        | Command::Redo
         | Command::Disaster(_) => String::new(),
     }
 }
@@ -764,6 +811,45 @@ mod tests {
         for wrong in ["savemap", "savemap arena", "savemap arena 0 0 0 1 1"] {
             assert_eq!(parse_command(wrong), Err(usage("savemap")), "{wrong}");
         }
+    }
+
+    #[test]
+    fn fill_takes_two_corners_a_block_and_may_name_its_fill_and_shape() {
+        use shared::world::world_edit::{Fill, Shape};
+        let Ok(Command::Fill {
+            corners,
+            material,
+            fill,
+            shape,
+        }) = parse_command("fill ~ ~-1 ~ 10 64 -3 stone")
+        else {
+            panic!("a fill");
+        };
+        assert_eq!(corners[0][1], Coordinate::Relative(-1.0));
+        assert_eq!(corners[1][2], Coordinate::Absolute(-3.0));
+        assert_eq!(
+            material.0.first().map(|block| block.id),
+            shared::world::BlockId::from_name("stone")
+        );
+        assert_eq!((fill, shape), (Fill::Solid, Shape::Cuboid));
+        let Ok(Command::Fill {
+            material,
+            fill,
+            shape,
+            ..
+        }) = parse_command("fill 0 0 0 4 4 4 air sphere hollow")
+        else {
+            panic!("a fill");
+        };
+        assert!(material.is_air());
+        assert_eq!((fill, shape), (Fill::Hollow, Shape::Sphere));
+        assert_eq!(parse_command("undo"), Ok(Command::Undo));
+        assert_eq!(parse_command("redo"), Ok(Command::Redo));
+        for wrong in ["fill", "fill 0 0 0 1 1 1", "fill 0 0 0 1 1 1 stone round"] {
+            assert_eq!(parse_command(wrong), Err(usage("fill")), "{wrong}");
+        }
+        assert!(parse_command("fill 0 0 0 1 1 1 no_such_block").is_err());
+        assert!(parse_command("fill 0 0 x 1 1 1 stone").is_err());
     }
 
     #[test]

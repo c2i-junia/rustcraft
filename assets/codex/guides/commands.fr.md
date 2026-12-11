@@ -19,6 +19,7 @@ Les commandes se tapent dans le chat : appuie sur **T**, ou sur **/** pour ouvr
 - */locate <lieu>* : trouve le biome, village, donjon, naufrage ou biome de grotte le plus proche.
 - */tp <x> <y> <z>* : vous emmène à ces coordonnées ; */tp <joueur>* vous emmène auprès d’un joueur.
 - */giant <titan|wyrm|behemoth> [taille]* : fait venir un géant devant vous ; */giant kill* abat le plus proche. Voir [[guide:giants|les géants]].
+- */fill <x1> <y1> <z1> <x2> <y2> <z2> <bloc> [remplissage] [forme]* : remplit la zone entre deux coins d’un bloc, ou d’*air* ; */undo* et */redo* annulent votre dernière édition et la refont. Voir [[guide:architect|le mode Architecte]].
 - */list* : nomme les joueurs en ligne. Ouverte à tous.
 - */report <joueur> <raison>* : signale un joueur aux modérateurs du serveur officiel. Ouverte à tous.
 - */op <joueur>*, */deop <joueur>* : fait d’un joueur un opérateur, ou lui retire ce rang.

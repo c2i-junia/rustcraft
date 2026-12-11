@@ -217,6 +217,8 @@ pub enum FeatureSet {
     Photos,
     /// The physics of the vehicles and what the clients hear of them (`crate::vehicles`).
     Vehicles,
+    /// The operators' edits of the world (`crate::world_edit`).
+    WorldEdit,
 }
 
 /// Registers the systems of a tick in `FixedUpdate`, in the order of `ServerSet`. The loop of
@@ -359,6 +361,13 @@ pub fn register_systems(app: &mut App) {
                         // the disasters' edits before the flow, so that the water fills the
                         // holes they make in the tick they are made
                         world::disasters::disasters_system.in_set(FeatureSet::Disasters),
+                        // the operators' edits too, before the flow and the signal
+                        (
+                            crate::world_edit::world_edit_access_system,
+                            crate::world_edit::world_edit_system,
+                        )
+                            .chain()
+                            .in_set(FeatureSet::WorldEdit),
                     )
                         .chain(),
                     // the signal after every other change of the blocks of the tick, which wakes

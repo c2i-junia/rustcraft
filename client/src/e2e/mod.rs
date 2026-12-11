@@ -89,4 +89,5 @@ mod waiting_room;
 mod weather;
 mod widgets;
 mod wings;
+mod world_edit;
 mod zipline;

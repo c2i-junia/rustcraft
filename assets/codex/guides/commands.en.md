@@ -19,6 +19,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 - */locate <place>*: finds the nearest biome, village, dungeon, shipwreck or cave biome.
 - */tp <x> <y> <z>*: takes you to these coordinates; */tp <player>* takes you to a player.
 - */giant <titan|wyrm|behemoth> [size]*: brings a giant in front of you; */giant kill* fells the nearest. See [[guide:giants|the giants]].
+- */fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [fill] [shape]*: fills the box between two corners with a block, or *air*; */undo* and */redo* take back your last edit and do it again. See [[guide:architect|the Architect mode]].
 - */list*: names the players online. Open to everyone.
 - */report <player> <reason>*: reports a player to the moderators of the official server. Open to everyone.
 - */op <player>*, */deop <player>*: makes a player an operator, or no longer one.

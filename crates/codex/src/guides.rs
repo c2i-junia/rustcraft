@@ -36,6 +36,7 @@ pub const SLUGS: &[&str] = &[
     "skyway",
     "orb",
     "room-without-up",
+    "architect",
     "commands",
 ];
 

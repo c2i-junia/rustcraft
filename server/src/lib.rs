@@ -17,6 +17,7 @@ mod spells;
 pub mod testing;
 pub mod vehicles;
 mod world;
+mod world_edit;
 
 pub use clock::ServerClock;
 pub use init::{

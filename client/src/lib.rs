@@ -46,6 +46,7 @@ mod vehicles;
 pub mod web;
 mod window_icon;
 mod world;
+mod world_edit;
 
 pub use perf_report::info::{set_build, set_release};
 

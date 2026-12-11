@@ -138,7 +138,8 @@ pub fn select_hotbar_slot_with_keys(
 }
 
 /// The mouse wheel and the trackpad change the selected hotbar slot, during gameplay only, but
-/// while the spell wheel turns with them, or the photo camera raised zooms.
+/// while the spell wheel turns with them, the photo camera raised zooms, or the Architect mode
+/// draws, pushes or turns with them (`crate::world_edit`).
 #[allow(clippy::too_many_arguments)]
 pub fn select_hotbar_slot_with_wheel(
     mut scroll: MessageReader<MouseWheel>,
@@ -149,10 +150,12 @@ pub fn select_hotbar_slot_with_wheel(
     keyboard_input: Option<Res<ButtonInput<KeyCode>>>,
     key_map: Option<Res<KeyMap>>,
     viewfinder: Option<Res<crate::photo::Viewfinder>>,
+    architect: Option<Res<crate::world_edit::Architect>>,
 ) {
     if *ui_mode != UIMode::Closed
         || spell_wheel_holds(ring, keyboard_input.as_deref(), key_map.as_deref())
         || viewfinder.is_some_and(|viewfinder| viewfinder.raised())
+        || architect.is_some_and(|architect| architect.takes_the_wheel())
     {
         scroll.clear();
         *remainder = 0.;

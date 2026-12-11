@@ -932,6 +932,35 @@ pub(super) fn chat_message(
                 crate::mob::giants::summon(world_map, client_id, kind, size)
             }
             Ok(Command::KillGiant) => crate::mob::giants::fell(world_map, client_id),
+            Ok(Command::Fill {
+                corners,
+                material,
+                fill,
+                shape,
+            }) => {
+                crate::world_edit::fill_command(
+                    world_map,
+                    client_id,
+                    corners,
+                    material,
+                    (fill, shape),
+                );
+                String::new()
+            }
+            Ok(Command::Undo) => {
+                let order = shared::world::world_edit::EditOrder::Undo;
+                world_map
+                    .world_edit
+                    .order(client_id, order, crate::world_edit::Origin::Chat);
+                String::new()
+            }
+            Ok(Command::Redo) => {
+                let order = shared::world::world_edit::EditOrder::Redo;
+                world_map
+                    .world_edit
+                    .order(client_id, order, crate::world_edit::Origin::Chat);
+                String::new()
+            }
             Ok(Command::SaveMap { name, corners }) => crate::world::saved_map::save_map_command(
                 world_map,
                 client_id,

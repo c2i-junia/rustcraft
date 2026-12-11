@@ -30,16 +30,18 @@ use super::CurrentPlayerMarker;
 
 /// Outlines the block the player aims at, at every frame: the interactions with it run at the
 /// fixed steps only (`handle_block_interactions`). Not that of a staff, which casts where the
-/// glyph points, nor of a photo camera, which shoots what the screen shows, nor behind a dialog.
+/// glyph points, nor of a photo camera, which shoots what the screen shows, nor behind a dialog,
+/// nor in the Architect mode, which outlines what it aims at (`crate::world_edit`).
 pub fn outline_aimed_block(
     player: Query<(&Player, &Transform), With<CurrentPlayerMarker>>,
     camera: Query<&Transform, (With<CameraController>, Without<CurrentPlayerMarker>)>,
     world_map: Res<ClientWorldMap>,
     (ui_mode, view_mode): (Res<UIMode>, Res<ViewMode>),
     frame_inputs: Res<CurrentFrameInputs>,
+    architect: Option<Res<crate::world_edit::Architect>>,
     mut gizmos: Gizmos,
 ) {
-    if *ui_mode != UIMode::Closed {
+    if *ui_mode != UIMode::Closed || architect.is_some_and(|architect| architect.on) {
         return;
     }
     let (Ok((player, player_transform)), Ok(camera_transform)) = (player.single(), camera.single())

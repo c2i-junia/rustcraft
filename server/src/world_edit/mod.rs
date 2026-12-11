@@ -1,0 +1,891 @@
+//! World edit (`shared::world::world_edit`): the orders of the operators that change a box of
+//! the world at once, from the client's Architect mode (`EditOrder` in a feature message) or
+//! from the chat (`/fill`, `/undo`, `/redo`).
+//!
+//! Each author's orders run in the order given. An order is checked when it starts (the author
+//! is an operator, the box is within `MAX_EDIT_CELLS` and loaded, its blocks are fit) and then
+//! applied chunk by chunk under a budget for the whole server per world tick
+//! (`WORK_PER_TICK`), however large. What it changed is kept (`apply::ChunkRecord`) for
+//! `/undo` and `/redo`, `HISTORY_STEPS` edits and `HISTORY_CELLS` cells per author at most.
+//!
+//! A chunk an edit changed in many cells is sent again whole to the clients that have it
+//! (`forget_sent`), as a few kilobytes, rather than as thousands of block updates.
+
+pub mod apply;
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use bevy::math::IVec3;
+use bevy::platform::collections::{HashMap, HashSet};
+use bevy::prelude::*;
+use bevy_renet::RenetServer;
+use shared::features::FeatureCodec;
+use shared::messages::{FeatureMessage, FullChatMessage, PlayerId, ServerToClientMessage};
+use shared::world::world_edit::{
+    is_filled, may_put, EditBox, EditKind, EditNews, EditOrder, EditRefusal, Fill, Mask, Material,
+    Shape, MAX_EDIT_CELLS, MAX_MATERIAL_BLOCKS, MAX_STACK,
+};
+use shared::world::{global_block_to_chunk_pos, BlockData, ChunkMap};
+use shared::{GameServerConfig, CHUNK_SIZE};
+
+use self::apply::{apply_box, restore, ChunkRecord};
+use crate::init::ServerLobby;
+use crate::modules::ServerModule;
+use crate::network::commands::SERVER_AUTHOR;
+use crate::network::dispatcher::FeatureSet;
+use crate::network::extensions::SendGameMessageExtension;
+use crate::network::permissions::Permissions;
+use crate::world::data::{SentChunks, ServerWorldMap};
+use crate::world::saved_map::{Placement, SavedMap};
+
+/// The work of the edits in a world tick, for all of them together: a cell gone through costs
+/// 1, a cell changed `CHANGE_COST` more.
+pub const WORK_PER_TICK: u64 = 1 << 18;
+/// The time the edits may take of a world tick, whatever work is left: the machine and its load
+/// decide how far they go (`bench_world_edit_the_largest_fill_and_its_undo`).
+pub const TIME_PER_TICK: std::time::Duration = std::time::Duration::from_millis(8);
+/// What a cell changed costs, on top of being gone through: its write and what it logs.
+const CHANGE_COST: u64 = 8;
+/// The cells an edit changes in a chunk from which the chunk is sent again whole rather than
+/// cell by cell.
+pub const RESEND_AT: usize = 64;
+/// The most orders of an author that wait behind its edit under way.
+const MOST_WAITING: usize = 8;
+/// The most edits an author may undo.
+pub const HISTORY_STEPS: usize = 32;
+/// The most cells the edits an author may undo and redo hold, together.
+pub const HISTORY_CELLS: usize = 1 << 22;
+/// The world ticks between two news of an edit under way.
+const PROGRESS_TICKS: u32 = 10;
+/// The world ticks between two reminders of their access to the operators, should one have
+/// been lost while their client was loading the world.
+const ACCESS_REMINDER_TICKS: u32 = 200;
+
+/// Where an order came from: its outcome is told in the chat to a command typed there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Tool,
+    Chat,
+}
+
+/// What an edit puts in the cells it goes through.
+enum Work {
+    Fill {
+        area: EditBox,
+        shape: Shape,
+        fill: Fill,
+        material: Material,
+        mask: Mask,
+    },
+    /// The map placed at each placement, the whole of each copy over what is there but its
+    /// air when `skip_air`.
+    Paste {
+        map: Arc<SavedMap>,
+        placements: Vec<Placement>,
+        skip_air: bool,
+    },
+    /// What a record kept, put back.
+    Restore,
+}
+
+/// A part of an edit: the cells of a box within one chunk (of the `copy`-th placement of a
+/// paste), or a record to put back.
+enum Task {
+    Cells {
+        low: IVec3,
+        high: IVec3,
+        copy: usize,
+    },
+    Record(ChunkRecord),
+}
+
+impl Task {
+    /// The cells it goes through.
+    fn cells(&self) -> u64 {
+        match self {
+            Task::Cells { low, high, .. } => EditBox::new(*low, *high).volume(),
+            Task::Record(record) => record.len() as u64,
+        }
+    }
+}
+
+/// An edit under way.
+struct Job {
+    author: PlayerId,
+    origin: Origin,
+    kind: EditKind,
+    work: Work,
+    tasks: VecDeque<Task>,
+    total: u64,
+    done: u64,
+    changed: u64,
+    /// What it changed, chunk by chunk, in order.
+    record: Vec<ChunkRecord>,
+    ticks: u32,
+    /// The box it changes, for the log.
+    area: Option<EditBox>,
+}
+
+impl Job {
+    fn new(
+        author: PlayerId,
+        origin: Origin,
+        kind: EditKind,
+        work: Work,
+        tasks: VecDeque<Task>,
+    ) -> Self {
+        let total = tasks.iter().map(Task::cells).sum();
+        Self {
+            author,
+            origin,
+            kind,
+            work,
+            tasks,
+            total,
+            done: 0,
+            changed: 0,
+            record: Vec::new(),
+            ticks: 0,
+            area: None,
+        }
+    }
+
+    /// Does its next task: the work it took, and the chunk it changed in many cells, if so.
+    fn step(&mut self, chunks: &mut ChunkMap) -> (u64, Option<IVec3>) {
+        let Some(task) = self.tasks.pop_front() else {
+            return (0, None);
+        };
+        let cells = task.cells();
+        let record = match task {
+            Task::Record(record) => restore(chunks, record),
+            Task::Cells { low, high, copy } => match &self.work {
+                Work::Fill {
+                    area,
+                    shape,
+                    fill,
+                    material,
+                    mask,
+                } => apply_box(chunks, low, high, |at, here| {
+                    (is_filled(*shape, *fill, area, at) && mask.allows(here))
+                        .then(|| material.at(at))
+                }),
+                Work::Paste {
+                    map,
+                    placements,
+                    skip_air,
+                } => {
+                    let placement = placements[copy];
+                    apply_box(chunks, low, high, |at, _| {
+                        let block = map.cell(placement.to_local(at)?).map(|b| placement.turn(b));
+                        (block.is_some() || !*skip_air).then_some(block)
+                    })
+                }
+                Work::Restore => ChunkRecord::default(),
+            },
+        };
+        self.done += cells;
+        let changed = record.len();
+        self.changed += changed as u64;
+        let resend = (changed >= RESEND_AT).then_some(record.chunk);
+        if !record.is_empty() {
+            self.record.push(record);
+        }
+        (cells + changed as u64 * CHANGE_COST, resend)
+    }
+}
+
+/// What an author may undo and redo, the latest last.
+#[derive(Default)]
+struct History {
+    undo: VecDeque<Vec<ChunkRecord>>,
+    redo: Vec<Vec<ChunkRecord>>,
+}
+
+fn record_cells(record: &[ChunkRecord]) -> usize {
+    record.iter().map(ChunkRecord::len).sum()
+}
+
+impl History {
+    fn counts(&self) -> (u16, u16) {
+        (self.undo.len() as u16, self.redo.len() as u16)
+    }
+
+    /// Keeps `record` to undo, forgetting the oldest edits beyond the limits.
+    fn keep(&mut self, record: Vec<ChunkRecord>) {
+        self.undo.push_back(record);
+        let mut cells: usize = self
+            .undo
+            .iter()
+            .chain(&self.redo)
+            .map(|record| record_cells(record))
+            .sum();
+        while self.undo.len() > HISTORY_STEPS || (cells > HISTORY_CELLS && self.undo.len() > 1) {
+            let Some(oldest) = self.undo.pop_front() else {
+                break;
+            };
+            cells -= record_cells(&oldest);
+        }
+    }
+}
+
+/// The edits of the world: the orders received, those waiting, those under way, and what each
+/// author may undo and paste.
+#[derive(Default)]
+pub struct WorldEdits {
+    /// The orders received since the last tick, with their authors, in order.
+    pub orders: Vec<(PlayerId, EditOrder, Origin)>,
+    waiting: HashMap<PlayerId, VecDeque<(EditOrder, Origin)>>,
+    jobs: VecDeque<Job>,
+    histories: HashMap<PlayerId, History>,
+    clipboards: HashMap<PlayerId, Arc<SavedMap>>,
+    /// What each player was last told of its access, and the ticks since.
+    told: HashMap<PlayerId, (bool, u32)>,
+}
+
+/// An edit done, for the log and the chat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Finished {
+    pub author: PlayerId,
+    pub origin: Origin,
+    pub kind: EditKind,
+    pub changed: u64,
+    pub area: Option<EditBox>,
+}
+
+/// What a tick of the edits did.
+#[derive(Debug, Default)]
+pub struct TickOutcome {
+    /// What to tell each author, in order.
+    pub news: Vec<(PlayerId, EditNews, Origin)>,
+    /// The chunks to send again whole to the clients that have them.
+    pub resend: HashSet<IVec3>,
+    pub finished: Vec<Finished>,
+}
+
+/// The chunks the box meets, each with the part of the box within it.
+fn chunk_parts(area: EditBox) -> impl Iterator<Item = (IVec3, IVec3)> {
+    let low = global_block_to_chunk_pos(&area.min);
+    let high = global_block_to_chunk_pos(&area.max);
+    (low.x..=high.x).flat_map(move |x| {
+        (low.y..=high.y).flat_map(move |y| {
+            (low.z..=high.z).map(move |z| {
+                let corner = IVec3::new(x, y, z) * CHUNK_SIZE;
+                let part_low = area.min.max(corner);
+                let part_high = area.max.min(corner + IVec3::splat(CHUNK_SIZE - 1));
+                (part_low, part_high)
+            })
+        })
+    })
+}
+
+/// Whether every chunk the box meets is loaded.
+fn loaded(chunks: &ChunkMap, area: EditBox) -> bool {
+    let low = global_block_to_chunk_pos(&area.min);
+    let high = global_block_to_chunk_pos(&area.max);
+    (low.x..=high.x).all(|x| {
+        (low.y..=high.y)
+            .all(|y| (low.z..=high.z).all(|z| chunks.is_chunk_loaded(IVec3::new(x, y, z))))
+    })
+}
+
+fn cell_tasks(area: EditBox, copy: usize) -> impl Iterator<Item = Task> {
+    chunk_parts(area).map(move |(low, high)| Task::Cells { low, high, copy })
+}
+
+/// The box `placement` fills.
+fn placed_box(placement: &Placement) -> EditBox {
+    let (min, max) = placement.bounds();
+    EditBox::new(min, max)
+}
+
+impl WorldEdits {
+    /// Takes an order of `author`, run on the next tick.
+    pub fn order(&mut self, author: PlayerId, order: EditOrder, origin: Origin) {
+        self.orders.push((author, order, origin));
+    }
+
+    /// Forgets the orders, edits under way and clipboards of the players no longer here; their
+    /// histories go with them.
+    pub fn forget_gone(&mut self, here: impl Fn(PlayerId) -> bool) {
+        self.waiting.retain(|id, _| here(*id));
+        self.jobs.retain(|job| here(job.author));
+        self.histories.retain(|id, _| here(*id));
+        self.clipboards.retain(|id, _| here(*id));
+        self.told.retain(|id, _| here(*id));
+    }
+
+    /// The edits `author` may undo and redo.
+    pub fn history_counts(&self, author: PlayerId) -> (u16, u16) {
+        self.histories
+            .get(&author)
+            .map(History::counts)
+            .unwrap_or_default()
+    }
+
+    /// Runs a world tick of the edits: starts the orders whose turn it is, then works the edits
+    /// under way within `budget`. `may_edit` tells whether a player is an operator.
+    pub fn tick(
+        &mut self,
+        chunks: &mut ChunkMap,
+        may_edit: impl Fn(PlayerId) -> bool,
+        budget: u64,
+        out_of_time: impl Fn() -> bool,
+    ) -> TickOutcome {
+        let mut outcome = TickOutcome::default();
+        for (author, order, origin) in std::mem::take(&mut self.orders) {
+            let waiting = self.waiting.entry(author).or_default();
+            if waiting.len() >= MOST_WAITING {
+                outcome
+                    .news
+                    .push((author, EditNews::Refused(EditRefusal::Busy), origin));
+            } else {
+                waiting.push_back((order, origin));
+            }
+        }
+        let mut left = budget;
+        // a task at least, so that an edit always goes on
+        let mut stepped = false;
+        let spent = |stepped: bool, left: u64| left == 0 || (stepped && out_of_time());
+        loop {
+            self.start_waiting(chunks, &may_edit, &mut outcome);
+            if self.jobs.is_empty() || spent(stepped, left) {
+                break;
+            }
+            // one task of each edit under way in turn, so that a large one does not hold the
+            // others back
+            let mut index = 0;
+            while index < self.jobs.len() && !spent(stepped, left) {
+                let job = &mut self.jobs[index];
+                let (work, resend) = job.step(chunks);
+                stepped = true;
+                left = left.saturating_sub(work.max(1));
+                outcome.resend.extend(resend);
+                if job.tasks.is_empty() {
+                    let job = self.jobs.remove(index).expect("an edit at the index");
+                    self.finish(job, &mut outcome);
+                } else {
+                    index += 1;
+                }
+            }
+        }
+        // the next tick starts with the next edit, should time run short before the others
+        if self.jobs.len() > 1 {
+            self.jobs.rotate_left(1);
+        }
+        for job in &mut self.jobs {
+            job.ticks += 1;
+            // at once, so that the author sees a long edit start, then now and then
+            if job.ticks % PROGRESS_TICKS == 1 {
+                let news = EditNews::Working {
+                    done: job.done,
+                    total: job.total,
+                };
+                outcome.news.push((job.author, news, job.origin));
+            }
+        }
+        outcome
+    }
+
+    /// Starts the next order of each author with no edit under way, as long as they start no
+    /// edit: a copy, a refusal.
+    fn start_waiting(
+        &mut self,
+        chunks: &mut ChunkMap,
+        may_edit: &impl Fn(PlayerId) -> bool,
+        outcome: &mut TickOutcome,
+    ) {
+        let busy: HashSet<PlayerId> = self.jobs.iter().map(|job| job.author).collect();
+        let mut authors: Vec<PlayerId> = self
+            .waiting
+            .iter()
+            .filter(|(id, orders)| !busy.contains(*id) && !orders.is_empty())
+            .map(|(id, _)| *id)
+            .collect();
+        authors.sort_unstable();
+        for author in authors {
+            while let Some((order, origin)) =
+                self.waiting.get_mut(&author).and_then(VecDeque::pop_front)
+            {
+                let started = if may_edit(author) {
+                    self.start(author, order, origin, chunks, outcome)
+                } else {
+                    Err(EditRefusal::NotOperator)
+                };
+                match started {
+                    Ok(Some(job)) => {
+                        self.jobs.push_back(job);
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(refusal) => {
+                        outcome
+                            .news
+                            .push((author, EditNews::Refused(refusal), origin));
+                    }
+                }
+            }
+            if self.waiting.get(&author).is_some_and(VecDeque::is_empty) {
+                self.waiting.remove(&author);
+            }
+        }
+    }
+
+    /// The edit `order` starts, or none for an order done at once.
+    fn start(
+        &mut self,
+        author: PlayerId,
+        order: EditOrder,
+        origin: Origin,
+        chunks: &mut ChunkMap,
+        outcome: &mut TickOutcome,
+    ) -> Result<Option<Job>, EditRefusal> {
+        let fits = |area: &EditBox| {
+            let cells = area.volume();
+            match cells <= MAX_EDIT_CELLS {
+                true => Ok(()),
+                false => Err(EditRefusal::TooLarge { cells }),
+            }
+        };
+        match order {
+            EditOrder::Fill {
+                area,
+                shape,
+                fill,
+                material,
+                mask,
+            } => {
+                fits(&area)?;
+                if material.0.len() > MAX_MATERIAL_BLOCKS || !material.0.iter().all(may_put) {
+                    return Err(EditRefusal::WrongBlock);
+                }
+                if !loaded(chunks, area) {
+                    return Err(EditRefusal::NotLoaded);
+                }
+                let kind = match (&mask, material.is_air()) {
+                    (_, true) => EditKind::Clear,
+                    (Mask::Only(_), false) => EditKind::Replace,
+                    _ => EditKind::Fill,
+                };
+                let work = Work::Fill {
+                    area,
+                    shape,
+                    fill,
+                    material,
+                    mask,
+                };
+                let mut job = Job::new(author, origin, kind, work, cell_tasks(area, 0).collect());
+                job.area = Some(area);
+                Ok(Some(job))
+            }
+            EditOrder::Copy { area, cut } => {
+                fits(&area)?;
+                if !loaded(chunks, area) {
+                    return Err(EditRefusal::NotLoaded);
+                }
+                let map = SavedMap::capture(chunks, area.min, area.max)
+                    .map_err(|_| EditRefusal::NotLoaded)?;
+                let size = map.size;
+                let blocks = map.blocks() as u64;
+                self.clipboards.insert(author, Arc::new(map));
+                outcome
+                    .news
+                    .push((author, EditNews::Clipboard { size }, origin));
+                if !cut {
+                    let (undo, redo) = self.history_counts(author);
+                    let done = EditNews::Done {
+                        kind: EditKind::Copy,
+                        changed: blocks,
+                        undo,
+                        redo,
+                    };
+                    outcome.news.push((author, done, origin));
+                    return Ok(None);
+                }
+                let work = Work::Fill {
+                    area,
+                    shape: Shape::Cuboid,
+                    fill: Fill::Solid,
+                    material: Material::air(),
+                    mask: Mask::All,
+                };
+                let mut job = Job::new(
+                    author,
+                    origin,
+                    EditKind::Cut,
+                    work,
+                    cell_tasks(area, 0).collect(),
+                );
+                job.area = Some(area);
+                Ok(Some(job))
+            }
+            EditOrder::Paste {
+                at,
+                turns,
+                skip_air,
+            } => {
+                let map = self
+                    .clipboards
+                    .get(&author)
+                    .cloned()
+                    .ok_or(EditRefusal::EmptyClipboard)?;
+                let placement = Placement::new(at, turns, map.size);
+                let area = placed_box(&placement);
+                if !loaded(chunks, area) {
+                    return Err(EditRefusal::NotLoaded);
+                }
+                let work = Work::Paste {
+                    map,
+                    placements: vec![placement],
+                    skip_air,
+                };
+                let mut job = Job::new(
+                    author,
+                    origin,
+                    EditKind::Paste,
+                    work,
+                    cell_tasks(area, 0).collect(),
+                );
+                job.area = Some(area);
+                Ok(Some(job))
+            }
+            EditOrder::Stack { area, step, count } => {
+                let unit = step.abs().max_element() == 1 && step.abs().element_sum() == 1;
+                if !unit || count == 0 || count > MAX_STACK {
+                    return Err(EditRefusal::WrongStack);
+                }
+                let cells = area.volume() * u64::from(count);
+                if cells > MAX_EDIT_CELLS {
+                    return Err(EditRefusal::TooLarge { cells });
+                }
+                let size = area.size();
+                let copies: Vec<EditBox> = (1..=i32::from(count))
+                    .map(|k| area.moved(step * size * k))
+                    .collect();
+                if !loaded(chunks, area) || !copies.iter().all(|copy| loaded(chunks, *copy)) {
+                    return Err(EditRefusal::NotLoaded);
+                }
+                let map = SavedMap::capture(chunks, area.min, area.max)
+                    .map_err(|_| EditRefusal::NotLoaded)?;
+                let placements: Vec<Placement> = copies
+                    .iter()
+                    .map(|copy| Placement::new(copy.min, 0, size))
+                    .collect();
+                let tasks = copies
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(index, copy)| cell_tasks(*copy, index))
+                    .collect();
+                let work = Work::Paste {
+                    map: Arc::new(map),
+                    placements,
+                    skip_air: false,
+                };
+                let mut job = Job::new(author, origin, EditKind::Stack, work, tasks);
+                job.area = Some(EditBox::new(
+                    area.min
+                        .min(copies.last().map_or(area.min, |copy| copy.min)),
+                    area.max
+                        .max(copies.last().map_or(area.max, |copy| copy.max)),
+                ));
+                Ok(Some(job))
+            }
+            EditOrder::Undo => {
+                let record = self
+                    .histories
+                    .get_mut(&author)
+                    .and_then(|history| history.undo.pop_back())
+                    .ok_or(EditRefusal::NothingToUndo)?;
+                let tasks = record.into_iter().rev().map(Task::Record).collect();
+                Ok(Some(Job::new(
+                    author,
+                    origin,
+                    EditKind::Undo,
+                    Work::Restore,
+                    tasks,
+                )))
+            }
+            EditOrder::Redo => {
+                let record = self
+                    .histories
+                    .get_mut(&author)
+                    .and_then(|history| history.redo.pop())
+                    .ok_or(EditRefusal::NothingToRedo)?;
+                let tasks = record.into_iter().rev().map(Task::Record).collect();
+                Ok(Some(Job::new(
+                    author,
+                    origin,
+                    EditKind::Redo,
+                    Work::Restore,
+                    tasks,
+                )))
+            }
+        }
+    }
+
+    /// Keeps what `job` changed in its author's history, and tells it.
+    fn finish(&mut self, job: Job, outcome: &mut TickOutcome) {
+        let history = self.histories.entry(job.author).or_default();
+        match job.kind {
+            EditKind::Undo => history.redo.push(job.record),
+            EditKind::Redo => history.keep(job.record),
+            _ if job.record.is_empty() => {}
+            _ => {
+                history.redo.clear();
+                history.keep(job.record);
+            }
+        }
+        let (undo, redo) = history.counts();
+        let news = EditNews::Done {
+            kind: job.kind,
+            changed: job.changed,
+            undo,
+            redo,
+        };
+        outcome.news.push((job.author, news, job.origin));
+        outcome.finished.push(Finished {
+            author: job.author,
+            origin: job.origin,
+            kind: job.kind,
+            changed: job.changed,
+            area: job.area,
+        });
+    }
+}
+
+/// Has every client that holds one of `chunks` sent it again whole, with the next chunks it is
+/// sent: its block updates of the tick are dropped (`broadcast_block_changes_system` sends
+/// those of the chunks it holds only).
+pub fn forget_sent(sent: &mut HashMap<PlayerId, SentChunks>, chunks: &HashSet<IVec3>) {
+    if chunks.is_empty() {
+        return;
+    }
+    for sent in sent.values_mut() {
+        let mut forgot = false;
+        for chunk in chunks {
+            if sent.chunks.remove(chunk) {
+                sent.kept.held.remove(chunk);
+                forgot = true;
+            }
+        }
+        if forgot {
+            // looked at again from the nearest
+            sent.progress = None;
+            sent.portal_progress = None;
+        }
+    }
+}
+
+/// Whether the player `id` may edit the world: an operator, or the player of a solo world.
+pub fn may_edit(
+    id: PlayerId,
+    lobby: &ServerLobby,
+    permissions: &Permissions,
+    config: &GameServerConfig,
+) -> bool {
+    lobby.players.get(&id).is_some_and(|player| {
+        permissions.may_run(&player.name, player.account, config.is_owner(id))
+    })
+}
+
+fn send(server: &mut RenetServer, id: PlayerId, news: &EditNews) {
+    match news.encode() {
+        Ok(msg) => server.send_game_message(id, ServerToClientMessage::Feature(msg)),
+        Err(err) => error!("{err}"),
+    }
+}
+
+/// The answer in the chat to a command whose edit ended so.
+pub fn chat_answer(news: &EditNews) -> Option<String> {
+    let answer = match news {
+        EditNews::Done {
+            kind,
+            changed,
+            undo,
+            ..
+        } => match kind {
+            EditKind::Undo => {
+                format!("Undid an edit: {changed} blocks put back ({undo} left to undo)")
+            }
+            EditKind::Redo => format!("Redid an edit: {changed} blocks changed"),
+            EditKind::Copy => format!("Copied {changed} blocks"),
+            _ => format!("Changed {changed} blocks (/undo takes them back)"),
+        },
+        EditNews::Refused(refusal) => match refusal {
+            EditRefusal::NotOperator => "World edit is for operators".to_string(),
+            EditRefusal::TooLarge { cells } => {
+                format!("Too large: {cells} cells, {MAX_EDIT_CELLS} at most")
+            }
+            EditRefusal::NotLoaded => "Part of the box is not loaded".to_string(),
+            EditRefusal::WrongBlock => "That block cannot be laid by an edit".to_string(),
+            EditRefusal::NothingToUndo => "Nothing to undo".to_string(),
+            EditRefusal::NothingToRedo => "Nothing to redo".to_string(),
+            EditRefusal::EmptyClipboard => "The clipboard is empty".to_string(),
+            EditRefusal::Busy => "Too many edits are waiting".to_string(),
+            EditRefusal::WrongStack => "A stack takes 1 to 64 copies along an axis".to_string(),
+        },
+        EditNews::Access(_) | EditNews::Working { .. } | EditNews::Clipboard { .. } => {
+            return None;
+        }
+    };
+    Some(answer)
+}
+
+/// Runs the edits of the world tick, tells their authors how they went and has the chunks they
+/// changed much sent again.
+pub fn world_edit_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    mut server: ResMut<RenetServer>,
+    lobby: Res<ServerLobby>,
+    (permissions, config): (Res<Permissions>, Res<GameServerConfig>),
+) {
+    let world_map = world_map.as_mut();
+    let edits = &mut world_map.world_edit;
+    edits.forget_gone(|id| world_map.players.contains_key(&id));
+    if edits.orders.is_empty() && edits.jobs.is_empty() {
+        return;
+    }
+    shared::perf_scope!("server.world_edit");
+    let started = std::time::Instant::now();
+    let outcome = edits.tick(
+        &mut world_map.chunks,
+        |id| may_edit(id, &lobby, &permissions, &config),
+        WORK_PER_TICK,
+        || started.elapsed() > TIME_PER_TICK,
+    );
+    for (id, news, origin) in &outcome.news {
+        send(&mut server, *id, news);
+        if *origin == Origin::Chat {
+            if let Some(content) = chat_answer(news) {
+                let line = FullChatMessage {
+                    author: SERVER_AUTHOR.to_string(),
+                    content,
+                    timestamp: shared::utils::unix_time_ms(),
+                };
+                server.send_game_message(*id, ServerToClientMessage::ChatMessage(line));
+            }
+        }
+    }
+    for done in &outcome.finished {
+        let name = lobby
+            .players
+            .get(&done.author)
+            .map_or("?", |player| player.name.as_str());
+        match done.area {
+            Some(area) => info!(
+                "World edit by {name}: {:?} of {} to {}, {} blocks changed",
+                done.kind, area.min, area.max, done.changed
+            ),
+            None => info!(
+                "World edit by {name}: {:?}, {} blocks changed",
+                done.kind, done.changed
+            ),
+        }
+    }
+    forget_sent(&mut world_map.sent_chunks, &outcome.resend);
+}
+
+/// Tells each player whether it may edit the world when it joins and when that changes, and
+/// reminds the operators of it now and then.
+pub fn world_edit_access_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    mut server: ResMut<RenetServer>,
+    lobby: Res<ServerLobby>,
+    (permissions, config): (Res<Permissions>, Res<GameServerConfig>),
+) {
+    let told = &mut world_map.world_edit.told;
+    told.retain(|id, _| lobby.players.contains_key(id));
+    for &id in lobby.players.keys() {
+        let allowed = may_edit(id, &lobby, &permissions, &config);
+        let entry = told.entry(id).or_insert((!allowed, 0));
+        entry.1 += 1;
+        let remind = allowed && entry.1 >= ACCESS_REMINDER_TICKS;
+        if entry.0 != allowed || remind {
+            *entry = (allowed, 0);
+            send(&mut server, id, &EditNews::Access(allowed));
+        }
+    }
+}
+
+/// The world edit: its orders, and its systems' set, always on: only the operators edit.
+pub struct WorldEditModule;
+
+impl ServerModule for WorldEditModule {
+    fn id(&self) -> &'static str {
+        "world_edit"
+    }
+
+    fn sets(&self) -> &'static [FeatureSet] {
+        &[FeatureSet::WorldEdit]
+    }
+
+    fn build(&self, app: &mut App) {
+        crate::modules::gate_sets(app, self.sets(), self.feature());
+    }
+
+    fn handle_feature_message(
+        &self,
+        client_id: u64,
+        msg: &FeatureMessage,
+        world: &mut World,
+    ) -> bool {
+        if msg.feature != EditOrder::FEATURE {
+            return false;
+        }
+        match EditOrder::decode(msg) {
+            Ok(order) => {
+                if let Some(mut world_map) = world.get_resource_mut::<ServerWorldMap>() {
+                    world_map.world_edit.order(client_id, order, Origin::Tool);
+                }
+            }
+            Err(err) => debug!("Client {client_id}: {err}"),
+        }
+        true
+    }
+}
+
+/// Orders for `author` the fill of `/fill`: the box between `corners`, relative to its feet
+/// where they say `~`.
+pub fn fill_command(
+    world_map: &mut ServerWorldMap,
+    author: PlayerId,
+    corners: [[shared::commands::Coordinate; 3]; 2],
+    material: Material,
+    (fill, shape): (Fill, Shape),
+) {
+    let Some(player) = world_map.players.get(&author) else {
+        return;
+    };
+    let feet = player.position - Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
+    let [a, b] = corners.map(|[x, y, z]| {
+        Vec3::new(
+            x.from(feet.x, false),
+            y.from(feet.y, false),
+            z.from(feet.z, false),
+        )
+        .floor()
+        .as_ivec3()
+    });
+    let order = EditOrder::Fill {
+        area: EditBox::new(a, b),
+        shape,
+        fill,
+        material,
+        mask: Mask::All,
+    };
+    world_map.world_edit.order(author, order, Origin::Chat);
+}
+
+/// The material of a command: a block named as the content files name it, facing as a block
+/// placed looking north, or air.
+pub fn command_material(name: &str) -> Option<Material> {
+    if name == "air" {
+        return Some(Material::air());
+    }
+    let id = shared::world::BlockId::from_name(name)?;
+    let block = BlockData::new(id, shared::world::BlockDirection::Front);
+    may_put(&block).then(|| Material::block(block))
+}
+
+#[cfg(test)]
+mod tests;

@@ -46,6 +46,7 @@ pub fn game_plugin(app: &mut App) {
         crate::photo::photo_plugin,
         crate::vehicles::vehicles_plugin,
         world_plugin,
+        crate::world_edit::world_edit_plugin,
     ))
     // The order of one in-game frame. `GameSet::Meshing` is in `PostUpdate`.
     .configure_sets(

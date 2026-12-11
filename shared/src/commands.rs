@@ -8,7 +8,7 @@ use std::ops::Range;
 use rustcraft_protocol::cosmetics::CosmeticKind;
 use serde::{Deserialize, Serialize};
 
-use crate::world::{Biomes, ItemId, BASE_NAMESPACE};
+use crate::world::{Biomes, BlockId, ItemId, BASE_NAMESPACE};
 
 /// What the mods of the server add to the commands, as it tells the client: the chat suggests
 /// them, and accepts them.
@@ -99,6 +99,8 @@ pub enum Arg {
     /// A size in blocks, which may be left out: that of `/giant`, which the server brings
     /// within the sizes of the giants. It is the last argument of its command.
     Size,
+    /// The name of a block, such as `stone`, or `air`: what `/fill` lays.
+    Block,
 }
 
 impl Arg {
@@ -121,6 +123,7 @@ impl Arg {
             Arg::Name => "<name>".into(),
             Arg::Cosmetic => "<cosmetic>".into(),
             Arg::Size => "[size]".into(),
+            Arg::Block => "<block>".into(),
         }
     }
 
@@ -134,6 +137,13 @@ impl Arg {
                 .chain(mods.places.iter().cloned())
                 .collect(),
             Arg::Item => ItemId::all().map(|item| item.name()).collect(),
+            Arg::Block => std::iter::once("air".to_string())
+                .chain(
+                    BlockId::all()
+                        .filter_map(|block| block.name())
+                        .map(str::to_string),
+                )
+                .collect(),
             Arg::Count
             | Arg::Number
             | Arg::Amount(_)
@@ -171,6 +181,7 @@ impl Arg {
                 words.contains(&word) || mods.places.iter().any(|place| place == word)
             }
             Arg::Item => ItemId::from_name(word).is_some(),
+            Arg::Block => word == "air" || BlockId::from_name(word).is_some(),
             Arg::Count | Arg::Number | Arg::Amount(_) => {
                 word.parse::<u32>().is_ok_and(|count| count > 0)
             }
@@ -218,6 +229,7 @@ impl CommandSyntax {
         match arg {
             Arg::Word(_) | Arg::Place(_) => format!("Usage: {}", self.usage()),
             Arg::Item => format!("Unknown item: {word}"),
+            Arg::Block => format!("Unknown block: {word}"),
             Arg::Count => format!("Invalid count: {word}"),
             Arg::Number => format!("Invalid number: {word}"),
             Arg::Amount(name) => format!("Invalid {name}: {word}"),
@@ -256,6 +268,21 @@ pub const COMMANDS: &[CommandSyntax] = &[
             Arg::Amount("power"),
             Arg::Amount("distance"),
             Arg::Amount("seconds"),
+        ],
+    },
+    CommandSyntax {
+        name: "fill",
+        // the kind of fill and the shape may be left out, in either order
+        args: &[
+            Arg::Coordinate("x1"),
+            Arg::Coordinate("y1"),
+            Arg::Coordinate("z1"),
+            Arg::Coordinate("x2"),
+            Arg::Coordinate("y2"),
+            Arg::Coordinate("z2"),
+            Arg::Block,
+            Arg::Word(&crate::world::world_edit::Fill::NAMES),
+            Arg::Word(&crate::world::world_edit::Shape::NAMES),
         ],
     },
     CommandSyntax {
@@ -343,6 +370,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
         args: &[],
     },
     CommandSyntax {
+        name: "redo",
+        args: &[],
+    },
+    CommandSyntax {
         name: "reload",
         args: &[],
     },
@@ -378,6 +409,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "transfer",
         args: &[Arg::Player, Arg::Address],
+    },
+    CommandSyntax {
+        name: "undo",
+        args: &[],
     },
     CommandSyntax {
         name: "vehicle",

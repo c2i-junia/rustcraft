@@ -14,6 +14,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/deop` | `/deop <player>` | operators |
 | `/difficulty` | `/difficulty <peaceful\|easy\|normal\|hard>` | operators |
 | `/disaster` | `/disaster <tornado\|eruption\|tsunami\|stop\|list> <power> <distance> <seconds>` | operators |
+| `/fill` | `/fill <x1> <y1> <z1> <x2> <y2> <z2> <block> <solid\|hollow\|walls\|outline> <cuboid\|cylinder\|sphere>` | operators |
 | `/gamemode` | `/gamemode <survival\|creative\|adventure>` | operators |
 | `/gamerule` | `/gamerule <pvp\|hunger\|mob_spawning\|natural_regen\|fall_damage\|item_drops\|keep_inventory\|daylight_cycle\|weather\|sliding\|mantling\|wall_kicking\|gliding\|flapping\|grappling\|ziplining\|bouncing\|blinking\|climbing\|blast_breaking\|giant_breaking\|rift_pearls\|air_jumping\|rocketing\|slow_falling\|charged_jumping\|slamming\|gusting\|dashing\|photography\|jetpacking\|magnetising\|combat> <true\|false\|classic\|crossed>` | operators |
 | `/giant` | `/giant <titan\|wyrm\|behemoth\|kill> [size]` | operators |
@@ -29,6 +30,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/pardon` | `/pardon <player>` | operators |
 | `/party` | `/party <invite\|accept\|leave\|kick\|list> <player>` | every player |
 | `/profile` | `/profile` | every player |
+| `/redo` | `/redo` | operators |
 | `/reload` | `/reload` | operators |
 | `/report` | `/report <player> <reason>` | every player |
 | `/savemap` | `/savemap <name> <x1> <y1> <z1> <x2> <y2> <z2>` | operators |
@@ -36,6 +38,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/time` | `/time set <day\|night>` | operators |
 | `/tp` | `/tp <x\|player> <y> <z>` | operators |
 | `/transfer` | `/transfer <player> <host:port>` | operators |
+| `/undo` | `/undo` | operators |
 | `/vehicle` | `/vehicle <spawn\|save\|anchor\|remove\|list> <name>` | operators |
 | `/weather` | `/weather <clear\|rain\|thunder>` | operators |
 | `/whitelist` | `/whitelist <on\|off\|add\|remove\|list> <player>` | operators |

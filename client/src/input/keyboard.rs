@@ -106,6 +106,8 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::OpenProfile, vec![KeyCode::KeyJ]);
     // Beside J, the profile: free of every other action and of the item browser
     map.insert(GameAction::OpenFriends, vec![KeyCode::F2]);
+    // Free of every other action: the world edit of the operators, in Creative
+    map.insert(GameAction::ArchitectMode, vec![KeyCode::Tab]);
     KeyMap { map }
 }
 

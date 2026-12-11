@@ -802,6 +802,7 @@ fn load_world(
             }
             disasters
         },
+        world_edit: Default::default(),
         home: Default::default(),
         recharges: Default::default(),
         feed_waits: Default::default(),

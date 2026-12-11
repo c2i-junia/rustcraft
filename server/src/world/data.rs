@@ -184,6 +184,9 @@ pub struct ServerWorldMap {
     pub spells: crate::spells::Spells,
     /// The natural disasters running and settling (`world::disasters`).
     pub disasters: crate::world::disasters::Disasters,
+    /// The operators' edits of the world: received, under way, and what each may undo
+    /// (`world_edit`). Not saved.
+    pub world_edit: crate::world_edit::WorldEdits,
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,
