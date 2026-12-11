@@ -55,11 +55,15 @@ pub struct PowerProps {
     pub cost: u64,
 }
 
-/// The properties `def` gives, refused when a field is negative, not a number, or absurd.
-pub fn props_of(def: &PowerDef) -> Result<PowerProps, String> {
-    let convert = |field: &str, value: Option<f32>, per_unit: u64| {
+/// The properties `def` gives to a block of `kind`: a field left out takes the kind's
+/// (`PowerKind::default_props`), or 0 for a block of no kind. Refused when a field is negative,
+/// not a number or absurd, or when a battery, a Tesla coil or a rod would store nothing, or a
+/// smelt or a dug block would cost nothing.
+pub fn props_of(def: &PowerDef, kind: Option<PowerKind>) -> Result<PowerProps, String> {
+    let base = kind.map(PowerKind::default_props).unwrap_or_default();
+    let convert = |field: &str, value: Option<f32>, per_unit: u64, left_out: u64| {
         let Some(value) = value else {
-            return Ok(0);
+            return Ok(left_out);
         };
         let mj = (f64::from(value) * per_unit as f64).round();
         if !value.is_finite() || value < 0.0 || mj > MAX_MJ {
@@ -70,11 +74,24 @@ pub fn props_of(def: &PowerDef) -> Result<PowerProps, String> {
         }
         Ok(mj as u64)
     };
-    Ok(PowerProps {
-        rate: convert("watts", def.watts, MJ_PER_TICK_PER_WATT)?,
-        capacity: convert("capacity", def.capacity, MJ_PER_KJ)?,
-        cost: convert("cost", def.cost, MJ_PER_KJ)?,
-    })
+    let props = PowerProps {
+        rate: convert("watts", def.watts, MJ_PER_TICK_PER_WATT, base.rate)?,
+        capacity: convert("capacity", def.capacity, MJ_PER_KJ, base.capacity)?,
+        cost: convert("cost", def.cost, MJ_PER_KJ, base.cost)?,
+    };
+    match kind {
+        Some(kind @ (PowerKind::Battery | PowerKind::Tesla | PowerKind::Rod))
+            if props.capacity == 0 =>
+        {
+            Err(format!(
+                "power: capacity: a {kind:?} must store more than 0"
+            ))
+        }
+        Some(kind @ (PowerKind::Induction | PowerKind::Drill)) if props.cost == 0 => Err(format!(
+            "power: cost: a {kind:?}'s work must cost more than 0"
+        )),
+        _ => Ok(props),
+    }
 }
 
 impl PowerKind {
@@ -126,10 +143,10 @@ mod tests {
             capacity: Some(200.0),
             cost: None,
         };
-        let props = props_of(&def).unwrap();
+        let props = props_of(&def, None).unwrap();
         assert_eq!(props.rate, 400 * MJ_PER_TICK_PER_WATT);
         assert_eq!(props.capacity, 200 * MJ_PER_KJ);
-        assert_eq!(props.cost, 0, "left out");
+        assert_eq!(props.cost, 0, "left out, on a block of no kind");
         // a joule a second: the 20 ticks of a second of a watt
         assert_eq!(MJ_PER_TICK_PER_WATT * crate::TICKS_PER_SECOND, 1000);
     }
@@ -155,8 +172,34 @@ mod tests {
             },
         ];
         for def in refused {
-            assert!(props_of(&def).is_err(), "{def:?}");
+            assert!(props_of(&def, None).is_err(), "{def:?}");
         }
+    }
+
+    #[test]
+    fn a_field_left_out_takes_its_kinds_and_a_store_or_a_cost_of_nothing_is_refused() {
+        for kind in [PowerKind::Battery, PowerKind::Induction] {
+            let own = PowerDef {
+                watts: Some(1.0),
+                ..PowerDef::default()
+            };
+            let props = props_of(&own, Some(kind)).unwrap();
+            assert_eq!(props.rate, MJ_PER_TICK_PER_WATT, "{kind:?}: its own");
+            assert_eq!(props.capacity, kind.default_props().capacity, "{kind:?}");
+            assert_eq!(props.cost, kind.default_props().cost, "{kind:?}");
+        }
+        // what a battery stores and an induction furnace's smelt divide by
+        let no_store = PowerDef {
+            capacity: Some(0.0),
+            ..PowerDef::default()
+        };
+        assert!(props_of(&no_store, Some(PowerKind::Battery)).is_err());
+        let free = PowerDef {
+            cost: Some(0.0),
+            ..PowerDef::default()
+        };
+        assert!(props_of(&free, Some(PowerKind::Induction)).is_err());
+        assert!(props_of(&free, Some(PowerKind::Generator)).is_ok());
     }
 
     #[test]

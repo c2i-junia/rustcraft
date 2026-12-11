@@ -1280,7 +1280,9 @@ impl BlockDef {
                 sway: sway.unwrap_or_default(),
             },
             ambience,
-            power: power.as_ref().map(props_of).transpose()?,
+            power: power
+                .map(|def| props_of(&def, names.block("name", name)?.power()))
+                .transpose()?,
         })
     }
 }
