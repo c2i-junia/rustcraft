@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::worldgen_bindings::{CellFacing, Generated, LiquidLevel};
-use crate::{BlockId, BlockPos, Body, Region, Vault, Veil, Way, Zone};
+use crate::{BlockId, BlockPos, Body, Region, Solar, Vault, Veil, Way, Zone};
 
 /// The cells of a chunk: 16 by 16 by 16.
 pub const CHUNK_CELLS: usize = 4096;
