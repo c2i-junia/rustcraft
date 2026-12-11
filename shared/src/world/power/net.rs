@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use bevy::math::IVec3;
 
+use super::devices::{self, PowerContext, PowerEffects};
 use super::{conducts, PowerKind, PowerStatus, Role};
 use crate::world::{signal::SIDES, to_global_pos, ChunkMap};
 
@@ -34,6 +35,18 @@ pub struct Net {
     pub chunks: BTreeSet<[i32; 3]>,
     /// Over `MAX_NET_NODES`: it keeps the nodes its floods reached, and moves nothing.
     pub too_big: bool,
+    /// Whether its cables are live, and since when: none until its first step.
+    pub(super) live: Option<Live>,
+}
+
+/// Whether the cables of a network are live (`devices::LIVE_OFF_TICKS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Live {
+    pub(super) on: bool,
+    /// The last tick the network moved energy.
+    pub(super) last_flow: u64,
+    /// The tick it went live, or out.
+    pub(super) since: u64,
 }
 
 impl Net {
@@ -86,6 +99,8 @@ pub struct PowerSim {
     /// The network of each node, and the kind it was flooded as.
     index: HashMap<IVec3, (NetId, PowerKind)>,
     nets: BTreeMap<NetId, Net>,
+    /// What each device of a network did in its last step. Never saved.
+    statuses: HashMap<IVec3, PowerStatus>,
     next_id: NetId,
     /// The positions to flood from: the nodes of the networks dissolved, and the cells around a
     /// change.
@@ -101,6 +116,7 @@ impl Default for PowerSim {
         Self {
             index: HashMap::new(),
             nets: BTreeMap::new(),
+            statuses: HashMap::new(),
             next_id: 0,
             seeds: BTreeSet::new(),
             budget: MAX_REBUILD_NODES,
@@ -223,7 +239,21 @@ impl PowerSim {
         if net.nodes.len() == 1 {
             return Some(PowerStatus::NotConnected);
         }
-        None
+        self.statuses.get(&pos).copied()
+    }
+
+    /// One tick of every network, in the order of their ids: the balance, and what each device
+    /// does with its share (`devices`). A network too big moves nothing.
+    pub fn step(&mut self, world: &mut ChunkMap, ctx: &PowerContext) -> PowerEffects {
+        let mut effects = PowerEffects::default();
+        for net in self.nets.values_mut() {
+            if net.too_big {
+                devices::settle_too_big(world, net, ctx.tick);
+            } else {
+                devices::step_net(world, ctx, net, &mut self.statuses, &mut effects);
+            }
+        }
+        effects
     }
 
     /// Dissolves the networks of `pos` and its six neighbours, and floods from them again.
@@ -243,6 +273,7 @@ impl PowerSim {
         };
         for pos in net.nodes {
             self.index.remove(&pos);
+            self.statuses.remove(&pos);
             self.seeds.insert(pos.to_array());
         }
     }
@@ -303,6 +334,7 @@ impl PowerSim {
         }
         merged.absorb(net);
         merged.too_big = true;
+        merged.live = None;
         for pos in &merged.nodes {
             if let Some(entry) = self.index.get_mut(pos) {
                 entry.0 = into;
@@ -317,7 +349,9 @@ impl PowerSim {
 mod tests {
     use super::*;
     use crate::world::power::state;
-    use crate::world::{BlockData, BlockDirection, BlockId};
+    use crate::world::{
+        BlockData, BlockDirection, BlockId, Furnace, ItemId, ItemStack, WeatherKind,
+    };
 
     /// An empty world whose chunks span the blocks -16..48 along x and -16..16 along y and z.
     fn world() -> ChunkMap {
@@ -478,6 +512,29 @@ mod tests {
         assert_eq!(sim.net_of(end), Some(net));
         assert_eq!(sim.status(IVec3::ZERO), Some(PowerStatus::NetworkTooBig));
         assert_eq!(sim.status(end), Some(PowerStatus::NetworkTooBig));
+        // in which nothing moves
+        let coal = ItemStack {
+            item_id: ItemId::Coal,
+            item_type: ItemId::Coal.get_default_type(),
+            nb: 1,
+        };
+        world.insert_furnace(
+            IVec3::ZERO,
+            Furnace {
+                fuel: Some(coal),
+                ..Default::default()
+            },
+        );
+        for tick in 0..20 {
+            let ctx = PowerContext {
+                tick,
+                daylight: 15,
+                weather: WeatherKind::Clear,
+            };
+            sim.step(&mut world, &ctx);
+        }
+        assert_eq!(world.furnace(IVec3::ZERO).unwrap().fuel, Some(coal));
+        assert_eq!(world.power_cell(end).map_or(0, |cell| cell.energy), 0);
 
         // cut under the cap, each part is a network again
         let cut = IVec3::new(cap as i32 - 2, 0, 0);

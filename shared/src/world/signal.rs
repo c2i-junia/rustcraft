@@ -503,8 +503,12 @@ fn diode_input(world: &ChunkMap, pos: IVec3, block: &BlockData) -> u8 {
     power_from(world, pos - ahead, ahead, false)
 }
 
-/// How full the container at `pos` is, as a power: 0 when empty, 1 to 15 else.
+/// How full the container at `pos` is, as a power: 0 when empty, 1 to 15 else. A battery is
+/// as full as the energy it holds (`power::battery_fullness`).
 pub fn fullness(world: &ChunkMap, pos: IVec3) -> Option<u8> {
+    if let Some(fullness) = super::power::battery_fullness(world, pos) {
+        return Some(fullness);
+    }
     let container = world.container(pos)?;
     let slots = if world
         .get_block(pos)
@@ -591,13 +595,14 @@ fn is_fragile(block: &BlockData) -> bool {
 }
 
 /// Whether a ram moves a block: not the bedrock or obsidian, nor a block that holds something
-/// by its position (a chest, a furnace, an ejector, a sign, a frame, a pot, a banner, a painting),
-/// nor a ram that is out or its head.
+/// by its position (a chest, a furnace, an alembic, an electrical device that keeps a state, an
+/// ejector, a sign, a frame, a pot, a banner, a painting), nor a ram that is out or its head.
 fn is_pushable(block: &BlockData) -> bool {
     use super::DecorKind;
     let id = block.id;
     let held = id.is_container()
-        || id.is_furnace()
+        || id.holds_furnace()
+        || id.holds_power_cell()
         || matches!(id, BlockId::Sign | BlockId::MapFrame | BlockId::Obsidian)
         || matches!(
             id.decor_kind(),
@@ -1742,6 +1747,22 @@ mod tests {
         pull(&mut world, &mut sim, true);
         assert_eq!(id(&world, IVec3::new(1, 1, 0)), Some(BlockId::Dirt));
         assert_eq!(level(&world, IVec3::new(0, 1, 0)) & state::EXTENDED, 0);
+    }
+
+    #[test]
+    fn a_ram_pushes_no_block_that_holds_a_furnace_or_a_power_cell() {
+        for held in [
+            BlockId::Alembic,
+            BlockId::CombustionGenerator,
+            BlockId::InductionFurnace,
+            BlockId::Battery,
+        ] {
+            let (mut world, mut sim) = ram_before(0, BlockId::Ram);
+            world.set_block(IVec3::new(1, 1, 0), BlockData::new(held, FRONT));
+            pull(&mut world, &mut sim, true);
+            assert_eq!(id(&world, IVec3::new(1, 1, 0)), Some(held), "{held:?}");
+            assert_eq!(level(&world, IVec3::new(0, 1, 0)) & state::EXTENDED, 0);
+        }
     }
 
     #[test]

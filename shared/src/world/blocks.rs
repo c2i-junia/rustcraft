@@ -1192,9 +1192,17 @@ impl BlockId {
         matches!(self.behaviour(), Behaviour::Furnace { .. })
     }
 
-    /// Whether this block holds a `Furnace`: a furnace, lit or out, or an alembic.
+    /// Whether this block holds a `Furnace`: a furnace, lit or out, an alembic, or a combustion
+    /// generator (its fuel) or an induction furnace (its input and output), lit or out
+    /// (`power`).
     pub fn holds_furnace(&self) -> bool {
-        self.is_furnace() || *self == Self::Alembic
+        use super::power::PowerKind;
+        self.is_furnace()
+            || *self == Self::Alembic
+            || matches!(
+                self.power(),
+                Some(PowerKind::Generator | PowerKind::Induction)
+            )
     }
 
     /// Whether a block placed in the cell of this one takes its place.

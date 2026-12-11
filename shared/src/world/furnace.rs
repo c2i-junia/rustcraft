@@ -26,19 +26,21 @@ pub struct Furnace {
 }
 
 /// What a block holding a `Furnace` makes with it: a furnace smelts, an alembic distils
-/// (`alchemy`).
+/// (`alchemy`), an induction furnace smelts as a furnace does, on electricity (`power`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Station {
     Furnace,
     Alembic,
+    Induction,
 }
 
 impl Station {
-    /// The ticks it takes to make one thing.
+    /// The ticks it takes to make one thing, at full power for an induction furnace.
     pub fn work_ticks(self) -> u16 {
         match self {
             Station::Furnace => COOK_TICKS,
             Station::Alembic => super::alchemy::DISTILL_TICKS,
+            Station::Induction => super::power::specs::INDUCTION_COOK_TICKS,
         }
     }
 }
@@ -113,7 +115,7 @@ impl Furnace {
     /// What the output becomes once the input is made into it at `station`, if it can be now.
     fn product(&self, station: Station) -> Option<ItemStack> {
         match station {
-            Station::Furnace => self.smelting().map(|result| ItemStack {
+            Station::Furnace | Station::Induction => self.smelting().map(|result| ItemStack {
                 item_id: result,
                 item_type: result.get_default_type(),
                 nb: self.output.map_or(0, |output| output.nb) + 1,
@@ -140,7 +142,7 @@ impl Furnace {
         self.burn_left = self.burn_left.saturating_sub(1);
         let smelting = self.product(station);
         if self.burn_left == 0 && smelting.is_some() {
-            self.burn_fuel();
+            self.light_fuel();
         }
         match smelting {
             Some(product) if self.is_lit() => {
@@ -163,13 +165,31 @@ impl Furnace {
         }
     }
 
-    /// Lights the next fuel item, if the fuel slot holds a fuel.
-    fn burn_fuel(&mut self) {
+    /// Whether the input can be made into something at `station` now: it has a result, and the
+    /// output has room for it.
+    pub fn can_make(&self, station: Station) -> bool {
+        self.product(station).is_some()
+    }
+
+    /// Makes the input into its product at `station`, an item of it into the output: whether it
+    /// could. An induction furnace calls it once it has spent the energy of an item.
+    pub fn make_one(&mut self, station: Station) -> bool {
+        let Some(product) = self.product(station) else {
+            return false;
+        };
+        self.input = self.input.and_then(one_less);
+        self.output = Some(product);
+        true
+    }
+
+    /// Lights the next fuel item, if the fuel slot holds a fuel: whether it lit. Its burning
+    /// lasts the fuel's ticks, and whatever burnt before is over.
+    pub fn light_fuel(&mut self) -> bool {
         let Some(fuel) = self.fuel else {
-            return;
+            return false;
         };
         let Some(ticks) = fuel_ticks(fuel.item_id) else {
-            return;
+            return false;
         };
         self.fuel = match fuel_remains(fuel.item_id) {
             Some(remains) => Some(ItemStack {
@@ -181,6 +201,7 @@ impl Furnace {
         };
         self.burn_left = ticks;
         self.burn_total = ticks;
+        true
     }
 }
 

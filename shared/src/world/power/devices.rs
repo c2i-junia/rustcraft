@@ -1,0 +1,938 @@
+//! What each device does in its network each tick (`PowerSim::step`): what it offers, wants,
+//! can take and give, and what it does with what the balance gives it.
+//!
+//! - A combustion generator offers its rated power while a fuel burns or one waits in its fuel
+//!   slot; it burns only for what is used (`FUEL_MJ_PER_TICK` per tick of its fuel), the energy
+//!   of a part of a tick kept in `PowerCell::work`, and is lit while its fuel burns.
+//! - An induction furnace wants its rated power while its input smelts and its output has room;
+//!   an item is made once its `PowerProps::cost` is spent. Its `Furnace` shows its progress in
+//!   `cook` (over `INDUCTION_COOK_TICKS`) and its satisfaction in `burn_left` (over 100).
+//! - A battery takes and gives up to its rate, up to its capacity, and shows its fullness in
+//!   0 to `MAX_BARS` bars, with a margin so that a battery at a boundary does not flicker.
+//! - The cables of a network are live while it moves energy, by the rule of `LIVE_OFF_TICKS` and
+//!   `LIVE_HOLD_TICKS`.
+//!
+//! A producer or a consumer that receives the signal is stopped. A device whose chunk is gone is
+//! left out, and nothing is written there.
+
+use std::collections::HashMap;
+
+use bevy::math::IVec3;
+
+use super::balance::{balance, Supply};
+use super::net::{Live, Net};
+use super::specs::{FUEL_MJ_PER_TICK, INDUCTION_COOK_TICKS};
+use super::{state, PowerCell, PowerKind, PowerStatus};
+use crate::world::{
+    fuel_ticks, signal, BlockData, BlockId, ChunkMap, Furnace, Station, WeatherKind,
+};
+
+/// A cable goes out after this many ticks without energy moving in its network,
+pub const LIVE_OFF_TICKS: u64 = 40;
+/// and never sooner than this many after it went live.
+pub const LIVE_HOLD_TICKS: u64 = 100;
+/// A battery's bars change only once its energy is this far past the boundary between two of
+/// them, in thousandths of its capacity.
+pub const BAR_MARGIN_PERMILLE: u64 = 50;
+/// The most bars a battery shows, full.
+pub const MAX_BARS: u8 = 4;
+/// The satisfaction an induction furnace shows in its `Furnace::burn_left`, out of this
+/// (`burn_total`).
+pub const SATISFACTION_SCALE: u16 = 100;
+
+/// What the world is like this tick, for the producers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PowerContext {
+    /// The world tick.
+    pub tick: u64,
+    /// The power of the daylight, 0 to 15 (`signal::daylight`).
+    pub daylight: u8,
+    pub weather: WeatherKind,
+}
+
+/// What a step did that the server acts upon.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PowerEffects {
+    /// The batteries whose fullness (0 to 15) changed: the gauges beside them read it again.
+    pub gauges: Vec<IVec3>,
+}
+
+/// How full the battery at `pos` is, as a power: 0 when empty, 1 to 15 else, as a gauge reads
+/// a chest (`signal::fullness`). None when no battery stands there.
+pub fn battery_fullness(world: &ChunkMap, pos: IVec3) -> Option<u8> {
+    let block = world.get_block(pos)?;
+    if block.id.power() != Some(PowerKind::Battery) {
+        return None;
+    }
+    let capacity = block.id.power_props().capacity;
+    let energy = world.power_cell(pos).map_or(0, |cell| cell.energy);
+    if energy == 0 || capacity == 0 {
+        return Some(0);
+    }
+    let filled = u128::from(energy.min(capacity)) * 14 / u128::from(capacity);
+    Some(1 + filled as u8)
+}
+
+/// The bars of a battery of `capacity` holding `energy`, rounded, 0 to `MAX_BARS`.
+fn bars_of(energy: u64, capacity: u64) -> u8 {
+    let (energy, capacity) = (u128::from(energy.min(capacity)), u128::from(capacity));
+    let bars = u128::from(MAX_BARS);
+    ((2 * bars * energy + capacity) / (2 * capacity)) as u8
+}
+
+/// The bars a battery of `capacity` holding `energy` shows, having shown `shown`: they change
+/// only once its energy is `BAR_MARGIN_PERMILLE` past the boundary.
+pub fn battery_bars(energy: u64, capacity: u64, shown: u8) -> u8 {
+    if capacity == 0 {
+        return 0;
+    }
+    let margin = capacity * BAR_MARGIN_PERMILLE / 1000;
+    let up = bars_of(energy.saturating_sub(margin), capacity);
+    let down = bars_of(energy.saturating_add(margin), capacity);
+    let shown = shown.min(MAX_BARS);
+    if up > shown {
+        up
+    } else if down < shown {
+        down
+    } else {
+        shown
+    }
+}
+
+/// The block of the electrical device at `pos`, its cell made if it keeps one and has none
+/// (placed by a mod, a saved map or a command): none if no such device is there, its chunk
+/// gone or the block changed since the network was flooded.
+fn device(world: &mut ChunkMap, pos: IVec3) -> Option<BlockData> {
+    let block = *world.get_block(pos).filter(|b| b.id.power().is_some())?;
+    if block.id.holds_power_cell() && world.power_cell(pos).is_none() {
+        world.insert_power_cell(pos, PowerCell::default());
+    }
+    Some(block)
+}
+
+/// Whether the device at `pos` receives the signal, which stops it.
+fn stopped(world: &ChunkMap, pos: IVec3) -> bool {
+    signal::power_at(world, pos) > 0
+}
+
+/// Changes the block at `pos` to `id`, turned as it was, if it is not already.
+fn swap(world: &mut ChunkMap, pos: IVec3, block: BlockData, id: BlockId) {
+    if block.id != id {
+        world.set_block(pos, BlockData { id, ..block });
+    }
+}
+
+/// The energy the generator at `pos` can give now: what is left of the fuel burning, and of
+/// the next one in its fuel slot.
+fn generator_energy(world: &ChunkMap, pos: IVec3) -> u64 {
+    let Some(furnace) = world.furnace(pos) else {
+        return 0;
+    };
+    let work = world.power_cell(pos).map_or(0, |cell| cell.work);
+    let burning = (u64::from(furnace.burn_left) * FUEL_MJ_PER_TICK).saturating_sub(work);
+    let next = furnace
+        .fuel
+        .and_then(|fuel| fuel_ticks(fuel.item_id))
+        .map_or(0, |ticks| u64::from(ticks) * FUEL_MJ_PER_TICK);
+    burning + next
+}
+
+/// Burns `used` of the fuel of `furnace`, `work` the energy already given of its current tick
+/// of fuel, lighting the next fuel when one is out.
+fn burn(furnace: &mut Furnace, work: &mut u64, mut used: u64) {
+    *work = (*work).min(FUEL_MJ_PER_TICK - 1);
+    while used > 0 {
+        if furnace.burn_left == 0 {
+            *work = 0;
+            if !furnace.light_fuel() {
+                break;
+            }
+        }
+        let rest_of_tick = FUEL_MJ_PER_TICK - *work;
+        if used >= rest_of_tick {
+            used -= rest_of_tick;
+            *work = 0;
+            furnace.burn_left -= 1;
+        } else {
+            *work += used;
+            used = 0;
+        }
+    }
+}
+
+/// What the induction furnace at `pos` wants this tick: the rest of the cost of the item it
+/// smelts, at most its rate; nothing when it is stopped, has nothing it can smelt, or costs
+/// nothing (no power field), which smelts nothing.
+fn induction_want(world: &ChunkMap, pos: IVec3, block: &BlockData, stopped: bool) -> u64 {
+    let props = block.id.power_props();
+    let Some(furnace) = world.furnace(pos) else {
+        return 0;
+    };
+    if stopped || props.cost == 0 || !furnace.can_make(Station::Induction) {
+        return 0;
+    }
+    let work = world.power_cell(pos).map_or(0, |cell| cell.work);
+    props.rate.min(props.cost.saturating_sub(work))
+}
+
+/// Sets the `LIVE` bit of every cable of `net` to `on`.
+fn set_cables(world: &mut ChunkMap, net: &Net, on: bool) {
+    for &pos in &net.nodes {
+        let Some(block) = world.get_block(pos).copied() else {
+            continue;
+        };
+        if block.id != BlockId::PowerCable {
+            continue;
+        }
+        let level = if on {
+            block.level | state::LIVE
+        } else {
+            block.level & !state::LIVE
+        };
+        if level != block.level {
+            world.set_block(pos, BlockData { level, ..block });
+        }
+    }
+}
+
+/// The cables of `net` follow whether it `moved` energy this tick: live at once, out after
+/// `LIVE_OFF_TICKS` without, but never sooner than `LIVE_HOLD_TICKS` after they went live. A
+/// network just flooded starts as live as any of its cables, and makes them all alike.
+fn update_live(world: &mut ChunkMap, net: &mut Net, tick: u64, moved: bool) {
+    let changed = match &mut net.live {
+        None => {
+            let on = moved
+                || net.nodes.iter().any(|&pos| {
+                    world.get_block(pos).is_some_and(|block| {
+                        block.id == BlockId::PowerCable && block.level & state::LIVE != 0
+                    })
+                });
+            net.live = Some(Live {
+                on,
+                last_flow: tick,
+                since: tick,
+            });
+            true
+        }
+        Some(live) if moved => {
+            live.last_flow = tick;
+            let off = !live.on;
+            if off {
+                live.on = true;
+                live.since = tick;
+            }
+            off
+        }
+        Some(live) => {
+            let off = live.on
+                && tick.saturating_sub(live.last_flow) >= LIVE_OFF_TICKS
+                && tick.saturating_sub(live.since) >= LIVE_HOLD_TICKS;
+            if off {
+                live.on = false;
+            }
+            off
+        }
+    };
+    if changed {
+        let on = net.live.is_some_and(|live| live.on);
+        set_cables(world, net, on);
+    }
+}
+
+/// A network too big moves nothing: its cables go out, once.
+pub(super) fn settle_too_big(world: &mut ChunkMap, net: &mut Net, tick: u64) {
+    if net.live.is_none() {
+        net.live = Some(Live {
+            on: false,
+            last_flow: tick,
+            since: tick,
+        });
+        set_cables(world, net, false);
+    }
+}
+
+/// One tick of `net`: what its devices offer, want, take and give, the balance, and what each
+/// does with its share.
+pub(super) fn step_net(
+    world: &mut ChunkMap,
+    ctx: &PowerContext,
+    net: &mut Net,
+    statuses: &mut HashMap<IVec3, PowerStatus>,
+    effects: &mut PowerEffects,
+) {
+    let mut supply = Supply::default();
+    // in the order of their lists in `supply`
+    let mut generators = Vec::new();
+    let mut free = Vec::new();
+    for &pos in &net.producers {
+        let Some(block) = device(world, pos) else {
+            continue;
+        };
+        let stopped = stopped(world, pos);
+        match block.id.power() {
+            Some(PowerKind::Generator) => {
+                let offer = if stopped {
+                    0
+                } else {
+                    block.id.power_props().rate.min(generator_energy(world, pos))
+                };
+                generators.push((pos, block, stopped));
+                supply.fuel.push(offer);
+            }
+            Some(kind) if kind.is_free() => {
+                // the sun, the wind and the water give from lot 3
+                free.push((pos, stopped));
+                supply.free.push(0);
+            }
+            // a lightning rod gives its strikes, outside the balance
+            _ => {
+                let status = if stopped {
+                    PowerStatus::StoppedBySignal
+                } else {
+                    PowerStatus::Idle
+                };
+                statuses.insert(pos, status);
+            }
+        }
+    }
+    let mut consumers = Vec::new();
+    for &pos in &net.consumers {
+        let Some(block) = device(world, pos) else {
+            continue;
+        };
+        let stopped = stopped(world, pos);
+        let want = match block.id.power() {
+            Some(PowerKind::Induction) => induction_want(world, pos, &block, stopped),
+            // the drill and the Tesla coil want from lot 4
+            _ => 0,
+        };
+        consumers.push((pos, block, stopped));
+        supply.wants.push(want);
+    }
+    let mut batteries = Vec::new();
+    for &pos in &net.storages {
+        let Some(block) = device(world, pos) else {
+            continue;
+        };
+        let props = block.id.power_props();
+        let energy = world
+            .power_cell(pos)
+            .map_or(0, |cell| cell.energy)
+            .min(props.capacity);
+        batteries.push((pos, block, energy));
+        supply.can_take.push(props.rate.min(props.capacity - energy));
+        supply.can_give.push(props.rate.min(energy));
+    }
+
+    let flow = balance(&supply);
+
+    for (k, &(pos, block, stopped)) in generators.iter().enumerate() {
+        let (offer, used) = (supply.fuel[k], flow.fuel_used[k]);
+        if let Some(before) = world.furnace(pos).cloned() {
+            let mut furnace = before.clone();
+            let cell = world.power_cell(pos).copied().unwrap_or_default();
+            let mut work = cell.work;
+            burn(&mut furnace, &mut work, used);
+            let lit = furnace.is_lit();
+            if furnace != before {
+                if let Some(stored) = world.furnace_mut(pos) {
+                    *stored = furnace;
+                }
+            }
+            if work != cell.work {
+                if let Some(cell) = world.power_cell_mut(pos) {
+                    cell.work = work;
+                }
+            }
+            let id = if lit {
+                BlockId::LitCombustionGenerator
+            } else {
+                BlockId::CombustionGenerator
+            };
+            swap(world, pos, block, id);
+        }
+        let status = if stopped {
+            PowerStatus::StoppedBySignal
+        } else if offer == 0 {
+            PowerStatus::NoFuel
+        } else if used > 0 {
+            PowerStatus::Working
+        } else {
+            PowerStatus::Idle
+        };
+        statuses.insert(pos, status);
+    }
+    for &(pos, stopped) in &free {
+        let status = if stopped {
+            PowerStatus::StoppedBySignal
+        } else {
+            PowerStatus::Idle
+        };
+        statuses.insert(pos, status);
+    }
+
+    for (k, &(pos, block, stopped)) in consumers.iter().enumerate() {
+        let (want, got) = (supply.wants[k], flow.got[k]);
+        if block.id.power() == Some(PowerKind::Induction) {
+            induce(world, pos, block, want, got);
+        }
+        let status = if stopped {
+            PowerStatus::StoppedBySignal
+        } else if want == 0 {
+            PowerStatus::Idle
+        } else if got < want {
+            PowerStatus::Starved
+        } else {
+            PowerStatus::Working
+        };
+        statuses.insert(pos, status);
+    }
+
+    for (k, &(pos, block, energy)) in batteries.iter().enumerate() {
+        let (charged, discharged) = (flow.charged[k], flow.discharged[k]);
+        let props = block.id.power_props();
+        let after = energy + charged - discharged;
+        let fullness = battery_fullness(world, pos);
+        if world.power_cell(pos).map(|cell| cell.energy) != Some(after) {
+            if let Some(cell) = world.power_cell_mut(pos) {
+                cell.energy = after;
+            }
+        }
+        if battery_fullness(world, pos) != fullness {
+            effects.gauges.push(pos);
+        }
+        let bars = battery_bars(after, props.capacity, block.level & state::BARS);
+        if bars != block.level & state::BARS {
+            let level = (block.level & !state::BARS) | bars;
+            world.set_block(pos, BlockData { level, ..block });
+        }
+        let status = if charged > 0 {
+            PowerStatus::Charging
+        } else if discharged > 0 {
+            PowerStatus::Discharging
+        } else if after >= props.capacity {
+            PowerStatus::Full
+        } else {
+            PowerStatus::Idle
+        };
+        statuses.insert(pos, status);
+    }
+
+    let moved = flow.got.iter().chain(&flow.charged).any(|&mj| mj > 0);
+    update_live(world, net, ctx.tick, moved);
+}
+
+/// The induction furnace at `pos` that wanted `want` got `got`: its work goes on, an item made
+/// once its cost is spent; it loses its progress when it has nothing it can smelt. Lit while it
+/// gets energy.
+fn induce(world: &mut ChunkMap, pos: IVec3, block: BlockData, want: u64, got: u64) {
+    let Some(before) = world.furnace(pos).cloned() else {
+        return;
+    };
+    let cost = block.id.power_props().cost;
+    let mut furnace = before.clone();
+    let cell = world.power_cell(pos).copied().unwrap_or_default();
+    let mut work = cell.work;
+    if cost > 0 && furnace.can_make(Station::Induction) {
+        work += got;
+        if work >= cost && furnace.make_one(Station::Induction) {
+            work -= cost;
+        }
+        furnace.cook = (u128::from(work.min(cost)) * u128::from(INDUCTION_COOK_TICKS)
+            / u128::from(cost)) as u16;
+    } else {
+        work = 0;
+        furnace.cook = 0;
+    }
+    furnace.burn_left = if want > 0 {
+        (u128::from(got) * u128::from(SATISFACTION_SCALE) / u128::from(want)) as u16
+    } else {
+        0
+    };
+    furnace.burn_total = SATISFACTION_SCALE;
+    if furnace != before {
+        if let Some(stored) = world.furnace_mut(pos) {
+            *stored = furnace;
+        }
+    }
+    if work != cell.work {
+        if let Some(cell) = world.power_cell_mut(pos) {
+            cell.work = work;
+        }
+    }
+    let id = if got > 0 {
+        BlockId::LitInductionFurnace
+    } else {
+        BlockId::InductionFurnace
+    };
+    swap(world, pos, block, id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::power::{PowerSim, PowerProps};
+    use crate::world::signal::state as signal_state;
+    use crate::world::{BlockDirection, ItemId, ItemStack};
+
+    /// An empty world whose chunks span the blocks -16..48 along x and -16..16 along y and z.
+    fn world() -> ChunkMap {
+        ChunkMap::with_loaded_region(IVec3::new(-16, -16, -16), IVec3::new(47, 15, 15))
+    }
+
+    /// Places `id` at `pos` as a player does: with its furnace and its cell.
+    fn put(world: &mut ChunkMap, pos: IVec3, id: BlockId) {
+        world.set_block(pos, BlockData::new(id, BlockDirection::Front));
+        if id.holds_furnace() {
+            world.insert_furnace(pos, Furnace::default());
+        }
+        if id.holds_power_cell() {
+            world.insert_power_cell(pos, PowerCell::default());
+        }
+    }
+
+    fn stack(item_id: ItemId, nb: u32) -> ItemStack {
+        ItemStack {
+            item_id,
+            item_type: item_id.get_default_type(),
+            nb,
+        }
+    }
+
+    fn props(id: BlockId) -> PowerProps {
+        id.power_props()
+    }
+
+    fn energy(world: &ChunkMap, pos: IVec3) -> u64 {
+        world.power_cell(pos).map_or(0, |cell| cell.energy)
+    }
+
+    fn set_energy(world: &mut ChunkMap, pos: IVec3, energy: u64) {
+        world.power_cell_mut(pos).unwrap().energy = energy;
+    }
+
+    fn furnace(world: &ChunkMap, pos: IVec3) -> &Furnace {
+        world.furnace(pos).unwrap()
+    }
+
+    /// A world and its sim, ticking as the server does: the blocks changed are notified, the
+    /// networks rebuilt, then the step.
+    struct Run {
+        world: ChunkMap,
+        sim: PowerSim,
+        tick: u64,
+        effects: PowerEffects,
+    }
+
+    impl Run {
+        fn new(world: ChunkMap) -> Self {
+            let mut sim = PowerSim::default();
+            let mut chunks: Vec<IVec3> = world.chunk_positions().collect();
+            chunks.sort_by_key(|c| (c.x, c.y, c.z));
+            for chunk in chunks {
+                sim.load_chunk(&world, chunk);
+            }
+            Self {
+                world,
+                sim,
+                tick: 0,
+                effects: PowerEffects::default(),
+            }
+        }
+
+        fn ticks(&mut self, n: u64) {
+            for _ in 0..n {
+                for pos in self.world.take_changed_blocks() {
+                    self.sim.notify(&self.world, pos);
+                }
+                self.sim.rebuild(&self.world);
+                self.tick += 1;
+                let ctx = PowerContext {
+                    tick: self.tick,
+                    daylight: 15,
+                    weather: WeatherKind::Clear,
+                };
+                let effects = self.sim.step(&mut self.world, &ctx);
+                self.effects.gauges.extend(effects.gauges);
+            }
+        }
+    }
+
+    /// A generator at the origin holding `coal` coal, a cable, and a battery at x = 2.
+    fn generator_and_battery(coal: u32) -> ChunkMap {
+        let mut world = world();
+        put(&mut world, IVec3::ZERO, BlockId::CombustionGenerator);
+        world.furnace_mut(IVec3::ZERO).unwrap().fuel = (coal > 0).then(|| stack(ItemId::Coal, coal));
+        put(&mut world, IVec3::X, BlockId::PowerCable);
+        put(&mut world, IVec3::new(2, 0, 0), BlockId::Battery);
+        world
+    }
+
+    const BATTERY: IVec3 = IVec3::new(2, 0, 0);
+
+    /// The energy the generator at the origin burnt, from what is left of its fuel.
+    fn burnt(world: &ChunkMap, coal_before: u32) -> u64 {
+        let furnace = furnace(world, IVec3::ZERO);
+        let coal_ticks = u64::from(fuel_ticks(ItemId::Coal).unwrap());
+        let left = furnace.fuel.map_or(0, |fuel| fuel.nb);
+        let lit = u64::from(coal_before - left);
+        let work = world.power_cell(IVec3::ZERO).unwrap().work;
+        lit * coal_ticks * FUEL_MJ_PER_TICK
+            - (u64::from(furnace.burn_left) * FUEL_MJ_PER_TICK - work)
+    }
+
+    #[test]
+    fn a_generator_with_coal_charges_a_battery_and_burns_only_what_is_used() {
+        let mut run = Run::new(generator_and_battery(2));
+        run.ticks(10);
+        let charged = energy(&run.world, BATTERY);
+        assert!(charged > 0);
+        assert_eq!(charged, burnt(&run.world, 2), "every millijoule burnt is stored");
+        assert_eq!(
+            run.world.get_block(IVec3::ZERO).unwrap().id,
+            BlockId::LitCombustionGenerator
+        );
+        assert_eq!(run.sim.status(IVec3::ZERO), Some(PowerStatus::Working));
+        assert_eq!(run.sim.status(BATTERY), Some(PowerStatus::Charging));
+        assert!(run.effects.gauges.contains(&BATTERY), "the gauges read it");
+
+        // the battery full, the flame waits
+        let capacity = props(BlockId::Battery).capacity;
+        set_energy(&mut run.world, BATTERY, capacity);
+        run.ticks(1);
+        let burn_left = furnace(&run.world, IVec3::ZERO).burn_left;
+        run.ticks(20);
+        assert_eq!(furnace(&run.world, IVec3::ZERO).burn_left, burn_left);
+        assert!(burn_left > 0);
+        assert_eq!(energy(&run.world, BATTERY), capacity);
+        assert_eq!(run.sim.status(IVec3::ZERO), Some(PowerStatus::Idle));
+        assert_eq!(run.sim.status(BATTERY), Some(PowerStatus::Full));
+        assert_eq!(
+            run.world.get_block(IVec3::ZERO).unwrap().id,
+            BlockId::LitCombustionGenerator,
+            "paused, still lit"
+        );
+    }
+
+    /// The energy one coal gives through the generator at the origin, run until it is out.
+    fn energy_of_a_coal(run: &mut Run, given: impl Fn(&ChunkMap) -> u64) -> u64 {
+        for _ in 0..100_000 {
+            run.ticks(1);
+            let furnace = furnace(&run.world, IVec3::ZERO);
+            if furnace.fuel.is_none() && furnace.burn_left == 0 {
+                return given(&run.world);
+            }
+        }
+        panic!("the coal never burnt out");
+    }
+
+    #[test]
+    fn a_coal_yields_the_same_energy_at_any_load() {
+        // a battery takes all the generator gives
+        assert!(props(BlockId::Battery).rate >= props(BlockId::CombustionGenerator).rate);
+        let mut run = Run::new(generator_and_battery(1));
+        let full_load = energy_of_a_coal(&mut run, |world| energy(world, BATTERY));
+
+        // an induction furnace takes less
+        let induction = props(BlockId::InductionFurnace);
+        assert!(induction.rate < props(BlockId::CombustionGenerator).rate);
+        let mut world = generator_and_battery(1);
+        world.remove_block(BATTERY);
+        put(&mut world, BATTERY, BlockId::InductionFurnace);
+        world.furnace_mut(BATTERY).unwrap().input = Some(stack(ItemId::Sand, 64));
+        let mut run = Run::new(world);
+        let part_load = energy_of_a_coal(&mut run, |world| {
+            let made = world.furnace(BATTERY).unwrap().output.map_or(0, |s| s.nb);
+            u64::from(made) * induction.cost + world.power_cell(BATTERY).unwrap().work
+        });
+
+        assert_eq!(full_load, part_load);
+        let coal = u64::from(fuel_ticks(ItemId::Coal).unwrap()) * FUEL_MJ_PER_TICK;
+        assert_eq!(full_load, coal);
+    }
+
+    #[test]
+    fn a_battery_never_holds_more_than_its_capacity_nor_takes_more_than_its_rate() {
+        let battery = props(BlockId::Battery);
+        let generator = props(BlockId::CombustionGenerator);
+        let mut world = generator_and_battery(64);
+        // enough generators to give more than the battery takes
+        for z in 1..=(battery.rate / generator.rate + 1) as i32 {
+            put(&mut world, IVec3::new(0, 0, z), BlockId::CombustionGenerator);
+            world.furnace_mut(IVec3::new(0, 0, z)).unwrap().fuel = Some(stack(ItemId::Coal, 64));
+        }
+        let mut run = Run::new(world);
+        run.ticks(1);
+        set_energy(&mut run.world, BATTERY, battery.capacity - 3 * battery.rate / 2);
+        let mut before = energy(&run.world, BATTERY);
+        for _ in 0..5 {
+            run.ticks(1);
+            let now = energy(&run.world, BATTERY);
+            assert!(now <= battery.capacity);
+            assert!(now - before <= battery.rate, "{before} to {now}");
+            before = now;
+        }
+        assert_eq!(before, battery.capacity);
+    }
+
+    /// `generators` generators full of coal, and `furnaces` induction furnaces full of sand, on
+    /// one cable along x: how many items the furnaces made in `ticks`.
+    fn smelted(generators: i32, furnaces: i32, ticks: u64) -> (u32, PowerSim) {
+        let mut world = world();
+        let len = generators.max(furnaces);
+        for x in 0..len {
+            put(&mut world, IVec3::new(x, 0, 0), BlockId::PowerCable);
+        }
+        for x in 0..generators {
+            let at = IVec3::new(x, 1, 0);
+            put(&mut world, at, BlockId::CombustionGenerator);
+            world.furnace_mut(at).unwrap().fuel = Some(stack(ItemId::Coal, 64));
+        }
+        for x in 0..furnaces {
+            let at = IVec3::new(x, -1, 0);
+            put(&mut world, at, BlockId::InductionFurnace);
+            world.furnace_mut(at).unwrap().input = Some(stack(ItemId::Sand, 64));
+        }
+        let mut run = Run::new(world);
+        run.ticks(ticks);
+        let made = (0..furnaces)
+            .map(|x| {
+                run.world
+                    .furnace(IVec3::new(x, -1, 0))
+                    .unwrap()
+                    .output
+                    .map_or(0, |s| s.nb)
+            })
+            .sum();
+        (made, run.sim)
+    }
+
+    #[test]
+    fn a_starved_induction_furnace_smelts_slower_than_a_fed_one() {
+        let generator = props(BlockId::CombustionGenerator).rate;
+        let induction = props(BlockId::InductionFurnace).rate;
+        // more furnaces than one generator runs, and enough generators for them
+        let furnaces = (generator / induction + 1) as i32;
+        let generators = (furnaces as u64 * induction).div_ceil(generator) as i32;
+        let (_, sim) = smelted(1, furnaces, 1);
+        assert_eq!(
+            sim.status(IVec3::new(0, -1, 0)),
+            Some(PowerStatus::Starved)
+        );
+        let (_, sim) = smelted(generators, furnaces, 1);
+        assert_eq!(sim.status(IVec3::new(0, -1, 0)), Some(PowerStatus::Working));
+        let ticks = 4 * u64::from(INDUCTION_COOK_TICKS);
+        let (starved, _) = smelted(1, furnaces, ticks);
+        let (fed, _) = smelted(generators, furnaces, ticks);
+        assert!(starved > 0);
+        assert!(starved < fed, "{starved} against {fed}");
+    }
+
+    #[test]
+    fn taking_the_input_out_of_an_induction_furnace_loses_its_progress() {
+        let mut world = generator_and_battery(8);
+        world.remove_block(BATTERY);
+        put(&mut world, BATTERY, BlockId::InductionFurnace);
+        world.furnace_mut(BATTERY).unwrap().input = Some(stack(ItemId::Sand, 4));
+        let mut run = Run::new(world);
+        run.ticks(u64::from(INDUCTION_COOK_TICKS) / 2);
+        assert!(furnace(&run.world, BATTERY).cook > 0);
+        assert_eq!(
+            run.world.get_block(BATTERY).unwrap().id,
+            BlockId::LitInductionFurnace
+        );
+
+        let sand = run.world.furnace_mut(BATTERY).unwrap().input.take();
+        run.ticks(1);
+        assert_eq!(furnace(&run.world, BATTERY).cook, 0);
+        assert_eq!(run.world.power_cell(BATTERY).unwrap().work, 0);
+        assert_eq!(run.sim.status(BATTERY), Some(PowerStatus::Idle));
+        assert_eq!(
+            run.world.get_block(BATTERY).unwrap().id,
+            BlockId::InductionFurnace
+        );
+        // put back, it starts again from nothing
+        run.world.furnace_mut(BATTERY).unwrap().input = sand;
+        run.ticks(1);
+        let cook = furnace(&run.world, BATTERY).cook;
+        assert!(cook > 0 && cook < INDUCTION_COOK_TICKS / 2, "{cook}");
+    }
+
+    #[test]
+    fn the_signal_stops_a_generator_and_its_loss_starts_it() {
+        let mut world = generator_and_battery(1);
+        let lever = IVec3::new(0, 0, 1);
+        let lever_at = |level| BlockData {
+            level,
+            ..BlockData::new(BlockId::Lever, BlockDirection::Front)
+        };
+        world.set_block(lever, lever_at(signal_state::ON));
+        let mut run = Run::new(world);
+        run.ticks(10);
+        assert_eq!(energy(&run.world, BATTERY), 0);
+        assert_eq!(
+            run.sim.status(IVec3::ZERO),
+            Some(PowerStatus::StoppedBySignal)
+        );
+        assert_eq!(furnace(&run.world, IVec3::ZERO).burn_left, 0, "unlit");
+
+        run.world.set_block(lever, lever_at(0));
+        run.ticks(10);
+        assert!(energy(&run.world, BATTERY) > 0);
+        assert_eq!(run.sim.status(IVec3::ZERO), Some(PowerStatus::Working));
+    }
+
+    fn live(world: &ChunkMap, pos: IVec3) -> bool {
+        world.get_block(pos).unwrap().level & state::LIVE != 0
+    }
+
+    #[test]
+    fn a_cable_is_live_while_its_network_moves_energy_and_goes_off_after_a_while() {
+        let mut run = Run::new(generator_and_battery(8));
+        assert!(!live(&run.world, IVec3::X));
+        run.ticks(1);
+        assert!(live(&run.world, IVec3::X), "at once");
+
+        // the battery full, nothing moves
+        let capacity = props(BlockId::Battery).capacity;
+        set_energy(&mut run.world, BATTERY, capacity);
+        run.ticks(LIVE_OFF_TICKS + 1);
+        assert!(run.tick < LIVE_HOLD_TICKS);
+        assert!(live(&run.world, IVec3::X), "held since it went live");
+        run.ticks(LIVE_HOLD_TICKS + 1 - run.tick);
+        assert!(!live(&run.world, IVec3::X), "out");
+
+        // energy moves again: live at once, and for long
+        set_energy(&mut run.world, BATTERY, 0);
+        run.ticks(1);
+        assert!(live(&run.world, IVec3::X));
+        run.ticks(LIVE_HOLD_TICKS);
+        // a short stop does not put it out, a longer one does
+        set_energy(&mut run.world, BATTERY, capacity);
+        run.ticks(LIVE_OFF_TICKS - 1);
+        assert!(live(&run.world, IVec3::X));
+        run.ticks(1);
+        assert!(!live(&run.world, IVec3::X));
+    }
+
+    #[test]
+    fn a_battery_shows_more_bars_as_it_fills_and_does_not_flicker_at_a_boundary() {
+        let capacity = props(BlockId::Battery).capacity;
+        let step = capacity / 1000;
+        let margin = capacity * BAR_MARGIN_PERMILLE / 1000;
+        // filling, then emptying
+        let mut shown = 0;
+        let mut rises = Vec::new();
+        for e in (0..=capacity).step_by(step as usize) {
+            let bars = battery_bars(e, capacity, shown);
+            assert!(bars >= shown);
+            if bars > shown {
+                rises.push(e);
+            }
+            shown = bars;
+        }
+        assert_eq!(shown, MAX_BARS);
+        assert_eq!(rises.len(), usize::from(MAX_BARS));
+        for e in (0..=capacity).rev().step_by(step as usize) {
+            let bars = battery_bars(e, capacity, shown);
+            assert!(bars <= shown);
+            shown = bars;
+        }
+        assert_eq!(shown, 0);
+        // just past a rise, the energy may fall back by less than two margins and the bar stays
+        for (bars, &rise) in (1..).zip(&rises) {
+            for e in [rise, rise - margin, rise - 2 * margin + step] {
+                assert_eq!(battery_bars(e, capacity, bars), bars, "{e}");
+            }
+            // and just under it, it may rise by as much and stay under
+            for e in [rise - step, rise - margin] {
+                assert_eq!(battery_bars(e, capacity, bars - 1), bars - 1, "{e}");
+            }
+        }
+
+        // the block shows them
+        let mut run = Run::new(generator_and_battery(0));
+        run.ticks(1);
+        assert_eq!(run.world.get_block(BATTERY).unwrap().level & state::BARS, 0);
+        set_energy(&mut run.world, BATTERY, capacity);
+        run.ticks(1);
+        assert_eq!(
+            run.world.get_block(BATTERY).unwrap().level & state::BARS,
+            MAX_BARS
+        );
+    }
+
+    #[test]
+    fn a_broken_battery_loses_its_charge_and_a_new_one_starts_empty() {
+        let mut run = Run::new(generator_and_battery(8));
+        run.ticks(20);
+        assert!(energy(&run.world, BATTERY) > 0);
+
+        run.world.remove_block(BATTERY);
+        run.ticks(20);
+        assert_eq!(run.world.power_cell(BATTERY), None, "no cell comes back");
+        assert_eq!(run.sim.status(BATTERY), None);
+        assert_eq!(run.sim.status(IVec3::ZERO), Some(PowerStatus::Idle));
+
+        put(&mut run.world, BATTERY, BlockId::Battery);
+        assert_eq!(energy(&run.world, BATTERY), 0, "a new one starts empty");
+        run.ticks(1);
+        let rate = props(BlockId::Battery).rate;
+        assert!(energy(&run.world, BATTERY) <= rate, "charged one tick only");
+    }
+
+    #[test]
+    fn a_device_without_a_cell_gets_one() {
+        let mut world = generator_and_battery(8);
+        world.remove_block(BATTERY);
+        // as a command or a saved map places it
+        world.set_block(BATTERY, BlockData::new(BlockId::Battery, BlockDirection::Front));
+        assert_eq!(world.power_cell(BATTERY), None);
+        let mut run = Run::new(world);
+        run.ticks(2);
+        assert!(energy(&run.world, BATTERY) > 0);
+    }
+
+    #[test]
+    fn a_lone_device_says_it_is_not_connected() {
+        let mut world = world();
+        put(&mut world, IVec3::ZERO, BlockId::CombustionGenerator);
+        world.furnace_mut(IVec3::ZERO).unwrap().fuel = Some(stack(ItemId::Coal, 1));
+        put(&mut world, IVec3::new(4, 0, 0), BlockId::Battery);
+        let mut run = Run::new(world);
+        run.ticks(5);
+        assert_eq!(
+            run.sim.status(IVec3::ZERO),
+            Some(PowerStatus::NotConnected)
+        );
+        assert_eq!(
+            run.sim.status(IVec3::new(4, 0, 0)),
+            Some(PowerStatus::NotConnected)
+        );
+        let furnace = furnace(&run.world, IVec3::ZERO);
+        assert_eq!(furnace.fuel.map(|s| s.nb), Some(1), "it burns nothing");
+        assert_eq!(furnace.burn_left, 0);
+    }
+
+    #[test]
+    fn a_device_whose_chunk_is_gone_takes_no_part_before_its_network_is_rebuilt() {
+        // the generator in the chunk at x = -1, the battery in the chunk at x = 0
+        let mut world = generator_and_battery(8);
+        world.remove_block(IVec3::ZERO);
+        world.remove_block(IVec3::X);
+        put(&mut world, IVec3::NEG_X, BlockId::CombustionGenerator);
+        world.furnace_mut(IVec3::NEG_X).unwrap().fuel = Some(stack(ItemId::Coal, 8));
+        put(&mut world, IVec3::ZERO, BlockId::PowerCable);
+        put(&mut world, IVec3::X, BlockId::PowerCable);
+        let mut run = Run::new(world);
+        run.ticks(5);
+        let charged = energy(&run.world, BATTERY);
+        assert!(charged > 0);
+
+        // gone before the sim checks: nothing is read or written there, nothing flows
+        run.world.remove_chunk(IVec3::new(-1, 0, 0));
+        run.ticks(5);
+        assert_eq!(energy(&run.world, BATTERY), charged);
+        assert_eq!(run.world.power_cell(IVec3::NEG_X), None);
+    }
+}

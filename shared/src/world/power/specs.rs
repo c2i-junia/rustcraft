@@ -17,6 +17,12 @@ pub const MJ_PER_KJ: u64 = 1_000_000;
 pub const DRILL_KJ_PER_HARDNESS: f32 = 1.5;
 /// The ticks an induction furnace takes to smelt an item at full power.
 pub const INDUCTION_COOK_TICKS: u16 = 100;
+/// What a fuel gives a combustion generator for each tick it would burn in a furnace
+/// (`fuel_ticks`), in joules: a coal 32 kJ, whatever the generator's power, so that a fuel smelts
+/// as many items in an induction furnace as in a furnace.
+pub const FUEL_JOULES_PER_TICK: u64 = 20;
+/// `FUEL_JOULES_PER_TICK` in millijoules.
+pub const FUEL_MJ_PER_TICK: u64 = FUEL_JOULES_PER_TICK * 1000;
 /// The most a field of `power:` converts to, a terajoule (or 20 TW): far above any machine, and
 /// far below what a sum of thousands of them could overflow.
 const MAX_MJ: f64 = 1e15;
