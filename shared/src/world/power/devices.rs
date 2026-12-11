@@ -274,7 +274,11 @@ pub(super) fn step_net(
                 let offer = if stopped {
                     0
                 } else {
-                    block.id.power_props().rate.min(generator_energy(world, pos))
+                    block
+                        .id
+                        .power_props()
+                        .rate
+                        .min(generator_energy(world, pos))
                 };
                 generators.push((pos, block, stopped));
                 supply.fuel.push(offer);
@@ -320,7 +324,9 @@ pub(super) fn step_net(
             .map_or(0, |cell| cell.energy)
             .min(props.capacity);
         batteries.push((pos, block, energy));
-        supply.can_take.push(props.rate.min(props.capacity - energy));
+        supply
+            .can_take
+            .push(props.rate.min(props.capacity - energy));
         supply.can_give.push(props.rate.min(energy));
     }
 
@@ -471,7 +477,7 @@ fn induce(world: &mut ChunkMap, pos: IVec3, block: BlockData, want: u64, got: u6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::power::{PowerSim, PowerProps};
+    use crate::world::power::{PowerProps, PowerSim};
     use crate::world::signal::state as signal_state;
     use crate::world::{BlockDirection, ItemId, ItemStack};
 
@@ -562,7 +568,8 @@ mod tests {
     fn generator_and_battery(coal: u32) -> ChunkMap {
         let mut world = world();
         put(&mut world, IVec3::ZERO, BlockId::CombustionGenerator);
-        world.furnace_mut(IVec3::ZERO).unwrap().fuel = (coal > 0).then(|| stack(ItemId::Coal, coal));
+        world.furnace_mut(IVec3::ZERO).unwrap().fuel =
+            (coal > 0).then(|| stack(ItemId::Coal, coal));
         put(&mut world, IVec3::X, BlockId::PowerCable);
         put(&mut world, IVec3::new(2, 0, 0), BlockId::Battery);
         world
@@ -587,7 +594,11 @@ mod tests {
         run.ticks(10);
         let charged = energy(&run.world, BATTERY);
         assert!(charged > 0);
-        assert_eq!(charged, burnt(&run.world, 2), "every millijoule burnt is stored");
+        assert_eq!(
+            charged,
+            burnt(&run.world, 2),
+            "every millijoule burnt is stored"
+        );
         assert_eq!(
             run.world.get_block(IVec3::ZERO).unwrap().id,
             BlockId::LitCombustionGenerator
@@ -658,12 +669,20 @@ mod tests {
         let mut world = generator_and_battery(64);
         // enough generators to give more than the battery takes
         for z in 1..=(battery.rate / generator.rate + 1) as i32 {
-            put(&mut world, IVec3::new(0, 0, z), BlockId::CombustionGenerator);
+            put(
+                &mut world,
+                IVec3::new(0, 0, z),
+                BlockId::CombustionGenerator,
+            );
             world.furnace_mut(IVec3::new(0, 0, z)).unwrap().fuel = Some(stack(ItemId::Coal, 64));
         }
         let mut run = Run::new(world);
         run.ticks(1);
-        set_energy(&mut run.world, BATTERY, battery.capacity - 3 * battery.rate / 2);
+        set_energy(
+            &mut run.world,
+            BATTERY,
+            battery.capacity - 3 * battery.rate / 2,
+        );
         let mut before = energy(&run.world, BATTERY);
         for _ in 0..5 {
             run.ticks(1);
@@ -715,10 +734,7 @@ mod tests {
         let furnaces = (generator / induction + 1) as i32;
         let generators = (furnaces as u64 * induction).div_ceil(generator) as i32;
         let (_, sim) = smelted(1, furnaces, 1);
-        assert_eq!(
-            sim.status(IVec3::new(0, -1, 0)),
-            Some(PowerStatus::Starved)
-        );
+        assert_eq!(sim.status(IVec3::new(0, -1, 0)), Some(PowerStatus::Starved));
         let (_, sim) = smelted(generators, furnaces, 1);
         assert_eq!(sim.status(IVec3::new(0, -1, 0)), Some(PowerStatus::Working));
         let ticks = 4 * u64::from(INDUCTION_COOK_TICKS);
@@ -886,7 +902,10 @@ mod tests {
         let mut world = generator_and_battery(8);
         world.remove_block(BATTERY);
         // as a command or a saved map places it
-        world.set_block(BATTERY, BlockData::new(BlockId::Battery, BlockDirection::Front));
+        world.set_block(
+            BATTERY,
+            BlockData::new(BlockId::Battery, BlockDirection::Front),
+        );
         assert_eq!(world.power_cell(BATTERY), None);
         let mut run = Run::new(world);
         run.ticks(2);
@@ -901,10 +920,7 @@ mod tests {
         put(&mut world, IVec3::new(4, 0, 0), BlockId::Battery);
         let mut run = Run::new(world);
         run.ticks(5);
-        assert_eq!(
-            run.sim.status(IVec3::ZERO),
-            Some(PowerStatus::NotConnected)
-        );
+        assert_eq!(run.sim.status(IVec3::ZERO), Some(PowerStatus::NotConnected));
         assert_eq!(
             run.sim.status(IVec3::new(4, 0, 0)),
             Some(PowerStatus::NotConnected)

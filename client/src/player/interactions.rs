@@ -613,10 +613,19 @@ mod tests {
             (BlockId::Furnace, InventoryAction::OpenFurnace(at)),
             (BlockId::LitFurnace, InventoryAction::OpenFurnace(at)),
             (BlockId::Alembic, InventoryAction::OpenFurnace(at)),
-            (BlockId::CombustionGenerator, InventoryAction::OpenFurnace(at)),
-            (BlockId::LitCombustionGenerator, InventoryAction::OpenFurnace(at)),
+            (
+                BlockId::CombustionGenerator,
+                InventoryAction::OpenFurnace(at),
+            ),
+            (
+                BlockId::LitCombustionGenerator,
+                InventoryAction::OpenFurnace(at),
+            ),
             (BlockId::InductionFurnace, InventoryAction::OpenFurnace(at)),
-            (BlockId::LitInductionFurnace, InventoryAction::OpenFurnace(at)),
+            (
+                BlockId::LitInductionFurnace,
+                InventoryAction::OpenFurnace(at),
+            ),
         ] {
             for held in [None, Some(ItemId::Dirt), Some(ItemId::WaterBucket)] {
                 assert_eq!(opened(Some(block), at, held), Some(open), "{block:?}");

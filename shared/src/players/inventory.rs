@@ -18,10 +18,9 @@ use crate::{
     world::{
         copies_a_map, fuel_ticks, grid_slot, lacking_cells, large_chest,
         logistics::container_slots, match_recipe, plan_fill, power::PowerKind, recipes,
-        smelting_result, BlockId,
-        ChunkMap, Container, CraftingGrid, Enchantment, FillPlan, ForgeRefusal, Furnace,
-        ItemCategory, ItemId, ItemName, ItemStack, ItemType, RecipeView, CHEST_SLOTS,
-        CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
+        smelting_result, BlockId, ChunkMap, Container, CraftingGrid, Enchantment, FillPlan,
+        ForgeRefusal, Furnace, ItemCategory, ItemId, ItemName, ItemStack, ItemType, RecipeView,
+        CHEST_SLOTS, CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
     },
     HALF_BLOCK, HOTBAR_SLOTS, MAX_INVENTORY_ACTIONS_PER_INPUT, MAX_INVENTORY_SLOTS,
 };
@@ -3183,12 +3182,7 @@ mod tests {
         let coal = stack(ItemId::Coal, 3);
         let sand = stack(ItemId::Sand, 2);
         for (id, taken, kept, closed) in [
-            (
-                BlockId::CombustionGenerator,
-                coal,
-                sand,
-                FURNACE_INPUT_SLOT,
-            ),
+            (BlockId::CombustionGenerator, coal, sand, FURNACE_INPUT_SLOT),
             (BlockId::InductionFurnace, sand, coal, FURNACE_FUEL_SLOT),
         ] {
             let (mut player, mut world) = player_by(id, NEAR);

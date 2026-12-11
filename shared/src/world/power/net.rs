@@ -420,7 +420,10 @@ mod tests {
         sim.rebuild(&world);
         assert_eq!(sim.net_of(IVec3::new(3, 0, 0)), None);
         assert_ne!(sim.net_of(IVec3::ZERO), sim.net_of(IVec3::new(6, 0, 0)));
-        assert_eq!(sim.net_of(IVec3::new(6, 0, 0)), sim.net_of(IVec3::new(10, 0, 0)));
+        assert_eq!(
+            sim.net_of(IVec3::new(6, 0, 0)),
+            sim.net_of(IVec3::new(10, 0, 0))
+        );
     }
 
     #[test]
@@ -478,7 +481,10 @@ mod tests {
 
         let visited = sim.rebuild(&world);
         // the budget is checked before each flood, and a flood started completes
-        assert!(visited >= budget && visited < budget + SEGMENT as usize, "{visited}");
+        assert!(
+            visited >= budget && visited < budget + SEGMENT as usize,
+            "{visited}"
+        );
         assert!(sim.pending() > 0);
         let last = IVec3::new((segments - 1) * (SEGMENT + 1), 0, 0);
         assert_eq!(sim.net_of(last), None, "not reached yet");

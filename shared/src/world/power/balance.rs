@@ -126,10 +126,7 @@ mod tests {
 
     fn supply(rng: &mut StdRng) -> Supply {
         let can_take = values(rng, 6);
-        let can_give = can_take
-            .iter()
-            .map(|_| rng.gen_range(0..200_000))
-            .collect();
+        let can_give = can_take.iter().map(|_| rng.gen_range(0..200_000)).collect();
         Supply {
             free: values(rng, 6),
             fuel: values(rng, 6),
@@ -184,7 +181,10 @@ mod tests {
             for (k, &want) in supply.wants.iter().enumerate() {
                 let fair = u128::from(want) * u128::from(got);
                 let given = u128::from(flow.got[k]) * u128::from(wanted);
-                assert!(fair.abs_diff(given) < u128::from(wanted), "{supply:?} {flow:?}");
+                assert!(
+                    fair.abs_diff(given) < u128::from(wanted),
+                    "{supply:?} {flow:?}"
+                );
             }
         }
         assert!(short > 0, "some networks are short");

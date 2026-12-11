@@ -2575,8 +2575,7 @@ mod tests {
             (ItemId::CombustionGenerator, BlockId::CombustionGenerator),
             (ItemId::InductionFurnace, BlockId::InductionFurnace),
         ] {
-            let mut world =
-                ChunkMap::with_loaded_region(IVec3::new(0, 0, -1), IVec3::new(0, 0, 0));
+            let mut world = ChunkMap::with_loaded_region(IVec3::new(0, 0, -1), IVec3::new(0, 0, 0));
             let position = Vec3::new(0.5, 0.5, 2.5);
             let camera = Transform::from_translation(position);
             let mut player = Player::new(1, "tester".to_string(), position, camera);
@@ -2588,12 +2587,7 @@ mod tests {
                 ..Default::default()
             };
 
-            simulate_player_block_interactions(
-                &mut player,
-                &mut world,
-                &input,
-                CallerType::Server,
-            );
+            simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
 
             assert_eq!(world.get_block(IVec3::ZERO).map(|b| b.id), Some(block));
             assert_eq!(world.furnace(IVec3::ZERO), Some(&Furnace::default()));

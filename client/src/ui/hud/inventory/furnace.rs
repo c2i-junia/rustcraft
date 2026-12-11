@@ -334,11 +334,9 @@ pub fn display_furnace_system(
         .and_then(|pos| world_map.blocks.furnace(pos))
         .cloned()
         .unwrap_or_default();
-    let kind = inventory
-        .open_furnace
-        .map_or(FurnaceKind::Furnace, |at| {
-            FurnaceKind::of(Some(&world_map), at)
-        });
+    let kind = inventory.open_furnace.map_or(FurnaceKind::Furnace, |at| {
+        FurnaceKind::of(Some(&world_map), at)
+    });
     let display = |shown: bool| if shown { Display::Flex } else { Display::None };
     for (cell, mut node) in &mut cells {
         if [FURNACE_INPUT_SLOT, FURNACE_FUEL_SLOT, FURNACE_OUTPUT_SLOT].contains(&cell.id) {
@@ -448,8 +446,14 @@ mod tests {
             );
         }
         for gauge in [FurnaceGauge::Flame, FurnaceGauge::Arrow, FurnaceGauge::Bolt] {
-            assert_eq!(K::Generator.shows_gauge(gauge), gauge == FurnaceGauge::Flame);
-            assert_eq!(K::Induction.shows_gauge(gauge), gauge != FurnaceGauge::Flame);
+            assert_eq!(
+                K::Generator.shows_gauge(gauge),
+                gauge == FurnaceGauge::Flame
+            );
+            assert_eq!(
+                K::Induction.shows_gauge(gauge),
+                gauge != FurnaceGauge::Flame
+            );
         }
         let blocks = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
         let mut world_map = ClientWorldMap {

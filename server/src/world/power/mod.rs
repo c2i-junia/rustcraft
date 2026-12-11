@@ -82,7 +82,7 @@ pub fn power_system(
         sim.notify(chunks, pos);
     }
     // there is no hook for a chunk unloaded
-    if time.0 % TICKS_PER_SECOND == 0 {
+    if time.0.is_multiple_of(TICKS_PER_SECOND) {
         sim.check_unloaded(chunks);
     }
     sim.rebuild(chunks);
