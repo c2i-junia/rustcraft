@@ -1677,6 +1677,8 @@
     "interface.hints": "Premiers conseils",
     "interface.grapple_preview": "Trajet du grappin",
     "interface.language": "Langue",
+    "minimap.vault": "La Voûte",
+    "minimap.void": "Le Vide",
     "interface.minimap": "Minicarte",
     "interface.ui_scale": "Taille de l’interface",
     "interface.ui_scale.auto": "Auto",

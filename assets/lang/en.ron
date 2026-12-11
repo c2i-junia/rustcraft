@@ -1677,6 +1677,8 @@
     "interface.hints": "First hints",
     "interface.grapple_preview": "Grapple path",
     "interface.language": "Language",
+    "minimap.vault": "The Voûte",
+    "minimap.void": "The Void",
     "interface.minimap": "Minimap",
     "interface.ui_scale": "UI scale",
     "interface.ui_scale.auto": "Auto",

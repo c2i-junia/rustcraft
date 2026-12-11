@@ -9,6 +9,7 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use crate::i18n::tr;
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::player::CurrentPlayerMarker;
@@ -22,6 +23,7 @@ use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::settings::{InterfaceSettings, MinimapChoice};
 use crate::ui::theme;
 use crate::ui::widgets::raised_bevel;
+use crate::world::vault_look::VaultRise;
 use crate::world::{BlockChanged, ChunkLoadEvent, ClientWorldMap, WorldBiomes};
 use shared::CHUNK_SIZE;
 
@@ -461,19 +463,47 @@ fn vignette_image() -> Image {
     image
 }
 
-/// Writes the biome the player stands in, as the debug overlay names it, and the zoom of the
-/// map, when they change.
+/// How far up the vault the player must be for the minimap to name the Voûte rather than the
+/// biome far under it (`VaultRise`); from the Void up, it names the Void.
+const VAULT_NAMED_FROM: f32 = 0.5;
+/// The swatch of the Voûte and of the Void: the black of space.
+const SPACE_SWATCH: [u8; 3] = [14, 14, 22];
+
+/// What the minimap names the place of a player `rise` up the vault (`VaultRise`): the
+/// biome of its column, the Voûte or the Void, by its lang key, with its colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MinimapPlace {
+    Biome,
+    Vault,
+    Void,
+}
+
+impl MinimapPlace {
+    pub fn at(rise: f32) -> Self {
+        if rise >= 1. {
+            Self::Void
+        } else if rise >= VAULT_NAMED_FROM {
+            Self::Vault
+        } else {
+            Self::Biome
+        }
+    }
+}
+
+/// Writes the biome the player stands in, as the debug overlay names it, or, high up the vault,
+/// the Voûte or the Void, and the zoom of the map, when they change.
 #[allow(clippy::type_complexity)]
 fn write_minimap_context(
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     biomes: Option<Res<WorldBiomes>>,
+    rise: Option<Res<VaultRise>>,
     image: Option<Res<MinimapImage>>,
     mut texts: ParamSet<(
         Query<&mut Text, With<MinimapBiome>>,
         Query<&mut Text, With<MinimapZoomLabel>>,
     )>,
     mut swatches: Query<&mut BackgroundColor, With<MinimapBiomeSwatch>>,
-    mut last: Local<Option<(IVec2, String)>>,
+    mut last: Local<Option<(IVec2, MinimapPlace, String)>>,
 ) {
     if let Some(image) = image {
         let zoom = format!("×{}", image.blocks_per_pixel());
@@ -487,17 +517,29 @@ fn write_minimap_context(
         return;
     };
     let column = column_of(player.translation);
-    if last.as_ref().is_some_and(|(at, _)| *at == column) {
+    let place = MinimapPlace::at(rise.map_or(0., |rise| rise.0));
+    if last
+        .as_ref()
+        .is_some_and(|(at, was, _)| *at == column && *was == place)
+    {
         return;
     }
-    let biome = biomes
-        .0
-        .biomes()
-        .get(biomes.0.column_shape(column.x, column.y).biome);
-    let name = biome_name(biome.key.trim_start_matches("rustcraft:"));
-    let [r, g, b] = biome.look.map_colour;
-    let changed = last.as_ref().is_none_or(|(_, last)| *last != name);
-    *last = Some((column, name.clone()));
+    let (name, [r, g, b]) = match place {
+        MinimapPlace::Biome => {
+            let biome = biomes
+                .0
+                .biomes()
+                .get(biomes.0.column_shape(column.x, column.y).biome);
+            (
+                biome_name(biome.key.trim_start_matches("rustcraft:")),
+                biome.look.map_colour,
+            )
+        }
+        MinimapPlace::Vault => (tr("minimap.vault").to_string(), SPACE_SWATCH),
+        MinimapPlace::Void => (tr("minimap.void").to_string(), SPACE_SWATCH),
+    };
+    let changed = last.as_ref().is_none_or(|(_, _, last)| *last != name);
+    *last = Some((column, place, name.clone()));
     if !changed {
         return;
     }
@@ -694,5 +736,42 @@ mod tests {
         }
         // the nearest view no longer moves with the chunks of a large render distance
         assert_eq!(shown_columns(IVec2::ZERO, 1), 5);
+    }
+
+    /// The name the minimap writes for a player at `at`, `rise` up the vault.
+    fn place_named(at: Vec3, rise: f32) -> String {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = App::new();
+        app.insert_resource(WorldBiomes(std::sync::Arc::new(
+            shared::world::TerrainNoises::new(7),
+        )))
+        .insert_resource(VaultRise(rise));
+        app.world_mut()
+            .spawn((CurrentPlayerMarker {}, Transform::from_translation(at)));
+        let text = app.world_mut().spawn((MinimapBiome, Text::default())).id();
+        app.world_mut()
+            .run_system_once(write_minimap_context)
+            .unwrap();
+        app.world().get::<Text>(text).unwrap().0.clone()
+    }
+
+    #[test]
+    fn the_minimap_names_no_ground_biome_in_the_void() {
+        let at = Vec3::new(40., 3000., -12.);
+        let biomes = shared::world::TerrainNoises::new(7);
+        let column = column_of(at);
+        let biome = biomes
+            .biomes()
+            .get(biomes.column_shape(column.x, column.y).biome);
+        let ground = biome_name(biome.key.trim_start_matches("rustcraft:"));
+        // under the vault, the biome of the column
+        assert_eq!(place_named(at, 0.), ground);
+        // up the vault and in the Void, no biome of the ground under it
+        for rise in [VAULT_NAMED_FROM, 1.] {
+            let named = place_named(at, rise);
+            assert_ne!(named, ground, "{rise}");
+            assert!(!named.is_empty(), "{rise}");
+        }
+        assert_eq!(place_named(at, 1.), tr("minimap.void"));
     }
 }
