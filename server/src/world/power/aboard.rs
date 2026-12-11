@@ -9,9 +9,9 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use shared::vehicles::VehicleId;
+use shared::vehicles::{Vehicle, VehicleId};
 use shared::world::power::{PowerContext, PowerSim};
-use shared::world::ChunkMap;
+use shared::world::{global_block_to_chunk_pos, ChunkMap};
 
 use super::{context, Power};
 use crate::init::ServerTime;
@@ -38,7 +38,8 @@ pub fn vehicle_power_system(
 }
 
 /// A world tick of the networks of the vehicles of `chunks`, whose sims are in `sims`, in
-/// `context`; the sims of the vehicles gone are dropped.
+/// `context`; the sims of the vehicles gone are dropped. Those over chunks not loaded stand
+/// still (`over_loaded_chunks`).
 pub fn step_vehicles(
     sims: &mut HashMap<VehicleId, PowerSim>,
     chunks: &mut ChunkMap,
@@ -48,9 +49,28 @@ pub fn step_vehicles(
     let mut vehicles = std::mem::take(chunks.vehicles_mut());
     sims.retain(|id, _| vehicles.contains(*id));
     for (id, vehicle) in vehicles.iter_mut() {
-        shared::world::power::step_vehicle(sims, id, vehicle, chunks, context);
+        if over_loaded_chunks(vehicle, chunks) {
+            shared::world::power::step_vehicle(sims, id, vehicle, chunks, context);
+        }
     }
     *chunks.vehicles_mut() = vehicles;
+}
+
+/// Whether the chunks of the world `vehicle` stands in are all loaded, but those under the
+/// world's floor, which never load. A vehicle far from every player stands still, as the
+/// world's networks there do and as its physics does (`physics::freeze_over_unloaded`): its
+/// panels would take the sky of chunks not loaded for open.
+fn over_loaded_chunks(vehicle: &Vehicle, chunks: &ChunkMap) -> bool {
+    let Some((lo, hi)) = vehicle.world_box() else {
+        return true;
+    };
+    let floor = global_block_to_chunk_pos(&IVec3::new(0, chunks.floor(), 0)).y;
+    let mut lo = global_block_to_chunk_pos(&lo.floor().as_ivec3());
+    let hi = global_block_to_chunk_pos(&hi.floor().as_ivec3());
+    lo.y = lo.y.max(floor);
+    (lo.x..=hi.x).all(|x| {
+        (lo.y..=hi.y).all(|y| (lo.z..=hi.z).all(|z| chunks.is_chunk_loaded(IVec3::new(x, y, z))))
+    })
 }
 
 #[cfg(test)]
@@ -197,5 +217,57 @@ mod tests {
         for id in [charged, empty] {
             assert_eq!(run.vehicle(id).fuel, MAX_FUEL, "a motor burns no fuel");
         }
+    }
+
+    /// The bug caught: a ship far from every player, over chunks not loaded, charged from its
+    /// panels as under the open sky, the sky of a chunk not loaded being taken for open.
+    #[test]
+    fn a_solar_ship_over_chunks_not_loaded_charges_nothing() {
+        let ship = |at: Vec3| {
+            let blocks = [
+                (IVec3::ZERO, BlockId::Battery),
+                (IVec3::Y, BlockId::SolarPanel),
+            ];
+            let mut ship = Vehicle::from_blocks(
+                blocks.map(|(cell, id)| (cell, BlockData::new(id, BlockDirection::Front))),
+                VehiclePose::at(at),
+            );
+            for (cell, id) in blocks {
+                if id.holds_power_cell() {
+                    ship.grid.insert_power_cell(cell, PowerCell::default());
+                }
+            }
+            ship
+        };
+        let (near, far) = (VehicleId(1), VehicleId(2));
+        let mut chunks = ground();
+        chunks
+            .vehicles_mut()
+            .insert(near, ship(Vec3::new(0.0, 8.0, 0.0)));
+        // far beyond the strip loaded
+        chunks
+            .vehicles_mut()
+            .insert(far, ship(Vec3::new(4096.0, 8.0, 0.0)));
+        let mut sims = HashMap::new();
+        for tick in 1..=40 {
+            let context = PowerContext {
+                tick,
+                day: tick,
+                daylight: shared::world::signal::MAX_POWER,
+                weather: WeatherKind::Clear,
+                shields: Vec::new(),
+                drilling: true,
+            };
+            step_vehicles(&mut sims, &mut chunks, &context);
+        }
+        let energy = |id: VehicleId| {
+            let ship = chunks.vehicles().get(id).unwrap();
+            ship.grid.power_cell(IVec3::ZERO).unwrap().energy
+        };
+        assert!(
+            energy(near) > 0,
+            "under the sky of chunks loaded, it charges"
+        );
+        assert_eq!(energy(far), 0, "over chunks not loaded, it stands still");
     }
 }
