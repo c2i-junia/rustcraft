@@ -1,15 +1,21 @@
 //! Electricity (`server::power`) on a server without a network (`server::testing`): a generator
 //! burning coal charges a battery through cables, a starved induction furnace smelts slower than
 //! a fed one, the signal stops a generator, a gauge reads a battery, a funnel feeds a generator
-//! from a side only, and a network whose chunk goes keeps balancing what is left.
+//! from a side only, a network whose chunk goes keeps balancing what is left, and a multimeter
+//! within reach is answered.
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
-use server::testing::tick_app;
+use bevy_renet::{RenetClient, RenetServer};
+use server::modules::FeatureMessageRouter;
+use server::testing::{connect_local, tick_app};
 use server::ServerWorldMap;
+use shared::features::FeatureCodec;
+use shared::messages::ServerToClientMessage;
+use shared::players::blocks::INTERACTION_DISTANCE;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::power::specs::INDUCTION_COOK_TICKS;
-use shared::world::power::PowerCell;
+use shared::world::power::{PowerCell, PowerKind, PowerMsg, PowerReading};
 use shared::world::signal::state;
 use shared::world::{
     BlockData, BlockDirection, BlockId, ChunkMap, Container, Furnace, ItemId, ItemStack,
@@ -324,4 +330,60 @@ fn a_battery_stops_charging_once_its_generators_chunk_is_unloaded() {
         power.sim.net_of(battery).is_some(),
         "what is left is a network"
     );
+}
+
+/// Sends the probe of a multimeter aimed at `at` from the client of the player `ID`, as the
+/// server receives it.
+fn probe(app: &mut App, at: IVec3) {
+    let msg = PowerMsg::Probe { at }.encode().unwrap();
+    assert!(FeatureMessageRouter::route(app.world_mut(), ID, &msg));
+}
+
+/// The readings the server sent to `client` since the last call.
+fn readings(app: &mut App, client: &mut RenetClient) -> Vec<PowerReading> {
+    let mut server = app.world_mut().resource_mut::<RenetServer>();
+    for packet in server.get_packets_to_send(ID).unwrap() {
+        client.process_packet(&packet);
+    }
+    let mut read = Vec::new();
+    for channel in shared::STC_CHANNELS {
+        while let Some(payload) = client.receive_message(channel) {
+            let message = shared::payload_to_game_message(&payload).unwrap();
+            if let ServerToClientMessage::Feature(msg) = message {
+                if let Ok(PowerMsg::Reading(reading)) = PowerMsg::decode(&msg) {
+                    read.push(reading);
+                }
+            }
+        }
+    }
+    read
+}
+
+#[test]
+fn a_probe_within_reach_is_answered_and_one_out_of_reach_is_not() {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    // the player stands at the origin
+    let near = IVec3::new(2, 1, 0);
+    put(chunks, near, BlockId::Battery);
+    let far = IVec3::new(INTERACTION_DISTANCE as i32 + 4, 1, 0);
+    put(chunks, far, BlockId::Battery);
+    let mut app = tick_app(world_map, 1);
+    let mut client = connect_local(&mut app, ID);
+    ticks(&mut app, 2);
+    readings(&mut app, &mut client);
+
+    probe(&mut app, near);
+    ticks(&mut app, 1);
+    let read = readings(&mut app, &mut client);
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert_eq!(read[0].at, near);
+    assert_eq!(read[0].device.kind, PowerKind::Battery);
+
+    // out of reach, or where no electrical block stands: nothing
+    probe(&mut app, far);
+    ticks(&mut app, 1);
+    probe(&mut app, near + IVec3::Y);
+    ticks(&mut app, 1);
+    assert_eq!(readings(&mut app, &mut client), Vec::new());
 }

@@ -1,10 +1,40 @@
-//! What the multimeter reads (`PowerSim::reading`): a device and its network, as the server
-//! answers a player who aims one at an electrical block.
+//! The messages of electricity (`PowerMsg`, in the envelope of the features), and what the
+//! multimeter reads (`PowerSim::reading`): a device and its network, as the server answers a
+//! player who aims one at an electrical block.
 
-use bevy::math::IVec3;
+use bevy::math::{IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
 use super::{PowerKind, PowerStatus};
+use crate::features::{ids, FeatureCodec};
+
+/// The id of the messages of electricity: the module's.
+pub const POWER_FEATURE: &str = ids::ELECTRICITY;
+
+/// A message of electricity. Its variants are all declared at once, at version 1.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum PowerMsg {
+    /// Client to server: a multimeter aims at the block `at`. Answered by a `Reading` when the
+    /// player is within reach of an electrical block there, else dropped.
+    Probe { at: IVec3 },
+    /// Server to client: what the multimeter reads.
+    Reading(PowerReading),
+    /// Server to client: every overhead line of the world, at join and when one changes.
+    Lines(Vec<PowerLine>),
+    /// Server to client: a Tesla coil's arc, from its top to what it struck.
+    Arc { from: Vec3, to: Vec3 },
+}
+
+impl FeatureCodec for PowerMsg {
+    const FEATURE: &'static str = POWER_FEATURE;
+}
+
+/// An overhead line between the power poles `a` and `b`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerLine {
+    pub a: IVec3,
+    pub b: IVec3,
+}
 
 /// What the multimeter reads of the electrical block at `at`: the device, and its network if it
 /// is in one (an open breaker, or a block not flooded yet, is in none).
@@ -61,3 +91,54 @@ pub struct NetReading {
 
 /// The ticks a reading averages over: a second.
 pub const READING_TICKS: usize = crate::TICKS_PER_SECOND as usize;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_power_message_reads_back_as_written() {
+        let reading = PowerReading {
+            at: IVec3::new(-3, 64, 12),
+            device: DeviceReading {
+                kind: PowerKind::Battery,
+                status: PowerStatus::Discharging,
+                rate: -40_000,
+                stored: 12_345,
+                capacity: 400_000_000,
+            },
+            net: Some(NetReading {
+                made: 75_000,
+                asked: 40_000,
+                satisfaction: 1000,
+                storages: 1,
+                too_big: true,
+                ..Default::default()
+            }),
+        };
+        let messages = [
+            PowerMsg::Probe {
+                at: IVec3::new(1, -2, 3),
+            },
+            PowerMsg::Reading(reading.clone()),
+            PowerMsg::Reading(PowerReading {
+                net: None,
+                ..reading
+            }),
+            PowerMsg::Lines(vec![PowerLine {
+                a: IVec3::ZERO,
+                b: IVec3::new(30, 2, -7),
+            }]),
+            PowerMsg::Lines(Vec::new()),
+            PowerMsg::Arc {
+                from: Vec3::new(0.5, 66.0, 0.5),
+                to: Vec3::new(-4.25, 64.5, 3.0),
+            },
+        ];
+        for msg in messages {
+            let envelope = msg.encode().unwrap();
+            assert_eq!(envelope.feature, POWER_FEATURE);
+            assert_eq!(PowerMsg::decode(&envelope).unwrap(), msg);
+        }
+    }
+}
