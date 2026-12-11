@@ -6,6 +6,8 @@
     worldgen_preview.py height <dump> <out.png>  top view coloured by height, sea in blue
     worldgen_preview.py view  <dump> <out.png>   oblique view of the map, from the south
     worldgen_preview.py climate <dump> <out.png> the five climate parameters, then the biomes
+    worldgen_preview.py atlas <dump> <out.png>   the biomes of a climate dump alone, two pixels
+                                                 a point, and the share of each, largest first
     worldgen_preview.py slice <dump> <out.png>   vertical slice, one pixel per block
     worldgen_preview.py layer <dump> <out.png>   horizontal layer, one pixel per block
 
@@ -226,6 +228,16 @@ def main():
             image = oblique(top, block, floor)
         if mode != "view":
             stats(top, block, floor, biome, biomes)
+    elif mode == "atlas":
+        _parameters, biome = read_climate(path)
+        biomes = read_biomes(path)
+        image = palette(biomes)[biome].astype(np.uint8).repeat(2, axis=0).repeat(2, axis=1)
+        shares = sorted(((100 * (biome == i).mean(), name) for i, (name, _) in enumerate(biomes)),
+                        reverse=True)
+        print(f"{sum(share > 0 for share, _ in shares)} of {len(biomes)} biomes on the map")
+        for share, name in shares:
+            if share > 0:
+                print(f"  {share:5.1f}%  {name}")
     elif mode == "climate":
         parameters, biome = read_climate(path)
         biomes = read_biomes(path)

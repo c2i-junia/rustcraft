@@ -165,6 +165,17 @@ check-content *args:
     cargo run --quiet --package server --bin server -- \
         --assets-folder-path {{justfile_directory()}}/assets --check-content {{args}}
 
+# A review map of the biomes (docs/rfcs/biome-atlas.md): the climate of SEED over 16384 blocks
+# around the origin, a point every 32 blocks, drawn to target/biome-map/<set>-<seed>-<type>.png with
+# the share of each biome. SET is atlas (a new world) or classic (a world saved before the Atlas).
+biome-map seed="42" set="atlas" type="default":
+    mkdir -p target/biome-map
+    WORLDGEN_BIOMES={{set}} cargo run --quiet --release --package server --example worldgen_dump -- \
+        climate {{seed}} -8192 -8192 16384 32 target/biome-map/{{set}}-{{seed}}-{{type}}.bin {{type}}
+    python3 tools/dev/worldgen_preview.py atlas target/biome-map/{{set}}-{{seed}}-{{type}}.bin \
+        target/biome-map/{{set}}-{{seed}}-{{type}}.png
+    @echo target/biome-map/{{set}}-{{seed}}-{{type}}.png
+
 # The generators of the assets (`tools/assetgen/`, a uv project): `just assetgen list`, `just assetgen
 # run <target>...`, `just assetgen check` (what assets/ and tools/assetgen/assetgen/manifest.toml
 # disagree on, without running anything), `audio-lint`, `sound-master`. Needs uv; uv fetches the

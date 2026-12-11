@@ -7,6 +7,9 @@
 //! cargo run -p server --release --example worldgen_dump -- layer <seed> <y> <x0> <z0> <size> <out>
 //! ```
 //!
+//! The biomes are those of a new world (the Atlas set), or the Classic set of the worlds saved before
+//! it with `WORLDGEN_BIOMES=classic`. `just biome-map` draws a climate dump of either.
+//!
 //! `type` is a world type as `WorldPreset::from_name` reads it: `large_biomes`, `archipelago`,
 //! `single_biome:desert`; the default one when it is left out.
 //!
@@ -25,7 +28,9 @@ use std::io::Write;
 
 use bevy::prelude::*;
 use server::WorldGenerator;
-use shared::world::{Biomes, BlockId, Chunk, TerrainNoises, WorldGenSettings, WorldPreset};
+use shared::world::{
+    BiomeSet, Biomes, BlockId, Chunk, TerrainNoises, WorldGenSettings, WorldPreset,
+};
 use shared::CHUNK_SIZE;
 
 const AIR: u8 = 255;
@@ -70,8 +75,14 @@ fn settings(args: &[String], i: usize) -> WorldGenSettings {
     let preset = args.get(i).map_or(Some(WorldPreset::Default), |name| {
         WorldPreset::from_name(name)
     });
+    let biomes = match std::env::var("WORLDGEN_BIOMES").as_deref() {
+        Ok("classic") => BiomeSet::Classic,
+        Ok("atlas") | Err(_) => BiomeSet::Atlas,
+        Ok(other) => panic!("WORLDGEN_BIOMES is classic or atlas, not {other:?}"),
+    };
     WorldGenSettings {
         preset: preset.unwrap_or_else(|| panic!("unknown world type {:?}", args[i])),
+        biomes,
         ..Default::default()
     }
 }
