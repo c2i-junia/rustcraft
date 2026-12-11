@@ -26,9 +26,11 @@ out; the creak of the Spring Soles fully charged and the twang of their jump, an
 the Anvil Heels' slam; the blow of the Gust Bellows and the whoosh of the Dash Bracer; the
 hiss of the jetpack, a seamless loop, and the clank of the magnetic boots catching a wall; and
 the vehicles: an engine and a propeller, both seamless loops, a crash, and an
-anchor dropped and lifted; and electricity: the hum of a machine at work and the swish of a
-wind turbine's blades, both seamless loops, the zap of a Tesla coil's arc, the clack of a
-breaker, and a strike caught by a lightning rod.
+anchor dropped and lifted, and the whine of an electric motor and the hiss of an ion thruster,
+both seamless loops; and electricity: the hum of a machine at work, the swish of a wind
+turbine's blades and the whir of an air regenerator, all seamless loops, the zap of a Tesla
+coil's arc, the clack of a breaker, a strike caught by a lightning rod, and the click of a ship's
+plug.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -1442,6 +1444,45 @@ def build_vehicle_anchor_lift(rng):
     return finish(outdoors(rng, chain * 0.6 + latch * 0.8, 0.12), -20)
 
 
+def build_vehicle_motor(rng):
+    """Seamless 2 s loop of a vehicle's electric motor driving: a soft whine of 280 Hz and its
+    harmonics, the second doubled a little off so that it beats, the thin singing of its
+    inverter above, a faint ripple of its poles and a breath of its fan. No firing, no rumble:
+    the client plays it faster as the vehicle goes faster, a whine that rises. Every partial has
+    a whole number of cycles in the loop; the breath is crossfaded at the seam with equal power."""
+    d, xf = 2.0, 0.4
+    t = t_axis(d)
+
+    def tone(cycles, gain):
+        return gain * np.sin(2 * np.pi * cycles * t / d + rng.uniform(0, 2 * np.pi))
+
+    whine = tone(560, 1.0) + tone(1120, 0.4) + tone(1121, 0.25) + tone(1680, 0.15) + tone(2240, 0.06)
+    inverter = tone(2800, 0.03) + tone(3360, 0.015)
+    ripple = 1 + 0.08 * np.sin(2 * np.pi * 28 * t / d + rng.uniform(0, 2 * np.pi))
+    fan = seam(band(colored(rng, d + xf, 1), 300, 1800, order=2), d, xf)
+    y = whine * ripple * loop_swell(rng, d, d, 0.06, (1, 2)) + inverter + fan * 0.12
+    return y * 10 ** ((-24 - loudness(y)) / 20)
+
+
+def build_vehicle_ion_thruster(rng):
+    """Seamless 2 s loop of an ion thruster firing: a thin airy hiss of its jet, a cold buzz of its
+    grid at 147 Hz under it, and a faint high shimmer, fluttering a little. The client plays it
+    faster as it pushes harder. The hiss is crossfaded at the seam with equal power; the tones and
+    the flutter wrap whole."""
+    d, xf = 2.0, 0.4
+    t = t_axis(d)
+
+    def tone(cycles, gain):
+        return gain * np.sin(2 * np.pi * cycles * t / d + rng.uniform(0, 2 * np.pi))
+
+    hiss = band(colored(rng, d + xf, 0.8), 900, 5500, order=2)
+    hiss = seam(hiss * loop_swell(rng, d + xf, d, 0.15, (2, 3, 5)), d, xf)
+    buzz = tone(294, 0.12) + tone(588, 0.07) + tone(589, 0.05) + tone(882, 0.03)
+    shimmer = tone(3528, 0.015) * loop_swell(rng, d, d, 0.8, (1, 3))
+    y = hiss + buzz + shimmer
+    return y * 10 ** ((-26 - loudness(y)) / 20)
+
+
 # --- electricity ---------------------------------------------------------------
 
 
@@ -1512,6 +1553,46 @@ def build_power_strike(rng):
                     9000, (0.0001, 0.0004), 0.9, bands=5)
     hiss = band(colored(rng, d, 1), 1500, 6000) * curve(d, (0, 0), (0.03, 0.6), (0.5, 0.2), (1.2, 0))
     return finish(outdoors(rng, crack * 0.6 + blow * 0.8 + sizzle * 0.35 + hiss * 0.15, 0.2), -19)
+
+
+def build_power_regenerator(rng):
+    """Seamless 4 s loop of an air regenerator at work: a low whir of its fan, 90 Hz and its
+    harmonics, its blades chopping the hiss of the air it breathes out 15 times a second, softly.
+    Every partial and the chop have whole numbers of cycles in the loop; the air is crossfaded at
+    the seam with equal power."""
+    d, xf = 4.0, 1.0
+    t = t_axis(d)
+    tl = t_axis(d + xf)
+
+    def tone(cycles, gain):
+        return gain * np.sin(2 * np.pi * cycles * t / d + rng.uniform(0, 2 * np.pi))
+
+    whir = tone(360, 1.0) + tone(720, 0.35) + tone(1080, 0.12) + tone(361, 0.4)
+    chop = 0.75 + 0.25 * np.abs(np.sin(np.pi * 60 * tl / d + rng.uniform(0, np.pi))) ** 2
+    air = band(colored(rng, d + xf, 1), 250, 2400, order=2)
+    air = seam(air * chop * loop_swell(rng, d + xf, d, 0.15, (1, 2)), d, xf)
+    y = whir * loop_swell(rng, d, d, 0.1, (1, 2)) * 0.35 + air
+    return y * 10 ** ((-30 - loudness(y)) / 20)
+
+
+def build_power_plug(rng):
+    """A ship's plug pushed into its socket or pulled out: its pins sliding home, then the
+    bright double click of its latch, a short tick of a spark, and the light thunk of its housing:
+    smaller and brighter than a breaker's clack."""
+    d = 0.3
+    slide = band(white(rng, 0.03), 1200, 5000) * curve(0.03, (0, 0), (0.02, 1), (0.03, 0))
+    first = modes(rng, 0.1, [(1900, 0.008, 1.0), (1150, 0.012, 0.7), (2700, 0.006, 0.4)], 0.004)
+    second = modes(rng, 0.1, [(2100, 0.006, 0.8), (1300, 0.01, 0.5)], 0.004)
+    spark = band(white(rng, 0.01), 4000, 9000) * env(0.01, 0.0003, 0.0015)
+    thunk = thump(rng, 0.15, 320, 180, 0.012)
+    y = (
+        place_at(d, slide * 0.4, 0.0)
+        + place_at(d, first, 0.03)
+        + place_at(d, second * 0.6, 0.045)
+        + place_at(d, spark * 0.25, 0.032)
+        + place_at(d, thunk * 0.2, 0.03)
+    )
+    return finish(outdoors(rng, y), -23)
 
 
 def main():
@@ -1634,11 +1715,15 @@ def main():
     write_ogg("vehicle/crash", build_vehicle_crash)
     write_ogg("vehicle/anchor_drop", build_vehicle_anchor_drop)
     write_ogg("vehicle/anchor_lift", build_vehicle_anchor_lift)
+    write_ogg("vehicle/motor", build_vehicle_motor)
+    write_ogg("vehicle/ion_thruster", build_vehicle_ion_thruster)
     write_ogg("power/hum", build_power_hum)
     write_ogg("power/swish", build_power_swish)
     write_ogg("power/zap", build_power_zap)
     write_ogg("power/clack", build_power_clack)
     write_ogg("power/strike", build_power_strike)
+    write_ogg("power/regenerator", build_power_regenerator)
+    write_ogg("power/plug", build_power_plug)
 
 
 if __name__ == "__main__":
