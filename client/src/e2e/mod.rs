@@ -66,6 +66,7 @@ mod player_model;
 mod portal_seam;
 mod portals;
 mod power;
+mod power_aboard;
 mod preload;
 mod progress;
 mod raw_client;
