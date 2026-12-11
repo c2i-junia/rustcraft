@@ -7,6 +7,7 @@ use shared::world::blocks::{
     BEDROLL, DOOR, HANGING_LANTERN, LANTERN, OPEN_DOOR, SIGN, SLAB, STAIR_BACK, TRAPDOOR,
 };
 use shared::world::decor::{CARPET, FLOWER_POT, ITEM_FRAME, PAINTING};
+use shared::world::power::PowerKind;
 use shared::world::signal::{state, DIODE, SENSOR};
 use shared::world::{
     BlockData, BlockDirection, BlockHitbox, BlockId, Decor, DecorKind, Form, Palette, SignalKind,
@@ -184,6 +185,7 @@ pub struct VoxelShape {
 /// Index of the faces of `full_cube` whose texture differs on some blocks.
 const TOP: usize = 0;
 const BOTTOM: usize = 1;
+const FRONT: usize = 2;
 
 impl VoxelShape {
     /// Creates a VoxelShape based on the given BlockData, as its look says
@@ -200,6 +202,12 @@ impl VoxelShape {
         // The signal too, in the state its `level` holds (`of_signal`)
         if let Some(signal) = block.id.signal() {
             if let Some(shape) = Self::of_signal(block, signal.kind) {
+                return shape;
+            }
+        }
+        // The electricity too (`of_power`)
+        if let Some(kind) = block.id.power() {
+            if let Some(shape) = Self::of_power(block, kind) {
                 return shape;
             }
         }
@@ -744,6 +752,105 @@ impl VoxelShape {
         })
     }
 
+    /// A block of electricity in the state its `level` holds (`power::state`): the cable a knot
+    /// with an arm to each of its six sides, live or not; the pole a post under a crossarm
+    /// with its insulators; the breaker closed or open; the battery with its bars; the solar
+    /// panel a slab; the rod a thin stem under a ball; the Tesla coil a base, a coil and a
+    /// toroid. `None` for the whole blocks whose content faces suffice.
+    fn of_power(block: &BlockData, kind: PowerKind) -> Option<VoxelShape> {
+        use shared::world::power::{is_open, state};
+        let level = block.level;
+        let of = |a: [f32; 3], b: [f32; 3]| Aabb3d {
+            min: (Vec3::from(a) / 16.).to_vec3a(),
+            max: (Vec3::from(b) / 16.).to_vec3a(),
+        };
+        let with = |texture: &str, boxes: &[Aabb3d]| Self::boxes(texture, boxes).faces;
+        // a whole block of the faces of its content, the front changed
+        let cube_with_front = |front: String| {
+            let mut shape = Self::full_cube(block);
+            for (face, texture) in shape.faces.iter_mut().zip(&block.id.look().faces) {
+                face.texture.clone_from(texture);
+            }
+            shape.faces[FRONT].texture = front;
+            shape
+        };
+        Some(match kind {
+            PowerKind::Cable => {
+                let texture = if level & state::LIVE != 0 {
+                    "PowerCableLive"
+                } else {
+                    "PowerCable"
+                };
+                // the knot, then the arms toward -Z, +Z, -X, +X, +Y and -Y, as `arm_side`
+                // reads them
+                Self::boxes(
+                    texture,
+                    &[
+                        of([6., 6., 6.], [10., 10., 10.]),
+                        of([6., 6., 0.], [10., 10., 6.]),
+                        of([6., 6., 10.], [10., 10., 16.]),
+                        of([0., 6., 6.], [6., 10., 10.]),
+                        of([10., 6., 6.], [16., 10., 10.]),
+                        of([6., 10., 6.], [10., 16., 10.]),
+                        of([6., 0., 6.], [10., 6., 10.]),
+                    ],
+                )
+            }
+            // the insulators hang under the ends of the crossarm, where the lines hold
+            PowerKind::Pole => {
+                let mut faces = with(
+                    "PowerPole",
+                    &[
+                        of([6., 0., 6.], [10., 16., 10.]),
+                        of([0., 13., 7.], [16., 15., 9.]),
+                    ],
+                );
+                faces.extend(with(
+                    "PowerPoleInsulator",
+                    &[
+                        of([1., 10., 7.], [3., 13., 9.]),
+                        of([13., 10., 7.], [15., 13., 9.]),
+                    ],
+                ));
+                VoxelShape { faces }
+            }
+            PowerKind::Breaker => cube_with_front(
+                if is_open(level) {
+                    "BreakerFrontOpen"
+                } else {
+                    "BreakerFront"
+                }
+                .to_string(),
+            ),
+            PowerKind::Battery => {
+                cube_with_front(format!("BatteryFront{}", (level & state::BARS).min(4)))
+            }
+            PowerKind::Solar => {
+                let mut shape = Self::boxes("SolarPanelSide", &[of([0., 0., 0.], [16., 8., 16.])]);
+                shape.faces[TOP].texture = "SolarPanel".into();
+                shape
+            }
+            PowerKind::Rod => Self::boxes(
+                &format!("{:?}", block.id),
+                &[
+                    of([7., 0., 7.], [9., 12., 9.]),
+                    of([6., 12., 6.], [10., 16., 10.]),
+                ],
+            ),
+            PowerKind::Tesla => {
+                let mut faces = with("TeslaCoilBase", &[of([0., 0., 0.], [16., 3., 16.])]);
+                faces.extend(with("TeslaCoil", &[of([5., 3., 5.], [11., 12., 11.])]));
+                faces.extend(with("TeslaCoilTop", &[of([2., 12., 2.], [14., 16., 14.])]));
+                VoxelShape { faces }
+            }
+            PowerKind::Generator
+            | PowerKind::Wind
+            | PowerKind::WaterWheel
+            | PowerKind::Induction
+            | PowerKind::Drill => return None,
+        })
+    }
+
     /// A rail of the shape its `level` holds (`rails::RailShape`): a plate a pixel above the
     /// floor, seen from both sides, raised a block at the high end of a slope. The texture runs
     /// north to south, as Minecraft's (its top toward -Z); a curve joins south and east, and
@@ -1073,12 +1180,20 @@ impl VoxelShape {
     pub fn arm_side(id: BlockId, face_index: usize) -> Option<IVec3> {
         let per_side = match (id, id.form()) {
             (BlockId::Fence, _) => 12,
-            (BlockId::CopperWire, _) => 6,
+            (BlockId::CopperWire | BlockId::PowerCable, _) => 6,
             (_, Some(Form::Pane | Form::LowWall)) => 6,
             _ => return None,
         };
-        let sides = [IVec3::NEG_Z, IVec3::Z, IVec3::NEG_X, IVec3::X];
-        Some(sides[face_index.checked_sub(6)? / per_side])
+        // a power cable also reaches up and down (`of_power`)
+        let sides = [
+            IVec3::NEG_Z,
+            IVec3::Z,
+            IVec3::NEG_X,
+            IVec3::X,
+            IVec3::Y,
+            IVec3::NEG_Y,
+        ];
+        sides.get(face_index.checked_sub(6)? / per_side).copied()
     }
 
     /// The faces of each of `hitboxes`, as `boxed`, showing `texture`.
@@ -1612,6 +1727,80 @@ mod tests {
             let icon = |folder: &str| textures.join(format!("{folder}/{item:?}.png")).is_file();
             assert!(icon("items") || icon("blocks"), "{item:?}");
         }
+    }
+
+    #[test]
+    fn every_face_of_a_power_block_in_every_state_has_its_texture() {
+        use shared::world::power::state;
+        use shared::world::ItemId;
+        let textures = shared::paths::source_assets().join("graphics/base_textures");
+        let power_blocks = BlockId::ENGINE.into_iter().filter(|id| id.power().is_some());
+        for id in power_blocks {
+            for level in 0..state::LEVELS {
+                let block = BlockData {
+                    level,
+                    ..BlockData::new(id, BlockDirection::Front)
+                };
+                for face in VoxelShape::create_from_block(&block).faces {
+                    let path = textures.join(format!("blocks/{}.png", face.texture));
+                    assert!(path.is_file(), "{id:?} {level}: {}", path.display());
+                }
+            }
+            let Some(item) = id.name().and_then(ItemId::from_name) else {
+                continue;
+            };
+            let icon = |folder: &str| textures.join(format!("{folder}/{item:?}.png")).is_file();
+            assert!(icon("items") || icon("blocks"), "{item:?}");
+        }
+    }
+
+    #[test]
+    fn a_cable_has_an_arm_toward_each_of_its_six_sides() {
+        let faces = shape_of(BlockId::PowerCable).faces.len();
+        let mut sides: Vec<IVec3> = (0..faces)
+            .filter_map(|index| VoxelShape::arm_side(BlockId::PowerCable, index))
+            .collect();
+        sides.dedup();
+        let mut all = vec![
+            IVec3::X,
+            IVec3::NEG_X,
+            IVec3::Y,
+            IVec3::NEG_Y,
+            IVec3::Z,
+            IVec3::NEG_Z,
+        ];
+        all.sort_by_key(|side| side.to_array());
+        let mut unique = sides.clone();
+        unique.sort_by_key(|side| side.to_array());
+        // each side once, its faces in a row
+        assert_eq!(unique, all, "{sides:?}");
+        // and the knot reaches to none
+        assert!(VoxelShape::arm_side(BlockId::PowerCable, 0).is_none());
+    }
+
+    #[test]
+    fn a_battery_shows_more_bars_as_its_level_rises() {
+        use shared::world::power::state;
+        let front = |bars: u8| {
+            let block = BlockData {
+                level: bars,
+                ..BlockData::new(BlockId::Battery, BlockDirection::Front)
+            };
+            // the front of the unturned shape is its face toward -Z
+            let shape = VoxelShape::create_from_block(&block);
+            let front = shape.faces.iter().find(|face| face.normals[0] == [0., 0., -1.]);
+            front.unwrap().texture.clone()
+        };
+        let fronts = (0..=state::BARS).map(front).collect::<Vec<_>>();
+        // the front changes at each bar up to the most it draws, then stays
+        let most = (fronts.windows(2))
+            .position(|pair| pair[0] == pair[1])
+            .unwrap_or(fronts.len() - 1);
+        let distinct = fronts[..=most]
+            .iter()
+            .collect::<std::collections::HashSet<_>>();
+        assert!(most >= 1 && distinct.len() == most + 1, "{fronts:?}");
+        assert!(fronts[most..].iter().all(|f| *f == fronts[most]), "{fronts:?}");
     }
 
     #[test]

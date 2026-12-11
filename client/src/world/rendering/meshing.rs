@@ -783,8 +783,9 @@ impl BlockLook {
 pub(crate) struct BlockLooks {
     /// By `BlockId::index`.
     looks: Vec<BlockLook>,
-    /// The looks of the blocks of the signal in each state (`BlockData::level`) but the first,
-    /// of the halves of large chests, of the heads of beds and of falling water.
+    /// The looks of the blocks of the signal and of electricity in each state
+    /// (`BlockData::level`) but the first, of the halves of large chests, of the heads of beds
+    /// and of falling water.
     states: HashMap<(BlockId, u8), BlockLook>,
     /// The block texture of the cracks of each breaking stage, `None` where the pack lacks it.
     cracks: [Option<u32>; MAX_BREAKING_LEVEL as usize + 1],
@@ -813,6 +814,13 @@ impl BlockLooks {
             .into_iter()
             .filter(|id| id.signal().is_some())
             .flat_map(|id| (1..32).map(move |level| (id, level)))
+            // and those of electricity
+            .chain(
+                BlockId::ENGINE
+                    .into_iter()
+                    .filter(|id| id.power().is_some())
+                    .flat_map(|id| (1..shared::world::power::state::LEVELS).map(move |l| (id, l))),
+            )
             // and the halves of a large chest, by the side of the other half
             .chain((1..=4).map(|level| (BlockId::Chest, level)))
             // and the heads of the beds
@@ -887,11 +895,14 @@ impl BlockLooks {
             .unwrap_or(&self.looks[BlockId::Debug.index()])
     }
 
-    /// The look of `block`, in its state for a block of the signal, a half of a large chest, the
-    /// head of a bed or falling water.
+    /// The look of `block`, in its state for a block of the signal or of electricity, a half of
+    /// a large chest, the head of a bed or falling water.
     fn of(&self, block: &BlockData) -> &BlockLook {
         if block.level != 0
-            && (block.id.signal().is_some() || block.id.is_bedroll() || is_falling_water(block))
+            && (block.id.signal().is_some()
+                || block.id.power().is_some()
+                || block.id.is_bedroll()
+                || is_falling_water(block))
         {
             if let Some(look) = self.states.get(&(block.id, block.level)) {
                 return look;
@@ -1921,6 +1932,8 @@ fn chunk_faces<O: FaceObserver>(
                 let step = turn(step, &block.direction);
                 let reaches = if block.id == BlockId::CopperWire {
                     shared::world::signal::wire_reaches(world_map, block_pos, step)
+                } else if block.id == BlockId::PowerCable {
+                    shared::world::power::cable_reaches(world_map, block_pos, step)
                 } else {
                     let next = world_map.get_block(block_pos + step);
                     next.is_some_and(|next| block.id.connects_to(next.id))

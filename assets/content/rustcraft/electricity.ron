@@ -1,8 +1,8 @@
 // Electricity (`docs/rfcs/electricity.md`): generators, batteries, cables, overhead lines and the
 // machines they run. What each block does is the engine's (`shared/src/world/power/`), which also
-// draws the cable, the pole, the breaker, the battery's bars, the solar panel, the rod, the drill
-// pipe and the Tesla coil in their state: the faces below are those of their icons and of the
-// blocks the engine does not draw. `power: (watts, capacity, cost)` is what a block makes, draws
+// draws the cable, the pole, the breaker, the battery's bars, the solar panel, the rod and the
+// Tesla coil in their state: the faces below are those of their icons and of the blocks the
+// engine does not draw. `power: (watts, capacity, cost)` is what a block makes, draws
 // or stores: W, kJ, kJ (`docs/rfcs/electricity.md`); a water wheel's watts are per point of water,
 // a rod's capacity is a strike's.
 (
@@ -25,7 +25,7 @@
         "lit_induction_furnace": (like: "induction_furnace", light: 13, drops: [(1, "induction_furnace", 1)], faces: (sides: "InductionFurnace", top: "InductionFurnaceTop", bottom: "InductionFurnaceTop", front: "InductionFurnaceFrontLit")),
         "drill": (hardness: 3.5, tools: [Pickaxe], power: (watts: 2000, cost: 1), faces: (all: "Drill", top: "DrillTop", bottom: "DrillBottom")),
         // The pipe a drill lays down its hole, which the drill takes back when broken: no item
-        "drill_pipe": (look: Decoration, hardness: 2.0, tools: [Pickaxe], drops: [], collision: Aabb((min: (0.3125, 0, 0.3125), max: (0.6875, 1, 0.6875))), faces: (all: "DrillPipe")),
+        "drill_pipe": (look: Decoration, hardness: 2.0, tools: [Pickaxe], drops: [], collision: Aabb((min: (0.3125, 0, 0.3125), max: (0.6875, 1, 0.6875))), shape: Box, faces: (all: "DrillPipe")),
         "tesla_coil": (look: Decoration, hardness: 3.5, tools: [Pickaxe], power: (watts: 2000, capacity: 2), faces: (all: "TeslaCoil", top: "TeslaCoilTop", bottom: "TeslaCoilBase")),
     },
     items: {
