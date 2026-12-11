@@ -127,6 +127,13 @@ struct Args {
 
     #[arg(
         long,
+        conflicts_with_all = ["bench", "join"],
+        help = "Joins the official server at once, with the account logged in, as the launcher's installation of the official server does"
+    )]
+    official: bool,
+
+    #[arg(
+        long,
         help = "Plays with the fingers whatever is used: the touch controls show at once and stay, even after a key or a click"
     )]
     touch: bool,
@@ -267,6 +274,9 @@ pub fn run() {
     }
     if let Some(address) = args.join {
         app.insert_resource(bench::JoinAtStart(address));
+    }
+    if args.official {
+        app.insert_resource(bench::JoinOfficialAtStart);
     }
     if args.touch {
         input::touch::force_touch(&mut app);
@@ -456,6 +466,16 @@ fn add_debug_inspector(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_official_server_is_joined_alone_never_with_another_start() {
+        let parse = |args: &[&str]| {
+            Args::try_parse_from(std::iter::once("rustcraft").chain(args.iter().copied()))
+        };
+        assert!(parse(&["--official"]).unwrap().official);
+        assert!(parse(&["--official", "--join", "127.0.0.1:8000"]).is_err());
+        assert!(parse(&["--official", "--bench", "arena"]).is_err());
+    }
 
     #[test]
     fn the_data_folder_next_to_the_binaries_is_used() {

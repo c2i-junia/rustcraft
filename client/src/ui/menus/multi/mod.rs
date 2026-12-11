@@ -863,7 +863,7 @@ fn start_join(
 
 /// A join of the official server, which goes through the hub (`join_official`).
 #[derive(Event)]
-struct JoinOfficial;
+pub(crate) struct JoinOfficial;
 
 /// What a join of the official server needs to open a session.
 #[derive(SystemParam)]

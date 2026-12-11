@@ -46,6 +46,22 @@ fn network_requests(hub: &TestHub) -> usize {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_game_started_for_the_official_server_joins_it_without_a_click() {
+    // `--official`, as the launcher starts it: logged out, the join asks for an account at once
+    let options = Options {
+        player_name: None,
+        hub: Some("http://127.0.0.1:1".into()),
+        official_at_start: true,
+        ..Options::default()
+    };
+    let mut h = Harness::start(logged_out_folder(), options);
+    // (its toast may be gone already: it shows from the first frame, before a slow start ends)
+    h.wait_for(&L::role(Role::Dialog, ACCOUNT_TITLE), STARTUP);
+    assert_eq!(h.game_state(), GameState::Menu);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_logged_out_player_is_asked_to_log_in_first() {
     let mut h = client(logged_out_folder(), "http://127.0.0.1:1");
     assert!(

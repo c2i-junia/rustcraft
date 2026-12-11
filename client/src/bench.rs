@@ -270,8 +270,14 @@ pub fn follow_bench_place(
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinAtStart(pub std::net::SocketAddr);
 
+/// The official server to join as soon as the menus first open, given on the command line
+/// (`--official`): the launcher starts its installation of the official server so.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinOfficialAtStart;
+
 /// Opens the game of the bench asked for (`BenchAutostart`), or joins the server asked for
-/// (`JoinAtStart`), as the menus open, after their first screen was chosen.
+/// (`JoinAtStart`, `JoinOfficialAtStart`), as the menus open, after their first screen was
+/// chosen.
 #[allow(clippy::too_many_arguments)]
 pub fn autostart(
     autostart: Option<Res<BenchAutostart>>,
@@ -280,13 +286,19 @@ pub fn autostart(
         Option<Res<BenchSession>>,
         Option<Res<SessionEnd>>,
     ),
-    join: Option<Res<JoinAtStart>>,
+    (join, official): (Option<Res<JoinAtStart>>, Option<Res<JoinOfficialAtStart>>),
     mut target: ResMut<TargetServer>,
     mut selected: ResMut<SelectedWorld>,
     mut state: ResMut<NextState<GameState>>,
     mut menu: ResMut<NextState<MenuState>>,
     mut commands: Commands,
 ) {
+    if official.is_some() {
+        commands.remove_resource::<JoinOfficialAtStart>();
+        // through the hub, as the official card of Multiplayer does: logged in, or asked to
+        commands.trigger(crate::ui::menus::multi::JoinOfficial);
+        return;
+    }
     if let Some(join) = join {
         commands.remove_resource::<JoinAtStart>();
         // in a page, `--join` is a help for development to any server: named by its address

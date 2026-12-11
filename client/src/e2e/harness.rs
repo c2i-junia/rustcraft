@@ -88,6 +88,9 @@ pub struct Options {
     /// Whether the game asks the hub for the friends of its account (`crate::friends`); off by
     /// default, for the requests of a test to be only its own. On for the tests of the friends.
     pub friends: bool,
+    /// Whether the game was started with `--official`, as the launcher starts its installation
+    /// of the official server.
+    pub official_at_start: bool,
 }
 
 impl Default for Options {
@@ -103,6 +106,7 @@ impl Default for Options {
             preload: Some(false),
             real_panorama: false,
             friends: false,
+            official_at_start: false,
         }
     }
 }
@@ -270,6 +274,7 @@ impl Harness {
             preload,
             real_panorama,
             friends,
+            official_at_start,
         } = options;
         let data = shared::paths::source_assets();
         // `BENCH_GPU` renders a benchmark on the GPU of the machine, compiling the pipelines
@@ -430,6 +435,9 @@ impl Harness {
         }
         if !friends {
             app.insert_resource(crate::friends::NoFriendsSync);
+        }
+        if official_at_start {
+            app.insert_resource(crate::bench::JoinOfficialAtStart);
         }
         app.finish();
         // The texts of the game are spelt on the test's own thread, never by a thread of another
