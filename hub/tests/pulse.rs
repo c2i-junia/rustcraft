@@ -157,9 +157,24 @@ async fn the_status_wakes_nothing_and_only_the_site_reads_it_from_a_page() {
         status["network"],
         json!({"lobby": "asleep", "players": 0, "games": 0})
     );
-    // the test hub has no season, and the status says nothing else
+    // the test hub has no season, and the status says nothing else than these
     assert_eq!(status["season"], Value::Null);
-    assert_eq!(status.as_object().unwrap().len(), 2);
+    let mut keys: Vec<&str> = status
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    assert_eq!(keys, ["network", "season", "version"]);
+    // the protocol the launcher matches a build to, as the build prints it
+    let protocol = &status["version"]["protocol"];
+    assert_eq!(protocol["id"], rustcraft_protocol::PROTOCOL_ID);
+    assert_eq!(
+        protocol["hash"],
+        format!("{:#018x}", rustcraft_protocol::PROTOCOL_HASH)
+    );
+    assert!(status["version"]["commit"].is_string());
 
     // nothing started: no lobby asked of the agent, no realm made
     assert!(hub.agent.requests().is_empty());

@@ -91,11 +91,40 @@ pub struct SeasonNow {
     pub featured: Featured,
 }
 
+/// The protocol of the official server: the hub's, since the hub restarts on any change of
+/// `crates/protocol` (`deploy/systemd/rustcraft-update.sh`). The launcher runs the build that
+/// speaks it.
+#[derive(Clone, Debug, Serialize)]
+pub struct ProtocolNow {
+    pub id: u64,
+    /// `0x` and 16 hexadecimal digits, as `cargo xtask protocol --print` writes it.
+    pub hash: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct VersionNow {
+    /// The commit the machine runs ([`AppState::deployed_commit`]).
+    pub commit: String,
+    pub protocol: ProtocolNow,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Status {
     pub network: NetworkNow,
     /// The season running, none between seasons.
     pub season: Option<SeasonNow>,
+    pub version: VersionNow,
+}
+
+/// The version the official server runs.
+pub fn version_now(state: &AppState) -> VersionNow {
+    VersionNow {
+        commit: state.deployed_commit(),
+        protocol: ProtocolNow {
+            id: rustcraft_protocol::PROTOCOL_ID,
+            hash: format!("{:#018x}", rustcraft_protocol::PROTOCOL_HASH),
+        },
+    }
 }
 
 pub fn routes() -> Router<AppState> {
@@ -143,7 +172,11 @@ async fn read(state: &AppState) -> Result<Status, sqlx::Error> {
                 },
             })
         });
-    Ok(Status { network, season })
+    Ok(Status {
+        network,
+        season,
+        version: version_now(state),
+    })
 }
 
 /// The status, read again once [`CACHE_FOR`] has passed.
