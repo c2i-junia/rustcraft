@@ -34,4 +34,4 @@ De y 2 000 à y 7 000, partout au-dessus du monde, dérivent les astéroïdes de
 
 - Le pack Espace contient tout cela. Les nouveaux mondes l’ont, comme les mondes de l’expérience complète faits avant lui ; un monde peut l’éteindre dans ses packs.
 - Dans un monde qui était déjà monté là-haut avant l’Espace, les tronçons déjà faits restent tels quels.
-- En Survie, on ne peut pas encore atteindre le Vide : le jetpack ne pousse pas dans tout le poids du monde.
+- En Survie, on atteint le Vide en fusée, en scaphandre : voir [[guide:living-in-space|Vivre dans l’espace]].

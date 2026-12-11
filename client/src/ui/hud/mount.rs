@@ -120,7 +120,11 @@ pub fn vehicle_text(
         let up = -gravity.normalize_or(Vec3::NEG_Y);
         let climb = vehicle.velocity.dot(up).round() as i32;
         parts.push(trf("hud.vehicle.climb", &[("speed", &climb)]));
-        let g = format!("{:.1}", gravity.length() / standard_gravity());
+        let mut g = format!("{:.1}", gravity.length() / standard_gravity());
+        // French writes a decimal comma
+        if crate::i18n::language() == crate::i18n::Language::French {
+            g = g.replace('.', ",");
+        }
         parts.push(trf("hud.vehicle.weight", &[("g", &g)]));
     }
     let capacity = ergol::capacity(vehicle);

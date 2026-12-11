@@ -34,6 +34,7 @@ export const NAV: NavSection[] = [
 			{ href: '/guides/ice-axes', title: 'Ice axes', icon: 'IceAxe', blurb: 'Climb any wall, and the stamina it takes.' },
 			{ href: '/guides/weightlessness', title: 'Weightlessness', icon: 'Jetpack', blurb: 'Drifting, the jetpack and the magnetic boots.' },
 			{ href: '/guides/space', title: 'The Voûte and the Void', icon: 'MagneticBoots', blurb: 'Space above the world, the Pâle and the asteroids.' },
+			{ href: '/guides/living-in-space', title: 'Living in space', icon: 'SpaceHelmet', blurb: 'The air, the space suit, sealed rooms and rockets.' },
 			{ href: '/food', title: 'Food', icon: 'Apple', blurb: 'What each food restores.' }
 		]
 	},

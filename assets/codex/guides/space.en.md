@@ -34,4 +34,4 @@ From y 2 000 to y 7 000, everywhere above the world, drift the asteroids of the 
 
 - The pack Space holds all of it. New worlds have it on, and so do the worlds of the full experience made before it; a world can turn it off in its packs.
 - In a world that already went up there before Space, the chunks it had made stay as they were.
-- Survival players cannot reach the Void yet: the jetpack does not push in the world's full weight.
+- Survival players reach the Void in a rocket, wearing a space suit: see [[guide:living-in-space|Living in space]].
