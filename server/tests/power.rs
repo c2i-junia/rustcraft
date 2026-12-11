@@ -682,6 +682,51 @@ fn a_drill_digs_a_door_into_one_door_and_what_a_block_held_falls_with_it() {
 }
 
 #[test]
+fn two_drills_sharing_a_chest_with_room_for_one_block_dig_one() {
+    let mut world_map = world();
+    // what is dug is lost when it falls: none may fall
+    world_map.dropped_items.off = true;
+    let chunks = &mut world_map.chunks;
+    let (west, east) = (DRILL, DRILL + IVec3::X * 2);
+    let chest = DRILL + IVec3::X;
+    // one network: the drills and a row of full batteries north of them
+    for x in west.x..=east.x {
+        let battery = IVec3::new(x, DRILL.y, DRILL.z - 1);
+        put(chunks, battery, BlockId::Battery);
+        chunks.power_cell_mut(battery).unwrap().energy = BlockId::Battery.power_props().capacity;
+    }
+    put(chunks, west, BlockId::Drill);
+    put(chunks, east, BlockId::Drill);
+    put(chunks, chest, BlockId::Chest);
+    // room in the chest for what one block of stone drops, and no more
+    let [(_, item, nb)] = BlockId::Stone.get_drop_table()[..] else {
+        panic!("stone drops one kind of item");
+    };
+    let other = ItemId::Coal;
+    assert_ne!(item, other);
+    let slots = &mut chunks.container_mut(chest).unwrap().slots;
+    for slot in slots.iter_mut() {
+        *slot = Some(stack(other, other.get_max_stack()));
+    }
+    slots[0] = Some(stack(item, item.get_max_stack() - nb));
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, 400);
+
+    let layer = DRILL.y - 1;
+    let dug = (west.x - 1..=east.x + 1)
+        .flat_map(|x| (DRILL.z - 1..=DRILL.z + 1).map(move |z| IVec3::new(x, layer, z)))
+        .filter(|&at| block_at(&app, at).is_none())
+        .count();
+    let held: u32 = chest_items(&app, chest)
+        .iter()
+        .filter(|stack| stack.item_id == item)
+        .map(|stack| stack.nb)
+        .sum();
+    assert_eq!(dug, 1, "the chest takes one block");
+    assert_eq!(held, item.get_max_stack(), "its drops in the chest");
+}
+
+#[test]
 fn a_drill_stops_at_a_liquid() {
     let mut world_map = drill_world();
     let water = DRILL - IVec3::Y + IVec3::X;

@@ -6,7 +6,8 @@
 //! all: it stops, saying why, at a liquid, at a block that holds something, at a block no blast
 //! breaks, in a mod's blast shield or a portal, at a chunk not loaded and at the floor of the
 //! world. It leaves the pipe of another drill beside it standing. What it digs goes into the
-//! container above it, else beside it (`OUTPUTS`); it stops while they are all full.
+//! container above it, else beside it (`OUTPUTS`), at once (`deliver`); it stops while they are
+//! all full.
 
 use bevy::math::IVec3;
 
@@ -34,12 +35,14 @@ pub const RING: [IVec3; 8] = [
 /// north, east, south and west of it.
 pub const OUTPUTS: [IVec3; 5] = [IVec3::Y, IVec3::NEG_Z, IVec3::X, IVec3::Z, IVec3::NEG_X];
 
-/// A block the drill at `drill` dug at `at`: the server puts its drops in the drill's outputs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A block the drill at `drill` dug at `at`, and what of its drops none of the drill's outputs
+/// took (`deliver`): the server drops it on top of the drill.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Dug {
     pub drill: IVec3,
     pub at: IVec3,
     pub block: BlockData,
+    pub left: Vec<ItemStack>,
 }
 
 fn is_pipe(world: &ChunkMap, pos: IVec3) -> bool {
@@ -193,6 +196,36 @@ pub fn outputs_full(world: &ChunkMap, drill: IVec3, block: &BlockData) -> bool {
                 .iter()
                 .all(|&at| logistics::room(world, at, &stack) < nb)
         })
+}
+
+/// Puts what `block`, dug by the drill at `drill`, drops into the drill's outputs, in the order
+/// of `OUTPUTS`, at once: a drill digging after it in the same tick finds them as they are.
+/// Returns what none of them took.
+pub fn deliver(world: &mut ChunkMap, drill: IVec3, block: &BlockData) -> Vec<ItemStack> {
+    let mut drops: Vec<_> = block.id.get_drops(1).into_iter().collect();
+    drops.sort_by_key(|(item, _)| item.index());
+    let mut left_over = Vec::new();
+    for (item_id, nb) in drops {
+        if nb == 0 {
+            continue;
+        }
+        let mut left = Some(ItemStack {
+            item_id,
+            item_type: item_id.get_default_type(),
+            nb,
+        });
+        for step in OUTPUTS {
+            let Some(rest) = left else {
+                break;
+            };
+            let at = drill + step;
+            if world.get_block(at).is_some_and(|b| b.id.is_container()) {
+                left = logistics::insert(world, at, rest, false);
+            }
+        }
+        left_over.extend(left);
+    }
+    left_over
 }
 
 #[cfg(test)]

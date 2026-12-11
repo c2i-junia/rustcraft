@@ -13,8 +13,9 @@
 //!   `LIVE_HOLD_TICKS`.
 //! - A drill wants its rated power while it has a cell to dig (`drill::next_cell`) and room for
 //!   what it digs; a cell is dug once its cost is spent (`drill::cost`), the energy spent on it
-//!   kept in `PowerCell::work`, and reported (`PowerEffects::dug`) for the server to deliver what
-//!   it drops. It shows that it works by the rule of the cables.
+//!   kept in `PowerCell::work`, what it drops put into the drill's outputs at once
+//!   (`drill::deliver`), and reported (`PowerEffects::dug`) for the server to drop what they did
+//!   not take. It shows that it works by the rule of the cables.
 //! - A Tesla coil charges its buffer up to its capacity at its rate; full, and its countdown
 //!   (`PowerCell::timer`) out, it is ready (`PowerEffects::tesla_ready`): the server looks for
 //!   what it strikes, and sets the countdown again.
@@ -203,11 +204,11 @@ fn free_status(around: Surroundings, ctx: &PowerContext, offer: u64, used: u64) 
 }
 
 /// What a step did that the server acts upon.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct PowerEffects {
     /// The batteries whose fullness (0 to 15) changed: the gauges beside them read it again.
     pub gauges: Vec<IVec3>,
-    /// The blocks the drills dug: what they drop goes into the drills' containers.
+    /// The blocks the drills dug, with what of their drops the drills' containers did not take.
     pub dug: Vec<Dug>,
     /// The drills broken since the last step: their pipe goes with them.
     pub drills_gone: Vec<IVec3>,
@@ -800,9 +801,14 @@ fn dig(
     let mut cell = before;
     if let Some(Ok((at, cost))) = job {
         cell.work = cell.work.saturating_add(got);
-        if cell.work >= cost {
+        let found = world.get_block(at).copied();
+        let centre = at.x == pos.x && at.z == pos.z;
+        // since its job was found, another drill of the tick dug the cell or laid its pipe
+        // there, or filled the outputs: the work waits for its next job
+        let gone = !centre && found.is_none_or(|found| found.id == BlockId::DrillPipe);
+        let full = found.is_some_and(|found| drill::outputs_full(world, pos, &found));
+        if cell.work >= cost && !gone && !full {
             cell.work = 0;
-            let found = world.get_block(at).copied();
             // as a player breaks it: its other half goes with it, and what it held falls
             let mut dug = Vec::new();
             if let Some(found) = found {
@@ -810,15 +816,19 @@ fn dig(
                 dug.push((at, found));
                 dug.extend(fall_held_blocks(world, at));
             }
-            if at.x == pos.x && at.z == pos.z {
+            if centre {
                 let pipe = BlockData::new(BlockId::DrillPipe, crate::world::BlockDirection::Front);
                 world.set_block(at, pipe);
             }
-            effects.dug.extend(dug.into_iter().map(|(at, block)| Dug {
-                drill: pos,
-                at,
-                block,
-            }));
+            for (at, block) in dug {
+                let left = drill::deliver(world, pos, &block);
+                effects.dug.push(Dug {
+                    drill: pos,
+                    at,
+                    block,
+                    left,
+                });
+            }
         }
     }
     cell.depth = drill::depth_of(pos, drill::layer_from(world, pos, cell.depth));
@@ -1334,6 +1344,41 @@ mod tests {
         run.ticks(drill::cost(props(BlockId::Drill), &dirt) / rate);
         assert!(run.effects.dug.len() <= dug + 1, "no burst after the pause");
         assert_eq!(full - energy(&run.world, battery), paid(&run));
+    }
+
+    /// Two drills side by side whose job, the same tick, is the same cell: the centre of one,
+    /// where it lays its pipe, in the ring of the other. Whichever digs first, the pipe stands.
+    #[test]
+    fn a_drill_never_digs_the_pipe_another_laid_in_the_same_tick() {
+        for side in [IVec3::X, IVec3::NEG_X] {
+            let (piping, other) = (DRILL_AT, DRILL_AT + side);
+            let mut world = world();
+            for drill in [piping, other] {
+                put(&mut world, drill, BlockId::Drill);
+                let battery = drill + IVec3::Y;
+                put(&mut world, battery, BlockId::Battery);
+                set_energy(&mut world, battery, props(BlockId::Battery).capacity);
+            }
+            // under them, one block: the centre of the one, in the ring of the other
+            let centre = piping - IVec3::Y;
+            put(&mut world, centre, BlockId::Dirt);
+            let mut run = Run::new(world);
+            assert!(run_until(&mut run, 2000, |run| !run.effects.dug.is_empty()));
+            run.ticks(1);
+            assert!(
+                run.effects
+                    .dug
+                    .iter()
+                    .all(|dug| dug.block.id != BlockId::DrillPipe),
+                "{side}: {:?}",
+                run.effects.dug
+            );
+            assert_eq!(
+                run.world.get_block(centre).map(|block| block.id),
+                Some(BlockId::DrillPipe),
+                "{side}"
+            );
+        }
     }
 
     #[test]

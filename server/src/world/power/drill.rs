@@ -3,46 +3,22 @@
 //! falls on top of it; a drill broken takes its pipe away.
 
 use bevy::prelude::*;
-use shared::world::logistics::insert;
-use shared::world::power::drill::OUTPUTS;
 use shared::world::power::Dug;
-use shared::world::{BlockId, DroppedItem, ItemStack};
+use shared::world::{BlockId, DroppedItem};
 
 use crate::world::data::ServerWorldMap;
 
-/// Puts what the block `dug` drops into the containers of its drill, in the order of `OUTPUTS`;
-/// what none of them takes falls on top of the drill, unless the items do not drop in this world
+/// Drops on top of its drill what of the block `dug` none of the drill's containers took
+/// (`shared::world::power::drill::deliver`), unless the items do not drop in this world
 /// (`WorldRules::item_drops`).
 pub fn deliver(map: &mut ServerWorldMap, dug: &Dug) {
-    let mut drops: Vec<_> = dug.block.id.get_drops(1).into_iter().collect();
-    drops.sort_by_key(|(item, _)| item.index());
+    if map.dropped_items.off {
+        return;
+    }
     let top = dug.drill.as_vec3() + Vec3::new(0.5, 1.25, 0.5);
-    for (item_id, nb) in drops {
-        if nb == 0 {
-            continue;
-        }
-        let mut left = Some(ItemStack {
-            item_id,
-            item_type: item_id.get_default_type(),
-            nb,
-        });
-        for step in OUTPUTS {
-            let Some(rest) = left else {
-                break;
-            };
-            let at = dug.drill + step;
-            if map
-                .chunks
-                .get_block(at)
-                .is_some_and(|block| block.id.is_container())
-            {
-                left = insert(&mut map.chunks, at, rest, false);
-            }
-        }
-        if let Some(left) = left.filter(|_| !map.dropped_items.off) {
-            map.dropped_items
-                .spawn(DroppedItem::new(left, top, Vec3::Y * 2.0));
-        }
+    for &left in &dug.left {
+        map.dropped_items
+            .spawn(DroppedItem::new(left, top, Vec3::Y * 2.0));
     }
 }
 
