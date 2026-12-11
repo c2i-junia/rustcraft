@@ -4,13 +4,15 @@
 //! device keeps (`cell`), the networks (`net`), their balance each tick (`balance`), what each
 //! device does with its share (`devices`), what the drill digs (`drill`), what each is doing
 //! (`status`), and what the multimeter reads of them (`msg`), in the units players read
-//! (`units`), and the world as the free producers read it: sun, wind and water (`world`).
+//! (`units`), the world as the free producers read it: sun, wind and water (`world`), and the
+//! sight an arc needs (`lines`).
 
 pub mod balance;
 pub mod cell;
 pub mod devices;
 pub mod drill;
 pub mod kinds;
+pub mod lines;
 pub mod msg;
 pub mod net;
 pub mod specs;

@@ -3,8 +3,9 @@
 //! a fed one, the signal stops a generator, a gauge reads a battery, a funnel feeds a generator
 //! from a side only, a network whose chunk goes keeps balancing what is left, a multimeter
 //! within reach is answered, a solar panel works by day only, a lightning rod takes the
-//! strikes near it into its batteries, and a drill digs into its chest, stops where it may not
-//! dig and takes its pipe away when broken.
+//! strikes near it into its batteries, a drill digs into its chest, stops where it may not dig
+//! and takes its pipe away when broken, and a Tesla coil strikes the hostile mobs it sees and
+//! nothing else.
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Mut, Transform};
@@ -710,4 +711,187 @@ fn a_broken_drill_takes_its_pipe_away() {
         block_at(&app, layer - IVec3::Y * 4).unwrap().id,
         BlockId::Stone
     );
+}
+
+const COIL: IVec3 = IVec3::new(0, 1, 6);
+
+/// A Tesla coil at `COIL` beside a full battery: its buffer charges.
+fn coil_world() -> ServerWorldMap {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    put(chunks, COIL, BlockId::TeslaCoil);
+    let battery = COIL + IVec3::Z;
+    put(chunks, battery, BlockId::Battery);
+    chunks.power_cell_mut(battery).unwrap().energy = BlockId::Battery.power_props().capacity;
+    world_map
+}
+
+/// Adds a mob of `kind` standing on the floor at `at`, pinned there, owned by `owner`: its id.
+fn add_mob(
+    world_map: &mut ServerWorldMap,
+    kind: shared::world::MobKind,
+    at: IVec3,
+    owner: Option<&str>,
+) -> u128 {
+    let id = 9_000 + world_map.mobs.len() as u128;
+    let mut mob = shared::world::ServerMob::new(kind, Vec3::ZERO);
+    mob.position = at.as_vec3() + Vec3::new(0.5, mob.height / 2.0, 0.5);
+    mob.pinned = true;
+    mob.owner = owner.map(str::to_string);
+    world_map.mobs.insert(id, mob);
+    id
+}
+
+/// The server of `world_map` by night, with no mob coming of itself.
+fn night_app(world_map: ServerWorldMap) -> App {
+    use shared::world::signal::daylight;
+    let midnight = (0..shared::DAY_DURATION_IN_TICKS)
+        .step_by(20)
+        .min_by_key(|&tick| daylight(tick))
+        .unwrap();
+    let mut app = tick_app(world_map, midnight);
+    app.insert_resource(shared::world::WorldRules {
+        mob_spawning: false,
+        ..Default::default()
+    });
+    app
+}
+
+/// What the mob `id` lost of its health: all of it if it is gone.
+fn mob_damage(app: &App, id: u128) -> u32 {
+    map(app).mobs.get(&id).map_or(u32::MAX, |mob| mob.damage)
+}
+
+/// The arcs the server sent to `client` since the last call.
+fn arcs(app: &mut App, client: &mut RenetClient) -> Vec<(Vec3, Vec3)> {
+    let mut server = app.world_mut().resource_mut::<RenetServer>();
+    for packet in server.get_packets_to_send(ID).unwrap() {
+        client.process_packet(&packet);
+    }
+    let mut arcs = Vec::new();
+    for channel in shared::STC_CHANNELS {
+        while let Some(payload) = client.receive_message(channel) {
+            let message = shared::payload_to_game_message(&payload).unwrap();
+            if let ServerToClientMessage::Feature(msg) = message {
+                if let Ok(PowerMsg::Arc { from, to }) = PowerMsg::decode(&msg) {
+                    arcs.push((from, to));
+                }
+            }
+        }
+    }
+    arcs
+}
+
+#[test]
+fn a_tesla_coil_hurts_a_hostile_mob_in_sight() {
+    let mut world_map = coil_world();
+    let near = COIL + IVec3::new(4, 0, 0);
+    let gnawer = add_mob(&mut world_map, shared::world::MobKind::Gnawer, near, None);
+    let mut app = night_app(world_map);
+    let mut client = connect_local(&mut app, ID);
+    assert!(until(&mut app, 100, |app| mob_damage(app, gnawer) > 0));
+    // its buffer spent on it
+    let capacity = BlockId::TeslaCoil.power_props().capacity;
+    assert!(energy(&app, COIL) < capacity);
+    // an arc from its top to the mob, to the player near
+    let arcs = arcs(&mut app, &mut client);
+    assert_eq!(arcs.len(), 1, "{arcs:?}");
+    let (from, to) = arcs[0];
+    assert!(
+        from.distance(COIL.as_vec3() + Vec3::splat(0.5)) < 1.0,
+        "{from}"
+    );
+    assert!(to.distance(near.as_vec3() + Vec3::splat(0.5)) < 1.0, "{to}");
+
+    // the next strike waits for the buffer and the countdown, a second
+    let hurt = mob_damage(&app, gnawer);
+    ticks(&mut app, shared::TICKS_PER_SECOND / 2);
+    assert_eq!(mob_damage(&app, gnawer), hurt);
+}
+
+#[test]
+fn a_tesla_coil_never_hurts_a_player_a_villager_or_a_tame_animal() {
+    use shared::world::MobKind;
+    let mut world_map = coil_world();
+    // the player stands at the origin, within its reach
+    let health = map_player_health(&world_map);
+    let villager = add_mob(
+        &mut world_map,
+        MobKind::Farmer,
+        COIL + IVec3::new(3, 0, 0),
+        None,
+    );
+    let wolf = add_mob(
+        &mut world_map,
+        MobKind::Wolf,
+        COIL + IVec3::new(-3, 0, 0),
+        Some("Ada"),
+    );
+    let tamed = add_mob(
+        &mut world_map,
+        MobKind::Gnawer,
+        COIL + IVec3::new(0, 0, 3),
+        Some("Ada"),
+    );
+    let mut app = night_app(world_map);
+    ticks(&mut app, 100);
+    for id in [villager, wolf, tamed] {
+        assert_eq!(mob_damage(&app, id), 0);
+    }
+    assert_eq!(map_player_health(map(&app)), health);
+    let capacity = BlockId::TeslaCoil.power_props().capacity;
+    assert_eq!(
+        energy(&app, COIL),
+        capacity,
+        "nothing struck, nothing spent"
+    );
+}
+
+fn map_player_health(world_map: &ServerWorldMap) -> u32 {
+    world_map.players[&ID].health
+}
+
+#[test]
+fn a_tesla_coil_behind_a_wall_does_not_strike() {
+    let mut world_map = coil_world();
+    world_map.chunks.fill_box(
+        COIL + IVec3::new(2, 0, -3),
+        COIL + IVec3::new(2, 4, 3),
+        BlockId::Stone,
+    );
+    let gnawer = add_mob(
+        &mut world_map,
+        shared::world::MobKind::Gnawer,
+        COIL + IVec3::new(4, 0, 0),
+        None,
+    );
+    let mut app = night_app(world_map);
+    ticks(&mut app, 100);
+    assert_eq!(mob_damage(&app, gnawer), 0);
+    let capacity = BlockId::TeslaCoil.power_props().capacity;
+    assert_eq!(energy(&app, COIL), capacity);
+}
+
+#[test]
+fn a_tesla_coil_spends_its_charge_only_when_it_strikes() {
+    let mut app = night_app(coil_world());
+    let capacity = BlockId::TeslaCoil.power_props().capacity;
+    assert!(until(&mut app, 100, |app| energy(app, COIL) == capacity));
+    ticks(&mut app, 100);
+    assert_eq!(energy(&app, COIL), capacity, "no target, nothing spent");
+
+    // one comes within its reach
+    let gnawer = {
+        let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+        add_mob(
+            &mut world_map,
+            shared::world::MobKind::Gnawer,
+            COIL + IVec3::new(0, 0, -4),
+            None,
+        )
+    };
+    assert!(until(&mut app, 2 * shared::TICKS_PER_SECOND, |app| {
+        mob_damage(app, gnawer) > 0
+    }));
+    assert!(energy(&app, COIL) < capacity);
 }

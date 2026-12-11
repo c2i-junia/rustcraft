@@ -25,6 +25,7 @@ use shared::world::WorldRules;
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
 
+pub(crate) use bodies::hurt_mob;
 pub use conjured::without_conjured;
 
 /// How long a tick lasts, in ms.

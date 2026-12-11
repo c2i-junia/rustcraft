@@ -4,11 +4,13 @@
 //! and wakes the gauges beside the batteries whose fullness changed. What the sim changes (a
 //! generator lit, a cable live, a battery's bars, a furnace's items) reaches the clients as block
 //! updates and with the open furnace, and is saved with its chunk. What the drills dig goes into
-//! their containers, and a drill broken takes its pipe away (`drill`). At the end of the tick it
-//! answers the multimeters that aimed at a block (`PowerMsg::Probe`) with what they read.
+//! their containers, and a drill broken takes its pipe away (`drill`); the Tesla coils charged
+//! strike the hostile mobs near them (`tesla`). At the end of the tick it answers the
+//! multimeters that aimed at a block (`PowerMsg::Probe`) with what they read.
 
 pub mod drill;
 pub mod strikes;
+pub mod tesla;
 
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
@@ -152,6 +154,13 @@ pub fn power_system(
     }
     for &gone in &effects.drills_gone {
         drill::pull_pipe(map, gone);
+    }
+    if !effects.tesla_ready.is_empty() {
+        let targets = tesla::targets(map);
+        let mut rng = rand::thread_rng();
+        for &coil in effects.tesla_ready.iter().take(tesla::MOST_LOOKS) {
+            tesla::zap(map, &mut server, coil, &targets, &mut rng);
+        }
     }
     answer_probes(&mut power, map, &mut server);
 }
