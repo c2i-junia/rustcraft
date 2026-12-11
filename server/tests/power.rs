@@ -1261,9 +1261,15 @@ fn a_block_placed_where_a_drill_stood_takes_its_pipe_away() {
 
 const COIL: IVec3 = IVec3::new(0, 1, 6);
 
+/// The ticks a fed air regenerator takes to fill a room of `cells` cells.
+fn ticks_to_fill(cells: usize) -> u64 {
+    (cells as f32 / shared::world::power::regen::REGEN_AIR_PER_TICK).ceil() as u64
+}
+
 /// A sealed box of stone on the floor, an air regenerator on its floor, its vent toward +X, and
-/// a full battery in the floor under it. Nobody stands in the world.
-fn regenerator_world() -> (ServerWorldMap, IVec3, IVec3) {
+/// under it, from the floor down, the full batteries that give it its rate and what it takes to
+/// fill the box. Nobody stands in the world. With the cells of its room.
+fn regenerator_world() -> (ServerWorldMap, IVec3, Vec<IVec3>, usize) {
     let mut world_map = world();
     world_map.players.clear();
     let chunks = &mut world_map.chunks;
@@ -1284,31 +1290,47 @@ fn regenerator_world() -> (ServerWorldMap, IVec3, IVec3) {
         regenerator,
         BlockData::new(BlockId::AirRegenerator, BlockDirection::Right),
     );
-    let battery = regenerator - IVec3::Y;
-    put(chunks, battery, BlockId::Battery);
-    chunks.power_cell_mut(battery).unwrap().energy = BlockId::Battery.power_props().capacity;
+    // inside, less the regenerator
+    let cells = (max - min - IVec3::ONE).element_product() as usize - 1;
+    let rate = BlockId::AirRegenerator.power_props().rate;
+    let battery = BlockId::Battery.power_props();
+    let count = rate
+        .div_ceil(battery.rate)
+        .max((rate * ticks_to_fill(cells)).div_ceil(battery.capacity));
+    let batteries = (1..=count as i32)
+        .map(|down| {
+            let pos = regenerator - IVec3::Y * down;
+            put(chunks, pos, BlockId::Battery);
+            chunks.power_cell_mut(pos).unwrap().energy = battery.capacity;
+            pos
+        })
+        .collect();
     chunks.take_changed_blocks();
-    (world_map, regenerator, battery)
+    (world_map, regenerator, batteries, cells)
 }
 
 #[test]
 fn a_regenerator_fills_its_sealed_room_in_the_void_then_draws_nothing() {
     use shared::world::power::PowerStatus;
-    let (world_map, regenerator, battery) = regenerator_world();
+    let (world_map, regenerator, batteries, cells) = regenerator_world();
     let mut app = tick_app(world_map, 1);
     // the void of a vault from the floor up, where nobody breathes the open air, set once the
     // world's generator gave the chunks its own vault
     ticks(&mut app, 1);
     chunks_mut(&mut app).set_vault(shared::world::Vault::new(-1100, 0));
-    ticks(&mut app, 20);
-    assert_eq!(status(&app, regenerator), Some(PowerStatus::Working));
-    assert!(until(&mut app, 2000, |app| {
-        status(app, regenerator) == Some(PowerStatus::Full)
+    assert!(until(&mut app, shared::TICKS_PER_SECOND, |app| {
+        status(app, regenerator) == Some(PowerStatus::Working)
     }));
-    let left = energy(&app, battery);
-    assert!(left < BlockId::Battery.power_props().capacity);
+    assert!(until(
+        &mut app,
+        ticks_to_fill(cells) + shared::TICKS_PER_SECOND,
+        |app| status(app, regenerator) == Some(PowerStatus::Full)
+    ));
+    let stored = |app: &App| batteries.iter().map(|&pos| energy(app, pos)).sum::<u64>();
+    let left = stored(&app);
+    assert!(left < batteries.len() as u64 * BlockId::Battery.power_props().capacity);
     ticks(&mut app, 100);
-    assert_eq!(energy(&app, battery), left);
+    assert_eq!(stored(&app), left);
 }
 
 /// A Tesla coil at `COIL` beside a full battery: its buffer charges.

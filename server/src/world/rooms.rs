@@ -1018,101 +1018,108 @@ mod tests {
                 .power_cell(pos)
                 .map_or(0, |cell| cell.energy)
         }
+
+        /// What the `batteries` hold in all.
+        fn stored(&self, batteries: &[IVec3]) -> u64 {
+            batteries.iter().map(|&pos| self.energy(pos)).sum()
+        }
+
+        /// The cells of the room at `INSIDE`.
+        fn cells(&self) -> usize {
+            self.rooms
+                .room_at(INSIDE)
+                .expect("the room is kept")
+                .cells
+                .len()
+        }
+
+        fn status(&self, pos: IVec3) -> Option<PowerStatus> {
+            self.sim.status(pos)
+        }
     }
 
     /// Where the box's air regenerator stands, on its floor, its vent toward +X.
     const REGENERATOR: IVec3 = IVec3::new(MIN.x + 1, MIN.y + 1, MIN.z + 1);
-    /// Its battery, in the floor under it.
-    const BATTERY: IVec3 = IVec3::new(MIN.x + 1, MIN.y, MIN.z + 1);
 
-    /// The box with an air regenerator in it, a full battery in the floor under it.
-    fn regenerated_box() -> ServerWorldMap {
+    /// The box with an air regenerator at `REGENERATOR`, fed by its batteries under it.
+    fn regenerated_box() -> Powered {
         let mut world_map = world(MIN, MAX);
-        let chunks = &mut world_map.chunks;
-        chunks.set_block(
-            REGENERATOR,
-            BlockData::new(BlockId::AirRegenerator, BlockDirection::Right),
-        );
-        chunks.insert_power_cell(REGENERATOR, PowerCell::default());
-        put(chunks, BATTERY, BlockId::Battery);
-        let full = BlockId::Battery.power_props().capacity;
-        chunks.insert_power_cell(
-            BATTERY,
-            PowerCell {
-                energy: full,
-                ..PowerCell::default()
-            },
-        );
-        world_map
+        let fed = regenerator(&mut world_map.chunks, REGENERATOR, BlockDirection::Right);
+        let mut box_ = Powered::new(world_map);
+        box_.fed = fed;
+        box_
     }
 
     #[test]
     fn a_powered_regenerator_fills_its_sealed_room_until_it_is_breathed() {
-        let mut box_ = Powered::new(regenerated_box());
-        box_.run(20);
+        let mut box_ = regenerated_box();
+        assert!(box_.until(SOON, |box_| {
+            box_.status(REGENERATOR) == Some(PowerStatus::Working)
+        }));
         let room = box_
             .rooms
             .room_at(INSIDE)
             .expect("the regenerator's room is kept");
         assert!(room.sealed && !room.pressurised());
+        let cells = room.cells.len();
         assert!(box_.air() > 0.0);
-        assert_eq!(box_.sim.status(REGENERATOR), Some(PowerStatus::Working));
         let eyes = INSIDE.as_vec3() + Vec3::splat(0.5);
         let breathed =
             |box_: &Powered| breathable_at(&box_.world_map.chunks, true, Some(&box_.rooms), eyes);
         assert!(!breathed(&box_));
-        box_.run(1000);
-        assert!(breathed(&box_));
+        assert!(box_.until(ticks_to_fill(cells, 1), breathed));
     }
 
     #[test]
     fn a_regenerator_draws_nothing_in_a_full_room_and_says_it_is_full() {
-        let mut box_ = Powered::new(regenerated_box());
-        box_.run(1000);
-        assert!(box_.rooms.pressurised_at(INSIDE.as_vec3()));
-        let left = box_.energy(BATTERY);
+        let mut box_ = regenerated_box();
+        box_.run(1);
+        let cells = box_.cells();
+        assert!(box_.until(ticks_to_fill(cells, 1), |box_| box_
+            .rooms
+            .pressurised_at(INSIDE.as_vec3())));
+        // fed no more, its batteries say what it draws
+        let batteries = std::mem::take(&mut box_.fed);
+        let left = box_.stored(&batteries);
         box_.run(200);
-        assert_eq!(box_.energy(BATTERY), left);
-        assert_eq!(box_.sim.status(REGENERATOR), Some(PowerStatus::Full));
+        assert_eq!(box_.stored(&batteries), left);
+        assert_eq!(box_.status(REGENERATOR), Some(PowerStatus::Full));
     }
 
     #[test]
     fn a_regenerator_in_a_room_with_a_hole_draws_nothing_and_says_it_is_not_sealed() {
-        let mut box_ = Powered::new(regenerated_box());
-        box_.run(20);
-        assert_eq!(box_.sim.status(REGENERATOR), Some(PowerStatus::Working));
+        let mut box_ = regenerated_box();
+        assert!(box_.until(SOON, |box_| {
+            box_.status(REGENERATOR) == Some(PowerStatus::Working)
+        }));
+        let batteries = std::mem::take(&mut box_.fed);
         box_.world_map
             .chunks
             .remove_block(MAX - IVec3::new(4, 0, 4));
         // the tick the room opens, the regenerator asked as it was sealed
         box_.run(2);
-        let left = box_.energy(BATTERY);
+        let left = box_.stored(&batteries);
         box_.run(200);
         assert!(!box_.rooms.pressurised_at(INSIDE.as_vec3()));
-        assert_eq!(box_.energy(BATTERY), left);
-        assert_eq!(box_.sim.status(REGENERATOR), Some(PowerStatus::NotSealed));
+        assert_eq!(box_.stored(&batteries), left);
+        assert_eq!(box_.status(REGENERATOR), Some(PowerStatus::NotSealed));
     }
 
     #[test]
     fn a_starved_regenerator_adds_less_air_than_a_fed_one_but_still_some() {
-        let mut fed = Powered::new(regenerated_box());
-        // two induction furnaces smelting beside its battery ask, with it, for more than the
-        // battery gives
-        let mut world_map = regenerated_box();
-        for at in [BATTERY - IVec3::Y, BATTERY - IVec3::X] {
-            put(&mut world_map.chunks, at, BlockId::InductionFurnace);
-            world_map.chunks.insert_furnace(
-                at,
-                Furnace {
-                    input: Some(stack(ItemId::Sand, 64)),
-                    ..Default::default()
-                },
-            );
+        let mut fed = regenerated_box();
+        // the same, its batteries holding in all half of what it asks in a tick, and nothing to
+        // charge them
+        let mut starved = regenerated_box();
+        let batteries = std::mem::take(&mut starved.fed);
+        let half = BlockId::AirRegenerator.power_props().rate / 2;
+        for (k, &pos) in batteries.iter().enumerate() {
+            let cell = starved.world_map.chunks.power_cell_mut(pos).unwrap();
+            cell.energy = if k == 0 { half } else { 0 };
         }
-        let mut starved = Powered::new(world_map);
-        fed.run(100);
-        starved.run(100);
-        assert_eq!(starved.sim.status(REGENERATOR), Some(PowerStatus::Starved));
+        assert!(starved.until(SOON, |box_| box_.stored(&batteries) == 0));
+        assert_eq!(starved.status(REGENERATOR), Some(PowerStatus::Starved));
+        fed.run(starved.tick as u32);
         assert!(starved.air() > 0.0);
         assert!(
             starved.air() < fed.air(),
@@ -1124,10 +1131,9 @@ mod tests {
 
     #[test]
     fn a_regenerators_room_found_again_keeps_the_air_it_had() {
-        let mut box_ = Powered::new(regenerated_box());
-        box_.run(40);
+        let mut box_ = regenerated_box();
+        assert!(box_.until(SOON, |box_| box_.air() > 0.0));
         let air = box_.air();
-        assert!(air > 0.0);
         // the server restarts: the room is found again, with the air its regenerator saved
         box_.rooms = Rooms::default();
         box_.run(1);
@@ -1252,5 +1258,53 @@ mod tests {
         let air = boxes.rooms.room_at(behind).expect("its room is kept").air;
         // what it held and a tick of its rate at most
         assert!(air <= 2.0 * REGEN_AIR_PER_TICK, "{air}");
+    }
+
+    #[test]
+    fn two_regenerators_in_one_room_add_up() {
+        let mut one = regenerated_box();
+        let mut two = regenerated_box();
+        let second = REGENERATOR + 2 * IVec3::Z;
+        let fed = regenerator(&mut two.world_map.chunks, second, BlockDirection::Right);
+        two.fed.extend(fed);
+        one.run(1);
+        two.run(1);
+        // as long as neither room is full
+        let ticks = (two.cells() as f32 / (4.0 * REGEN_AIR_PER_TICK)) as u32;
+        one.run(ticks);
+        two.run(ticks);
+        assert!(!two.rooms.pressurised_at(INSIDE.as_vec3()));
+        assert!(one.air() > 0.0);
+        assert!(
+            (two.air() - 2.0 * one.air()).abs() < 1e-3,
+            "{} for {}",
+            two.air(),
+            one.air()
+        );
+    }
+
+    #[test]
+    fn a_regenerator_beside_an_air_generator_burning_ice_adds_to_its_air() {
+        let beside = REGENERATOR + IVec3::Z;
+        let mut regenerated = regenerated_box();
+        let mut burnt = Powered::new(world(MIN, MAX));
+        generator(&mut burnt.world_map.chunks, beside, 16);
+        let mut both = regenerated_box();
+        generator(&mut both.world_map.chunks, beside, 16);
+        both.run(1);
+        // as long as the room is not full
+        let ticks = both.cells() as f32 / (4.0 * (AIR_PER_TICK + REGEN_AIR_PER_TICK));
+        both.run(ticks as u32);
+        regenerated.run(1 + ticks as u32);
+        burnt.run(1 + ticks as u32);
+        assert!(!both.rooms.pressurised_at(INSIDE.as_vec3()));
+        assert!(regenerated.air() > 0.0 && burnt.air() > 0.0);
+        assert!(
+            (both.air() - regenerated.air() - burnt.air()).abs() < 1e-3,
+            "{} for {} and {}",
+            both.air(),
+            regenerated.air(),
+            burnt.air()
+        );
     }
 }
