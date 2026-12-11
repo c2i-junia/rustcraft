@@ -78,8 +78,9 @@ pub(super) struct Live {
     pub(super) on: bool,
     /// The last tick the network moved energy.
     pub(super) last_flow: u64,
-    /// The tick it went live, or out.
-    pub(super) since: u64,
+    /// The tick its cables last went live or out: none while they have not since it was
+    /// flooded.
+    pub(super) since: Option<u64>,
 }
 
 impl Net {
