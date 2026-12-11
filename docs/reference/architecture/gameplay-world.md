@@ -471,13 +471,14 @@ vehicle's grid): what each block is (`kinds.rs`: `PowerKind`, its `Role` of cond
 storage or consumer, and the bits of `BlockData::level` in `state`), its numbers (`specs.rs`),
 the state a device keeps (`cell.rs`: `PowerCell { energy, work, depth, timer }`, held by the
 chunk map as the furnaces are, for the batteries, generators, induction furnaces, drills, Tesla
-coils and rods only), the networks (`net.rs`: `PowerSim`), the split of a tick (`balance.rs`),
-what each device does with its share (`devices.rs`), the drill's digging (`drill.rs`), what a
-device is doing or why it does not run (`status.rs`: `PowerStatus`, named by `power.status.*` in
+coils, rods, air regenerators and ship plugs only), the networks (`net.rs`: `PowerSim`), the
+split of a tick (`balance.rs`), what each device does with its share (`devices.rs`), the drill's
+digging (`drill.rs`), what a device is doing or why it does not run (`status.rs`: `PowerStatus`, named by `power.status.*` in
 the lang files), the multimeter's readings and the messages (`msg.rs`), the units players read
 (`units.rs`), the world as the free producers read it (`world.rs`: `sun_factor`, `wind_factor`
 and its gust, `water_score`, `rotor_blocked`, pure functions the client runs too) and the overhead
-lines with the sight a line or an arc needs (`lines.rs`). The fuel of a generator and the items of
+lines with the sight a line or an arc needs (`lines.rs`), the networks aboard a vehicle
+(`aboard.rs`) and the air regenerator's air (`regen.rs`). The fuel of a generator and the items of
 an induction furnace are a `Furnace` of the usual store, so the dialog, the funnels and the
 saving of the furnaces work on them unchanged; `tick_furnaces` leaves those two to the power.
 
@@ -512,8 +513,9 @@ saving of the furnaces work on them unchanged; `tick_furnaces` leaves those two 
 - **The looks in the blocks.** Only coarse visual stages live in `level`, with hysteresis, so
   that a flow does not re-mesh a chunk each tick: a cable `LIVE` (at once when its network moves
   energy, out after `LIVE_OFF_TICKS` without, never sooner than `LIVE_HOLD_TICKS` after it last
-  changed), a drill `WORKING` by the same rule, a breaker open, a battery's 0 to 4 bars (changed
-  past a margin of `BAR_MARGIN_PERMILLE`). The lit generator, the lit induction furnace and the
+  changed), a drill or an air regenerator `WORKING` and a ship plug or a shore socket `LIVE` by
+  the same rule, a breaker open, a battery's 0 to 4 bars (changed past a margin of
+  `BAR_MARGIN_PERMILLE`). The lit generator, the lit induction furnace and the
   hot rod are blocks of their own, for their light. A gauge with a battery behind it reads its
   fullness (`signal::fullness`, `battery_fullness`).
 
@@ -533,8 +535,10 @@ first, and before `tnt_system`. A tick of it, in order:
    tied in a chunk loaded, at the first tick each chunk, to a cell that is no pole are dropped
    (`lines::drop_loose_power_lines`): a pole gone where the change log could not tell it.
 3. `rebuild`, then `step`, with a `PowerContext`: the tick, the time of day and its daylight, the
-   weather, and the boxes no blast breaks a block in (the TNT's shields, or the whole world while
-   `blast_breaking` is off), where no drill digs either.
+   weather, the boxes no blast breaks a block in (the TNT's shields, or the whole world while
+   `blast_breaking` is off), where no drill digs either, whether drills may dig at all (the
+   rule `drilling`: off, a drill asks nothing and says `ForbiddenByRule`), and the shore sockets
+   a ship plug rests against (the plug links, below), each asking the room of its plug's buffer.
 4. The effects: the gauges beside a battery whose fullness changed, and beside the containers a
    drill filled, are woken (`SignalSim::notify_container`); what a drill dug and no container took
    falls on top of it (`drill::deliver`), and the pipe of a drill broken is taken away, into chunks loaded later if
@@ -565,10 +569,74 @@ Saving: the cells of a chunk go to `<world>/power/<x>_<y>_<z>.bin` beside its fu
 `world.ron`. The networks are never saved: they are flooded again at load, the same each time.
 
 The messages are `PowerMsg`, in the envelope of the features (`FeatureCodec`, feature
-`rustcraft:electricity`, `POWER_FEATURE`), all four declared at once: `Probe { at }` (client to
-server, at once and every 10 ticks while a multimeter aims at an electrical block), `Reading`
-(the answer: the device and its network over the last second), `Lines` (every line, at join and
-on change) and `Arc { from, to }` (a Tesla coil's strike).
+`rustcraft:electricity`, `POWER_FEATURE`), all four declared at once: `Probe { at, vehicle }`
+(client to server, at once and every 10 ticks while a multimeter aims at an electrical block, of
+the world or of the grid of the vehicle named), `Reading` (the answer: the device and its network
+over the last second, and the vehicle), `Lines` (every line, at join and on change) and
+`Arc { from, to }` (a Tesla coil's strike).
+
+Aboard the vehicles (`docs/rfcs/electricity-aboard.md`): a vehicle's grid is a `ChunkMap` of its
+own, and the sim is generic over one.
+
+- **A sim per vehicle.** `Power::vehicles` holds a `PowerSim` per vehicle
+  (`PowerSim::for_vehicle`), dropped with its vehicle, never saved but rebuilt from the blocks;
+  a piece split off starts a fresh one. `aboard::vehicle_power_system` (in `FeatureSet::Power`
+  and `FeatureSet::Vehicles`) runs right after `power_system`, in the same world tick, with the
+  world's daylight and weather: for each vehicle, the shared `step_vehicle` takes in its grid's change logs,
+  rebuilds and steps with an `Aboard` (the world around it, its pose, its tank, what its physics
+  asked of its motors and ion thrusters since the last world tick, its plugs plugged in). A
+  vehicle with any chunk of its box loaded runs whole (`touches_loaded_chunks`); one wholly over
+  chunks not loaded stands still, as the world's networks there do. Nothing of the world's
+  effects runs aboard: no gauge, liquid, signal, drill, strike or Tesla coil.
+- **The devices aboard.** A panel sees the sky when its grid cells above it and the world's
+  column above its world position are free and its chunk of the world is loaded; its sun is
+  times `max(0, up · Y)` of the grid's up (`Sun`). In the Void (`world::in_the_void`, where
+  `ChunkMap::air_at` is 0) a panel, aboard or not, gives `VOID_SUN_FACTOR` (2) times its noon
+  power, whatever the daylight and the weather. A combustion generator aboard burns the
+  vehicle's tank (`Vehicle::fuel`, in furnace ticks of `FUEL_MJ_PER_TICK`), none while it burns
+  for free, and is lit by the cables' rule; a fuel used on it goes into the tank
+  (`fuel::is_burner`). The kinds that need the world (`PowerKind::works_aboard`) say
+  `NotOnVehicles` there and do nothing; the vehicles' own (`works_in_world`: the ship plug, the
+  electric motor, the ion thruster) say `OnlyOnVehicles` in the world.
+- **What a step leaves.** Its look changes are sent as changed cells (`Vehicle::touch`) without a
+  new revision nor a new body. The vehicle keeps its batteries' charge (`Vehicle::charge`), what
+  each motor and ion thruster got as a share of its rate (`power_fed`, sorted by cell for a
+  binary search, `power_share`) and whether they got at least half of what they asked
+  (`powered`). `VehicleView` and `VehicleMotion` carry `charge` and `powered`: the motion of a
+  vehicle whose charge changed is sent even at rest, and every vehicle with a charge or a motor
+  is told again once a second, at the world tick of the second its id falls on. A vehicle's
+  device cells are saved with it (`server/src/vehicles/save.rs`, `vehicles.bin` version 3) and
+  carried by `Vehicle::split_off` to the piece that keeps their block.
+- **Propulsion** (`server/src/vehicles/forces.rs`, at 60 Hz). The fuel engines give the drive
+  first; what they leave is asked of the electric motors together, in motors at full power
+  (`Vehicle::ask_drive`, the most of the steps since the last world tick), and each ion thruster
+  asks its throttle (`ask_power`). The networks aboard serve the drive in their order, the
+  running motors of each sharing what those before left, so that a motor a lever holds, or one on
+  a network that cannot feed it, leaves its part to the others; a drive no motor could serve
+  counts as asked for `powered`. A motor adds `ENGINE_POWER` times its share got (what it got over
+  its rate), an ion thruster `ION_THRUST` (a third of a thruster's) times its throttle and its
+  share, with no air factor, no fuel and no ergol. A propeller with no grip at all (the Void) asks
+  no drive, so that neither fuel nor power is spent there, and the handbrake asks none.
+- **The shore** (`server/src/world/power/plug.rs`). Before the world's step, `plug::links` finds
+  each ship plug of a vehicle at rest (anchored, or slower than `PLUG_REST_SPEED` at the plug;
+  one linked stays so up to twice that) whose front, felt `PLUG_REACH` before its centre through
+  the pose, is in a shore socket of the world; a socket takes one plug. Each linked socket asks
+  the room of its plug's buffer, up to its rate (`plug::rooms`, `PowerContext::sockets`); what it
+  is delivered goes into that buffer, the plug's `PowerCell::energy` (`plug::deliver`). In the
+  vehicle's step right after, the plug offers what its buffer holds, up to its rate, after the
+  free producers and before the generators burn the tank, and spends only what its networks used;
+  unplugged, it still gives what is left. The two sims never join: what the shore delivered is
+  what the ship took plus what waits in the buffer.
+- **The air regenerator** (`regen.rs`, a consumer of the world only, beside the rooms of
+  `rustcraft:space_living`). The power step delivers into its cell while its room takes air
+  (`RegenRoom`, noted in the cell's `timer`); then `server/src/world/rooms.rs`, after every block
+  change of the tick, turns what it was delivered into air (`REGEN_AIR_PER_TICK`, half an air
+  generator's `AIR_PER_TICK`, at its full rate) for the room its vent faces (`generator_cell`),
+  notes whether that room takes more for the next tick's want (`Full`, `NotSealed` otherwise),
+  and keeps the room's air in its cell with the vent cell it breathed through
+  (`regen::keep_air`) for a room found anew, as an air generator keeps its in its furnace. The
+  rooms keep the regenerators they know: those placed are noticed, and the power cells are looked
+  through once a second for those whose chunk loaded.
 
 The client (`client/src/world/power/`) draws what the blocks hold and what the server says:
 
@@ -587,10 +655,18 @@ The client (`client/src/world/power/`) draws what the blocks hold and what the s
   lightning's pass, for `ARC_SECONDS` (0.25).
 - The multimeter's card (`meter.rs`): a HUD card at the top right in the F3 cards' style while a
   multimeter is held and aimed and no screen is open, with the last 30 seconds drawn from the
-  readings.
+  readings. It aims at the grid of a vehicle as building aboard does
+  (`vehicles::building::aims_at_grid`), the nearest hit winning, and names the vehicle in its
+  probe.
+- Aboard: the driver's line over the hotbar (`ui/hud/mount.rs`) shows the charge of the
+  batteries aboard and whether the motors and ion thrusters are short of power; the ion jets glow
+  cyan (`vehicles/effects.rs`); the electric motors whine and the ion thrusters hiss, loops of the
+  vehicles (`audio/vehicles.rs`).
 - Sounds (`sound.rs`): a hum near the lit generators, the lit induction furnaces and the drills
-  at work, the swish of the nearest turbine turning, a zap with each arc; the clack of a breaker
-  is a sound of the blocks (`audio/blocks.rs`), the strike a rod takes the server's. Particles
+  at work, the whir of an air regenerator at work, the swish of the nearest turbine turning, a
+  zap with each arc; the clack of a breaker and the click of a shore socket whose energy starts or
+  stops flowing (`LIVE`) are sounds of the blocks (`audio/blocks.rs`, the world's only: a plug
+  aboard is heard by its socket), the strike a rod takes the server's. Particles
   (`effects.rs`): smoke over the lit generators, dust and sparks at the head of a drill at work,
   sparks off a hot rod.
 

@@ -1,7 +1,7 @@
 # Electricity aboard
 
-Status: design, 2026-12-11, on `feat/electricity-aboard`. Lot 7 of `docs/rfcs/electricity.md`,
-widened. Ordered by the owner on 2026-12-11 ("go go go, fais tout ça") after this proposal:
+Status: built, 2026-12-11, on `feat/electricity-aboard`: lots 7a–7d, with the deviations of
+"As built" below. Lot 7 of `docs/rfcs/electricity.md`, widened. Ordered by the owner on 2026-12-11 ("go go go, fais tout ça") after this proposal:
 power aboard vehicles, an electric motor, solar power in the Void, a shore plug, then an ion
 thruster and an electric air regenerator. The owner left the three open points of wave 1 to the
 designer (calls C1–C3 below).
@@ -119,3 +119,47 @@ Textures (16-px, the wave's cyan for electricity), recipes from existing materia
 iron, the engine and thruster they echo), the data layout of the satisfaction and throttles on
 `Vehicle`, the sound design, where exactly the vehicles' pass lives (`server/src/world/power/` or
 `server/src/vehicles/`), and the tuning of every number above against play.
+
+## As built
+
+What play and review changed from the decisions above (the commits of `feat/electricity-aboard`
+tell why):
+
+- **Motors (A9).** A motor's satisfaction is its own share, what it got over its rated power, not
+  its network's. The motors are asked together the drive the fuel engines leave, as one drive
+  that the networks aboard serve in their order, the running motors of each sharing what those
+  before left; a drive no motor could serve counts as asked, so a car whose only motor a lever
+  holds is not told it is powered.
+- **Propellers and the brake.** A propeller with any grip asks its whole demand of the engines
+  and motors, as before; only one with no grip at all (the Void) asks nothing, so that neither
+  fuel nor power is spent there. Held by the handbrake, the wheels ask no drive. The client draws
+  the propellers turning on power only when the vehicle has a motor, not on its ion thrusters'
+  power alone.
+- **Chunks not loaded (A1, A4).** A vehicle with any chunk of its box loaded runs whole; one
+  wholly over chunks not loaded stands still. A panel whose own chunk of the world is not loaded
+  sees no sky, so a ship far away under a roof charges nothing.
+- **Generator aboard (A6).** Lit by the cables' rule (at once, out after a while, never sooner
+  than a hold), not at each tick it burns, so that it does not blink.
+- **The rider's charge (A8).** `charge` and `powered` are on `VehicleView` too, for a vehicle
+  seen at rest. The charge of every vehicle with a battery or a motor is told again once a
+  second, a change being sent on an unreliable channel, each vehicle at the world tick of the
+  second its id falls on, so that they are spread over the second instead of one burst too big
+  for a message.
+- **The shore (A11).** The socket faces the player who places it, the plug away from the block it
+  is placed against. Aboard, the plug's energy is used after the free producers and before the
+  generators burn the tank. A plug once linked unplugs only above twice `PLUG_REST_SPEED`, and an
+  unplugged plug still gives what is left in its buffer. Both show `state::LIVE` by the cables'
+  rule, and click as their energy starts or stops flowing; the click is heard from the socket
+  only, the grid's block changes not reaching the client's block sounds.
+- **The regenerator (A12).** It breathes into the room its vent faces (`rooms::generator_cell`,
+  its front first, else a side), not the room it stands in. It keeps its room's air in its cell
+  with the vent cell it breathed it through, and a room found anew takes that air only through
+  the same cell; a room cut by a chunk not loaded is kept as not known, its air kept, and filled
+  again once that chunk loads. It shows that it works (`state::WORKING`) by the cables' rule, and
+  is heard. The rooms keep the regenerators they know instead of scanning every power cell each
+  tick, looking through them once a second for those whose chunk loaded.
+- **The wire spool aboard.** It strings no line on a grid: a press on a pole aboard is spent, a
+  press on any other block aboard does what an empty hand does (a breaker turns).
+- **Numbers (C2).** The numbers above stand as designed: no tuning in play was done. The
+  in-game pictures of lot 7d are taken separately; the smoke end-to-end test is the rider's
+  charge line (`client/src/e2e/vehicles.rs`).

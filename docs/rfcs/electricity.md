@@ -354,8 +354,9 @@ The artifact tells it in full; the engine sockets it needs:
 6. **Feel and finish**: sounds, particles, glow, Codex complete (en, fr), changelog fragment,
    architecture page (`docs/reference/architecture/gameplay-world.md`), `docs/FEATURES.md` row,
    e2e smoke test, tuning, play build.
-7. **(If time) On-board power**: the sim on vehicle grids, an electric motor part, solar and
-   batteries aboard.
+7. **On-board power**: built, widened, in `docs/rfcs/electricity-aboard.md` (networks aboard,
+   electric motor, ion thruster, solar in the Void, ship plug and shore socket, air regenerator,
+   the rule `drilling`).
 8. **(If time) The mods' API**: `power` interface.
 
 ## Left to the builder
