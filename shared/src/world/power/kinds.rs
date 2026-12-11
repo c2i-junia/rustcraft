@@ -177,7 +177,7 @@ pub mod state {
     /// A cable whose network moved energy in the last seconds; a ship plug or a shore socket
     /// through which energy flowed.
     pub const LIVE: u8 = 1;
-    /// A drill at work.
+    /// A drill or an air regenerator at work.
     pub const WORKING: u8 = 1;
     /// A breaker opened by hand.
     pub const MANUAL_OPEN: u8 = 1;

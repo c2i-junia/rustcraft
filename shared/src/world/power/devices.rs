@@ -17,7 +17,8 @@
 //!   (`drill::deliver`), and reported (`PowerEffects::dug`) for the server to drop what they did
 //!   not take. It shows that it works by the rule of the cables.
 //! - An air regenerator wants its rated power while its room takes air, as the rooms found it
-//!   on the last tick, and keeps what it gets for them to turn into air (`super::regen`).
+//!   on the last tick, and keeps what it gets for them to turn into air (`super::regen`). It
+//!   shows that it works by the rule of the cables, as a drill.
 //! - An electric motor or an ion thruster aboard a vehicle wants its rated power times what the
 //!   vehicle's physics asked of it (`Aboard::asked`), nothing in the world; what it gets, as a
 //!   share of its rated power, goes back to the physics (`PowerEffects::fed`).
@@ -109,8 +110,8 @@ pub(super) struct DeviceState {
     pub(super) rates: VecDeque<i64>,
     /// What a free producer last read of the blocks around it, and the tick it reads them again.
     pub(super) seen: Option<(Surroundings, u64)>,
-    /// Whether a drill shows that it works (`state::WORKING`), or a generator aboard that it is
-    /// lit, by the rule of the cables.
+    /// Whether a drill or an air regenerator shows that it works (`state::WORKING`), or a
+    /// generator aboard that it is lit, by the rule of the cables.
     pub(super) live: Option<Live>,
     /// A drill's job as it last looked for it (`drill_job`).
     pub(super) job: Option<DrillJob>,
@@ -494,8 +495,8 @@ fn set_state(world: &mut ChunkMap, pos: IVec3, block: BlockData, bit: u8, on: bo
     }
 }
 
-/// A network too big moves nothing: its cables, its induction furnaces, its drills, its plugs
-/// and its sockets go out, once.
+/// A network too big moves nothing: its cables, its induction furnaces, its drills, its air
+/// regenerators, its plugs and its sockets go out, once.
 pub(super) fn settle_too_big(world: &mut ChunkMap, net: &mut Net, tick: u64) {
     if net.live.is_none() {
         for &pos in net.consumers.iter().chain(&net.producers) {
@@ -504,7 +505,9 @@ pub(super) fn settle_too_big(world: &mut ChunkMap, net: &mut Net, tick: u64) {
             };
             match block.id.power() {
                 Some(PowerKind::Induction) => induce(world, pos, block, 0, 0),
-                Some(PowerKind::Drill) => set_state(world, pos, block, state::WORKING, false),
+                Some(PowerKind::Drill | PowerKind::Regenerator) => {
+                    set_state(world, pos, block, state::WORKING, false)
+                }
                 Some(PowerKind::Plug | PowerKind::Socket) => {
                     set_state(world, pos, block, state::LIVE, false);
                 }
@@ -544,7 +547,9 @@ fn rest(
 ) {
     match block.id.power() {
         Some(PowerKind::Induction) => swap(world, pos, block, BlockId::InductionFurnace),
-        Some(PowerKind::Drill) => set_state(world, pos, block, state::WORKING, false),
+        Some(PowerKind::Drill | PowerKind::Regenerator) => {
+            set_state(world, pos, block, state::WORKING, false)
+        }
         Some(PowerKind::Plug | PowerKind::Socket) => {
             set_state(world, pos, block, state::LIVE, false);
         }
@@ -859,7 +864,15 @@ pub(super) fn step_net(
                 );
             }
             Some(PowerKind::Tesla) => charge_coil(world, pos, block, got, stopped, effects),
-            Some(PowerKind::Regenerator) => regen::deliver(world, pos, got),
+            Some(PowerKind::Regenerator) => {
+                regen::deliver(world, pos, got);
+                let device = devices
+                    .entry(pos)
+                    .or_insert_with(|| DeviceState::new(PowerStatus::Idle));
+                let lit = block.level & state::WORKING != 0;
+                let on = follow_live(&mut device.live, ctx.tick, got > 0, lit);
+                set_state(world, pos, block, state::WORKING, on);
+            }
             // what it got goes into its plug's buffer
             Some(PowerKind::Socket) => {
                 if got > 0 {
@@ -1739,6 +1752,34 @@ mod tests {
         // the rule on again, it digs
         run.drilling = true;
         assert!(run_until(&mut run, 2000, |run| !run.effects.dug.is_empty()));
+    }
+
+    /// The bug caught: a regenerator that never shows it works, which the clients cannot hear
+    /// (`client::world::power::sound`), or one that shows it works for a room that takes nothing.
+    #[test]
+    fn an_air_regenerator_shows_it_works_only_while_it_gets_power() {
+        use super::super::regen::RegenRoom;
+        let working =
+            |run: &Run| run.world.get_block(IVec3::ZERO).unwrap().level & state::WORKING != 0;
+        let room = |run: &mut Run, room: RegenRoom| {
+            room.mark(run.world.power_cell_mut(IVec3::ZERO).unwrap());
+        };
+        let mut world = world();
+        put(&mut world, IVec3::ZERO, BlockId::AirRegenerator);
+        put(&mut world, IVec3::X, BlockId::Battery);
+        set_energy(&mut world, IVec3::X, props(BlockId::Battery).capacity);
+        let mut run = Run::new(world);
+
+        run.ticks(LIVE_HOLD_TICKS);
+        assert!(!working(&run), "no sealed room, it takes nothing");
+        room(&mut run, RegenRoom::Takes);
+        run.ticks(1);
+        assert_eq!(run.sim.status(IVec3::ZERO), Some(PowerStatus::Working));
+        assert!(working(&run), "at once");
+        // the room full, it takes nothing and goes out, by the rule of the cables
+        room(&mut run, RegenRoom::Full);
+        run.ticks(LIVE_HOLD_TICKS + LIVE_OFF_TICKS);
+        assert!(!working(&run));
     }
 
     #[test]
