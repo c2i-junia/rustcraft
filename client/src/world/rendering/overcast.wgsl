@@ -7,7 +7,7 @@
     mesh_view_bindings::view,
     view_transformations::position_world_to_clip,
 }
-#import rustcraft::sky::{dust_toward, overcast_sky, weather}
+#import rustcraft::sky::{dust_toward, overcast_sky, weather, biome_sky_tint}
 
 struct Vertex {
     @builtin(instance_index) instance_index: u32,
@@ -41,4 +41,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         return dust_toward(dir);
     }
     return vec4(overcast_sky(dir), weather.overcast);
+}
+
+// The tint dome (`SkyTintMaterial` in `overcast.rs`): what the biomes around the camera multiply
+// the sky by, which its blend multiplies into what is drawn under it.
+@fragment
+fn tint_fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let dir = normalize(in.world_position - view.world_position);
+    return vec4(biome_sky_tint(dir), 1.0);
 }

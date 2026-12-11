@@ -72,10 +72,22 @@ fn overcast_sky(dir: vec3<f32>) -> vec3<f32> {
     return sky;
 }
 
-// The sky toward `dir` as seen: the physical sky, under the overcast of the weather, behind the
-// dust of a planet.
+// What the biomes around the camera multiply the sky toward `dir` by (`biome_look.rs`): the
+// tint of their sky up high, and with that of their fog toward the horizon; exactly 1 where
+// they tint nothing.
+fn biome_sky_tint(dir: vec3<f32>) -> vec3<f32> {
+    if weather.sky_tint.w == 0.0 {
+        return vec3(1.0);
+    }
+    let up = smoothstep(0.0, 0.35, dir.y);
+    return vec3(1.0) + mix(weather.haze_tint.rgb, weather.sky_tint.rgb, up);
+}
+
+// The sky toward `dir` as seen: the physical sky, under the overcast of the weather, tinted by
+// the biomes around, behind the dust of a planet.
 fn sky_radiance(dir: vec3<f32>, blur: f32) -> vec3<f32> {
-    let sky = mix(clear_sky_radiance(dir, blur), overcast_sky(dir), weather.overcast);
+    let sky = mix(clear_sky_radiance(dir, blur), overcast_sky(dir), weather.overcast)
+        * biome_sky_tint(dir);
     let dust = dust_toward(dir);
     return mix(sky, dust.rgb, dust.a);
 }

@@ -1351,13 +1351,15 @@ fn apply_water_features(
 fn sky_fog(
     graphics: Res<GraphicsSettings>,
     zone: Option<Res<crate::world::zone_look::ZoneAmbience>>,
+    air: Option<Res<crate::world::biome_look::BiomeAir>>,
     mut cameras: Query<(&mut Camera, &mut DistanceFog)>,
 ) {
+    let air = air.as_deref().map(|air| air.shown);
     if !features(&graphics).sky || zone.is_some_and(|zone| zone.shows_fog()) {
         return;
     }
     for (mut camera, mut fog) in &mut cameras {
-        if is_liquid_fog(&fog) {
+        if is_liquid_fog(&fog, air.as_ref()) {
             continue;
         }
         if fog.color.alpha() != 0. {
@@ -1683,6 +1685,7 @@ mod tests {
                             held_lights: default(),
                             veil_shading: default(),
                             veil_shade_map: default(),
+                            water: default(),
                         },
                     });
             let mut materials = MaterialResource::default();

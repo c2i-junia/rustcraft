@@ -1,0 +1,1 @@
+`BiomeLook`, sent in each `BiomeDef` of the world's biomes, gains the look v2 of the biomes after `map_colour`: `water`, `fog` and `sky` (each an `Option<Tint>`, a colour and a strength), `fog_density` (`Option<f32>`), `particles` (`AmbientParticles`, `None` by default) and `ambience` (`Option<String>`), all neutral for the biomes of today.

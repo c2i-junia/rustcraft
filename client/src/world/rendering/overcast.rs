@@ -15,7 +15,8 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor,
+    ShaderType, SpecializedMeshPipelineError,
 };
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
@@ -23,6 +24,7 @@ use bevy::shader::ShaderRef;
 use crate::portal::PortalCamera;
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::state::{GameSet, GameState};
+use crate::world::biome_look::{AirLook, BiomeAir};
 use crate::world::celestial::{sky_rotation, smoothstep, sun_height};
 use crate::world::clouds::SPEED;
 use crate::world::lightning::Lightning;
@@ -250,6 +252,11 @@ pub struct WeatherShading {
     pub strike: Vec4,
     /// The direction from the eye to the flash in the clouds over that strike.
     pub flash_dir: Vec4,
+    /// The tint of the sky of the biomes around the camera (`biome_look`): in `xyz`, what it
+    /// multiplies the sky by up high, less 1, and in `w` 1 if it tints it at all, else 0;
+    /// `haze_tint` the same toward the horizon. All 0 where nothing tints the sky.
+    pub sky_tint: Vec4,
+    pub haze_tint: Vec4,
     /// `Overcast::level`.
     pub overcast: f32,
     /// How much rain or snow falls (`ClientWeather::precipitation`).
@@ -288,6 +295,8 @@ impl WeatherShading {
             drift: Vec4::ZERO,
             strike: Vec4::ZERO,
             flash_dir: Vec4::ZERO,
+            sky_tint: Vec4::ZERO,
+            haze_tint: Vec4::ZERO,
             overcast: overcast.level,
             rain,
             storm: overcast.storm,
@@ -302,6 +311,19 @@ impl WeatherShading {
 }
 
 impl WeatherShading {
+    /// What the shaders are told, with the sky tinted by the biomes around the camera as
+    /// `air` says: nothing more where they do not tint it.
+    pub fn with_biome_air(self, air: &AirLook) -> Self {
+        if air.sky.w <= 0. && air.fog.w <= 0. {
+            return self;
+        }
+        Self {
+            sky_tint: (air.sky_factor() - Vec3::ONE).extend(1.),
+            haze_tint: (air.haze_factor() - Vec3::ONE).extend(1.),
+            ..self
+        }
+    }
+
     /// What the shaders are told, with what falls carried by the wind as far as `drift`.
     pub fn with_drift(self, drift: Vec2) -> Self {
         Self {
@@ -347,16 +369,20 @@ pub fn new_weather_buffer() -> ShaderBuffer {
 /// The overcast sky and the dome that draws it.
 pub fn overcast_plugin(app: &mut App) {
     embed_shader!(app, "overcast.wgsl");
-    app.add_plugins(MaterialPlugin::<OvercastMaterial>::default())
-        .init_resource::<WindDrift>()
-        .add_systems(
-            Update,
-            (
-                weather_shading_system.after(GameSet::Camera),
-                follow_camera_with_dome,
-            )
-                .run_if(in_state(GameState::Game)),
-        );
+    app.add_plugins((
+        MaterialPlugin::<OvercastMaterial>::default(),
+        MaterialPlugin::<SkyTintMaterial>::default(),
+    ))
+    .init_resource::<WindDrift>()
+    .add_systems(
+        Update,
+        (
+            weather_shading_system.after(GameSet::Camera),
+            follow_camera_with_dome,
+            follow_camera_with_tint_dome,
+        )
+            .run_if(in_state(GameState::Game)),
+    );
 }
 
 /// Tells the shaders of the sky the overcast of now, when it changes, and carries what falls
@@ -372,6 +398,7 @@ pub fn weather_shading_system(
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     graphics: Res<GraphicsSettings>,
     materials: Res<MaterialResource>,
+    air: Option<Res<BiomeAir>>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     mut written: Local<Option<WeatherShading>>,
 ) {
@@ -400,6 +427,10 @@ pub fn weather_shading_system(
         .map_or(Vec3::ZERO, GlobalTransform::translation);
     let shading = match lightning {
         Some(lightning) => shading.with_flash(&lightning, eye),
+        None => shading,
+    };
+    let shading = match air {
+        Some(air) => shading.with_biome_air(&air.shown),
         None => shading,
     };
     if *written == Some(shading) {
@@ -515,6 +546,130 @@ fn follow_camera_with_dome(
                 DespawnOnExit(GameState::Game),
             ));
         }
+    }
+}
+
+/// The tint of the sky of the biomes around the camera (`biome_sky_tint` in `sky.wgsl`),
+/// multiplied into the physical sky: a sphere around the camera on the far plane, as the overcast
+/// dome, drawn after it, whose blend multiplies what is under it by its colour. Without the
+/// physical sky, the colour behind the world is tinted instead (`underwater_fog_system`).
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+pub struct SkyTintMaterial {
+    #[storage(107, read_only)]
+    pub weather: Handle<ShaderBuffer>,
+}
+
+impl Material for SkyTintMaterial {
+    fn vertex_shader() -> ShaderRef {
+        embedded_shader(embedded_path!("overcast.wgsl"))
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        embedded_shader(embedded_path!("overcast.wgsl"))
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Blend
+    }
+
+    /// After the overcast dome (-5e5), before everything near.
+    fn depth_bias(&self) -> f32 {
+        -4e5
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.vertex.buffers = vec![layout
+            .0
+            .get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?];
+        descriptor.primitive.cull_mode = None;
+        if let Some(fragment) = descriptor.fragment.as_mut() {
+            fragment.entry_point = Some("tint_fragment".into());
+            // what is drawn under it, times its colour
+            let multiply = BlendState {
+                color: BlendComponent {
+                    src_factor: BlendFactor::Zero,
+                    dst_factor: BlendFactor::Src,
+                    operation: BlendOperation::Add,
+                },
+                alpha: BlendComponent {
+                    src_factor: BlendFactor::Zero,
+                    dst_factor: BlendFactor::One,
+                    operation: BlendOperation::Add,
+                },
+            };
+            for target in fragment.targets.iter_mut().flatten() {
+                target.blend = Some(multiply);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The tint dome around the camera.
+#[derive(Component)]
+pub struct SkyTintDome;
+
+/// Keeps the tint dome around the camera, with the physical sky only, shown while the biomes
+/// around tint the sky: never in a world whose biomes do not.
+fn follow_camera_with_tint_dome(
+    graphics: Res<GraphicsSettings>,
+    air: Option<Res<BiomeAir>>,
+    resources: Res<MaterialResource>,
+    cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
+    mut domes: Query<(&mut Transform, &mut Visibility), With<SkyTintDome>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<SkyTintMaterial>>,
+    mut commands: Commands,
+) {
+    let tinted = air.is_some_and(|air| air.shown.sky.w > 0. || air.shown.fog.w > 0.);
+    let camera = cameras.iter().next();
+    let (Some(camera), true) = (camera, ShaderFeatures::of(graphics.shaders).sky) else {
+        for (_, mut shown) in &mut domes {
+            shown.set_if_neq(Visibility::Hidden);
+        }
+        return;
+    };
+    let visibility = if tinted {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    let transform = Transform::from_translation(camera.translation());
+    match domes.single_mut() {
+        Ok((mut dome, mut shown)) => {
+            *dome = transform;
+            shown.set_if_neq(visibility);
+        }
+        // made the first time a biome tints the sky
+        Err(_) if tinted => {
+            commands.spawn((
+                SkyTintDome,
+                Mesh3d(meshes.add(Sphere::new(100.).mesh().ico(3).unwrap())),
+                MeshMaterial3d(materials.add(SkyTintMaterial {
+                    weather: resources.weather.clone(),
+                })),
+                transform,
+                visibility,
+                NotShadowCaster,
+                NotShadowReceiver,
+                NoFrustumCulling,
+                DespawnOnExit(GameState::Game),
+            ));
+        }
+        Err(_) => {}
     }
 }
 

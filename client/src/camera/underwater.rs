@@ -15,6 +15,7 @@ use crate::world::{
 };
 
 use super::{sky_fog_color, CameraController, ToneCurve};
+use crate::world::biome_look::{AirLook, BiomeAir};
 
 /// The colour behind the world by day.
 pub const SKY_COLOR: Color = Color::srgb_u8(117, 159, 183);
@@ -33,10 +34,15 @@ pub(crate) const LAVA_FOG_COLOR: Color = Color::srgb_u8(210, 70, 10);
 /// Where the fog would start where there is none, in blocks.
 const NO_FOG: f32 = 1e6;
 
+/// The colour of the fog with the eyes under water, in the water of the biomes around `air`.
+fn underwater_color(air: Option<&AirLook>) -> Color {
+    air.map_or(UNDERWATER_COLOR, |air| air.under_water(UNDERWATER_COLOR))
+}
+
 /// Whether `fog` is that of the water or the lava the eyes are in (`underwater_fog_system`),
-/// which no sky shows through.
-pub fn is_liquid_fog(fog: &DistanceFog) -> bool {
-    fog.color == UNDERWATER_COLOR || fog.color == LAVA_FOG_COLOR
+/// which no sky shows through, with `air` the look of the biomes around them.
+pub fn is_liquid_fog(fog: &DistanceFog, air: Option<&AirLook>) -> bool {
+    fog.color == underwater_color(air) || fog.color == LAVA_FOG_COLOR
 }
 
 /// The colour of the sky at the world clock `tick`, after the height of the sun: dark at
@@ -95,8 +101,9 @@ const ZONE_FOG_END: f32 = 620.0;
 /// lights it up; up the vault, it darkens to the black of space (`vault_look::vault_sky`). In a
 /// zone of the worldgen mods, the fog is the zone's (`zone_look`), and the
 /// sun and the moon are hidden. Around a planet, none: its ball goes on past its chunks
-/// (`vault_look::solar::ball`), behind the dust of its air if it has any. The fog is changed in
-/// place, as the sky changes every tick.
+/// (`vault_look::solar::ball`), behind the dust of its air if it has any. The biomes around tint
+/// the water, the fog and the colour behind the world, and thicken the fog (`biome_look`). The
+/// fog is changed in place, as the sky changes every tick.
 pub fn underwater_fog_system(
     world_map: Res<ClientWorldMap>,
     time: Res<ClientTime>,
@@ -105,7 +112,11 @@ pub fn underwater_fog_system(
     lightning: Option<Res<Lightning>>,
     curve: Option<Res<ToneCurve>>,
     zone: Option<Res<crate::world::zone_look::ZoneAmbience>>,
-    (rise, solar): (Option<Res<VaultRise>>, Option<Res<SolarSky>>),
+    (rise, solar, air): (
+        Option<Res<VaultRise>>,
+        Option<Res<SolarSky>>,
+        Option<Res<BiomeAir>>,
+    ),
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     mut cameras: Query<
@@ -120,6 +131,7 @@ pub fn underwater_fog_system(
     // at least this far from the player along x and z
     let edge = (distance * CHUNK_SIZE as u32) as f32;
     let solar = solar.and_then(|solar| solar.0);
+    let air = air.as_deref().map(|air| air.shown);
     for (entity, transform, mut camera, fog) in &mut cameras {
         let liquid = eye_liquid(&world_map.blocks, transform.translation);
         // in a zone of the worldgen mods (`zone_look`), its fog over the sky's
@@ -138,8 +150,8 @@ pub fn underwater_fog_system(
         let (color, clear, start, end) = match liquid {
             Some(BlockId::Lava) => (LAVA_FOG_COLOR, LAVA_FOG_COLOR, 0.0, 2.0),
             Some(_) => (
-                UNDERWATER_COLOR,
-                UNDERWATER_COLOR,
+                underwater_color(air.as_ref()),
+                underwater_color(air.as_ref()),
                 UNDERWATER_FOG_START,
                 UNDERWATER_FOG_END.min(edge),
             ),
@@ -147,7 +159,10 @@ pub fn underwater_fog_system(
                 let overcast = Overcast::current(weather.as_deref());
                 let (start, end) = match solar {
                     Some(sky) if sky.ground.w > 0. => (NO_FOG, NO_FOG * 2.0),
-                    _ => overcast.fog_range(edge),
+                    _ => {
+                        let (start, end) = overcast.fog_range(edge);
+                        air.map_or((start, end), |air| air.fog_range(start, end))
+                    }
                 };
                 let flash = lightning.as_ref().map_or(0., |lightning| lightning.flash());
                 let sky = flashed_sky_color(
@@ -156,6 +171,8 @@ pub fn underwater_fog_system(
                 );
                 // black up the vault, as the physical sky
                 let sky = vault_sky(sky, rise.as_deref().map_or(0., |rise| rise.0));
+                // tinted by the biomes around, as the physical sky (`sky.wgsl`)
+                let sky = air.map_or(sky, |air| air.tinted_sky(sky));
                 let sky = match solar {
                     Some(solar) if solar.dust > 0. => {
                         let dust = solar.dust_light(false);

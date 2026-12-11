@@ -6,6 +6,10 @@
 //! that plays follows its source to the next one of its sound rather than starting again, so
 //! that nothing clicks.
 //!
+//! The ambience of the biomes around the camera (`BiomeLook::ambience`, `biome_look`) is one
+//! source more, at the ears, as loud as a source of `FULL_COUNT` blocks times the share of the
+//! columns around that have it.
+//!
 //! As the thunder, a loop is no softer for its distance through the attenuation of the mix: its
 //! emitter is kept two blocks from the ears, toward its source (`emitter_position`), and only
 //! its balance between the ears follows the source; its volume is ours.
@@ -21,6 +25,7 @@ use super::voices::{Voice, VoiceSink};
 use super::weather::{ease, emitter_position, sink_gain};
 use crate::portal::PortalCamera;
 use crate::state::GameState;
+use crate::world::biome_look::BiomeAir;
 use crate::world::meshing::AmbientBlocks;
 use crate::world::ClientWorldMap;
 
@@ -38,6 +43,17 @@ const FULL_COUNT: f32 = 64.;
 
 /// The loudest a loop plays, before the volume of the Effects channel.
 const LOUDEST: f32 = 0.8;
+
+/// The source of the ambience of the biomes around ears at `ears`, heard by `share` of the
+/// columns around (`BiomeAir`).
+fn biome_source(sound: &str, share: f32, ears: Vec3) -> AmbienceSource {
+    AmbienceSource {
+        chunk: (ears / shared::CHUNK_SIZE as f32).floor().as_ivec3(),
+        sound: sound.to_string(),
+        count: (share.clamp(0., 1.) * FULL_COUNT).round() as u32,
+        centre: ears,
+    }
+}
 
 /// Seconds for a loop's emitter to go most of the way to a new source.
 const FOLLOW_SECS: f32 = 0.5;
@@ -217,6 +233,7 @@ fn play_ambience(
     mut sources: ResMut<AmbienceSources>,
     mut named: ResMut<NamedSounds>,
     asset_server: Res<AssetServer>,
+    air: Option<Res<BiomeAir>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     mut loops: Query<(
         Entity,
@@ -227,7 +244,14 @@ fn play_ambience(
 ) {
     sources.keep(|chunk| world_map.blocks.is_chunk_loaded(chunk));
     let ears = cameras.iter().next().map(GlobalTransform::translation);
-    let picks = ears.map_or_else(Vec::new, |ears| loops_to_play(sources.iter(), ears));
+    let biome = air
+        .as_deref()
+        .and_then(|air| air.target.ambience.as_ref())
+        .zip(ears)
+        .map(|((sound, share), ears)| biome_source(sound, *share, ears));
+    let picks = ears.map_or_else(Vec::new, |ears| {
+        loops_to_play(sources.iter().chain(biome.as_ref()), ears)
+    });
     let mut playing: Vec<_> = loops.iter_mut().collect();
     let places: Vec<(&str, Vec3)> = playing
         .iter()
@@ -314,6 +338,14 @@ mod tests {
             count,
             centre: Vec3::new(x, 0., 0.),
         }
+    }
+
+    #[test]
+    fn the_ambience_of_the_biomes_around_is_louder_the_more_columns_have_it() {
+        let ears = Vec3::new(5., 70., -3.);
+        let volume = |share| loops_to_play([&biome_source("forest", share, ears)], ears)[0].volume;
+        assert!(volume(1.) > volume(0.25));
+        assert!(volume(0.25) > 0.);
     }
 
     #[test]

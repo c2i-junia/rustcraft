@@ -11,6 +11,7 @@ use time::{time_update_system, ClientTime};
 use weather::{ease_weather_system, ClientWeather};
 
 pub mod arrival;
+pub mod biome_look;
 pub mod celestial;
 pub mod chest_lids;
 pub mod clouds;
@@ -108,6 +109,7 @@ pub fn world_plugin(app: &mut App) {
             wind_rivers::wind_rivers_plugin,
             under_veil::under_veil_plugin,
             zone_look::zone_look_plugin,
+            biome_look::biome_look_plugin,
             arrival::arrival_plugin,
             warm_up::warm_up_plugin,
             tnt::tnt_plugin,

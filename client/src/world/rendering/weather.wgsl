@@ -22,6 +22,10 @@ struct Weather {
     strike: vec4<f32>,
     // The direction from the eye to the flash in the clouds over the strike
     flash_dir: vec4<f32>,
+    // The tint of the sky of the biomes around the camera, up high and toward the horizon: what
+    // it multiplies the sky by, less 1, and in `w` 1 if it tints it at all (`biome_sky_tint`)
+    sky_tint: vec4<f32>,
+    haze_tint: vec4<f32>,
     // From 0 to 1, how overcast the sky is
     overcast: f32,
     // From 0 to 1, how much rain or snow falls

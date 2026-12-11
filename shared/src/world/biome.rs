@@ -346,8 +346,43 @@ pub enum Precipitation {
     None,
 }
 
-/// How the client draws a biome.
+/// A colour a biome turns something toward, in sRGB, and how far, from 0, which keeps the look
+/// of every biome, to 1, the colour itself. Across the border of two biomes the client blends
+/// the tints of the columns around, each weighing its strength.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Tint {
+    pub colour: [u8; 3],
+    pub strength: f32,
+}
+
+impl Tint {
+    pub const fn new(colour: [u8; 3], strength: f32) -> Self {
+        Self { colour, strength }
+    }
+}
+
+/// What floats in the air of a biome around the camera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum AmbientParticles {
+    /// Nothing, as everywhere today.
+    #[default]
+    None,
+    /// Specks of light, at night.
+    Fireflies,
+    Pollen,
+    FallingLeaves,
+    Petals,
+    /// Sand blown along the ground.
+    Sand,
+    SnowDust,
+    Spores,
+    Ash,
+}
+
+/// How the client draws a biome. The fields after `map_colour` (look v2) all default to the
+/// look every biome has without them, so that a biome that sets none of them, as the Classic
+/// ones, draws as before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BiomeLook {
     /// Where its grass and leaves are read on the colour maps: the temperature and the downfall
     /// Minecraft gives a biome like it, each in `[0, 1]`.
@@ -355,6 +390,24 @@ pub struct BiomeLook {
     pub precipitation: Precipitation,
     /// Its colour on maps of the world, such as those of `worldgen_preview.py`.
     pub map_colour: [u8; 3],
+    /// The colour its water is tinted with, as Minecraft's `water_color` (the client's own is
+    /// `WATER_COLOR`), which the fog under its water follows.
+    #[serde(default)]
+    pub water: Option<Tint>,
+    /// The colour of the fog of its air.
+    #[serde(default)]
+    pub fog: Option<Tint>,
+    /// How thick the fog of its air is, as a factor of the client's: 2 ends it twice as near.
+    #[serde(default)]
+    pub fog_density: Option<f32>,
+    /// The tint of its sky, which keeps the brightness of the sky of the hour.
+    #[serde(default)]
+    pub sky: Option<Tint>,
+    #[serde(default)]
+    pub particles: AmbientParticles,
+    /// The name of the loop heard in it, a sound of the client as the ambience of the blocks.
+    #[serde(default)]
+    pub ambience: Option<String>,
 }
 
 impl BiomeLook {
@@ -363,6 +416,12 @@ impl BiomeLook {
             colormap,
             precipitation: Precipitation::Rain,
             map_colour,
+            water: None,
+            fog: None,
+            fog_density: None,
+            sky: None,
+            particles: AmbientParticles::None,
+            ambience: None,
         }
     }
 }
@@ -975,6 +1034,47 @@ mod tests {
         let badlands = biomes.id("mymod:badlands").unwrap();
         assert_eq!(biomes.pick(&point(0.9, -0.6, 0.5), 0.0).biome, badlands);
         assert_eq!(biomes.pick(&point(0.9, -0.9, 0.5), 0.0).biome, DESERT);
+    }
+
+    #[test]
+    fn a_look_written_without_the_look_v2_values_reads_as_today_s() {
+        let old = "(colormap: (0.8, 0.4), precipitation: Snow, map_colour: (1, 2, 3))";
+        let look: BiomeLook = ron::from_str(old).unwrap();
+        let today = BiomeLook {
+            precipitation: Precipitation::Snow,
+            ..BiomeLook::new([0.8, 0.4], [1, 2, 3])
+        };
+        assert_eq!(look, today);
+        assert_eq!(look.particles, AmbientParticles::None);
+    }
+
+    #[test]
+    fn the_classic_biomes_set_no_look_v2_value() {
+        for def in Biomes::vanilla().defs() {
+            let look = &def.look;
+            let neutral = BiomeLook {
+                precipitation: look.precipitation,
+                ..BiomeLook::new(look.colormap, look.map_colour)
+            };
+            assert_eq!(*look, neutral, "{}", def.key);
+        }
+    }
+
+    #[test]
+    fn the_look_v2_values_survive_the_trip_to_the_client() {
+        let mut defs = definitions();
+        defs[0].look = BiomeLook {
+            water: Some(Tint::new([10, 20, 30], 0.5)),
+            fog: Some(Tint::new([40, 50, 60], 1.0)),
+            fog_density: Some(1.5),
+            sky: Some(Tint::new([70, 80, 90], 0.25)),
+            particles: AmbientParticles::Fireflies,
+            ambience: Some("crickets".into()),
+            ..defs[0].look.clone()
+        };
+        let sent = bincode::serialize(&defs).unwrap();
+        let received: Vec<BiomeDef> = bincode::deserialize(&sent).unwrap();
+        assert_eq!(received, defs);
     }
 
     #[test]

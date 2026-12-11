@@ -10,7 +10,7 @@ use crate::world::overcast::new_weather_buffer;
 use crate::world::precipitation::occlusion::OcclusionMap;
 use crate::world::voxel::FaceColor;
 use crate::world::{
-    new_climate_map, ClientWorldMap, GlobalMaterial, GraphicsSettings,
+    new_climate_map, new_water_map, ClientWorldMap, GlobalMaterial, GraphicsSettings,
     WorldRenderRequestUpdateEvent, BLOCK_LIGHT, CLIMATE_MAP_SIZE,
 };
 use bevy::asset::{embedded_path, load_embedded_asset, RenderAssetUsages};
@@ -219,6 +219,10 @@ pub struct BlockLayers {
     #[texture(111)]
     #[sampler(112)]
     pub veil_shade_map: Handle<Image>,
+    /// The tint of the water of the columns around the player (`climate.rs`), of one texel
+    /// that tints nothing in a world whose biomes do not tint their water.
+    #[texture(113)]
+    pub water: Handle<Image>,
 }
 
 /// The bits of `ChunkShading::effects`: the plants sway in the wind, and the water ripples and
@@ -353,6 +357,8 @@ pub struct MaterialResource {
     pub blocks: Option<BlockTextures>,
     /// The climate of the columns around the player: see `climate.rs`.
     pub climate_map: Handle<Image>,
+    /// The tint of the water of those columns (`climate.rs`).
+    pub water_map: Handle<Image>,
     /// The colours of the grass and of the leaves by climate, from the texture pack.
     pub grass_colors: Handle<Image>,
     pub foliage_colors: Handle<Image>,
@@ -420,6 +426,10 @@ pub fn setup_materials(
     item_atlas_handles.handles = items;
 
     material_resource.climate_map = kept_climate_map(&mut images, &material_resource.climate_map);
+    // Made once, of one texel: a world whose biomes tint their water makes it larger
+    if material_resource.water_map == Handle::default() {
+        material_resource.water_map = images.add(new_water_map(false));
+    }
     // Made once: the materials of the chunks, made once, keep it
     if !buffers.contains(&material_resource.weather) {
         material_resource.weather = buffers.add(new_weather_buffer());
@@ -656,6 +666,7 @@ pub fn create_all_atlases(
                 table,
                 layers: blocks.array.clone(),
                 climate: material_resource.climate_map.clone(),
+                water: material_resource.water_map.clone(),
                 grass_colors: material_resource.grass_colors.clone(),
                 foliage_colors: material_resource.foliage_colors.clone(),
                 shading: ChunkShading::new(&graphics, false),

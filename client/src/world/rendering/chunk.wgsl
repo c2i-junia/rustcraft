@@ -48,6 +48,7 @@
 #endif
 #import rustcraft::sky::{
     sky_radiance, has_sky, horizon_direction, overcast_sky, through_the_dust, weather,
+    biome_sky_tint,
 }
 #import rustcraft::weather::FLASH_COLOR
 #ifdef DEPTH_PREPASS
@@ -118,6 +119,10 @@ struct VeilShading {
 @group(#{MATERIAL_BIND_GROUP}) @binding(110) var<storage, read> veil_shading: VeilShading;
 @group(#{MATERIAL_BIND_GROUP}) @binding(111) var veil_shade_map: texture_2d<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(112) var veil_shade_sampler: sampler;
+// The tint of the water of the columns around the player, wrapped around as the climate map
+// (`climate.rs`): its colour, and how strong it is in alpha, 0 where nothing tints it. Of one
+// texel, which tints nothing, in a world whose biomes do not tint their water.
+@group(#{MATERIAL_BIND_GROUP}) @binding(113) var water_map: texture_2d<f32>;
 
 // The values of `BiomeTint::index`
 const BIOME_TINT_GRASS: u32 = 1u;
@@ -490,6 +495,18 @@ fn biome_color(in: VertexOutput, tint: u32, color: vec3<f32>) -> vec3<f32> {
     return colormap_color(foliage_colors, at);
 }
 
+// `color`, the colour of the water at `in`, tinted by the biome of its column as the water map
+// says: itself where nothing tints it.
+fn water_tint(in: VertexOutput, color: vec3<f32>) -> vec3<f32> {
+    let column = floor(in.world_position.xz - in.world_normal.xz * 0.01);
+    let size = vec2<f32>(textureDimensions(water_map));
+    let tint = textureLoad(water_map, vec2<i32>(column - size * floor(column / size)), 0);
+    if tint.a == 0.0 {
+        return color;
+    }
+    return mix(color, tint.rgb, tint.a);
+}
+
 // How bright night vision makes what it lights, as a share of the full light of the blocks
 const NIGHT_VISION_LIGHT: f32 = 0.75;
 
@@ -558,6 +575,8 @@ fn hash4(cell: vec2<f32>) -> vec4<f32> {
 // The colour of a face of falling water (`FaceColor::Falling`), the index of its colour in
 // `palette`.
 const FACE_FALLING: u32 = 3u;
+// `FaceColor::Water`
+const FACE_WATER: u32 = 2u;
 // How fast falling water slides down, in blocks a second.
 const FALL_SPEED: f32 = 2.2;
 
@@ -1169,7 +1188,10 @@ fn fragment(
         foam = falling.a;
         texture = vec4(falling.rgb, texture.a);
     }
-    let color = biome_color(in, colouring.biome_tint, shading.palette[colouring.color].rgb);
+    var color = biome_color(in, colouring.biome_tint, shading.palette[colouring.color].rgb);
+    if colouring.color == FACE_WATER || colouring.color == FACE_FALLING {
+        color = water_tint(in, color);
+    }
     if colouring.overlay == 0u {
         texture = vec4(mix(texture.rgb * color, vec3(0.92, 0.96, 1.0), foam), mix(texture.a, 0.95, foam));
     } else {
@@ -1304,7 +1326,8 @@ fn fragment(
         // The sky, as bright as the day is, where the water is under it
         let daylight = lights.ambient_color.r / DAY_AMBIENT;
         let R = reflect(-pbr_input.V, pbr_input.N);
-        var reflected = mix(SKY_COLOR * daylight, overcast_sky(R), weather.overcast) * sky;
+        var reflected = mix(SKY_COLOR * daylight, overcast_sky(R), weather.overcast) * sky
+            * biome_sky_tint(R);
         if has_sky() {
             reflected = sky_radiance(R, 0.0) * sky;
         }

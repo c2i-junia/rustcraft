@@ -8,6 +8,10 @@
 //! reaches across, so that no two chunks drawn at once share a texel. The climate of a column
 //! is computed from the seed when its first chunk arrives, on the task pool. With it, what
 //! falls on the column when it rains (`PrecipitationKind`), which the rain and the snow read.
+//!
+//! Beside it, the water map holds the tint of the water of each column (`BiomeLook::water`),
+//! blended the same way (`biome_look`): a map as large only in a world whose biomes tint their
+//! water, else of one texel that tints nothing.
 
 use std::sync::Arc;
 
@@ -28,7 +32,8 @@ use shared::CHUNK_SIZE;
 
 use crate::constants::MAX_CHUNK_RENDER_DISTANCE_RADIUS;
 use crate::frame_work::{self, Work};
-use crate::world::{ChunkLoadEvent, ClientWorldMap, MaterialResource};
+use crate::world::biome_look::{tint_sum, water_texel};
+use crate::world::{ChunkLoadEvent, ChunkMaterial, ClientWorldMap, MaterialResource};
 
 /// The terrain noises of the world joined, built from the seed the server sent.
 #[derive(Resource, Clone)]
@@ -127,17 +132,35 @@ fn place_texel([x, y]: [f64; 2], kind: PrecipitationKind) -> [u8; 4] {
     [byte(x), byte(y), kind as u8, 255]
 }
 
+/// The texels of a chunk column on the climate map and on the water map, by `x * 16 + z`:
+/// none on the water map in a world whose biomes do not tint their water.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ColumnTexels {
+    climate: Vec<[u8; 4]>,
+    water: Vec<[u8; 4]>,
+}
+
+/// The numbers summed over the columns around each: the place on the colour maps (2), then the
+/// tint of the water (`tint_sum`, 4).
+const CHANNELS: usize = 6;
+
 /// The texels of the 16 by 16 columns of the chunk column `column` (x, z), by `x * 16 + z`:
 /// the mean of the places of the columns within `blend` of each, and the kind of precipitation
-/// of the column itself.
-fn column_texels(noises: &TerrainNoises, column: IVec2, blend: BiomeBlend) -> Vec<[u8; 4]> {
+/// of the column itself; and with `water`, the mean of their tints of the water.
+fn column_texels(
+    noises: &TerrainNoises,
+    column: IVec2,
+    blend: BiomeBlend,
+    water: bool,
+) -> ColumnTexels {
     let radius = blend.radius as i32;
     // The columns read, `radius` past the chunk column on each side, and the sums of their
-    // places from the corner of the window: `sums[i][j]` holds those of the `i` by `j` first
+    // values from the corner of the window: `sums[i][j]` holds those of the `i` by `j` first
     let window = CHUNK_SIZE + 2 * radius;
     let corner = column * CHUNK_SIZE - radius;
     let width = window as usize + 1;
-    let mut sums = vec![[0.0; 2]; width * width];
+    let channels = if water { CHANNELS } else { 2 };
+    let mut sums = vec![[0.0; CHANNELS]; width * width];
     let mut kinds = vec![PrecipitationKind::Rain; width * width];
     // row by row along x
     let shapes = noises.column_shapes((corner.x, corner.y), window, window);
@@ -145,29 +168,50 @@ fn column_texels(noises: &TerrainNoises, column: IVec2, blend: BiomeBlend) -> Ve
         for j in 0..window as usize {
             let biome = noises.biomes().get(shapes[j * window as usize + i].biome);
             kinds[i * width + j] = precipitation_kind(biome);
-            let place = colormap_place(biome);
-            for axis in 0..2 {
+            let mut values = [0.0; CHANNELS];
+            values[..2].copy_from_slice(&colormap_place(biome));
+            if water {
+                let tint = tint_sum(biome.look.water).to_array();
+                for (value, channel) in values[2..].iter_mut().zip(tint) {
+                    *value = f64::from(channel);
+                }
+            }
+            for axis in 0..channels {
                 sums[(i + 1) * width + j + 1][axis] =
-                    place[axis] + sums[i * width + j + 1][axis] + sums[(i + 1) * width + j][axis]
+                    values[axis] + sums[i * width + j + 1][axis] + sums[(i + 1) * width + j][axis]
                         - sums[i * width + j][axis];
             }
         }
     }
     let side = blend.side() as usize;
     let count = (side * side) as f64;
-    (0..CHUNK_SIZE as usize)
-        .flat_map(|x| (0..CHUNK_SIZE as usize).map(move |z| (x, z)))
-        .map(|(x, z)| {
-            let sum = |axis: usize| {
-                sums[(x + side) * width + z + side][axis]
+    let mut texels = ColumnTexels {
+        climate: Vec::with_capacity((CHUNK_SIZE * CHUNK_SIZE) as usize),
+        water: Vec::new(),
+    };
+    for x in 0..CHUNK_SIZE as usize {
+        for z in 0..CHUNK_SIZE as usize {
+            let mean = |axis: usize| {
+                (sums[(x + side) * width + z + side][axis]
                     - sums[x * width + z + side][axis]
                     - sums[(x + side) * width + z][axis]
-                    + sums[x * width + z][axis]
+                    + sums[x * width + z][axis])
+                    / count
             };
             let own = kinds[(x + radius as usize) * width + z + radius as usize];
-            place_texel([sum(0) / count, sum(1) / count], own)
-        })
-        .collect()
+            texels.climate.push(place_texel([mean(0), mean(1)], own));
+            if water {
+                let tint = Vec4::new(
+                    mean(2) as f32,
+                    mean(3) as f32,
+                    mean(4) as f32,
+                    mean(5) as f32,
+                );
+                texels.water.push(water_texel(tint));
+            }
+        }
+    }
+    texels
 }
 
 /// A new climate map, where no column is known yet.
@@ -182,6 +226,23 @@ pub fn new_climate_map() -> Image {
         &[0; 4],
         // Not sRGB: the texels are numbers, not colours
         TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::default(),
+    )
+}
+
+/// A new water map: as large as the climate map if `full`, of one texel else, where no column
+/// is tinted. Its colours are sRGB, which the shader reads as linear.
+pub fn new_water_map(full: bool) -> Image {
+    let size = if full { CLIMATE_MAP_SIZE } else { 1 };
+    Image::new_fill(
+        Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        &[0; 4],
+        TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     )
 }
@@ -203,13 +264,15 @@ fn write_column(map: &mut Image, column: IVec2, texels: &[[u8; 4]]) {
 /// The chunk columns written on the climate map this frame, which the render world copies
 /// into the map's texture, 16 by 16 texels each. The map's asset is changed only when it is
 /// made or cleared: a change of it uploads its 17 MB whole, which each frame a column was
-/// computed in, as the player explores, would otherwise pay.
+/// computed in, as the player explores, would otherwise pay. The same for the water map.
 #[derive(Resource, Clone, Default, ExtractResource)]
 pub struct ClimateWrites {
     map: AssetId<Image>,
     /// The texel of the corner of each column on the map, and its texels row by row: along x,
     /// then z.
     columns: Vec<(UVec2, Vec<u8>)>,
+    water_map: AssetId<Image>,
+    water_columns: Vec<(UVec2, Vec<u8>)>,
 }
 
 /// The texel of the corner of the chunk column `column` on a map of `size` texels a side, and
@@ -234,15 +297,29 @@ fn write_climate_columns(
     images: Res<RenderAssets<GpuImage>>,
     queue: Res<RenderQueue>,
 ) {
-    if !writes.is_changed() || writes.columns.is_empty() {
+    if !writes.is_changed() {
         return;
     }
-    // Not uploaded yet: its first upload holds the columns
-    let Some(image) = images.get(writes.map) else {
-        return;
-    };
+    let maps = [
+        (writes.map, &writes.columns),
+        (writes.water_map, &writes.water_columns),
+    ];
+    for (map, columns) in maps {
+        // Not uploaded yet: its first upload holds the columns
+        if let Some(image) = images.get(map).filter(|_| !columns.is_empty()) {
+            write_columns(image, columns, &queue);
+        }
+    }
+}
+
+/// Copies `columns` into the texture of `image`.
+fn write_columns(image: &GpuImage, columns: &[(UVec2, Vec<u8>)], queue: &RenderQueue) {
     let side = CHUNK_SIZE as u32;
-    for (corner, rows) in &writes.columns {
+    // (a map whose new size is not uploaded yet takes them with its upload)
+    let fits = |corner: &UVec2| {
+        corner.x + side <= image.texture.width() && corner.y + side <= image.texture.height()
+    };
+    for (corner, rows) in columns.iter().filter(|(corner, _)| fits(corner)) {
         let mut target = image.texture.as_image_copy();
         target.origin = Origin3d {
             x: corner.x,
@@ -288,7 +365,11 @@ pub(crate) fn fill_climate_map(
     blend: BiomeBlend,
 ) {
     for column in columns {
-        write_column(map, *column, &column_texels(noises, *column, blend));
+        write_column(
+            map,
+            *column,
+            &column_texels(noises, *column, blend, false).climate,
+        );
     }
 }
 
@@ -297,7 +378,9 @@ pub(crate) fn fill_climate_map(
 pub struct ClimateMap {
     /// The chunk column whose climate each slot of the map holds, by slot.
     slots: HashMap<IVec2, IVec2>,
-    tasks: Vec<(IVec2, Work<Vec<[u8; 4]>>)>,
+    tasks: Vec<(IVec2, Work<ColumnTexels>)>,
+    /// Whether the biomes of the world tint their water: the water map is written then.
+    water: bool,
 }
 
 impl ClimateMap {
@@ -313,7 +396,8 @@ impl ClimateMap {
             return;
         }
         let noises = Arc::clone(noises);
-        let task = frame_work::spawn(async move { column_texels(&noises, column, blend) });
+        let water = self.water;
+        let task = frame_work::spawn(async move { column_texels(&noises, column, blend, water) });
         self.tasks.push((column, task));
     }
 }
@@ -321,7 +405,9 @@ impl ClimateMap {
 /// Fills the climate map with the columns of the chunks that arrive. A new world, whose seed
 /// gives other biomes, empties it first and fills it again with the chunks already held. A new
 /// biome blend computes them all again, and keeps the old texels until the new ones replace
-/// them; the tasks of the old blend are dropped, which cancels them.
+/// them; the tasks of the old blend are dropped, which cancels them. A new world makes the water
+/// map as large as the climate map if its biomes tint their water, and of one texel else.
+#[allow(clippy::too_many_arguments)]
 pub fn update_climate_map_system(
     mut map: ResMut<ClimateMap>,
     biomes: Option<Res<WorldBiomes>>,
@@ -331,16 +417,19 @@ pub fn update_climate_map_system(
     materials: Res<MaterialResource>,
     mut images: ResMut<Assets<Image>>,
     mut writes: ResMut<ClimateWrites>,
+    chunk_materials: Option<ResMut<Assets<ChunkMaterial>>>,
 ) {
-    if !writes.columns.is_empty() {
+    if !writes.columns.is_empty() || !writes.water_columns.is_empty() {
         writes.columns.clear();
+        writes.water_columns.clear();
     }
     let Some(biomes) = biomes else {
         chunk_loads.clear();
         return;
     };
     if biomes.is_changed() || blend.is_changed() {
-        *map = ClimateMap::default();
+        let water = tints_water(&biomes.0);
+        *map = ClimateMap { water, ..default() };
         if biomes.is_changed() {
             // cleared where it is: a new map of its 17 MB took about 40 ms
             if let Some(mut image) = images.get_mut(&materials.climate_map) {
@@ -349,6 +438,7 @@ pub fn update_climate_map_system(
                     None => *image = new_climate_map(),
                 }
             }
+            resize_water_map(&mut images, &materials, chunk_materials, water);
         }
         let columns: HashSet<IVec2> = world_map
             .blocks
@@ -378,15 +468,65 @@ pub fn update_climate_map_system(
         return;
     }
     // Untracked: the render world copies the columns alone (`ClimateWrites`)
+    if let Some(image) = images.get_mut_untracked(&materials.water_map) {
+        let size = image.width() as i32;
+        writes.water_map = materials.water_map.id();
+        for (column, texels) in &done {
+            // (none in a world whose water is not tinted, whose map has one texel)
+            if !texels.water.is_empty() && size == CLIMATE_MAP_SIZE as i32 {
+                write_column(image, *column, &texels.water);
+                writes
+                    .water_columns
+                    .push(column_rows(*column, &texels.water, size));
+            }
+        }
+    }
     let Some(image) = images.get_mut_untracked(&materials.climate_map) else {
         return;
     };
     let size = image.width() as i32;
     writes.map = materials.climate_map.id();
     for (column, texels) in done {
-        write_column(image, column, &texels);
-        writes.columns.push(column_rows(column, &texels, size));
+        write_column(image, column, &texels.climate);
+        writes
+            .columns
+            .push(column_rows(column, &texels.climate, size));
         map.slots.insert(ClimateMap::slot(column), column);
+    }
+}
+
+/// Whether any biome of the world tints its water.
+fn tints_water(noises: &TerrainNoises) -> bool {
+    let biomes = noises.biomes();
+    biomes.defs().iter().any(|def| def.look.water.is_some())
+}
+
+/// Makes the water map as large as the climate map if `full`, of one texel else, emptied.
+/// The materials of the chunks, which bind it, are prepared again when it changes size, to bind
+/// the new texture.
+fn resize_water_map(
+    images: &mut Assets<Image>,
+    materials: &MaterialResource,
+    chunk_materials: Option<ResMut<Assets<ChunkMaterial>>>,
+    full: bool,
+) {
+    let Some(mut image) = images.get_mut(&materials.water_map) else {
+        return;
+    };
+    let size = if full { CLIMATE_MAP_SIZE } else { 1 };
+    if image.width() == size {
+        if let Some(data) = image.data.as_mut() {
+            data.fill(0);
+        }
+        return;
+    }
+    *image = new_water_map(full);
+    if let Some(mut chunk_materials) = chunk_materials {
+        for handle in materials.chunk_materials.values() {
+            if let Some(material) = chunk_materials.get_mut(handle) {
+                material.into_inner();
+            }
+        }
     }
 }
 
@@ -764,6 +904,53 @@ mod tests {
             let kind = precipitation_kind(def_at(&noises, x, z));
             assert_eq!(texel_at(&map, x, z)[2], kind as u8, "{x}");
         }
+    }
+
+    /// The noises of seed 42 whose deserts tint their water.
+    fn tinted_water_noises() -> TerrainNoises {
+        let mut registry = vanilla::registry();
+        registry.modify("rustcraft:desert", |def| {
+            def.look.water = Some(shared::world::Tint::new([200, 120, 40], 0.8));
+        });
+        let biomes = Arc::new(registry.finish().unwrap());
+        TerrainNoises::with(42, &shared::world::WorldGenSettings::default(), biomes)
+    }
+
+    #[test]
+    fn the_tint_of_the_water_of_a_column_is_the_mean_of_the_square_around_it() {
+        let noises = tinted_water_noises();
+        // Across the border of a desert and the sea
+        let column = IVec2::new(723, 80).div_euclid(IVec2::splat(CHUNK_SIZE));
+        let blend = BiomeBlend { radius: 3 };
+        let texels = column_texels(&noises, column, blend, true);
+        let origin = column * CHUNK_SIZE;
+        let mut tinted = 0;
+        for (dx, dz) in [(0, 0), (15, 0), (0, 15), (15, 15), (7, 9)] {
+            let (x, z) = (origin.x + dx, origin.y + dz);
+            let mut sum = Vec4::ZERO;
+            for ox in -3..=3 {
+                for oz in -3..=3 {
+                    sum += tint_sum(def_at(&noises, x + ox, z + oz).look.water);
+                }
+            }
+            let expected = water_texel(sum / 49.);
+            let texel = texels.water[(dx * CHUNK_SIZE + dz) as usize];
+            assert!(
+                same_texel(texel, expected),
+                "{x}, {z}: {texel:?}, {expected:?}"
+            );
+            tinted += usize::from(texel[3] > 0);
+        }
+        assert!(tinted > 0, "no column by the desert is tinted");
+    }
+
+    #[test]
+    fn a_world_whose_water_is_not_tinted_writes_no_water_map() {
+        let noises = TerrainNoises::new(42);
+        assert!(!tints_water(&noises));
+        let texels = column_texels(&noises, IVec2::new(45, 5), BiomeBlend::default(), false);
+        assert!(texels.water.is_empty());
+        assert!(tints_water(&tinted_water_noises()));
     }
 
     #[test]
