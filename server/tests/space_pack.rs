@@ -1,6 +1,6 @@
 //! The Space pack (`assets/content/space`) on a new world: its worldgen gives the map the vault
-//! and the Pâle, and lays the Pâle's blocks in the chunks of its body, through the generator the
-//! server makes. The `.wasm` is built by `just build-mods space`, which `just test` and
+//! and the solar system, and lays the planets' ground at their homes and the asteroids in their
+//! ring, through the generator the server makes. The `.wasm` is built by `just build-mods space`, which `just test` and
 //! `just check` run first.
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use bevy::math::{IVec3, Vec3};
 use shared::content::{install, Content};
 use shared::gravity::Gravity;
-use shared::world::{BlockId, Chunk, ChunkMap};
+use shared::world::{solar, BlockId, Chunk, ChunkMap};
 
 use crate::pack_harness::*;
 
@@ -37,7 +37,7 @@ fn block(
 }
 
 #[test]
-fn a_world_with_space_has_its_vault_and_the_pale_and_the_pales_top_is_generated() {
+fn a_world_with_space_has_its_vault_and_planets_whose_ground_is_generated() {
     let (_tmp, paths) = space();
     let (generator, mods) = generator_and_mods(&paths, SEED);
     let mut map = ChunkMap::default();
@@ -46,71 +46,68 @@ fn a_world_with_space_has_its_vault_and_the_pale_and_the_pales_top_is_generated(
     let vault = map.vault().expect("the vault of the pack");
     let weight = |y: i32| map.world_pull(y as f32).weight;
     assert!(weight(vault.void_bottom + 1) < weight(0));
-    let declared = map.bodies().declared();
-    let [pale] = declared else {
-        panic!("one body declared: {declared:?}");
-    };
-    let body = pale.body;
-    assert!(
-        body.centre.y > vault.void_bottom,
-        "the Pâle hangs in the Void"
-    );
-    assert_eq!(Some(pale.look), BlockId::from_name("space_regolith"));
-    // its field pulls a body standing over its top face down onto it
-    let over_top = body.middle() + Vec3::Y * (body.half + 1.0);
-    let pull = map.bodies().pull(over_top, Gravity::Down);
-    assert!(pull.is_some_and(|p| p.weight > 0.0), "{pull:?}");
-
-    // the chunks at its top hold blocks, regolith among them (a crater may sink the top one)
-    let top = body.centre + IVec3::Y * (body.half as i32 - 1);
-    let regolith = named("space_regolith");
-    let (mut blocks, mut skin) = (0, 0);
-    for below in 0..2 {
-        let chunk = generator.generate_chunk(top.div_euclid(IVec3::splat(16)) - IVec3::Y * below);
-        for x in 0..16 {
-            for y in 0..16 {
-                for z in 0..16 {
-                    if let Some(data) = chunk.get(IVec3::new(x, y, z)) {
-                        blocks += 1;
-                        skin += usize::from(data.id == regolith);
-                    }
-                }
-            }
+    let solar = map.solar().expect("the solar system of the pack").clone();
+    assert_eq!(solar.check(), Ok(()));
+    assert!(solar.planets.len() > 1, "{:?}", solar.planets);
+    let mut chunks = HashMap::new();
+    for planet in &solar.planets {
+        let body = planet.body;
+        // its field pulls who stands over any side of it toward its middle, and its ground is
+        // within the relief the ships count on
+        for way in [IVec3::Y, IVec3::X, IVec3::NEG_Z, IVec3::NEG_Y] {
+            let over = body.middle() + way.as_vec3() * (body.half + 1.0);
+            let pull = map.bodies().pull(over, Gravity::Down);
+            let pull = pull.unwrap_or_else(|| panic!("{}: no pull", planet.id));
+            assert!(pull.weight > 0.0);
+            assert_eq!(pull.gravity.pull(), -way, "{}", planet.id);
+            let relief = solar::RELIEF as i32;
+            let ground = (-relief..=relief)
+                .rev()
+                .map(|high| body.centre + way * (body.half as i32 + high))
+                .find(|&cell| block(&generator, &mut chunks, cell).is_some());
+            let ground = ground.unwrap_or_else(|| panic!("{}: no ground", planet.id));
+            assert!(!solar.is_open(ground.div_euclid(IVec3::splat(16))));
         }
     }
-    assert!(
-        blocks > 0 && skin > 0,
-        "{blocks} blocks, {skin} of regolith"
-    );
 }
 
 #[test]
-fn the_pales_cells_are_its_bodys_along_an_edge() {
+fn the_open_space_is_empty_but_for_the_ring_of_asteroids() {
     let (_tmp, paths) = space();
     let (generator, mods) = generator_and_mods(&paths, SEED);
-    let [pale] = mods.declared_bodies()[..] else {
-        panic!("one body declared");
+    let solar = mods.solar().expect("the solar system of the pack");
+    let belt = solar.belt.expect("the ring");
+    let chunk_at = |at: Vec3| at.floor().as_ivec3().div_euclid(IVec3::splat(16));
+    let empty = |chunk: IVec3| {
+        let chunk = generator.generate_chunk(chunk);
+        (0..4096).all(|i| {
+            chunk
+                .get(IVec3::new(i / 256, i / 16 % 16, i % 16))
+                .is_none()
+        })
     };
-    let body = pale.body;
-    // the middle of the edge between the top and the east faces, where no crater reaches: the
-    // blocks the pack lays are the very cells the engine's body holds, which its field pulls to
-    let edge = (body.half / 2f32.powf(0.25)).round() as i32;
-    let at = body.centre + IVec3::new(edge, edge, 0);
-    let mut chunks = HashMap::new();
-    let mut checked = 0;
-    for dx in -8..8 {
-        for dy in -8..8 {
-            for dz in -4..4 {
-                let cell = at + IVec3::new(dx, dy, dz);
-                let held = body.holds_cell(cell);
-                assert_eq!(
-                    block(&generator, &mut chunks, cell).is_some(),
-                    held,
-                    "{cell}"
-                );
-                checked += usize::from(held);
-            }
-        }
+    // what the ships fly through without waiting for it holds nothing
+    for k in 0..40 {
+        let turn = bevy::math::Quat::from_rotation_z(k as f32 * 0.9);
+        let out = [belt.inner - 200.0, belt.outer + 200.0][k % 2];
+        let chunk = chunk_at(solar.centre + turn * (Vec3::X * out));
+        assert!(solar.is_open(chunk), "{chunk}");
+        assert!(empty(chunk), "{chunk}");
     }
-    assert!(checked > 0, "cells of the body near its edge");
+    // and the ring holds some
+    let middle = (belt.inner + belt.outer) / 2.0;
+    let rocks = (0..400)
+        .map(|k| {
+            chunk_at(
+                solar.centre
+                    + Vec3::new(
+                        k as f32 * 16.0 % 320.0,
+                        middle,
+                        (k / 20) as f32 * 16.0 - 160.0,
+                    ),
+            )
+        })
+        .filter(|&chunk| !empty(chunk))
+        .count();
+    assert!(rocks > 0);
 }

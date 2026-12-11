@@ -1,11 +1,11 @@
-//! The Éboulis: asteroids sown through the band of the Void, at most one in each cell of `CELL`
-//! blocks, drawn from the seed and the cell, wholly inside its cell, and none whose box comes
-//! within the Pâle's field. Each is a lumpy rounded rock: a shape between a ball and a rounded
+//! The Éboulis: asteroids sown through a ring around the Earth (`BELT_INNER` to `BELT_OUTER`
+//! from its middle in the open space, within `BELT_HALF_WIDTH` of the plane across z), at most
+//! one in each cell of `CELL` blocks, drawn from the seed and the cell, wholly inside its cell. Each is a lumpy rounded rock: a shape between a ball and a rounded
 //! cube, stretched along its axes and deformed by a value noise, of stone and a darker rock,
 //! with some ore, and ice at the heart of some. They have no field: one drifts to them.
 
 use crate::hash::{hash, noise, unit};
-use crate::{Box3, Material, Pale, Space, BAND_BOTTOM, BAND_TOP};
+use crate::{Box3, Material, BELT_HALF_WIDTH, BELT_INNER, BELT_OUTER, EARTH};
 
 /// The side of a cell of the Éboulis, in blocks.
 pub const CELL: i32 = 48;
@@ -22,8 +22,6 @@ const LATTICE: i32 = 5;
 /// The most blocks an asteroid reaches from its centre along an axis: its centre is kept that far
 /// inside its cell.
 const MOST_REACH: i32 = 19;
-/// How far past the Pâle's field an asteroid's box stays, in blocks.
-const MARGIN: f32 = 32.0;
 /// The patches of the second rock, in blocks, and their chance in a hundred; the grains of ore,
 /// in blocks, and the chances in a thousand of meteoric iron, iron and copper ore.
 const PATCH: i32 = 3;
@@ -105,13 +103,32 @@ impl Asteroid {
     }
 }
 
+/// The box of cells of the ring.
+pub fn belt_box() -> Box3 {
+    let reach = [BELT_OUTER, BELT_OUTER, BELT_HALF_WIDTH].map(|r| r as i32);
+    (
+        [0, 1, 2].map(|i| EARTH[i] - reach[i]),
+        [0, 1, 2].map(|i| EARTH[i] + reach[i]),
+    )
+}
+
+/// Whether the cell `cell` of the Éboulis lies wholly in the ring.
+fn in_the_belt(cell: [i32; 3]) -> bool {
+    // its nearest and farthest corners from the middle of the Earth
+    let low = [0, 1, 2].map(|i| cell[i] * CELL - EARTH[i]);
+    let near = low.map(|c| 0.clamp(c, c + CELL) as f32);
+    let far = low.map(|c| c.abs().max((c + CELL).abs()) as f32);
+    let out = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1]).sqrt();
+    out(near) >= BELT_INNER && out(far) <= BELT_OUTER && far[2] <= BELT_HALF_WIDTH
+}
+
 /// The asteroid of the cell `cell` of the Éboulis (in cells of `CELL` blocks) in the world of
-/// `seed`, whose Pâle is `pale`, if it has one.
-pub fn asteroid_in(seed: u64, pale: &Pale, cell: [i32; 3]) -> Option<Asteroid> {
-    let low = cell.map(|c| c * CELL);
-    if low[1] < BAND_BOTTOM || low[1] + CELL - 1 > BAND_TOP {
+/// `seed`, if it has one.
+pub fn asteroid_in(seed: u64, cell: [i32; 3]) -> Option<Asteroid> {
+    if !in_the_belt(cell) {
         return None;
     }
+    let low = cell.map(|c| c * CELL);
     let key = hash(seed, SALT_CELL, cell);
     if key % 100 >= CHANCE {
         return None;
@@ -125,14 +142,6 @@ pub fn asteroid_in(seed: u64, pale: &Pale, cell: [i32; 3]) -> Option<Asteroid> {
     let span = (CELL - 2 * MOST_REACH) as u64;
     let centre = [4, 5, 6].map(|k| (hash(key, 0, [k, 0, 0]) % span) as i32 + MOST_REACH);
     let centre = [0, 1, 2].map(|i| low[i] + centre[i]);
-    // the nearest point of its box to the Pâle's centre stays out of its field and the margin
-    let nearest = [0, 1, 2].map(|i| {
-        let d = pale.centre[i] - centre[i];
-        (d.abs() - reach).max(0) as f32
-    });
-    if pale.norm(nearest) < pale.reach() + MARGIN {
-        return None;
-    }
     let kind = match hash(key, 0, [7, 0, 0]) % 100 {
         0..45 => Kind::Rocky,
         45..80 => Kind::Dark,
@@ -150,13 +159,9 @@ pub fn asteroid_in(seed: u64, pale: &Pale, cell: [i32; 3]) -> Option<Asteroid> {
 /// Lays the asteroids that meet the chunk whose lowest cell is `low`, and returns whether any
 /// did. Only the cells of the Éboulis the chunk meets are asked (two along an axis at most): a
 /// chunk that meets no asteroid is answered at once.
-pub(crate) fn fill_chunk(
-    space: &Space,
-    low: [i32; 3],
-    put: &mut dyn FnMut(usize, Material),
-) -> bool {
+pub(crate) fn fill_chunk(seed: u64, low: [i32; 3], put: &mut dyn FnMut(usize, Material)) -> bool {
     let high = low.map(|c| c + 15);
-    if high[1] < BAND_BOTTOM || low[1] > BAND_TOP {
+    if !crate::meet((low, high), belt_box()) {
         return false;
     }
     let first = low.map(|c| c.div_euclid(CELL));
@@ -165,7 +170,7 @@ pub(crate) fn fill_chunk(
     for cx in first[0]..=last[0] {
         for cy in first[1]..=last[1] {
             for cz in first[2]..=last[2] {
-                let Some(asteroid) = space.asteroid([cx, cy, cz]) else {
+                let Some(asteroid) = asteroid_in(seed, [cx, cy, cz]) else {
                     continue;
                 };
                 let (a, b) = asteroid.cell_box();

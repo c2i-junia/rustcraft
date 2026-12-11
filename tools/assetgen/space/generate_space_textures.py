@@ -12,6 +12,11 @@
   turned a pale cool grey.
 - blocks/SpaceAnorthosite.png: the Pâle's pale stone, Pixel Perfection's block/calcite cooled to
   a grey white (fetched once into $SPACE_PP, /tmp/space_pp).
+- blocks/SpaceRustDust.png, SpaceRustRock.png: Rouille's dust and rock, Pixel Perfection's
+  block/red_sand and block/granite turned rustier.
+- blocks/SpaceFrostIce.png: Givre's hard ice, Pixel Perfection's block/packed_ice deepened.
+- blocks/SpaceFrostCrystal.png: its lit spires, Pixel Perfection's block/amethyst_block turned
+  from violet to a pale cyan.
 
 Pixel Perfection has none of them. Usage: python3 tools/assetgen/space/generate_space_textures.py
 """
@@ -180,11 +185,29 @@ def anorthosite():
     return img
 
 
+def toned(path, hue, light, grey=1.0):
+    """Pixel Perfection's `path` with the hue `hue`, its lightness through `light`, its
+    saturation times `grey`."""
+    img = pp(path)
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b, a = img.getpixel((x, y))
+            h, l, s = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+            r, g, b = colorsys.hls_to_rgb(hue, min(1.0, max(0.0, light(l))), min(1.0, s * grey))
+            img.putpixel((x, y), (round(r * 255), round(g * 255), round(b * 255), a))
+    return img
+
+
 def main():
     for path, im in [(BLOCKS / "MeteoricIronOre.png", ore()), (ITEMS / "MeteoricIronIngot.png", ingot()),
                      (ITEMS / "Jetpack.png", jetpack()), (ITEMS / "MagneticBoots.png", magnetic_boots()),
                      (HUD / "weightless.png", weightless()), (BLOCKS / "SpaceRegolith.png", regolith()),
-                     (BLOCKS / "SpaceAnorthosite.png", anorthosite())]:
+                     (BLOCKS / "SpaceAnorthosite.png", anorthosite()),
+                     (BLOCKS / "SpaceRustDust.png", toned("block/red_sand.png", 0.05, lambda l: 0.14 + 0.6 * l, 0.6)),
+                     (BLOCKS / "SpaceRustRock.png", toned("block/granite.png", 0.035, lambda l: 0.62 * l, 1.5)),
+                     (BLOCKS / "SpaceFrostIce.png", toned("block/packed_ice.png", 0.565, lambda l: 0.93 * l, 1.1)),
+                     (BLOCKS / "SpaceFrostCrystal.png",
+                      toned("block/amethyst_block.png", 0.49, lambda l: 0.35 + 0.75 * l, 1.3))]:
         im.save(path)
         print("wrote", path)
 

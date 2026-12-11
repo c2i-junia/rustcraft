@@ -1,7 +1,7 @@
-# The mod of the Space pack. `common` holds the Pâle and the Éboulis, a plain library tested
+# The mod of the Space pack. `common` holds the planets and the Éboulis, a plain library tested
 # natively (`--target x86_64-unknown-linux-gnu --profile mod-test`, as `tools/dev/check.sh` does);
-# `worldgen` lays them into the chunks as `worldgen.wasm`, and declares the vault and the Pâle's
-# body.
+# `worldgen` lays them into the chunks as `worldgen.wasm`, and declares the vault and the solar
+# system.
 [workspace]
 resolver = "2"
 members = ["common", "worldgen"]

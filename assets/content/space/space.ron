@@ -1,9 +1,8 @@
-// Space (docs/rfcs/space-rising.md): the sky over the world. Its worldgen (`mod/worldgen`)
+// Space (docs/rfcs/solar-system.md): the sky over the world. Its worldgen (`mod/worldgen`)
 // declares the vault, where the world's weight fades from y 400 to nothing at y 1 500, and the
-// Pâle, a rounded-cube moon of 384 blocks that pulls with 0.4 of the world's weight, hanging at
-// y 4 200 some 800 blocks from the spawn; it lays the Pâle's regolith, anorthosite, craters, ice
-// and crystals, and the asteroids of the Éboulis between y 2 000 and 7 000. A block's texture is
-// the one of its name.
+// solar system: the Pâle, the moon, and the planets Rouille and Givre on their orbits around the
+// Earth. It lays their ground and the asteroids of the Éboulis, the ring around the Earth. A
+// block's texture is the one of its name.
 (
     blocks: {
         // the Pâle's loose grey skin, a few blocks deep
@@ -17,6 +16,30 @@
             name: (en: "Anorthosite", fr: "Anorthosite"),
             like: "stone",
             drops: [(1, "space_anorthosite", 1)],
+        ),
+        // Rouille: its dust over the dunes, and the dark rock between the strata of its cliffs
+        "space_rust_dust": (
+            name: (en: "Rust Dust", fr: "Poussière de rouille"),
+            like: "sand",
+            drops: [(1, "space_rust_dust", 1)],
+        ),
+        "space_rust_rock": (
+            name: (en: "Rust Rock", fr: "Roche de rouille"),
+            like: "stone",
+            drops: [(1, "space_rust_rock", 1)],
+        ),
+        // Givre: its hard ice, and the crystal of its lit spires
+        "space_frost_ice": (
+            name: (en: "Frost Ice", fr: "Glace de Givre"),
+            like: "ice",
+            hardness: 1.0,
+            drops: [(1, "space_frost_ice", 1)],
+        ),
+        "space_frost_crystal": (
+            name: (en: "Frost Crystal", fr: "Cristal de Givre"),
+            like: "glowcrystal",
+            light: 11,
+            drops: [(1, "space_frost_crystal", 1)],
         ),
     },
 )

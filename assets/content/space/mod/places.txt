@@ -1,31 +1,25 @@
 # Space of seed 42, for the e2e `places` pictures (client/src/e2e/places.rs), in release:
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/assets/content/space/mod/places.txt cargo test --release -p client e2e::places -- --ignored
-# The centre is the Pâle's centre column of seed 42 (`common::Pale::new(42).centre`, x 258,
-# z -757, its centre at y 4 200, its half size 192: its top face at y 4 392). The shots stand
-# on its top face, beside its east face, back from its north-east edge, and among the asteroids
-# of the Éboulis over the spawn. The sky up there is lot 3's: it may still be blue.
+# The centre is the Pâle's home of seed 42 (`common::Pale::new(42).ball.centre`, x 258, z -757,
+# at y 4 200, its radius 192). Rouille's home is (-4096, 4100, 2048), of radius 240, and Givre's
+# (3072, 4150, 4096), of radius 208.
 seed 42
 pack space
 centre 258 -757
 render 12
 
-# on the top face: across its craters, then down into one from over it
-stand 0 4396 0
-shot top_across 0 4398 0 90 4386 60
-shot top_over 20 4450 -60 0 4390 40
+# the Pâle: across its craters from its top, and from its side
+stand 0 4400 0
+shot pale_top 0 4402 0 90 4370 60
+stand 210 4200 0
+shot pale_side 230 4230 -60 185 4170 60
 
-# beside the east face, looking along it: its craters cut sideways
-stand 200 4200 0
-shot side_along 215 4230 -60 193 4190 60
-shot side_face 240 4200 0 190 4200 0
+# Rouille: its dunes from the top, a mesa from its flank
+stand -4354 4365 2805
+shot rouille_top -4354 4372 2805 -4250 4330 2860
+shot rouille_low -4354 4385 2805 -4460 4320 2720
 
-# back from the north-east edge, the top and the east face meeting
-stand 260 4430 -120
-shot edge 260 4430 -120 120 4330 -20
-
-# among the asteroids over the spawn, 3 000 high
-stand -258 3000 757
-shot scree_north -258 3000 757 -258 2990 600
-shot scree_east -258 3000 757 -100 3020 757
-# the nearest, 32 blocks off, held to by the magnetic boots
-shot scree_near -248 3005 747 -284 3002 777
+# Givre: its plates and spires
+stand 2814 4385 4853
+shot givre_top 2814 4388 4853 2900 4345 4900
+shot givre_wide 2814 4420 4853 2700 4330 4780

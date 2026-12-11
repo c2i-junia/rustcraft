@@ -23,8 +23,10 @@ use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::settings::{InterfaceSettings, MinimapChoice};
 use crate::ui::theme;
 use crate::ui::widgets::raised_bevel;
+use crate::world::solar::SolarSight;
 use crate::world::vault_look::VaultRise;
 use crate::world::{BlockChanged, ChunkLoadEvent, ClientWorldMap, WorldBiomes};
+use shared::world::solar::Frame;
 use shared::CHUNK_SIZE;
 
 pub mod cartography;
@@ -476,6 +478,8 @@ pub enum MinimapPlace {
     Biome,
     Vault,
     Void,
+    /// Around the planet of that rank in the solar system.
+    Planet(usize),
 }
 
 impl MinimapPlace {
@@ -491,12 +495,12 @@ impl MinimapPlace {
 }
 
 /// Writes the biome the player stands in, as the debug overlay names it, or, high up the vault,
-/// the Voûte or the Void, and the zoom of the map, when they change.
+/// the Voûte, the Void or the planet near, and the zoom of the map, when they change.
 #[allow(clippy::type_complexity)]
 fn write_minimap_context(
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     biomes: Option<Res<WorldBiomes>>,
-    rise: Option<Res<VaultRise>>,
+    (rise, sight): (Option<Res<VaultRise>>, Option<Res<SolarSight>>),
     image: Option<Res<MinimapImage>>,
     mut texts: ParamSet<(
         Query<&mut Text, With<MinimapBiome>>,
@@ -517,7 +521,11 @@ fn write_minimap_context(
         return;
     };
     let column = column_of(player.translation);
-    let place = MinimapPlace::at(rise.map_or(0., |rise| rise.0));
+    let sight = sight.as_ref().and_then(|sight| sight.0.as_ref());
+    let place = match sight.map(|sight| sight.frame) {
+        Some(Frame::Planet(rank)) => MinimapPlace::Planet(rank),
+        _ => MinimapPlace::at(rise.map_or(0., |rise| rise.0)),
+    };
     if last
         .as_ref()
         .is_some_and(|(at, was, _)| *at == column && *was == place)
@@ -537,6 +545,11 @@ fn write_minimap_context(
         }
         MinimapPlace::Vault => (tr("minimap.vault").to_string(), SPACE_SWATCH),
         MinimapPlace::Void => (tr("minimap.void").to_string(), SPACE_SWATCH),
+        MinimapPlace::Planet(rank) => {
+            let planet = sight.and_then(|sight| sight.solar.planets.get(rank));
+            let key = planet.map_or(String::new(), |planet| format!("planet.{}", planet.id));
+            (tr(&key).to_string(), SPACE_SWATCH)
+        }
     };
     let changed = last.as_ref().is_none_or(|(_, _, last)| *last != name);
     *last = Some((column, place, name.clone()));

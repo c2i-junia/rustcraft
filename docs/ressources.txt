@@ -139,7 +139,10 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    block/calcite of XSSheep's and Nova_Wostra's Pixel Perfection,
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, cooled to a grey white (its red,
    green and blue times 0.93, 0.94 and 0.97); the regolith (blocks/SpaceRegolith) is our Gravel
-   turned a pale cool grey; both by tools/assetgen/space/generate_space_textures.py.
+   turned a pale cool grey. Rouille's dust and rock (blocks/SpaceRustDust, SpaceRustRock) are
+   Pixel Perfection's block/red_sand and block/granite turned rustier, Givre's ice and crystal
+   (blocks/SpaceFrostIce, SpaceFrostCrystal) its block/packed_ice deepened and its
+   block/amethyst_block turned cyan; all by tools/assetgen/space/generate_space_textures.py.
 -> The Green Deep's blocks (assets/content/abyss): the travertine (blocks/AbyssTravertine) is the
    block/calcite of XSSheep's and Nova_Wostra's Pixel Perfection,
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, warmed to a cream (its red, green
