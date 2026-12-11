@@ -1,6 +1,0 @@
----
-kind: feature
-area: ui
-protocol: true
----
-The chain grapple: a new iron tool (crafted from three iron ingots and two ropes, 250 uses). Press the use button with it in hand and its hook flies along your look and catches on the first solid block within 18 blocks (a vine, grass or water does not stop it); four corners light around the cross while it would. Hold the button to hang on: you swing under the hook as a pendulum, Move forward reels you in at 8 blocks/s down to a block and a half, Move left and right pump the swing a little. Let go and you fly on with the speed of the swing, which the momentum keeps, and you may open the Ember Wings from there. The chain breaks when its block is broken or no longer solid, and is let go in flight, on a mount, in bed, through a portal, at death or when you change items; a landing at the end of a swing hurts by its speed, as a glider's. A hook that catches wears the grapple a point. The others see the chain from your hand to the hook and your arm raised along it; you hear the throw, the hook's clank, the reel's clicks and the chain let go. A new world rule, /gamerule grappling false, forbids it. On a gravity crystal's face, you swing under the hook toward that face. The Codex's Controls and Commands say so. Protocol 126, as the momentum.

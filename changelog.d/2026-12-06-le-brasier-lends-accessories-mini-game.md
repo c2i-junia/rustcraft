@@ -1,5 +1,0 @@
----
-kind: feature
-area: official-network
----
-Le Brasier lends its accessories. Each mini-game now gives everyone the same accessories for the round and locks the accessory slots until you leave, nothing taken out nor put in (a small padlock shows in each slot, and its tooltip says why); what you wore before comes back when you leave: The Cage, The Pass, Bed Wars, The Wall and Collapse lend the knee pads and the slide greaves, Trapline all four accessories of the body, The Maze none, while The Descent and Replica keep yours. The Skyway lends the accessories of the body with the gear of each checkpoint, and the École de l'Élan lends them as you walk in (its ice axes take the knee pads' slot), so a player with no accessory can finish every course. Mods can read a player's accessory slots, set one, and lend a loadout that locks them (players.accessories, set-accessory, lock-accessories, unlock-accessories); clear-inventory no longer empties a player's own accessories, and count-item and take-item see the accessory slots. A pack may declare its own accessories in its content files.

@@ -1,5 +1,0 @@
----
-kind: fix
-area: world
----
-The game keeps the chunks of the servers you join on disk, in the game folder's cache/worlds (64 MB at most, the worlds least recently joined dropped first), and a server sends again only the chunks that changed since: when you join it again, the game tells the server which chunks around you it holds and their hashes, and the server answers those unchanged with their position only, a few bytes, where it sent each one whole. A chunk whose cells changed comes whole as before, and one the game cannot read back from the disk is asked again. The server gives each world a key (its name, seed, generation settings, biomes and mods), so a world reset or generated again never reuses the old chunks. On a generated world joined again, the game is entered after 16 KiB of chunks instead of 500, and the first five seconds bring 1.4 MB instead of 4.8 MB. It counts for every server joined and every change of server, with or without "Preload in the background"; a solo world, on your disk already, keeps nothing. A change of the game's protocol: servers and clients must be updated together.

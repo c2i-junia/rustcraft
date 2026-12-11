@@ -1,5 +1,0 @@
----
-kind: perf
-area: admin
----
-The web admin's Performance takes the new look: one page in five tabs, Overview, Sessions, Hitches, Machines and Servers, each still at its address (/performance, /performance/sessions, /performance/culprits, /performance/machines, /performance/servers), under one head with the period (24 hours to 90 days, kept from tab to tab) and Digest for an agent, which opens the digest of the period. Overview shows the median FPS with the p95 frame, the time under 30 FPS, the hitches a minute with their first cause, who sends (players, hours, GPUs), each day, the three causes of hitches that cost the most, and each build with its verdict against the one before (worse, not worse, first seen). The file of a session links to the player's file when the account is known, and to the realm; its timeline, its events and its slow ticks tell the hour of the day, on 24 hours. The charts take the colours, grid and font of the admin. The tokens for an agent leave this page for Staff and rights. Nothing changes in what the hub measures or answers.

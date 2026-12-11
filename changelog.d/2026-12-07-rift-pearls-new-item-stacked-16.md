@@ -1,5 +1,0 @@
----
-kind: feature
-area: server
----
-Rift pearls: a new item, stacked by 16, thrown by a right click where you look (with your own speed added). Its flight, simulated by the server, is seen by every player: a small spinning pearl, heard as it leaves the hand and where it lands, with a puff of sparks. Where it hits a block, a creature or a player, its thrower is taken there, on top of the block hit and never inside one, keeping where it looks and losing its fall, for 2.5 hearts. A pearl landing after its thrower died or left does nothing; one thrown into a portal comes out of its twin and takes its thrower there. You wait a second between two throws, shown by the gauge under the reticle; in creative none is used up. Hushstalkers drop them (one time in two) and the crypts hold some; they are not crafted. Mods and operators can forbid them (the rule rift_pearls) and mods can change their damage and cooldown (rules.set-number: rift_pearl_damage, rift_pearl_cooldown). A change of the game's protocol: servers and clients must be updated together.

@@ -1,5 +1,0 @@
----
-kind: feature
-area: admin
----
-The hub's web admin becomes the Engine Room: a sidebar grouped as Overview (Pulse), Game (Official server, Players, Hosted worlds) and Project (Log); a command palette on Ctrl K / Cmd K that goes to a page, finds a player by name, and runs the commands of the page shown (those that change something ask first, as their buttons); pages that update by themselves from a live stream (GET /v1/admin/stream, Server-Sent Events). The Pulse replaces the overview: the hub with the commit it runs, how far it is behind main and the CI of main (GitHub's public API, kept 5 minutes), the official server (lobby asleep, starting or open, slots, players online and the peak of the day) and the hosted worlds; what needs attention, the gravest first, each with a button to where it is dealt with; and the feed of the network: new records of the Hall, Game Nights over, peaks of the day, kept 30 days (hub migration 0019). GET /v1/status tells rustcraft.dev the state of the official server, the season and the whim of the week, without waking anything (HUB_STATUS_ORIGINS, cached 30 s). The hub's image knows its commit (RUSTCRAFT_HUB_COMMIT).

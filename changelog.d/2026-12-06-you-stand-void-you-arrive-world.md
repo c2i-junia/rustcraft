@@ -1,5 +1,0 @@
----
-kind: fix
-area: ui
----
-You no longer stand in a void when you arrive in a world. The loading card now stays until the terrain around you is on screen, not only received: the chunks are meshed under it, those next to you at once rather than after the whole column above them came, and the game shows them as fast as they are made while it hides the world. It counts for a solo world, a server joined, the lobby and a mini-game (the bench's included) and a change of server. A teleport far away in the game (a respawn, /tp, the start of a round) covers the screen the same way, "Loading the terrain...", for the tenth of a second or so the terrain there takes; a portal crossed never does, nor a teleport to a place already shown. The wait never passes 3 seconds. The terrain around you comes 0.1 to 0.3 s after its chunks, where it took 1.1 s in the lobby. A new world with the Abyss opens in about 1.2 s instead of 3: the worldgen of the Abyss, whose start takes 0.6 s an instance, is started on all its threads at once, and the instances the load makes are kept for the generation, which then makes the chunks at once, no longer 0.7 s later.

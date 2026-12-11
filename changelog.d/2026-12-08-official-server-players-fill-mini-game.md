@@ -1,5 +1,0 @@
----
-kind: feature
-area: official-network
----
-On the official server the players who fill a mini-game are habitants, AI players under the names of players, in their skins, with their levels: they come into the waiting room one at a time, some late, say they are ready in their time (quickly once everyone else is), choose to play again on the results or leave after a few losses, at a level set between games against the people playing, and talk in the chat in their own style: a hello, a gg, a word on their win, their loss or a silly fall, an answer to a question or to their name, one at a time and less in a busy chat. Asked whether they are a bot, they dodge; asked seriously, they say they are AI players of the server. A player who comes to a full game takes the place of one, who leaves as a player. The waiting room no longer shows the option Bots there. Elsewhere the bots stay as they were. Mods: the kit of the mini-games relays the hook chat (MiniGame::chat), gives the games a bot's temper (Ctx::temper, Ctx::is_habitant) and the imperfections of a person's choices (bot_ai::hesitation, blunders, pick_target, backs_off).

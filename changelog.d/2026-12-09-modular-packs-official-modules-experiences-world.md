@@ -1,6 +1,0 @@
----
-kind: feature
-area: mods
-protocol: true
----
-Modular packs, official modules, experiences and world rules UI: worlds now save a WorldManifest (experience preset, enabled packs and official modules, and persisted WorldRules) with six built-in experiences (Classic, Survival, Full, Mobility, Magic & Abyss, Custom). New menus: a 4-tab New World screen (General, Experience, Packs, Rules), a Content & Mods manager with live content counts, dependency/conflict inspection and safe-disable backup modal for existing worlds, a schema-driven World Rules editor (also reachable from the Pause menu, with numeric /gamerule support for rift pearls), a Settings -> HUD tab for per-gauge visibility, a Pack filter chip in the Item Browser, and collapsed Network & Mini-games controls. Turning a module or pack off dynamically hides its HUD gauges, controls, items, recipes and Codex guides, skips both its .ron and .wasm on the server, preserves missing-pack mobs (orphaned_mobs) and makes placeholder blocks unbreakable. New operator commands /packs and /modules. Mods & protocol: pack.ron manifests, pack:name namespaced content IDs, pack-local lang/ and Codex guides, extensible FeatureMessage wire envelope (Protocol 147), per-player persistent mod storage (players.data-get/set/remove in modapi), pack capability grants, and Hub /api/packs signed registry endpoints.

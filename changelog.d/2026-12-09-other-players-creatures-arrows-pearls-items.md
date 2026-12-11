@@ -1,6 +1,0 @@
----
-kind: feature
-area: network
-protocol: true
----
-The other players, the creatures, the arrows, the pearls and the items on the ground all move on one smooth timeline (netcode v2): drawn a little behind the server, 33 ms on a clean connection and up to 120 ms while the connection shakes, widening within a second and narrowing back over several, so that a late packet no longer makes them stutter, freeze or jump, even when the server runs a little slow. A creature no longer catches up with a lag or jumps across 4 blocks; an arrow, a bolt or a pearl flies at 60 updates a second and is drawn on to the very point it hit before it goes; an item falls and slides smoothly. What another player does (crouching, swinging, drawing a bow, eating, rolling, riding) is shown when its body is shown doing it, its steps heard where its feet are drawn; one that goes through a portal is drawn on the other side at once, even two blocks away; a rider and its mount move as one. The server judges a blow with the delay your client drew the others at. Bed Wars' fireballs are now real fireballs: a glowing, fiery orb trailing embers that flies straight at 18 blocks a second and bursts on the first block or player it meets, instead of a block of magma moved through the air. Mods: mobs.launch-fireball and mobs.fireball, the kind fireball. Protocol 143.

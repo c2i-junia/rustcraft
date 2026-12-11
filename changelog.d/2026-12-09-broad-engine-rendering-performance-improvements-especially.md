@@ -1,6 +1,0 @@
----
-kind: perf
-area: graphics
-protocol: true
----
-Broad engine and rendering performance improvements, especially on integrated GPUs: the sky environment map is paced and sized sensibly instead of being rebuilt and filtered every frame, volumetric god rays skip unused point/spot-light raymarching and use lighter step counts on integrated GPUs, veil seas are culled per view so unseen seas skip both the depth copy and the pass, Low and MSAA-off views use depth prepass and occlusion culling, integrated-GPU shadows use 1024x1024 3-cascade hardware 2x2 filtering, MSAA defaults to Auto (off on integrated GPUs), the main-thread schedules run with lower executor overhead, hidden HUD graphs and closed inventory panels no longer pay per-frame UI layout cost, off-screen/distant mobs pause animation and distant mobs stop casting shadows while mob model spawns are budgeted, Bevy mesh slabs use fixed 32 MiB allocations to avoid reallocation hitches, meshing, lighting and minimap redraws do far less redundant work, and chunks stream in their native paletted wire format while flying skips blocking near-chunk generation behind the loader queue. Protocol 149: servers and clients must be updated together.

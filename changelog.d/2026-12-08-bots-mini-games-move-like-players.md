@@ -1,5 +1,0 @@
----
-kind: feature
-area: official-network
----
-The bots of the mini-games move like players: they react to what happens after a quarter of a second or so rather than at once, their view turns at a hand's speed, goes a little past what they aim at and comes back, never stands quite still, their steps left and right are uneven, they look around, hop, crouch or scroll their hotbar when they wait, and they click Respawn after one to three seconds and a half. Mods: the hand of a bot is set per bot with bots.set-style (bots::style_of_skill, bots::exact for the old exact bot); new orders slide, use-item, use-accessory, slot and facing, so that a bot may slide, long-jump, draw a bow, throw a grapple or look where it likes; bots.say makes a bot speak in the chat as a player, under the same limits, and a mod hears the chat with registry.on-chat and the export chat; bots.spawn-habitant adds a bot under an account's name without the Bot prefix, in a skin of the game, with a level and a title over its head, that joins and leaves in the chat and shows in /list.

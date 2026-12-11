@@ -1,5 +1,0 @@
----
-kind: feature
-area: admin
----
-The web admin's Releases page: from main on GitHub, its CI and the hub to the players' games, in four steps; Deploy main and Roll back in its header, the deployment under way followed step by step with its log; the last deployments of the hub (when, by whom, from and to which commit and protocol, how long, and whether it runs, was replaced, went back by itself or failed), the steps of the last one in bars of their duration, the CI of main by workflow, and which protocol the hub, the servers and the players' games speak. The alerts of the CI, of the hub behind main and of an update that failed lead there. The Machine page shows the machine's resources only: a read-only band of the build it runs, the processor, the memory, the disk and what it sent today, the memory by what uses it (each realm, the lobby, the games, the database, the rest) with an estimate if every slot were taken, the containers with their logs, the latest rows of the Log, the CI, the backups and the sites. A rollback's step reads again in the hub and in the game (it did not, so the hub took itself for idle during a rollback).
