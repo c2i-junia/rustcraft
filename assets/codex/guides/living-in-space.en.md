@@ -20,6 +20,7 @@ Wear the four pieces, the [[SpaceHelmet|space helmet]], the [[SpaceSuit|space su
 A room closed on every side holds air. Every full block seals, glass and glass panes too, and a closed door or trapdoor; a slab, a stair, a torch or a ladder leaves a hole. A room may hold up to 4 096 cells of air.
 
 - The [[AirGenerator|air generator]] burns [[Ice|ice]] and snow as a furnace burns coal, and fills the room it stands in: a big room in under two minutes, a block of ice burning for twenty seconds. Its screen tells how many cells the room holds and how full it is, or that it is not sealed.
+- The [[AirRegenerator|air regenerator]] fills its room on [[guide:electricity|power]] instead of ice: it draws 1 kW and adds half as much air as an air generator, a big room in under four minutes, slower when its network is starved. Its vent faces you as you place it, and breathes into the room in front of it, or one beside it when that cell is walled. It needs a sealed room: in a room full of air it asks for no power, and with no sealed room it says *Not sealed*. On a vehicle it does nothing.
 - Once the room is full, take off the helmet: you breathe its air, and the bottle fills.
 - Break a wall, or open a door to the void, and the room leaks: its air goes with a hiss, and the things lying on its floor are swept toward the hole.
 - A door between two rooms shares their air when it opens.

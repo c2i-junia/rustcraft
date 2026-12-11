@@ -35,6 +35,8 @@ La plupart des machines se fabriquent avec une [[CopperCoil|bobine de cuivre]], 
 
 [[SolarPanel]] (150 W) : produit du courant avec la lumière du jour : toute sa puissance à midi, moins le matin et le soir, rien la nuit. La pluie divise sa production par deux, l’orage par quatre. Il lui faut le ciel ouvert : aucun bloc au-dessus, pas même du verre. Il vérifie son ciel toutes les 5 secondes. Six panneaux font tourner un four à induction à midi.
 
+Dans le [[guide:space|Vide]], au-dessus de y 1 500, le soleil est au plus fort : un panneau qui voit le ciel donne deux fois sa puissance de midi, 300 W, de jour comme de nuit, par tous les temps.
+
 {{recipe SolarPanel}}
 
 ### L’éolienne
@@ -86,7 +88,7 @@ Elle ne creuse jamais une couche qu’elle ne peut pas creuser entière. Elle s�
 - devant un endroit qu’aucune explosion ne peut casser, comme la zone protégée d’un mod, un portail, ou n’importe où dans un monde où les explosions ne cassent aucun bloc : *Protégé* ;
 - au fond du monde : *Au fond*.
 
-Dans un monde dont la règle *drilling* est coupée (*/gamerule drilling false*), une foreuse ne creuse rien et ne demande aucune puissance : *Interdit par une règle*.
+Un opérateur peut interdire les foreuses : dans un monde dont la règle *drilling* est coupée (*/gamerule drilling false*), une foreuse ne creuse rien et ne demande aucune puissance : *Interdit par une règle*.
 
 {{recipe Drill}}
 
@@ -135,6 +137,47 @@ Tiens un [[Multimeter|multimètre]] et vise un bloc électrique à portée : une
 - Un graphique des 30 dernières secondes : les barres de ce qui a été produit, et les traits de ce qui a été demandé.
 
 {{recipe Multimeter}}
+
+## À bord
+
+Un [[guide:vehicles|véhicule]] a ses propres réseaux. Ses blocs électriques qui se touchent sont reliés comme dans le monde, et fonctionnent pendant qu’il navigue, roule ou vole : câbles, disjoncteurs, batteries, panneaux solaires, génératrices à braise, et les pièces ci-dessous. Les réseaux d’un véhicule ne rejoignent jamais ceux du monde, ni ceux d’un autre véhicule, même là où leurs câbles se touchent : seule une prise de bord fait passer le courant, dans un seul sens, du quai au vaisseau.
+
+- Les éoliennes, les roues à aubes, les paratonnerres, les foreuses, les bobines Tesla, les fours à induction, les régénérateurs d’air et les bornes de quai ont besoin du monde autour d’eux : sur un véhicule, ils ne font rien et disent *Pas sur un véhicule*. Un touret de câble n’y tend aucune ligne.
+- Un panneau solaire à bord a besoin du ciel au-dessus de lui, sur le véhicule et dans le monde. Il donne moins quand le véhicule penche, et rien à l’envers ; dans le Vide, deux fois sa puissance de midi, comme au sol.
+- Une [[CombustionGenerator|génératrice à braise]] à bord brûle le réservoir du véhicule, le combustible de ses moteurs, et non une case à elle : utilise un combustible sur elle (bouton droit) et il va dans le réservoir, comme sur un moteur. Quand le véhicule est piloté en Créatif, elle ne brûle rien.
+- Les batteries à bord gardent leur charge quand le monde est sauvegardé, et une batterie arrachée dans un choc garde la sienne.
+- Un véhicule tout entier là où le monde n’est pas chargé s’arrête, ses réseaux aussi.
+
+### Le moteur électrique
+
+[[ElectricMotor]] (1 kW) : entraîne les hélices et les roues comme un [[VehicleEngine|moteur]], avec le courant à bord au lieu de combustible. Il tire autant que la propulsion en demande, jusqu’à 1 kW, et rien au repos ni quand le frein tient les roues ; à pleine puissance, il entraîne aussi fort qu’un moteur. À court de courant, il entraîne d’autant plus faiblement. Les moteurs à combustible et les moteurs électriques mettent leur puissance en commun : ceux à combustible donnent d’abord, les électriques le reste. Une hélice dans le Vide, où elle n’a rien sur quoi pousser, ne demande rien.
+
+{{recipe ElectricMotor}}
+
+### Le propulseur ionique
+
+[[IonThruster]] (3 kW) : pousse le véhicule à l’opposé de sa tuyère avec le seul courant, trois fois moins fort qu’un [[VehicleThruster|propulseur]], sans brûler ni combustible ni ergol, et sans besoin d’air : il pousse dans le Vide comme au sol. Il tire de ses 3 kW autant que sa manette en demande ; à court de courant, il pousse plus faiblement. Faible, il est fait pour croiser dans le Vide sans ergol, avec le soleil de ses panneaux : laisse le décollage aux [[RocketNozzle|tuyères]]. Son jet luit de cyan tant qu’il pousse.
+
+{{recipe IonThruster}}
+
+### La prise de bord et la borne de quai
+
+Une [[ShipPlug|prise de bord]] sur un véhicule le recharge à une [[ShoreSocket|borne de quai]] posée dans le monde, sur un réseau du quai : un ponton, une aire d’atterrissage, une station.
+
+- Pose la borne là où le vaisseau se pose, sur le réseau du quai, et la prise sur le vaisseau là où sa face avant s’appuie contre la borne quand le vaisseau est amarré. Une prise posée contre un bloc pointe à l’opposé ; une borne te fait face quand tu la poses.
+- La prise est branchée tant que son véhicule est au repos : ancré, ou plus lent qu’un demi-bloc par seconde. Une fois branchée, elle ne se débranche qu’au-delà d’un bloc par seconde. Débranchée, elle dit *Débranché*.
+- Le courant va dans un seul sens, du quai au vaisseau : la borne tire jusqu’à 4 kW de son réseau, et la prise le donne aux batteries et aux machines à bord comme le ferait une génératrice, par un tampon de 8 kJ. À bord, elle passe après le soleil et avant que les génératrices brûlent le réservoir. Rien ne se crée ni ne se perd en chemin. Un vaisseau dont les batteries sont pleines ne tire rien : la borne dit *Plein*.
+- Une borne n’alimente qu’une prise. Leurs faces avant s’allument, avec un déclic, tant que le courant passe. Débranchée, la prise donne encore ce qui reste dans son tampon.
+
+{{recipe ShipPlug}}
+
+{{recipe ShoreSocket}}
+
+### À la barre
+
+À la barre d’un véhicule qui a des batteries, la ligne au-dessus de la barre d’objets ajoute leur charge, toutes ensemble, ou dit qu’elles sont à plat. Avec des moteurs électriques ou des propulseurs ioniques à bord, elle dit *Manque de courant* quand ils ont reçu moins de la moitié de ce qu’ils demandaient : les batteries s’épuisent.
+
+Le [[Multimeter|multimètre]] lit les blocs d’un véhicule comme ceux du monde : vise-en un à portée, à bord ou depuis le côté.
 
 ## Ce que dit une machine
 

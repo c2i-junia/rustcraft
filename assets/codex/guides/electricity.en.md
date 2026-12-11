@@ -35,6 +35,8 @@ Most machines are made with a [[CopperCoil|copper coil]], eight copper wires aro
 
 [[SolarPanel]] (150 W): makes power from the daylight: all its power at noon, less in the morning and the evening, nothing at night. Rain halves it, a thunderstorm quarters it. It needs the open sky: no block above it, not even glass. It checks its sky every 5 seconds. Six panels run an induction furnace at noon.
 
+In the [[guide:space|Void]], above y 1 500, the sun is strongest: a panel that sees the sky gives twice its noon power, 300 W, by day and by night, in any weather.
+
 {{recipe SolarPanel}}
 
 ### Wind turbine
@@ -86,7 +88,7 @@ It never digs a layer it cannot dig whole. It stops, and says why:
 - at a place no explosion may break, as a mod's protected area, a portal, or anywhere in a world where explosions break no block: *Shielded*;
 - at the bottom of the world: *Reached the bottom*.
 
-In a world whose rule *drilling* is off (*/gamerule drilling false*), a drill digs nothing and asks for no power: *Forbidden by a rule*.
+An operator can forbid the drills: in a world whose rule *drilling* is off (*/gamerule drilling false*), a drill digs nothing and asks for no power: *Forbidden by a rule*.
 
 {{recipe Drill}}
 
@@ -135,6 +137,47 @@ Hold a [[Multimeter]] and aim at an electrical block within reach: a card at the
 - A graph of the last 30 seconds: the bars of what was made, and the marks of what was asked.
 
 {{recipe Multimeter}}
+
+## Aboard
+
+A [[guide:vehicles|vehicle]] has networks of its own. Its electrical blocks that touch are connected as in the world, and run while it sails, rolls or flies: cables, breakers, batteries, solar panels, combustion generators, and the parts below. A vehicle's networks never join the world's, nor another vehicle's, even where their cables touch: only a ship plug carries power across, one way, from the shore to the ship.
+
+- Wind turbines, water wheels, lightning rods, drills, Tesla coils, induction furnaces, air regenerators and shore sockets need the world around them: on a vehicle they do nothing and say *Not on vehicles*. A wire spool strings no line there.
+- A solar panel aboard needs the sky above it, on the vehicle and in the world. It gives less as the vehicle leans, and nothing upside down; in the Void, twice its noon power, as on the ground.
+- A [[CombustionGenerator|combustion generator]] aboard burns the vehicle's tank, the fuel of its engines, and not a slot of its own: use a fuel on it (right button) and it goes into the tank, as on an engine. While the vehicle is driven in Creative, it burns nothing.
+- Batteries aboard keep their charge when the world is saved, and a battery torn off in a crash keeps its own.
+- A vehicle wholly where the world is not loaded stands still, its networks too.
+
+### Electric motor
+
+[[ElectricMotor]] (1 kW): drives the propellers and wheels as an [[VehicleEngine|engine]] does, on the power aboard instead of fuel. It draws as much as the drive asks, up to 1 kW, and nothing idle or while the brake holds the wheels; at full power it drives as hard as an engine. Short of power, it drives that much weaker. Engines and motors pool their power: the engines give first, the motors the rest. A propeller in the Void, where it has nothing to push on, asks for nothing.
+
+{{recipe ElectricMotor}}
+
+### Ion thruster
+
+[[IonThruster]] (3 kW): pushes the vehicle away from its nozzle on power alone, a third as hard as a [[VehicleThruster|thruster]], burning neither fuel nor ergol, and with no need of air: it pushes in the Void as on the ground. It draws as much of its 3 kW as its throttle asks; short of power, it pushes weaker. Weak, it is made for cruising in the Void without ergol, on the sun of its panels: leave the take-off to the [[RocketNozzle|rocket nozzles]]. Its jet glows cyan while it pushes.
+
+{{recipe IonThruster}}
+
+### Ship plug and shore socket
+
+A [[ShipPlug|ship plug]] on a vehicle charges it from a [[ShoreSocket|shore socket]] standing in the world, on a network of the shore: a dock, a landing pad, a station.
+
+- Put the socket where the ship rests, on the shore's network, and the plug on the ship where its front rests against the socket when the ship is moored. A plug placed against a block faces away from it; a socket faces you as you place it.
+- The plug is plugged in while its vehicle rests: anchored, or slower than half a block a second. Once in, it comes out only past a block a second. Out, it is *Unplugged*.
+- The power goes one way, from the shore to the ship: the socket draws up to 4 kW from its network, and the plug gives it to the batteries and machines aboard as a generator would, through a buffer of 8 kJ. Aboard, it comes after the sun and before the generators burn the tank. Nothing is made or lost on the way. A ship whose batteries are full draws nothing: the socket says *Full*.
+- One socket feeds one plug. Their fronts light up, with a click, while energy flows. Unplugged, the plug still gives what is left in its buffer.
+
+{{recipe ShipPlug}}
+
+{{recipe ShoreSocket}}
+
+### At the helm
+
+At the helm of a vehicle with batteries, the line over the hotbar adds their charge, all of them together, or says that they are flat. With electric motors or ion thrusters aboard, it says *Short of power* when they got less than half of what they asked: the batteries are running out.
+
+The [[Multimeter|multimeter]] reads the blocks of a vehicle as those of the world: aim at one within reach, aboard or from beside it.
 
 ## What a machine says
 
