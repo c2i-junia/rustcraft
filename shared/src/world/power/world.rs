@@ -23,6 +23,11 @@ pub const SKY_REFRESH_TICKS: u64 = 100;
 pub const ROTOR_CHECK_TICKS: u64 = 40;
 /// The radius of a turbine's rotor, in blocks.
 pub const ROTOR_RADIUS: i32 = 3;
+/// The cells the blades sweep, at `(u, v)` steps from the hub across the rotor: those with
+/// `u² + v²` up to this, the square of `ROTOR_RADIUS` blocks across and one less up, so that
+/// blades longer than the radius (`ROTOR_RADIUS` and a little more) turn only through cells the
+/// disk keeps free: a square of `2 * ROTOR_RADIUS + 1` without its corners.
+const SWEPT: i32 = ROTOR_RADIUS * ROTOR_RADIUS + (ROTOR_RADIUS - 1) * (ROTOR_RADIUS - 1);
 /// How far a gust takes the wind from its mean, each way, as a share of it.
 pub const GUST: f32 = 0.2;
 /// The ticks a gust takes to rise, fall and rise again: 30 s.
@@ -106,15 +111,15 @@ pub fn water_score(world: &ChunkMap, axle: IVec3, facing: IVec3) -> u32 {
     score.min(MAX_WATER_SCORE)
 }
 
-/// The cells of the rotor of the turbine at `nacelle`, facing `facing`: a disk of
-/// `ROTOR_RADIUS` across it, centred on the cell ahead of it.
+/// The cells of the rotor of the turbine at `nacelle`, facing `facing`: the disk its blades
+/// sweep (`SWEPT`) across it, centred on the cell ahead of it.
 pub fn rotor_disk(nacelle: IVec3, facing: IVec3) -> impl Iterator<Item = IVec3> {
     let (side, up) = across(facing);
     let hub = nacelle + facing;
     let r = ROTOR_RADIUS;
     (-r..=r)
         .flat_map(move |u| (-r..=r).map(move |v| (u, v)))
-        .filter(move |&(u, v)| u * u + v * v <= r * r)
+        .filter(move |&(u, v)| u * u + v * v <= SWEPT)
         .map(move |(u, v)| hub + side * u + up * v)
 }
 
@@ -376,6 +381,14 @@ mod tests {
         let mut centre = world.clone();
         centre.set_block(hub, stone);
         assert!(rotor_blocked(&centre, nacelle, facing));
+        // the blades sweep past the cells of the radius, between the axes
+        let side = IVec3::new(facing.z, 0, -facing.x);
+        let mut swept = world.clone();
+        swept.set_block(
+            hub + side * (ROTOR_RADIUS - 1) + IVec3::Y * ROTOR_RADIUS,
+            stone,
+        );
+        assert!(rotor_blocked(&swept, nacelle, facing));
     }
 
     #[test]
@@ -404,5 +417,12 @@ mod tests {
         turbine(&mut crossed, d, BlockDirection::Right);
         assert!(rotor_blocked(&crossed, a, facing));
         assert!(rotor_blocked(&crossed, d, BlockDirection::Right.offset()));
+        // in one plane, apart along both axes, the tips of their blades meet between them
+        let mut diagonal = world();
+        let e = a + side * (ROTOR_RADIUS + 1) + IVec3::Y * (ROTOR_RADIUS + 2);
+        turbine(&mut diagonal, a, BlockDirection::Front);
+        turbine(&mut diagonal, e, BlockDirection::Front);
+        assert!(rotor_blocked(&diagonal, a, facing));
+        assert!(rotor_blocked(&diagonal, e, facing));
     }
 }
