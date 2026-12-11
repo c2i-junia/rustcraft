@@ -296,3 +296,102 @@ first vault of two packs is kept and the bodies of both); `mods_hooks` (the join
 the vault and the bodies). The probe's worldgen (`server/tests/fixtures/packs/probe`,
 `probe_core::Diagonal`) declares a vault (`VAULT`, another in its second build) and one body of
 stone.
+
+## As built — lot 2 (The pack space)
+
+Built on `feat/space-rise`, 2026-12-11.
+
+**The pack** (`assets/content/space/`): `pack.toml` (id `space`, en "Space", fr "L'Espace",
+`ContentPack`, `modapi = ">=0.3"`, `default_enabled = true`, capability `worldgen`, `features =
+["space"]`), `space.ron` (its two blocks), and `mod/` (a workspace of `common`, a plain library
+with its native tests, and `worldgen`, built to `worldgen.wasm` by `just build-mods space`; no
+gameplay). `tools/dev/check.sh` runs `common`'s native tests beside the Abyss's; `build-mods.sh`
+and its clippy loop find the pack by its folder. The `full` experience
+(`assets/experiences/full.ron`) has it on beside the Abyss, so a new world of the default
+experience gets it; `shared::features::ids::SPACE` names it. A world made before it (whose
+`world.ron` lists its packs) does not get it: its packs are kept as they were saved. A world with
+no manifest runs every pack, Space included. `ActiveFeatures::all_default()` (what the client
+takes when the server sends no features) still lists the Abyss only.
+
+**The worldgen** (`mod/worldgen/src/lib.rs`, thin over `common`): `vault()` is `Some(Vault {
+fade_bottom: 400, void_bottom: 1500 })` (`common::FADE_BOTTOM`, `VOID_BOTTOM`); `bodies()` the
+Pâle: its centre, `HALF` 192, `STRENGTH` 0.4, look `space_regolith`. `init`'s regions: the band
+y 2 000 to 7 000 (`BAND_BOTTOM`, `BAND_TOP`) over x and z within ±2²⁴ (`EXTENT`, the farthest the
+engine places a body; the sky well is not sampled over a span so wide), and the Pâle's box (inside
+the band). `generate` lays `common::Space::fill_chunk`'s materials and has each crystal face its
+holder (`set_facing`). A chunk under `FADE_BOTTOM` is answered at once with nothing.
+
+**La Pâle** (`common/src/pale.rs`). Its centre: y `CENTRE_Y` 4 200, `DISTANCE` 800 blocks from
+the origin's column, at an integer point of that circle drawn from the seed (no trigonometry:
+the same in wasm and natively). Its cells are the engine's `Body::holds_cell`, computed in the
+same `f32` operations (`x⁴ + y⁴ + z⁴ < h⁴`). On each face, `CRATERS_PER_FACE` (14) craters
+are drawn (fewer when a draw lands nearly on another's middle), radii 6 to 40, the smaller far
+more often (`6 + 34 t³`); each lies within `FACE_LIMIT` (0.74 of the half size) of its face's
+middle, rim included, so that it never reaches an edge, and is cut along its face's normal: its
+ground is a height over that face's own surface (`(h⁴ - u⁴ - v⁴)^¼`), a parabolic bowl `0.3 r +
+1` deep rising to a rim `0.11 r + 1` high at its radius and falling back to the surface at 1.5
+radii. The larger are laid first, so the smaller cut them. A cell is solid where the body holds
+it, but in a bowl where the ground is lower and on a rim where it is higher. Under the ground:
+regolith 3 to 5 blocks deep (in patches of 5 blocks), the depth taken along the face's normal to
+the cratered ground and along the other axes to the body's surface (near an edge, the next face
+is nearer); then `space_anorthosite`, with 600 balls of `meteoric_iron_ore` (radius² 2 to 6) at
+least 9 blocks deep. The floors of craters at least 7 deep hold 2 blocks of ice within 0.45
+radii of their middle. Craters of radius 12 or more hold, 45 times in 100, one or two lit gravity
+crystals in the air over the bowl at 0.8 radii, facing the wall beside them where there is one,
+else the ground under them. Nothing generates outside the Pâle's box in its region.
+
+**The Éboulis** (`common/src/scree.rs`). Cells of `CELL` 48 blocks, the band's whole ones (y 2 016
+to 6 959); a cell holds an asteroid 10 times in 100 (`CHANCE`, drawn by splitmix64 from the seed
+and the cell), its centre at least `MOST_REACH` (19) blocks inside the cell, so an asteroid lies
+wholly in its cell and a chunk asks the one to eight cells it meets only. None whose box's
+nearest point lies within the Pâle's field plus `MARGIN` (32) blocks, in the field's norm. Half
+size 3 to 14 (`3 + 11 t²`), each axis stretched 0.8 to 1.1; the shape is `0.5 Σx² + 0.5
+√Σx⁴ < 1 + 0.35 n`, between a ball and a rounded cube, `n` a value noise on a 5-block lattice.
+Kinds: rocky (stone patched with gloomrock, 45 %), dark (gloomrock patched with stone, 35 %) and
+icy (an ice heart within 0.55 of the norm under a rocky crust, 20 %); grains of 2 blocks are
+meteoric iron (2.5 %), iron (1.5 %) or copper ore (1.5 %). From the spawn at y 3 000, about
+fifteen lie within 140 blocks.
+
+**Blocks** (data, in the pack's `space.ron`, prefixed as the Abyss's): `space_regolith`
+("Regolith", "Régolithe"; `like: "gravel"`, drops itself, a shovel digs it) and
+`space_anorthosite` ("Anorthosite"; `like: "stone"`, drops itself). Pixel Perfection has no
+regolith: `SpaceRegolith.png` is our Gravel turned a pale cool grey; `SpaceAnorthosite.png` is
+Pixel Perfection's calcite cooled to a grey white; both drawn by
+`tools/assetgen/space/generate_space_textures.py`, credited in `docs/ressources.txt`. Codex
+entries `codex.item.SpaceRegolith` and `SpaceAnorthosite` in `en` and `fr`, the game's two
+languages. The darker rock of the asteroids is the existing `gloomrock`, their ice `ice`.
+
+**Deviations.** The block is `space_regolith`, not `regolith`: a pack prefixes its names
+(docs/reference/content-format.md). A second block, `space_anorthosite`, is the pale stone
+under it: no pale grey stone existed (limestone is yellow, geodestone the crystal caves' lilac,
+travertine the Abyss's). The rims rise up to 6 blocks over the body's surface (`RIM_ABOVE`): the
+only cells laid outside the declared body.
+
+**Known limits.** The world of an older manifest does not get the pack (above). The side faces
+and the underside are dim until lot 3's light of the Void (pictures, below). The Pâle is
+looked up per cell against a few craters and veins filtered per chunk; its inside chunks are
+whole anorthosite and generated as such when the reach takes them (lot 1). No preview tool: the
+shapes were looked at in throwaway slices and in the game.
+
+**Tests.** `common` (native, `--profile mod-test`): the same seed gives the same Pâle and
+asteroids, another seed moves the Pâle; the Pâle hangs 800 out over the Void, its box off the
+spawn's column; no asteroid's box comes within the Pâle's field; nothing is generated under the
+fade and the regions start over it; a chunk of the band with no asteroid around is empty and one
+with an asteroid is not; the Pâle's heart is solid and the top of its top face regolith (or ice or
+a crystal in a crater); the body's cells are the generated cells but in the craters (bowls cut
+in, rims raised, within `RIM_ABOVE`), around the faces, edges and corners; every crystal faces a
+block that holds it. Server (`server/tests/space_pack.rs`): a world with the pack has its vault
+and the Pâle in its map, whose field pulls onto its top, and the chunks at its top hold blocks,
+regolith among them; along an edge, the blocks are exactly the engine's `Body::holds_cell`.
+`experiences::tests` reads the packs on in `full` from the manifests (`default_enabled`).
+
+**Pictures** (`assets/content/space/mod/places.txt`, seed 42, the Pâle's centre at x 258,
+z -757), taken in `--release`, saved in
+`target/ui-snapshots/e2e__places__snapshot_the_places_of_a_file/`: `top_across` and `top_over`
+(standing on the top face: craters of every size with raised rims, the young cutting the old,
+ice on the deeper floors, the face curving away to its edges), `side_along` and `side_face` (the
+east face: a crater cut sideways, ice at its heart), `edge` (the north-east edge, its terraces),
+`scree_north`, `scree_east` and `scree_near` (asteroids of stone and gloomrock over the spawn at
+y 3 000). The sky was already black (lot 3 at work). The side faces and the edge are dim and the
+edge's terraces read as stripes in the grazing light: the sky light still comes down +Y only;
+lot 3's light of the Void, from every side, is what lights them.
