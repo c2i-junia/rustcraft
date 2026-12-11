@@ -1,6 +1,7 @@
 //! What the vehicles throw into the air (`docs/rfcs/vehicles.md`, Client): the smoke of their
-//! engines at work, the flame of their thrusters and the bigger one of their rocket nozzles,
-//! the spray of a hull going through water, the
+//! engines at work (never of their electric motors), the flame of their thrusters and the bigger
+//! one of their rocket nozzles, the cyan glow of their ion thrusters fed with power
+//! (`docs/rfcs/electricity-aboard.md`, A10), the spray of a hull going through water, the
 //! dust of their wheels on the ground, and the pieces of the blocks an impact tears off
 //! (`VehicleNews::Torn`). Drawn for every vehicle near the camera, from the controls and the
 //! motion the server tells.
@@ -27,6 +28,8 @@ const SMOKE_RATE: f32 = 10.0;
 const FLAME_RATE: f32 = 40.0;
 /// How much bigger, longer and thicker the plume of a rocket nozzle is than a thruster's flame.
 const PLUME_SCALE: f32 = 2.0;
+/// How much smaller the glow of an ion thruster is than a thruster's flame.
+const ION_SCALE: f32 = 0.6;
 /// Specks a second of spray, and of dust, at `FULL_SPEED` and over.
 const SPRAY_RATE: f32 = 40.0;
 const DUST_RATE: f32 = 20.0;
@@ -41,6 +44,8 @@ const MOST_SOURCES: usize = 6;
 
 const SMOKE: [u8; 3] = [92, 90, 88];
 const FLAME: [u8; 3] = [255, 150, 50];
+/// Electricity's cyan (`tools/assetgen/generate_power_blocks.py`).
+const ION_GLOW: [u8; 3] = [127, 232, 255];
 const SPRAY: [u8; 3] = [230, 240, 245];
 
 /// The meshes and materials of the particles, made once.
@@ -93,6 +98,7 @@ pub struct Sources {
     engines: Vec<Part>,
     thrusters: Vec<Part>,
     nozzles: Vec<Part>,
+    ions: Vec<Part>,
     wheels: Vec<Part>,
     keel: Vec<IVec3>,
 }
@@ -125,6 +131,7 @@ impl Sources {
             engines: kind(PartKind::Engine),
             thrusters: kind(PartKind::Thruster),
             nozzles: kind(PartKind::Nozzle),
+            ions: kind(PartKind::IonThruster),
             wheels: kind(PartKind::Wheel),
             keel,
         }
@@ -213,20 +220,28 @@ pub fn throw_particles(
                 ));
             }
         }
-        // the flame of the thrusters, out of their nozzles, and the plume of the rocket
-        // nozzles, bigger, on their ergol
+        // the flame of the thrusters, out of their nozzles, the plume of the rocket nozzles,
+        // bigger, on their ergol, and the cyan glow of the ion thrusters, smaller, while the
+        // power aboard feeds them
         let flame = looks.material(&mut materials, FLAME, true);
+        let glow = looks.material(&mut materials, ION_GLOW, true);
         let jets = parts
             .thrusters
             .iter()
-            .map(|part| (part, 1.0, vehicle.has_fuel()))
+            .map(|part| (part, 1.0, vehicle.has_fuel(), &flame))
             .chain(
                 parts
                     .nozzles
                     .iter()
-                    .map(|part| (part, PLUME_SCALE, vehicle.has_ergol())),
+                    .map(|part| (part, PLUME_SCALE, vehicle.has_ergol(), &flame)),
+            )
+            .chain(
+                parts
+                    .ions
+                    .iter()
+                    .map(|part| (part, ION_SCALE, vehicle.powered, &glow)),
             );
-        for (thruster, scale, fed) in jets {
+        for (thruster, scale, fed, material) in jets {
             let out = pose.dir_to_world(thruster.facing.as_vec3());
             let nozzle = pose.to_world(thruster.centre()) + out * 0.6;
             let push = thruster_throttle(vehicle, parts.forward, thruster, fed);
@@ -238,7 +253,7 @@ pub fn throw_particles(
                 );
                 commands.queue(spawn_particle(
                     cube.clone(),
-                    flame.clone(),
+                    material.clone(),
                     nozzle + spread * 0.15 * scale,
                     rng.gen_range(0.15..0.3) * scale,
                     rng.gen_range(0.12..0.25) * scale,
@@ -309,8 +324,8 @@ pub fn throw_particles(
     }
 }
 
-/// The throttle a thruster or a rocket nozzle reads, `forward` being the vehicle's forward in
-/// grid axes: its push away from its nozzle, as the server reads it
+/// The throttle a thruster, a rocket nozzle or an ion thruster reads, `forward` being the
+/// vehicle's forward in grid axes: its push away from its nozzle, as the server reads it
 /// (`server::vehicles::forces`), from the control of the way it pushes; none unless `fed`.
 fn thruster_throttle(vehicle: &Vehicle, forward: Vec3, thruster: &Part, fed: bool) -> f32 {
     if !fed {

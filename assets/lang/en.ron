@@ -1696,6 +1696,7 @@
     "hud.sleep": "Sleep",
     "hud.sleep.leave": "Jump or sneak to leave the bed",
     "hud.vehicle.charge": "Battery {percent}%",
+    "hud.vehicle.no_power": "Short of power",
     "hud.vehicle.no_charge": "Battery flat",
     "hud.vehicle.anchored": "Anchor dropped: use the Vehicle Core empty-handed to lift it",
     "hud.vehicle.altitude": "Altitude {height}",

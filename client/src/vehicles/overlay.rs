@@ -1,9 +1,10 @@
 //! The builder's overlay (`docs/rfcs/vehicles.md`, Client): while the local player holds a
 //! part of a vehicle, the vehicle nearest to it shows how it will move: its centre of mass, its
-//! forward from the helm, the way each propeller, thruster and rocket nozzle pushes, each wing's lift and each
-//! wheel. Drawn with gizmos of their own over the blocks, in the vehicle's frame as it is drawn.
+//! forward from the helm, the way each propeller, thruster, ion thruster and rocket nozzle
+//! pushes, each wing's lift and each wheel. Drawn with gizmos of their own over the blocks, in
+//! the vehicle's frame as it is drawn.
 
-use bevy::color::palettes::css::{DEEP_SKY_BLUE, GOLD, LIME, ORANGE, WHITE};
+use bevy::color::palettes::css::{AQUA, DEEP_SKY_BLUE, GOLD, LIME, ORANGE, WHITE};
 use bevy::prelude::*;
 use shared::players::{blocks::held_item, Player};
 use shared::vehicles::parts::{parts_of, PartKind};
@@ -83,6 +84,10 @@ pub fn draw_overlay(
             }
             PartKind::Thruster => {
                 gizmos.arrow(at, at - along(part.facing) * 1.5, ORANGE);
+            }
+            // an ion thruster pushes a third as hard, on power
+            PartKind::IonThruster => {
+                gizmos.arrow(at, at - along(part.facing) * 0.5, AQUA);
             }
             // a rocket nozzle pushes twice as hard
             PartKind::Nozzle => {

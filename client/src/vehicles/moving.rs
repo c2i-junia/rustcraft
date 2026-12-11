@@ -263,10 +263,11 @@ pub(super) fn open_canopies(
 }
 
 /// The throttle a propeller turning about `axis` reads: `rise` for a lifting one, else
-/// `forward`, or `turn` when only that is held; none once the vehicle is out of fuel.
+/// `forward`, or `turn` when only that is held; none once the vehicle is out of fuel and its
+/// electric motors out of power (`Vehicle::powered`).
 fn throttle(vehicle: &Vehicle, axis: Vec3) -> f32 {
     let controls = vehicle.controls;
-    if !vehicle.has_fuel() {
+    if !vehicle.has_fuel() && !vehicle.powered {
         0.0
     } else if axis.y.abs() > 0.5 {
         controls.rise

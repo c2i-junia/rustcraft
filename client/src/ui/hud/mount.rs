@@ -2,7 +2,8 @@
 //! health, the gallop it has left and the charge of its jump; and how to get off, or for a
 //! flying mount's driver, how to fly it. At the helm of a vehicle, its speed, whether its hull
 //! drags on the ground, its height, the charge of its batteries if it has any
-//! (`docs/rfcs/electricity-aboard.md`, A8) and, out of Creative, its fuel and its ergol; in a
+//! (`docs/rfcs/electricity-aboard.md`, A8), whether its electric motors and ion thrusters lack
+//! the power they ask, and, out of Creative, its fuel and its ergol; in a
 //! cockpit,
 //! the flight display adds its vertical speed and the weight felt aboard
 //! (`docs/rfcs/space-living.md`, 5.2).
@@ -11,7 +12,9 @@ use bevy::prelude::*;
 use shared::players::{riding::Riding, Player};
 use shared::vehicles::{
     aboard::{helm_of, in_sealed_cockpit},
-    ergol, fuel, gravity_at, standard_gravity, Vehicle,
+    ergol, fuel, gravity_at,
+    parts::PartKind,
+    standard_gravity, Vehicle,
 };
 use shared::world::{BlockId, ChunkMap, MobKind};
 
@@ -101,8 +104,9 @@ pub fn mount_text(riding: &Riding, mob: Option<&Mob>) -> String {
 
 /// The line of the driver of `vehicle` in `world`: how fast it goes, whether its hull drags
 /// when `dragging`, how high, in a `cockpit` how fast it climbs and the weight felt in g, the
-/// charge of its batteries if it has any, the fuel in its tank and the ergol in its tanks when
-/// `fuel_shown` and it has any, and how to stand up.
+/// charge of its batteries if it has any, whether its motors and ion thrusters lack power, the
+/// fuel in its tank and the ergol in its tanks when `fuel_shown` and it has any, and how to
+/// stand up.
 pub fn vehicle_text(
     vehicle: &Vehicle,
     world: &ChunkMap,
@@ -137,6 +141,10 @@ pub fn vehicle_text(
             tr("hud.vehicle.no_charge").to_string()
         });
     }
+    // they got less than half of what they asked at the last world tick (`Vehicle::powered`)
+    if !vehicle.powered && runs_on_power(vehicle) {
+        parts.push(tr("hud.vehicle.no_power").to_string());
+    }
     let capacity = ergol::capacity(vehicle);
     if fuel_shown && capacity > 0.0 {
         parts.push(if vehicle.ergol() > 0.0 {
@@ -156,6 +164,16 @@ pub fn vehicle_text(
     }
     parts.push(tr("hud.vehicle.leave").to_string());
     parts.join("  ·  ")
+}
+
+/// Whether `vehicle` has an electric motor or an ion thruster.
+fn runs_on_power(vehicle: &Vehicle) -> bool {
+    vehicle.blocks().any(|(_, block)| {
+        matches!(
+            PartKind::of(block.id),
+            Some(PartKind::Motor | PartKind::IonThruster)
+        )
+    })
 }
 
 /// Writes the line while the local player rides or drives, and empties it once it is off.
@@ -240,6 +258,36 @@ mod tests {
         assert!(flat.contains(tr("hud.vehicle.no_charge")), "{flat}");
         assert_ne!(without, charged);
         assert!(!without.contains(tr("hud.vehicle.no_charge")));
+    }
+
+    /// The bugs caught: the driver of a vehicle run on electricity told it is out of fuel, or
+    /// never told that its motors lack the power they ask; or a vehicle without a motor told
+    /// so (`docs/rfcs/electricity-aboard.md`, A8).
+    #[test]
+    fn the_driver_of_an_electric_vehicle_is_told_when_it_lacks_power_and_never_of_fuel() {
+        use shared::vehicles::VehiclePose;
+        use shared::world::{BlockData, BlockDirection};
+        let world = ChunkMap::default();
+        let line = |vehicle: &Vehicle| vehicle_text(vehicle, &world, false, true, false);
+        let one = |id: BlockId| {
+            let block = BlockData::new(id, BlockDirection::Front);
+            Vehicle::from_blocks([(IVec3::ZERO, block)], VehiclePose::default())
+        };
+        for id in [BlockId::ElectricMotor, BlockId::IonThruster] {
+            let mut vehicle = one(id);
+            vehicle.powered = true;
+            let fed = line(&vehicle);
+            assert!(!fed.contains(tr("hud.vehicle.no_fuel")), "{id:?}: {fed}");
+            assert!(!fed.contains(tr("hud.vehicle.no_power")), "{id:?}: {fed}");
+            vehicle.powered = false;
+            let short = line(&vehicle);
+            assert!(
+                short.contains(tr("hud.vehicle.no_power")),
+                "{id:?}: {short}"
+            );
+        }
+        let engine = line(&one(BlockId::VehicleEngine));
+        assert!(!engine.contains(tr("hud.vehicle.no_power")), "{engine}");
     }
 
     #[test]
