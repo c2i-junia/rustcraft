@@ -227,12 +227,16 @@ impl Liquid {
     }
 
     /// Whether this liquid flowing can take the place of `block`: air, a decoration that it
-    /// washes away, or this liquid where it is not a source. Another liquid is a wall to it.
+    /// washes away, or this liquid where it is not a source. Another liquid is a wall to it, and
+    /// so are the decorations it leaves standing (`stands_in_liquids`).
     fn can_flood(self, block: Option<&BlockData>) -> bool {
         match block {
             None => true,
             Some(block) if self.is(block) => block.level != SOURCE_LEVEL,
-            Some(block) => block.id.get_visibility() == BlockTransparency::Decoration,
+            Some(block) => {
+                block.id.get_visibility() == BlockTransparency::Decoration
+                    && !stands_in_liquids(block.id)
+            }
         }
     }
 
@@ -279,6 +283,12 @@ impl Liquid {
 pub enum FlowChange {
     Set(BlockData),
     Remove,
+}
+
+/// Whether a liquid leaves `block` standing though it is a decoration: the blocks of electricity
+/// and the pipe of a drill, built at a cost that nothing washed away would give back.
+fn stands_in_liquids(block: BlockId) -> bool {
+    block.power().is_some() || block == BlockId::DrillPipe
 }
 
 /// What one step of the flow of `liquid` does to the cell at `pos`, from its neighbours as
@@ -663,6 +673,26 @@ mod tests {
             Some(FlowChange::Set(water(1)))
         );
         assert_eq!(flow_step_water(&world, ON_FLOOR - IVec3::X), None);
+    }
+
+    #[test]
+    fn a_liquid_leaves_the_blocks_of_electricity_standing() {
+        let mut world = floor();
+        world.set_block(ON_FLOOR, water(SOURCE_LEVEL));
+        world.set_block(ON_FLOOR - IVec3::X, lava(SOURCE_LEVEL));
+        let electrical = BlockId::ENGINE
+            .into_iter()
+            .filter(|id| id.power().is_some() || *id == BlockId::DrillPipe);
+        for id in electrical {
+            world.set_block(ON_FLOOR + IVec3::X, block(id));
+            world.set_block(ON_FLOOR - IVec3::X * 2, block(id));
+            assert_eq!(flow_step_water(&world, ON_FLOOR + IVec3::X), None, "{id:?}");
+            assert_eq!(
+                flow_step(&world, ON_FLOOR - IVec3::X * 2, LAVA),
+                None,
+                "{id:?}"
+            );
+        }
     }
 
     #[test]
