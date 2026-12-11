@@ -1,6 +1,6 @@
 //! The imports of the mods (`crates/modapi/wit/modapi.wit`), on the data of their store.
 
-use bevy::platform::collections::HashSet;
+use bevy::platform::collections::{HashMap, HashSet};
 use std::collections::VecDeque;
 
 use bevy::math::IVec3;
@@ -11,11 +11,11 @@ use shared::world::rails::RailShape;
 use shared::world::trade::OwnOffer;
 use shared::world::zipline::{self, LinkRefusal};
 use shared::world::{
-    global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem,
-    FaceDirectionExt, ItemId, ItemOrigin, ItemStack, ItemType, MobId, PortalColor, ServerMob,
-    SEA_LEVEL,
+    global_block_to_chunk_pos, to_local_pos, BlockData, BlockDirection, BlockId, Chunk, ChunkMap,
+    DroppedItem, FaceDirectionExt, ItemId, ItemOrigin, ItemStack, ItemType, MobId, PortalColor,
+    ServerMob, SEA_LEVEL,
 };
-use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
+use shared::{CHUNK_SIZE, HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 
 use super::capabilities::{BOTS, GHOSTS, NETWORK};
 use super::network::{NetworkHandle, NetworkInstance};
@@ -409,11 +409,49 @@ fn cell(chunks: &ChunkMap, pos: IVec3) -> Option<u16> {
     if !chunks.is_chunk_loaded(global_block_to_chunk_pos(&pos)) {
         return None;
     }
-    Some(
-        chunks
-            .get_block(pos)
-            .map_or(AIR, |block| block.id.index() as u16),
-    )
+    Some(number_of(chunks.get_block(pos)))
+}
+
+/// The number of the block of a cell in the contract, air for an empty one.
+fn number_of(cell: Option<&BlockData>) -> u16 {
+    cell.map_or(AIR, |block| block.id.index() as u16)
+}
+
+/// The chunks a search reads (`find-in-box`, `find-nearest`), each looked up once, but those
+/// not loaded and those that may hold none of `blocks` (`Chunk::may_hold`): a search reads its
+/// cells along z, a chunk at a time (`run_end`), not looking up its chunk for each of the
+/// hundreds of thousands of cells it may read, nor reading those of a chunk without the blocks
+/// it seeks.
+struct Searched<'a> {
+    chunks: &'a ChunkMap,
+    blocks: &'a Blocks,
+    seen: HashMap<IVec3, Option<&'a Chunk>>,
+}
+
+impl<'a> Searched<'a> {
+    fn new(chunks: &'a ChunkMap, blocks: &'a Blocks) -> Self {
+        Self {
+            chunks,
+            blocks,
+            seen: HashMap::new(),
+        }
+    }
+
+    /// The chunk of the cell `pos`, if it is loaded and may hold one of the blocks sought.
+    fn chunk_of(&mut self, pos: IVec3) -> Option<&'a Chunk> {
+        let (chunks, blocks) = (self.chunks, self.blocks);
+        let chunk_pos = global_block_to_chunk_pos(&pos);
+        *self.seen.entry(chunk_pos).or_insert_with(|| {
+            chunks
+                .chunk(chunk_pos)
+                .filter(|chunk| chunk.may_hold(|cell| blocks.has(number_of(cell))))
+        })
+    }
+}
+
+/// The last `z` of a run of cells along z from `z` to `last` within the chunk of `z`.
+fn run_end(z: i32, last: i32) -> i32 {
+    last.min(z.div_euclid(CHUNK_SIZE) * CHUNK_SIZE + CHUNK_SIZE - 1)
 }
 
 /// The item of the number `item`, if the content has it.
@@ -666,18 +704,28 @@ impl world::Host for HostState {
         let radius = radius.min(FIND_NEAREST_RADIUS) as i32;
         let centre = from.floor().as_ivec3();
         let mut nearest: Option<(f32, IVec3)> = None;
+        let mut searched = Searched::new(&self.world.chunks, &blocks);
         for x in -radius..=radius {
             for y in -radius..=radius {
-                for z in -radius..=radius {
-                    let pos = centre + IVec3::new(x, y, z);
-                    let distance = (pos.as_vec3() + Vec3::splat(0.5)).distance(from);
-                    if distance > radius as f32 || nearest.is_some_and(|(best, _)| best <= distance)
-                    {
-                        continue;
+                let mut z = -radius;
+                while z <= radius {
+                    let start = centre + IVec3::new(x, y, z);
+                    let end = run_end(start.z, centre.z + radius) - centre.z;
+                    if let Some(chunk) = searched.chunk_of(start) {
+                        for z in z..=end {
+                            let pos = centre + IVec3::new(x, y, z);
+                            let distance = (pos.as_vec3() + Vec3::splat(0.5)).distance(from);
+                            if distance > radius as f32
+                                || nearest.is_some_and(|(best, _)| best <= distance)
+                            {
+                                continue;
+                            }
+                            if blocks.has(number_of(chunk.get(to_local_pos(&pos)))) {
+                                nearest = Some((distance, pos));
+                            }
+                        }
                     }
-                    if cell(&self.world.chunks, pos).is_some_and(|id| blocks.has(id)) {
-                        nearest = Some((distance, pos));
-                    }
+                    z = end + 1;
                 }
             }
         }
@@ -691,17 +739,29 @@ impl world::Host for HostState {
         let limit = limit.min(FIND_IN_BOX_RESULTS) as usize;
         let mut found = Vec::new();
         let mut read = 0;
+        let mut searched = Searched::new(&self.world.chunks, &blocks);
         for x in min.x..=max.x {
             for y in min.y..=max.y {
-                for z in min.z..=max.z {
+                let mut z = min.z;
+                while z <= max.z {
                     if found.len() >= limit || read >= FIND_IN_BOX_CELLS {
                         return found;
                     }
-                    read += 1;
-                    let pos = IVec3::new(x, y, z);
-                    if cell(&self.world.chunks, pos).is_some_and(|id| blocks.has(id)) {
-                        found.push(block_pos(pos));
+                    // The cells of a chunk, of those that may still be read
+                    let end = run_end(z, max.z).min(z + (FIND_IN_BOX_CELLS - read - 1) as i32);
+                    if let Some(chunk) = searched.chunk_of(IVec3::new(x, y, z)) {
+                        for z in z..=end {
+                            if found.len() >= limit {
+                                return found;
+                            }
+                            let pos = IVec3::new(x, y, z);
+                            if blocks.has(number_of(chunk.get(to_local_pos(&pos)))) {
+                                found.push(block_pos(pos));
+                            }
+                        }
                     }
+                    read += (end - z + 1) as u64;
+                    z = end + 1;
                 }
             }
         }
@@ -3825,5 +3885,65 @@ mod tests {
         assert!(portals.take_changed());
         assert!(portals.get(2, PortalColor::Blue).is_some());
         assert!(!players::Host::clear_portals(&mut state, 1));
+    }
+
+    /// The searches of a mod (Skyblock's winds, the Abyss's count around a player) over a box of
+    /// 64 x 64 x 64 cells, the most `find-in-box` reads, half stone and half air, for a block
+    /// found in one cell only: `find-in-box` over the whole box, and `find-nearest` at its
+    /// largest radius from its middle, which finds none. Run it in release:
+    ///
+    /// ```sh
+    /// cargo test -p server --release --no-default-features bench_mod_find_in_box -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "benchmark: run it in release with --ignored"]
+    fn bench_mod_find_in_box() {
+        use std::time::Instant;
+        let mut state = state();
+        state.world.chunks = ChunkMap::with_loaded_region(IVec3::splat(-32), IVec3::splat(31));
+        state
+            .world
+            .chunks
+            .fill_box(IVec3::splat(-32), IVec3::new(31, -1, 31), BlockId::Stone);
+        put(&mut state, at(30, -20, 29), BlockId::GoldBlock);
+        let gold = vec![number(BlockId::GoldBlock)];
+        let area = Region {
+            min: at(-32, -32, -32),
+            max: at(31, 31, 31),
+        };
+        let from = WitVec3 {
+            x: -20.5,
+            y: 0.5,
+            z: -20.5,
+        };
+        let median = |run: &mut dyn FnMut()| {
+            let mut samples: Vec<f64> = (0..50)
+                .map(|_| {
+                    let start = Instant::now();
+                    run();
+                    start.elapsed().as_secs_f64() * 1e6
+                })
+                .collect();
+            samples.sort_by(f64::total_cmp);
+            samples[samples.len() / 2]
+        };
+        let mut found = Vec::new();
+        let in_box = median(&mut || {
+            found = world::Host::find_in_box(&mut state, area, gold.clone(), u32::MAX);
+        });
+        let mut nearest = None;
+        let near = median(&mut || {
+            nearest =
+                world::Host::find_nearest(&mut state, from, FIND_NEAREST_RADIUS, gold.clone());
+        });
+        assert_eq!(
+            found.into_iter().map(ivec).collect::<Vec<_>>(),
+            [IVec3::new(30, -20, 29)]
+        );
+        assert!(nearest.is_none());
+        println!(
+            "mod searches, a box of 64^3 cells: find-in-box {in_box:.0} µs, find-nearest (radius \
+             {FIND_NEAREST_RADIUS}) {near:.0} µs"
+        );
     }
 }

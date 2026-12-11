@@ -832,6 +832,12 @@ impl Aim {
         aim.mob = mob.map(|(id, _)| id);
         aim
     }
+
+    /// The mob aimed at, for the benchmarks.
+    #[cfg(test)]
+    pub fn aimed_mob(&self) -> Option<MobId> {
+        self.mob
+    }
 }
 
 /// Runs the right click of `input` on the mob the player aims at (`Aim`), if any: feeding,
@@ -1872,21 +1878,41 @@ impl Reach {
 /// The nearest mob the player aims at, within its reach and before any block, and how far: in
 /// the box it had where the player saw it (`Rewind`), the geometry favouring the striker, but
 /// only with nothing solid between them now (`Reach::in_sight`), as a player struck.
+///
+/// The box of a mob farther now than its reach, the most a box judged in the past lies from the
+/// present one (`rewind::max_drift`) and the largest half a box had (`widest_mob`) is not
+/// looked up, and the line of sight is walked only to a box the ray meets: of the thousands of
+/// mobs of a world, a blow meets none of them, and the walks to each of them took 776 ms a
+/// tick for twenty players among 2000 mobs, 2.7 ms now (`bench_combat_aim`).
 fn aimed_mob(player: &Player, reach: &Reach, world: &MobWorld) -> Option<(MobId, f32)> {
+    let (drift, widest) = world.rewind.history.map_or((0.0, 0.0), |history| {
+        (
+            super::rewind::max_drift(world.rewind.cap_ticks),
+            history.widest_mob(),
+        )
+    });
     world
         .mobs
         .iter()
         .filter(|(_, mob)| !mob.kind.is_projectile())
         // Not the mount it rides
         .filter(|(id, _)| player.riding.is_none_or(|riding| riding.mob != **id))
+        .filter(|(_, mob)| {
+            let half = super::rewind::mob_half(mob).length().max(widest);
+            // and a block to spare for the rounding
+            let farthest = reach.reach + drift + half + 1.0;
+            mob.position.distance_squared(reach.origin) <= farthest * farthest
+        })
         .filter_map(|(id, mob)| {
             let present = Aabb3d::new(mob.position, super::rewind::mob_half(mob));
             let seen = world.rewind.mob_box(*id, mob);
+            let distance = reach.hit(&seen)?;
+            // The line of sight walked only for a box the ray meets
             let rewound = seen.min != present.min || seen.max != present.max;
             if rewound && !reach.in_sight(&present, world.chunks) {
                 return None;
             }
-            Some((*id, reach.hit(&seen)?))
+            Some((*id, distance))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
 }
@@ -1913,6 +1939,121 @@ mod tests {
             player.inventory.inner.insert(0, stack);
         }
         player
+    }
+
+    /// `aimed_mob` as it was first written: the box of every mob looked up.
+    fn aimed_by_every_mob(
+        player: &Player,
+        reach: &Reach,
+        world: &MobWorld,
+    ) -> Option<(MobId, f32)> {
+        world
+            .mobs
+            .iter()
+            .filter(|(_, mob)| !mob.kind.is_projectile())
+            .filter(|(id, _)| player.riding.is_none_or(|riding| riding.mob != **id))
+            .filter_map(|(id, mob)| {
+                let present = Aabb3d::new(mob.position, super::super::rewind::mob_half(mob));
+                let seen = world.rewind.mob_box(*id, mob);
+                let rewound = seen.min != present.min || seen.max != present.max;
+                if rewound && !reach.in_sight(&present, world.chunks) {
+                    return None;
+                }
+                Some((*id, reach.hit(&seen)?))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    #[test]
+    fn a_mob_that_ran_far_since_the_striker_saw_it_is_struck_where_it_was_seen() {
+        use super::super::rewind::WorldHistory;
+        let mut rng = StdRng::seed_from_u64(7);
+        let player = fighter(1, None);
+        let eye = player.eye_position();
+        // The fastest a mob may go between two ticks of the world without a teleport, nearly
+        let speed = 4.0;
+        // One ran straight ahead from right in front of the player, the others anywhere around
+        let mut mobs: HashMap<MobId, (ServerMob, Vec3)> = HashMap::new();
+        mobs.insert(
+            0,
+            (
+                ServerMob::new(MobKind::Cow, eye + Vec3::NEG_Z * 2.0),
+                Vec3::NEG_Z * speed,
+            ),
+        );
+        for id in 1..64 {
+            let at = eye + Vec3::new(rng.gen_range(-24.0..24.0), 0.0, rng.gen_range(-24.0..24.0));
+            let heading = Vec3::new(rng.gen_range(-1.0..1.0), 0.0, rng.gen_range(-1.0..1.0));
+            mobs.insert(
+                id,
+                (
+                    ServerMob::new(MobKind::Cow, at),
+                    heading.normalize_or_zero() * speed,
+                ),
+            );
+        }
+        let mut history = WorldHistory::default();
+        let mut world_mobs: HashMap<MobId, ServerMob> = HashMap::new();
+        let last_world_tick = 12;
+        for tick in (0..=last_world_tick).step_by(3) {
+            world_mobs = mobs
+                .iter()
+                .map(|(&id, (mob, velocity))| {
+                    let mut mob = mob.clone();
+                    mob.position += *velocity * (tick / 3) as f32;
+                    (id, mob)
+                })
+                .collect();
+            history.record_mobs(
+                tick,
+                world_mobs.iter().map(|(&id, mob)| (id, mob)),
+                &world_mobs,
+            );
+        }
+        history.record(last_world_tick, [&player]);
+        let mut arena = Arena::with(ServerMob::new(MobKind::Cow, Vec3::ZERO));
+        arena.mobs = world_mobs;
+        let now = last_world_tick as f64 + 1.0;
+        let mut struck_far = false;
+        let cap_ticks = super::super::rewind::rewind_cap_ticks(None, 0);
+        for back in 0..=cap_ticks as u32 {
+            for turn in 0..8 {
+                let look = Quat::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_4);
+                let input = PlayerFrameInput {
+                    camera: Transform::from_translation(eye).with_rotation(look),
+                    ..Default::default()
+                };
+                let world = MobWorld {
+                    mobs: &mut arena.mobs,
+                    changed: &mut arena.changed,
+                    slain: &mut arena.slain,
+                    items: &mut arena.items,
+                    chunks: &mut arena.chunks,
+                    recharges: &mut arena.recharges,
+                    feed_waits: &mut arena.feed_waits,
+                    trades: &mut arena.trades,
+                    foes: &arena.foes,
+                    blows: &mut arena.blows,
+                    scripted: &arena.scripted,
+                    scripted_uses: &mut arena.scripted_uses,
+                    shockwaves: &mut arena.shockwaves,
+                    shots: &mut arena.shots,
+                    reports: &mut arena.reports,
+                    rewind: Rewind {
+                        history: Some(&history),
+                        seen: Some(now - f64::from(back)),
+                        cap_ticks,
+                    },
+                };
+                let reach = Reach::of(&player, &input, None, world.chunks).unwrap();
+                let aimed = aimed_mob(&player, &reach, &world);
+                assert_eq!(aimed, aimed_by_every_mob(&player, &reach, &world));
+                struck_far |= aimed.is_some_and(|(id, _)| {
+                    world.mobs[&id].position.distance(reach.origin) > reach.reach * 2.0
+                });
+            }
+        }
+        assert!(struck_far, "a mob far now was struck where it was seen");
     }
 
     /// The mobs, what they dropped, and what changes them.

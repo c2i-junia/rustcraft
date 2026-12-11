@@ -88,9 +88,9 @@ pub struct ServerWorldMap {
     /// the plates only while there are some (`signal::signal_system`). Those of the plates set
     /// after the signal's turn in a tick are added by the broadcast, which takes their changes.
     pub plate_chunks: HashSet<IVec3>,
-    /// The files of the players that the next save hands to the writer, as they read, each with
-    /// its name without `.ron` (`player_file_stem`).
-    pub players_to_save: Vec<(String, String)>,
+    /// The players whose files the next save hands to the writer, as they were when queued, each
+    /// with the name of its file without `.ron` (`player_file_stem`).
+    pub players_to_save: Vec<(String, Player)>,
     /// The account of each connected player of a server in hub mode, which names its file.
     pub accounts: HashMap<PlayerId, Uuid>,
     /// The group of each account connected in one, on a server of the official network, as a
@@ -236,8 +236,10 @@ pub struct SentChunks {
     /// with how many of the chunks within its render distance, in the order they are sent
     /// (`ChunkReach::offsets`), it holds all of: until the reach changes, those are not looked
     /// at again. A client is sent every chunk within reach that the server holds, so it lacks
-    /// nothing once that is all of them.
-    pub progress: Option<(ChunkReach, usize)>,
+    /// nothing once that is all of them. With the offsets of the reach (`ChunkReach::offsets`),
+    /// kept with it: near the sky wells, those of more players than are kept for all
+    /// (`well_offsets`) would otherwise be merged again on every tick.
+    pub progress: Option<(ChunkReach, usize, Arc<[IVec3]>)>,
     /// The chunks around the twins of the portals it sees that it is sent
     /// (`ChunkReach::portal_chunks`), worked out once per reach, with how many of them, in order,
     /// it holds all of: the render distance of an approached twin is thousands of chunks, not to

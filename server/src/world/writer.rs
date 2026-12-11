@@ -15,6 +15,7 @@ use bevy::{
     math::IVec3,
 };
 use shared::content::content;
+use shared::players::Player;
 use shared::world::Chunk;
 use shared::SaveCounter;
 
@@ -41,7 +42,9 @@ const PLAYERS_DIR: &str = "players";
 /// furnaces hold.
 pub struct SaveJob {
     pub meta: WorldMeta,
-    pub players: Vec<(String, String)>,
+    /// Each player to write, with the name of its file without `.ron`: written out here, off
+    /// the tick (`save::player_file`).
+    pub players: Vec<(String, Player)>,
     /// The state of each mod that runs, by pack: `<world>/mods/<pack>.state`.
     pub mods: Vec<(String, Vec<u8>)>,
     pub chunks: Vec<(IVec3, Chunk, ChunkContents)>,
@@ -125,11 +128,14 @@ pub fn write_job(world_dir: &std::path::Path, mut job: SaveJob) -> JobOutcome {
         ),
     }
     let players_dir = world_dir.join(PLAYERS_DIR);
-    for (stem, contents) in &job.players {
+    for (stem, player) in &job.players {
         let path = players_dir.join(format!("{stem}.ron"));
-        match std::fs::create_dir_all(&players_dir)
-            .and_then(|()| write_pending(&path, contents.as_bytes()))
-        {
+        match super::save::player_file(player)
+            .map_err(std::io::Error::other)
+            .and_then(|contents| {
+                std::fs::create_dir_all(&players_dir)?;
+                write_pending(&path, contents.as_bytes())
+            }) {
             Ok(player) => head.push((Owner::Player, player)),
             Err(err) => error!("Failed to write {}: {err}", path.display()),
         }
@@ -663,15 +669,15 @@ mod tests {
     fn the_players_of_a_job_are_written_in_their_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let mut with_player = job(&[IVec3::ZERO]);
-        with_player.players = vec![("7".into(), "(name: \"Zed\")".into())];
+        let zed = Player::new(7, "Zed".into(), bevy::math::Vec3::ZERO, Default::default());
+        with_player.players = vec![("7".into(), zed.clone())];
 
         assert!(write_job(tmp.path(), with_player).is_complete());
 
         let players_dir = tmp.path().join(PLAYERS_DIR);
-        assert_eq!(
-            std::fs::read_to_string(players_dir.join("7.ron")).unwrap(),
-            "(name: \"Zed\")"
-        );
+        let written = std::fs::read_to_string(players_dir.join("7.ron")).unwrap();
+        assert_eq!(written, crate::world::save::player_file(&zed).unwrap());
+        assert!(written.contains("\"Zed\""));
         assert_eq!(std::fs::read_dir(players_dir).unwrap().count(), 1);
     }
 

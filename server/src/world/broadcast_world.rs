@@ -993,9 +993,13 @@ fn world_messages_within<'a>(
 ) -> (Vec<IVec3>, NewChunks<'a>) {
     sent.broadcasts += 1;
     let generation = sent.broadcasts;
-    let (unloads, held) = match &sent.progress {
-        Some((then, held)) if then == reach => (Vec::new(), *held),
-        _ => (take_chunks_to_unload(reach, &mut sent.chunks), 0),
+    let (unloads, held, offsets) = match sent.progress.take() {
+        Some((then, held, offsets)) if then == *reach => (Vec::new(), held, offsets),
+        _ => (
+            take_chunks_to_unload(reach, &mut sent.chunks),
+            0,
+            reach.offsets(),
+        ),
     };
     for chunk in &unloads {
         sent.generations.remove(chunk);
@@ -1004,7 +1008,6 @@ fn world_messages_within<'a>(
         Some((then, list, held)) if then == *reach => (list, held),
         _ => (Arc::from(reach.portal_chunks()), 0),
     };
-    let offsets = reach.offsets();
     let lacking = || offsets[held..].iter().map(|&offset| reach.center + offset);
     let looked_at = || lacking().take(MOST_LOOKED_AT_PER_BROADCAST);
     let portal_lacking = || portal_chunks[portal_held..].iter().copied();
@@ -1028,7 +1031,7 @@ fn world_messages_within<'a>(
     let now_held = lacking()
         .take_while(|chunk| sent.chunks.contains(chunk))
         .count();
-    sent.progress = Some((reach.clone(), held + now_held));
+    sent.progress = Some((reach.clone(), held + now_held, offsets));
     let portal_now_held = portal_lacking()
         .take_while(|chunk| sent.chunks.contains(chunk))
         .count();
@@ -2794,7 +2797,7 @@ mod tests {
         open_pair(&mut chunks, 1);
         let mut sent = SentChunks::default();
         walk_to(&chunks, 0, &mut sent);
-        let (then, _) = sent.progress.clone().unwrap();
+        let (then, ..) = sent.progress.clone().unwrap();
         let (_, list, _) = sent.portal_progress.clone().unwrap();
         // Another player's pair, 10 000 blocks away
         for (color, x) in [(PortalColor::Blue, 600), (PortalColor::Orange, 640)] {

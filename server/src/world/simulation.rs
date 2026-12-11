@@ -357,24 +357,25 @@ impl ChunkLoader {
             })
             .collect();
         let behind = broadcast_world::behind_portals(&reaches);
-        self.ask(&reaches, behind, saved, chunks, asked)
+        let active: Vec<IVec3> = active_chunks_of(&reaches, behind).collect();
+        self.ask(&active, saved, chunks, asked)
     }
 
-    /// Asks for the missing chunks within each of `reaches`, the nearest to each player first,
-    /// then those around the twins, `behind_portals` (`active_chunks_of`), past the first
-    /// `asked` in that order, which are known to be loaded or in flight: those of a large render
-    /// distance would otherwise be looked at again on every tick until the last is loaded.
-    /// `asked` then counts those asked for now. Says whether every chunk within reach is loaded.
+    /// Asks for the missing chunks of `active`, the chunks within the reach of each player, the
+    /// nearest to each player first, then those around the twins (`active_chunks_of`), listed
+    /// once per reach (`LoadedAround::active`), past the first `asked` in that order, which are
+    /// known to be loaded or in flight: those of a large render distance would otherwise be
+    /// looked at again on every tick until the last is loaded. `asked` then counts those asked
+    /// for now. Says whether every chunk within reach is loaded.
     pub(super) fn ask(
         &mut self,
-        reaches: &[ChunkReach],
-        behind_portals: Arc<[IVec3]>,
+        active: &[IVec3],
         saved: Saved<'_>,
         chunks: &ChunkMap,
         asked: &mut usize,
     ) -> bool {
         let _work = crate::perf::tick_work(crate::perf::TickWork::RequestGeneration, true);
-        let mut active = active_chunks_of(reaches, behind_portals).skip(*asked);
+        let mut active = active.iter().copied().skip(*asked);
         let mut missing = Vec::new();
         let mut reached_all = false;
         while self.in_flight.len() + missing.len() < self.most_in_flight {
@@ -428,8 +429,11 @@ impl ChunkLoader {
 #[derive(Default)]
 pub struct LoadedAround {
     around: Vec<(PlayerId, ChunkReach)>,
-    /// The chunks around the twins (`behind_portals`), listed once per reach.
-    behind_portals: Option<Arc<[IVec3]>>,
+    /// The chunks within reach, each once, in the order they are asked for, those around the
+    /// twins last (`active_chunks_of`): listed once per reach, not again on every tick until
+    /// they are all loaded, with the hundreds of thousands of chunks of several players made
+    /// unique again each time.
+    active: Option<Vec<IVec3>>,
     asked: usize,
     complete: bool,
 }
@@ -685,15 +689,17 @@ pub fn handle_player_inputs_system(
             // In the order of their ids, which the count of the chunks asked for relies on
             let LoadedAround {
                 around,
-                behind_portals,
+                active,
                 asked,
                 complete,
             } = &mut *loaded_around;
-            let reaches: Vec<ChunkReach> = around.iter().map(|(_, reach)| reach.clone()).collect();
-            let behind = behind_portals
-                .get_or_insert_with(|| broadcast_world::behind_portals(&reaches))
-                .clone();
-            *complete = loader.ask(&reaches, behind, saved, chunks, asked);
+            let active = active.get_or_insert_with(|| {
+                let reaches: Vec<ChunkReach> =
+                    around.iter().map(|(_, reach)| reach.clone()).collect();
+                let behind = broadcast_world::behind_portals(&reaches);
+                active_chunks_of(&reaches, behind).collect()
+            });
+            *complete = loader.ask(active, saved, chunks, asked);
         }
     }
     drop(ask_scope);

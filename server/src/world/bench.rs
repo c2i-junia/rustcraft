@@ -21,19 +21,15 @@ use super::data::SentChunks;
 use super::generation::{generate_chunk, WorldGenerator};
 use super::simulation::{generate_missing_chunks, ChunkLoader};
 
-/// The reaches of `players`, with the render distance `radius`, and the chunks around their
-/// twins, as the server's loader keeps them while they do not change.
-fn reaches_of(
-    players: &HashMap<u64, Player>,
-    radius: i32,
-    chunks: &ChunkMap,
-) -> (Vec<shared::world::ChunkReach>, std::sync::Arc<[IVec3]>) {
+/// The chunks within the reaches of `players`, with the render distance `radius`, and around
+/// their twins, as the server's loader lists them once while they do not change.
+fn active_of(players: &HashMap<u64, Player>, radius: i32, chunks: &ChunkMap) -> Vec<IVec3> {
     let reaches: Vec<_> = players
         .values()
         .map(|player| shared::world::ChunkReach::of_player(player, radius, chunks.portals()))
         .collect();
     let behind = super::broadcast_world::behind_portals(&reaches);
-    (reaches, behind)
+    super::broadcast_world::active_chunks_of(&reaches, behind).collect()
 }
 
 const SEED: u32 = 42;
@@ -273,11 +269,11 @@ fn bench_join_generation() {
     let mut ticks = Vec::new();
     let tick = Duration::from_millis(1000 / TICKS_PER_SECOND);
     let start = Instant::now();
-    let (reaches, behind) = reaches_of(&players, radius, &chunks);
+    let active = active_of(&players, radius, &chunks);
     loop {
         let tick_start = Instant::now();
         loader.insert_made(&mut chunks, &mut dirty, &mut Default::default());
-        let complete = loader.ask(&reaches, behind.clone(), None, &chunks, &mut asked);
+        let complete = loader.ask(&active, None, &chunks, &mut asked);
         ticks.push(tick_start.elapsed().as_secs_f64() * 1e3);
         if complete || ticks.len() == 10000 {
             break;
@@ -485,10 +481,10 @@ fn bench_portal_area() {
     let tick = Duration::from_millis(1000 / TICKS_PER_SECOND);
     // The player's own render distance, made and sent
     let mut asked = 0;
-    let (reaches, behind) = reaches_of(&players, radius, &chunks);
+    let active = active_of(&players, radius, &chunks);
     loop {
         loader.insert_made(&mut chunks, &mut dirty, &mut Default::default());
-        if loader.ask(&reaches, behind.clone(), None, &chunks, &mut asked) {
+        if loader.ask(&active, None, &chunks, &mut asked) {
             break;
         }
         std::thread::sleep(tick);
@@ -523,13 +519,13 @@ fn bench_portal_area() {
     let start = Instant::now();
     // Listed once, as the loader keeps them while the reach does not change
     let listed = Instant::now();
-    let (reaches, behind) = reaches_of(&players, radius, &chunks);
+    let active = active_of(&players, radius, &chunks);
     let listing = listed.elapsed().as_secs_f64() * 1e3;
     while sent.chunks.len() < own + area && ticks < 10_000 {
         let tick_start = Instant::now();
         loader.insert_made(&mut chunks, &mut dirty, &mut Default::default());
         let ask_start = Instant::now();
-        let complete = loader.ask(&reaches, behind.clone(), None, &chunks, &mut asked);
+        let complete = loader.ask(&active, None, &chunks, &mut asked);
         longest_ask = longest_ask.max(ask_start.elapsed().as_secs_f64() * 1e3);
         if complete && generated_in.is_none() {
             generated_in = Some(start.elapsed().as_secs_f64() * 1e3);
@@ -871,5 +867,119 @@ fn bench_dropped_items() {
         median(merges),
         median(pickups),
         median(updates)
+    );
+}
+
+/// What the inputs of a tick aim at (`combat::Aim`): twenty players, three inputs each, among
+/// 2000 mobs walking over 256 x 256 blocks, one in front of each player, judged where their
+/// strikers saw them 83 ms back (`WorldHistory`); and the boxes of the players kept at each
+/// real-time tick (`WorldHistory::record`), the mobs' at each tick of the world.
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_combat_aim() {
+    use crate::mob::combat::{Aim, BlowWaits, MobWorld, Recharges, Rewind};
+    use crate::mob::rewind::{rewind_cap_ticks, WorldHistory};
+    use crate::mob::villager::Trades;
+    use crate::world::dropped_items::DroppedItems;
+    use shared::messages::PlayerFrameInput;
+    use shared::world::{MobKind, ServerMob};
+    const MOBS: u128 = 2000;
+    const PLAYERS: u64 = 20;
+    const INPUTS_PER_TICK: usize = 3;
+    const SPAN: f32 = 256.0;
+    let mut mobs: HashMap<u128, ServerMob> = (0..MOBS)
+        .map(|id| {
+            // a low-discrepancy scatter, the same on every run
+            let x = (id as f32 * 0.618_034).fract() * SPAN - SPAN / 2.0;
+            let z = (id as f32 * 0.754_878).fract() * SPAN - SPAN / 2.0;
+            (id, ServerMob::new(MobKind::Cow, Vec3::new(x, 70.0, z)))
+        })
+        .collect();
+    let players: Vec<Player> = (1..=PLAYERS)
+        .map(|id| {
+            let at = Vec3::new(
+                (id as f32 * 0.37).fract() * SPAN - SPAN / 2.0,
+                69.5,
+                (id as f32 * 0.53).fract() * SPAN - SPAN / 2.0,
+            );
+            let mut player = Player::new(id, format!("p{id}"), at, Transform::default());
+            player.camera_transform = Transform::from_translation(player.eye_position())
+                .looking_to(
+                    Vec3::new((id as f32).cos(), -0.1, (id as f32).sin()),
+                    Vec3::Y,
+                );
+            player
+        })
+        .collect();
+    for player in &players {
+        let ahead = player.eye_position() + player.camera_transform.forward() * 2.0;
+        mobs.insert(
+            MOBS + u128::from(player.id),
+            ServerMob::new(MobKind::Cow, ahead),
+        );
+    }
+    let inputs: Vec<PlayerFrameInput> = players
+        .iter()
+        .map(|player| PlayerFrameInput {
+            delta_ms: 16,
+            camera: player.camera_transform,
+            ..Default::default()
+        })
+        .collect();
+    let mut chunks = ChunkMap::default();
+    let mut history = WorldHistory::default();
+    let (mut aims, mut records) = (Vec::new(), Vec::new());
+    let (mut hits, mut checksum) = (0usize, 0u128);
+    for tick in 0..600u64 {
+        let start = Instant::now();
+        history.record(tick, players.iter());
+        if tick % 3 == 0 {
+            // to and fro, half a block each way
+            let step = if (tick / 30) % 2 == 0 { 0.05 } else { -0.05 };
+            for mob in mobs.values_mut() {
+                mob.position.x += step;
+            }
+            history.record_mobs(tick, mobs.iter().map(|(&id, mob)| (id, mob)), &mobs);
+        }
+        records.push(micros(start));
+        let world = MobWorld {
+            mobs: &mut mobs,
+            changed: &mut HashSet::new(),
+            slain: &mut HashSet::new(),
+            items: &mut DroppedItems::default(),
+            chunks: &mut chunks,
+            recharges: &mut Recharges::new(),
+            feed_waits: &mut BlowWaits::new(),
+            trades: &mut Trades::default(),
+            foes: &[],
+            blows: &mut Vec::new(),
+            scripted: &[],
+            scripted_uses: &mut Vec::new(),
+            shockwaves: &mut Vec::new(),
+            shots: &mut Vec::new(),
+            reports: &mut Vec::new(),
+            rewind: Rewind {
+                history: Some(&history),
+                seen: Some(tick as f64 - 5.0),
+                cap_ticks: rewind_cap_ticks(None, 0),
+            },
+        };
+        let start = Instant::now();
+        for _ in 0..INPUTS_PER_TICK {
+            for (player, input) in players.iter().zip(&inputs) {
+                let aim = black_box(Aim::of(player, input, &world));
+                if let Some(id) = aim.aimed_mob() {
+                    hits += 1;
+                    checksum = checksum.wrapping_mul(31).wrapping_add(id);
+                }
+            }
+        }
+        aims.push(micros(start));
+    }
+    println!(
+        "combat aim, {MOBS} mobs, {PLAYERS} players x {INPUTS_PER_TICK} inputs: median {:.1} µs \
+         a tick for the aims ({hits} on a mob, checksum {checksum:x}), {:.1} µs for the boxes kept",
+        median(aims),
+        median(records)
     );
 }

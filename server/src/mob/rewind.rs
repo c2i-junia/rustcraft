@@ -170,6 +170,12 @@ pub struct WorldHistory {
     last: Option<u64>,
     boxes: HashMap<Body, VecDeque<Sample>>,
     views: HashMap<PlayerId, ShooterView>,
+    /// The players of the last record (`record`), kept to be filled again on the next.
+    here: HashSet<PlayerId>,
+    /// How many players have boxes kept: more than were recorded last, and one is gone.
+    players_kept: usize,
+    /// The largest half size of a mob's box ever kept, its length (`widest_mob`).
+    widest_mob: f32,
 }
 
 impl WorldHistory {
@@ -182,18 +188,28 @@ impl WorldHistory {
     /// Keeps the box of each of `players` at the end of the tick `tick`, and forgets those gone.
     pub fn record<'a>(&mut self, tick: u64, players: impl IntoIterator<Item = &'a Player>) {
         self.last = Some(tick);
-        let mut here = HashSet::new();
+        self.here.clear();
         for player in players {
-            here.insert(player.id);
+            self.here.insert(player.id);
+            let body = Body::Player(player.id);
+            if !self.boxes.contains_key(&body) {
+                self.players_kept += 1;
+            }
             push(
-                self.boxes.entry(Body::Player(player.id)).or_default(),
+                self.boxes.entry(body).or_default(),
                 Sample::of_player(tick, player),
             );
         }
-        self.boxes.retain(|body, _| match body {
-            Body::Player(id) => here.contains(id),
-            Body::Mob(_) => true,
-        });
+        // The boxes of the thousands of mobs are walked, 60 times a second, only when a player
+        // is gone
+        let here = &self.here;
+        if self.players_kept > here.len() {
+            self.boxes.retain(|body, _| match body {
+                Body::Player(id) => here.contains(id),
+                Body::Mob(_) => true,
+            });
+            self.players_kept = here.len();
+        }
         self.views.retain(|id, _| here.contains(id));
     }
 
@@ -210,10 +226,9 @@ impl WorldHistory {
             if mob.kind.is_projectile() {
                 continue;
             }
-            push(
-                self.boxes.entry(Body::Mob(id)).or_default(),
-                Sample::of_mob(tick, mob),
-            );
+            let sample = Sample::of_mob(tick, mob);
+            self.widest_mob = self.widest_mob.max(sample.half.length());
+            push(self.boxes.entry(Body::Mob(id)).or_default(), sample);
         }
         self.boxes.retain(|body, _| match body {
             Body::Player(_) => true,
@@ -259,6 +274,12 @@ impl WorldHistory {
         self.seen(Body::Mob(id), Sample::of_mob(0, mob), seen, cap_ticks)
     }
 
+    /// The length of the largest half size a box of a mob kept ever had: a box judged in the
+    /// past (`seen_mob_box`) is no larger than this, or than the present box of its mob.
+    pub fn widest_mob(&self) -> f32 {
+        self.widest_mob
+    }
+
     fn seen(&self, body: Body, present: Sample, seen: Option<f64>, cap_ticks: f64) -> Aabb3d {
         let present_box = Aabb3d::new(present.centre, present.half);
         let (Some(last), Some(seen), Some(kept)) = (
@@ -270,24 +291,30 @@ impl WorldHistory {
         };
         let now = last + 1;
         let at = seen.clamp(now as f64 - cap_ticks.max(0.0), now as f64);
-        let mut samples: Vec<Sample> = kept.iter().copied().filter(|s| s.tick < now).collect();
-        samples.push(Sample {
+        let present = Sample {
             tick: now,
             ..present
-        });
-        // What came before the last teleport is not drawn
-        if let Some(teleport) = samples
-            .windows(2)
-            .rposition(|pair| pair[0].teleports_to(&pair[1]))
-        {
-            samples.drain(..=teleport);
+        };
+        // The first box after `at`, with the one before it, among those since the last teleport:
+        // what came before it is not drawn. Walked in place, 60 times a second for each mob a
+        // blow may meet
+        let mut after: Option<(Option<Sample>, Sample)> = None;
+        let mut previous: Option<Sample> = None;
+        let samples = kept.iter().copied().filter(|s| s.tick < now);
+        for sample in samples.chain(std::iter::once(present)) {
+            let before = previous.filter(|previous| !previous.teleports_to(&sample));
+            if previous.is_some() && before.is_none() {
+                after = None;
+            }
+            if after.is_none() && sample.tick as f64 > at {
+                after = Some((before, sample));
+            }
+            previous = Some(sample);
         }
-        let after = samples.iter().position(|sample| sample.tick as f64 > at);
         let sample = match after {
-            None => samples[samples.len() - 1],
-            Some(0) => samples[0],
-            Some(i) => {
-                let (from, to) = (samples[i - 1], samples[i]);
+            None => present,
+            Some((None, first)) => first,
+            Some((Some(from), to)) => {
                 let t = ((at - from.tick as f64) / (to.tick - from.tick) as f64) as f32;
                 Sample {
                     tick: from.tick,
@@ -299,6 +326,15 @@ impl WorldHistory {
         };
         Aabb3d::new(sample.centre, sample.half)
     }
+}
+
+/// How far, at most, the middle of the box of a body judged up to `cap_ticks` back
+/// (`WorldHistory::seen_box`, `seen_mob_box`) lies from its middle now, in blocks: between two
+/// boxes kept, a body goes no farther than a teleport would (`Sample::teleports_to`), which is
+/// not judged across. One tick of that for each tick after the time seen, and
+/// `TELEPORT_GAP_TICKS` for the move between the two boxes around it.
+pub fn max_drift(cap_ticks: f64) -> f32 {
+    TELEPORT_PER_TICK * (cap_ticks.max(0.0) as f32 + TELEPORT_GAP_TICKS as f32)
 }
 
 /// Adds `sample` to the boxes of a body, and forgets those older than `HISTORY_TICKS`.

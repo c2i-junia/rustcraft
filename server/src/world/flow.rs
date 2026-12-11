@@ -1,10 +1,11 @@
 //! The flow of the liquids, simulated by the server only: the cells it changes reach the
 //! clients as block updates, and are saved, like the blocks changed by the players.
 
-use bevy::platform::collections::HashSet;
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use shared::world::{
+    global_block_to_chunk_pos,
     liquid::{flow_step, FlowChange, Liquid, LAVA, WATER},
     BlockId, ChunkMap, SIX_OFFSETS,
 };
@@ -45,7 +46,8 @@ struct Schedule {
 
 /// Runs a step of each liquid when its time comes, then schedules every cell changed during
 /// this tick, by a player or by a flow, and its six neighbours, for both liquids: water may
-/// harden lava, and either may flow into the cell.
+/// harden lava, and either may flow into the cell. Not for a liquid none of them is near
+/// (`liquids_near`): a fill or a blast far from any does not keep the flow busy for minutes.
 pub fn liquid_flow_system(mut flow: ResMut<LiquidFlow>, mut world_map: ResMut<ServerWorldMap>) {
     flow.tick(&mut world_map.chunks);
 }
@@ -58,15 +60,55 @@ impl LiquidFlow {
         self.water.tick(chunks);
         self.lava.tick(chunks);
 
+        let mut held = HashMap::new();
         for pos in chunks.changed_blocks() {
-            for schedule in [&mut self.water, &mut self.lava] {
-                schedule.scheduled.insert(pos);
-                schedule
-                    .scheduled
-                    .extend(SIX_OFFSETS.iter().map(|offset| pos + *offset));
+            let (water, lava) = liquids_near(chunks, &mut held, pos);
+            // Water hardens lava and the powders whichever liquid steps (`harden`)
+            for (schedule, near) in [(&mut self.water, water), (&mut self.lava, lava || water)] {
+                if near {
+                    schedule.scheduled.insert(pos);
+                    schedule
+                        .scheduled
+                        .extend(SIX_OFFSETS.iter().map(|offset| pos + *offset));
+                }
             }
         }
     }
+}
+
+/// Whether there may be water, and lava, within two cells of `pos`: whether a chunk that box
+/// touches may hold some (`Chunk::may_hold`), or is not loaded. A step of a liquid on a cell
+/// reads its neighbours, and the cells under them (`flow_step`), so the cells a change at `pos`
+/// schedules read none past that box: with no liquid in it, none of them changes. Should one
+/// come next to a cell later, that change schedules it. `held` keeps what each chunk may hold
+/// for the tick: a chunk of varied cells is read whole.
+fn liquids_near(
+    chunks: &ChunkMap,
+    held: &mut HashMap<IVec3, (bool, bool)>,
+    pos: IVec3,
+) -> (bool, bool) {
+    let low = global_block_to_chunk_pos(&(pos - IVec3::splat(2)));
+    let high = global_block_to_chunk_pos(&(pos + IVec3::splat(2)));
+    let (mut water, mut lava) = (false, false);
+    for x in low.x..=high.x {
+        for y in low.y..=high.y {
+            for z in low.z..=high.z {
+                let chunk_pos = IVec3::new(x, y, z);
+                let (has_water, has_lava) = *held.entry(chunk_pos).or_insert_with(|| {
+                    let Some(chunk) = chunks.chunk(chunk_pos) else {
+                        return (true, true);
+                    };
+                    let may_hold = |liquid: Liquid| {
+                        chunk.may_hold(|cell| cell.is_some_and(|b| b.id == liquid.block))
+                    };
+                    (may_hold(WATER), may_hold(LAVA))
+                });
+                water |= has_water;
+                lava |= has_lava;
+            }
+        }
+    }
+    (water, lava)
 }
 
 impl Schedule {
@@ -480,5 +522,83 @@ mod tests {
         world.insert_chunk(IVec3::ZERO, chunk);
         run(&mut flow, &mut world, 2);
         assert!(flow.water.scheduled.is_empty() && flow.lava.scheduled.is_empty());
+    }
+
+    #[test]
+    fn a_fill_far_from_any_liquid_schedules_no_flow() {
+        let mut world = floor();
+        let mut flow = LiquidFlow::default();
+        world.fill_box(IVec3::new(0, 4, 0), IVec3::new(7, 7, 7), BlockId::Stone);
+        flow.tick(&mut world);
+        assert!(flow.water.scheduled.is_empty() && flow.lava.scheduled.is_empty());
+    }
+
+    #[test]
+    fn a_wall_broken_beside_water_across_a_chunk_border_lets_it_flow() {
+        // A source walled in on the west of x = 0, the chunk east of it dry: its wall at x = 0
+        // is all that chunk holds of the pool
+        let mut world = floor();
+        let mut flow = LiquidFlow::default();
+        world.fill_box(IVec3::new(-2, 4, 3), IVec3::new(0, 4, 5), BlockId::Stone);
+        world.set_block(IVec3::new(-1, 4, 4), source());
+        run(&mut flow, &mut world, 4 * TICKS_PER_FLOW_STEP);
+        world.remove_block(IVec3::new(0, 4, 4));
+        run(&mut flow, &mut world, 4 * TICKS_PER_FLOW_STEP);
+        assert!(water_level(&world, IVec3::new(0, 4, 4)).is_some());
+        assert!(water_level(&world, IVec3::new(1, 4, 4)).is_some());
+    }
+
+    #[test]
+    fn a_powder_set_beside_water_hardens_with_no_lava_around() {
+        let mut world = floor();
+        let mut flow = LiquidFlow::default();
+        world.set_block(ON_FLOOR, source());
+        run(&mut flow, &mut world, 2 * TICKS_PER_FLOW_STEP);
+        let powder = (0..shared::content::content().blocks.len() as u16)
+            .map(BlockId::from_index)
+            .find(|id| id.hardened().is_some())
+            .expect("a block hardens in water");
+        let beside = ON_FLOOR + IVec3::Y + IVec3::X;
+        world.set_block(beside, BlockData::new(powder, BlockDirection::Front));
+        run(&mut flow, &mut world, TICKS_PER_FLOW_STEP);
+        assert_eq!(id_at(&world, beside), powder.hardened());
+    }
+
+    /// A dry fill of 32 768 blocks (`/fill`, a mod's `fill`, a chain of TNT) far from any liquid:
+    /// the time the flow spends on the cells it scheduled, from the tick of the fill until both
+    /// liquids have stepped over all of them, and in how many ticks. Run it in release:
+    ///
+    /// ```sh
+    /// cargo test -p server --release --no-default-features bench_flow_dry_fill -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "benchmark: run it in release with --ignored"]
+    fn bench_flow_dry_fill() {
+        use std::time::Instant;
+        const SIDE: i32 = 32;
+        let mut world = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(SIDE + 15));
+        // A pond in a corner of the world, not near the fill
+        world.fill_box(IVec3::splat(-16), IVec3::splat(-14), BlockId::Water);
+        world.take_changed_blocks();
+        let mut flow = LiquidFlow::default();
+        world.fill_box(IVec3::ZERO, IVec3::splat(SIDE - 1), BlockId::Stone);
+        let changed = world.changed_blocks().count();
+        let (mut ticks, mut longest) = (0u32, 0f64);
+        let start = Instant::now();
+        loop {
+            let tick = Instant::now();
+            flow.tick(&mut world);
+            world.take_changed_blocks();
+            longest = longest.max(tick.elapsed().as_secs_f64() * 1e3);
+            ticks += 1;
+            if flow.water.scheduled.is_empty() && flow.lava.scheduled.is_empty() {
+                break;
+            }
+        }
+        println!(
+            "flow of a dry fill of {changed} blocks: {:.2} ms over {ticks} ticks, longest tick \
+             {longest:.2} ms",
+            start.elapsed().as_secs_f64() * 1e3
+        );
     }
 }

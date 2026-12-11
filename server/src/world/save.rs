@@ -74,7 +74,6 @@ pub fn save_world_system(
             if let Some(player) = world_map.players.get(id) {
                 queue_player_save(
                     &mut world_map.players_to_save,
-                    &world_map.name,
                     player,
                     world_map.accounts.get(id),
                 );
@@ -89,12 +88,7 @@ pub fn save_world_system(
         let world_map = world_map.as_mut();
         for player in world_map.players.values() {
             let account = world_map.accounts.get(&player.id);
-            queue_player_save(
-                &mut world_map.players_to_save,
-                &world_map.name,
-                player,
-                account,
-            );
+            queue_player_save(&mut world_map.players_to_save, player, account);
         }
     }
     if save_requested || autosave_due {
@@ -240,12 +234,12 @@ pub fn player_file_stem(id: PlayerId, account: Option<&Uuid>) -> String {
     account.map_or_else(|| id.to_string(), Uuid::to_string)
 }
 
-/// Puts the file of `player`, of the world `world_name`, among `players_to_save`: the next save
-/// hands it to the writer, which syncs it with the chunks. Syncing it alone took the tick
-/// several milliseconds. `account` is the one of the player on a server in hub mode.
+/// Puts a copy of `player` among `players_to_save`: the next save hands it to the writer, which
+/// writes its file (`player_file`) and syncs it with the chunks. Syncing it alone took the tick
+/// several milliseconds, and writing out the files of all the players at an autosave more.
+/// `account` is the one of the player on a server in hub mode.
 pub fn queue_player_save(
-    players_to_save: &mut Vec<(String, String)>,
-    world_name: &str,
+    players_to_save: &mut Vec<(String, Player)>,
     player: &Player,
     account: Option<&Uuid>,
 ) {
@@ -253,18 +247,12 @@ pub fn queue_player_save(
     if crate::bots::is_bot(player.id) {
         return;
     }
-    match player_file(player) {
-        Ok(contents) => players_to_save.push((player_file_stem(player.id, account), contents)),
-        Err(err) => error!(
-            "[{}] Could not save data for player {} : {}",
-            world_name, player.id, err
-        ),
-    }
+    players_to_save.push((player_file_stem(player.id, account), player.clone()));
 }
 
 /// What the file of `player` holds: its own accessories, never those a game lent it, which
 /// last while it is connected (`Inventory::lock_accessories`).
-fn player_file(player: &Player) -> Result<String, ron::Error> {
+pub(super) fn player_file(player: &Player) -> Result<String, ron::Error> {
     let owned;
     let player = if player.inventory.accessories_locked() {
         let mut own = player.clone();
