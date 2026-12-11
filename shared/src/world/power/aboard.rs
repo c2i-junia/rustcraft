@@ -16,7 +16,7 @@ use super::world::in_the_void;
 use super::{PowerContext, PowerSim};
 use crate::vehicles::{power_share, Vehicle, VehicleId, VehiclePose};
 use crate::world::ticks::sees_sky;
-use crate::world::ChunkMap;
+use crate::world::{global_block_to_chunk_pos, ChunkMap};
 
 /// Where a vehicle's grid lies in the world, for a step of its sim (`PowerSim::step_aboard`).
 #[derive(Debug, Clone, Copy)]
@@ -61,9 +61,13 @@ impl<'a> Aboard<'a> {
     }
 
     /// Whether the panel at `cell` of `grid` sees the sky (A4): the cells above it on its grid
-    /// are free, and so is the column of the world above where it is.
+    /// are free, and so is the column of the world above where it is. A panel whose chunk of the
+    /// world is not loaded sees none: its sky would be taken for open, under a roof as it may be.
     pub(super) fn sees_sky(&self, grid: &ChunkMap, cell: IVec3) -> bool {
-        sees_sky(grid, cell) && sees_sky(self.world, self.centre(cell).floor().as_ivec3())
+        let at = self.centre(cell).floor().as_ivec3();
+        self.world.is_chunk_loaded(global_block_to_chunk_pos(&at))
+            && sees_sky(grid, cell)
+            && sees_sky(self.world, at)
     }
 }
 

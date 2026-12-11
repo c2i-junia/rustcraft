@@ -15,7 +15,7 @@ use shared::vehicles::VehicleId;
 use shared::world::power::{PowerKind, PowerSim};
 use shared::world::ChunkMap;
 
-use super::aboard::over_loaded_chunks;
+use super::aboard::touches_loaded_chunks;
 
 /// The speed under which a vehicle rests, its plugs plugged in, in blocks a second.
 pub const PLUG_REST_SPEED: f32 = 0.5;
@@ -36,8 +36,8 @@ pub struct PlugLink {
 /// The plugs plugged in this tick, among those the vehicles' sims of `sims` know: each plug of a
 /// vehicle at rest (anchored, or slower than `PLUG_REST_SPEED` where it is) whose front, felt
 /// `PLUG_REACH` before its centre, rests in a shore socket of the world. A socket feeds one plug
-/// only, the first by vehicle and cell. A vehicle whose networks stand still, over chunks not
-/// loaded (`aboard::over_loaded_chunks`), plugs nothing in: its socket would fill a buffer
+/// only, the first by vehicle and cell. A vehicle whose networks stand still, wholly over chunks
+/// not loaded (`aboard::touches_loaded_chunks`), plugs nothing in: its socket would fill a buffer
 /// nothing empties.
 pub fn links(chunks: &ChunkMap, sims: &HashMap<VehicleId, PowerSim>) -> Vec<PlugLink> {
     let mut links = Vec::new();
@@ -46,7 +46,7 @@ pub fn links(chunks: &ChunkMap, sims: &HashMap<VehicleId, PowerSim>) -> Vec<Plug
         let Some(sim) = sims.get(&id) else {
             continue;
         };
-        if !over_loaded_chunks(vehicle, chunks) {
+        if !touches_loaded_chunks(vehicle, chunks) {
             continue;
         }
         let com = vehicle.centre_of_mass();
@@ -119,7 +119,9 @@ mod tests {
     use shared::vehicles::parts::facing_block;
     use shared::vehicles::{Vehicle, VehiclePose};
     use shared::world::power::{step_vehicle, PowerCell, PowerContext};
-    use shared::world::{BlockData, BlockDirection, BlockId, WeatherKind};
+    use shared::world::{
+        global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, Chunk, WeatherKind,
+    };
 
     /// The shore socket of the tests, in an empty world loaded from x = -16 to 15.
     const SOCKET: IVec3 = IVec3::new(4, 4, 0);
@@ -221,20 +223,24 @@ mod tests {
         assert_eq!(found[0].vehicle, first, "the first in their order");
     }
 
-    /// The bug caught: a ship over chunks not loaded, whose networks stand still, plugged in: its
-    /// socket would ask for a buffer nothing empties.
+    /// The bug caught: a ship wholly over chunks not loaded, whose networks stand still, plugged
+    /// into a socket of the chunks loaded: its socket would fill a buffer nothing empties.
     #[test]
     fn a_ship_over_chunks_not_loaded_is_not_plugged_in() {
-        let id = VehicleId(1);
-        let at = SOCKET + IVec3::Y;
-        let (chunks, sims) = moored(shore(), vec![(id, ship(at, IVec3::NEG_Y, 12))]);
-        assert!(
-            chunks.vehicles().get(id).unwrap().world_box().unwrap().1.x > 16.0,
-            "its beam reaches the chunks not loaded"
+        let mut shore = shore();
+        // a socket at the edge of the chunks loaded, the ship's plug just beyond it
+        let socket = IVec3::new(15, 4, 0);
+        shore.set_block(
+            socket,
+            BlockData::new(BlockId::ShoreSocket, BlockDirection::Front),
         );
+        let at = socket + IVec3::X;
+        let beyond = global_block_to_chunk_pos(&at);
+        assert!(!shore.is_chunk_loaded(beyond));
+        let id = VehicleId(1);
+        let (mut chunks, sims) = moored(shore, vec![(id, ship(at, IVec3::NEG_X, 0))]);
         assert_eq!(links(&chunks, &sims), Vec::new());
-        // the same ship without its beam rests over chunks loaded
-        let (chunks, sims) = moored(shore(), vec![(id, ship(at, IVec3::NEG_Y, 0))]);
-        assert_eq!(links(&chunks, &sims).len(), 1);
+        chunks.insert_chunk(beyond, Chunk::new());
+        assert_eq!(links(&chunks, &sims).len(), 1, "once its chunk is loaded");
     }
 }

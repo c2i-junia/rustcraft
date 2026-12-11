@@ -40,7 +40,7 @@ pub fn vehicle_power_system(
 
 /// A world tick of the networks of the vehicles of `chunks`, whose sims are in `sims`, in
 /// `context`, their plugs of `links` plugged into the shore; the sims of the vehicles gone are
-/// dropped. Those over chunks not loaded stand still (`over_loaded_chunks`).
+/// dropped. Those wholly over chunks not loaded stand still (`touches_loaded_chunks`).
 pub fn step_vehicles(
     sims: &mut HashMap<VehicleId, PowerSim>,
     chunks: &mut ChunkMap,
@@ -51,7 +51,7 @@ pub fn step_vehicles(
     let mut vehicles = std::mem::take(chunks.vehicles_mut());
     sims.retain(|id, _| vehicles.contains(*id));
     for (id, vehicle) in vehicles.iter_mut() {
-        if over_loaded_chunks(vehicle, chunks) {
+        if touches_loaded_chunks(vehicle, chunks) {
             let plugged: Vec<IVec3> = links
                 .iter()
                 .filter(|link| link.vehicle == id)
@@ -63,20 +63,17 @@ pub fn step_vehicles(
     *chunks.vehicles_mut() = vehicles;
 }
 
-/// Whether the chunks of the world `vehicle` stands in are all loaded, but those under the
-/// world's floor, which never load. A vehicle far from every player stands still, as the
-/// world's networks there do and as its physics does (`physics::freeze_over_unloaded`): its
-/// panels would take the sky of chunks not loaded for open.
-pub(super) fn over_loaded_chunks(vehicle: &Vehicle, chunks: &ChunkMap) -> bool {
+/// Whether one of the chunks of the world `vehicle` stands in is loaded. A vehicle far from
+/// every player stands still, as the world's networks there do; one with an end in the chunks
+/// loaded runs whole, its panels over chunks not loaded seeing no sky (`Aboard::sees_sky`).
+pub(super) fn touches_loaded_chunks(vehicle: &Vehicle, chunks: &ChunkMap) -> bool {
     let Some((lo, hi)) = vehicle.world_box() else {
         return true;
     };
-    let floor = global_block_to_chunk_pos(&IVec3::new(0, chunks.floor(), 0)).y;
-    let mut lo = global_block_to_chunk_pos(&lo.floor().as_ivec3());
+    let lo = global_block_to_chunk_pos(&lo.floor().as_ivec3());
     let hi = global_block_to_chunk_pos(&hi.floor().as_ivec3());
-    lo.y = lo.y.max(floor);
-    (lo.x..=hi.x).all(|x| {
-        (lo.y..=hi.y).all(|y| (lo.z..=hi.z).all(|z| chunks.is_chunk_loaded(IVec3::new(x, y, z))))
+    (lo.x..=hi.x).any(|x| {
+        (lo.y..=hi.y).any(|y| (lo.z..=hi.z).any(|z| chunks.is_chunk_loaded(IVec3::new(x, y, z))))
     })
 }
 
@@ -88,6 +85,7 @@ mod tests {
     use shared::vehicles::{fuel::MAX_FUEL, Controls, Vehicle, VehiclePose};
     use shared::world::power::PowerCell;
     use shared::world::{BlockData, BlockDirection, BlockId, WeatherKind};
+    use shared::CHUNK_SIZE;
 
     /// A flat stone ground, its top at y = 0, under a wide strip of loaded chunks.
     fn ground() -> ChunkMap {
@@ -278,5 +276,62 @@ mod tests {
             "under the sky of chunks loaded, it charges"
         );
         assert_eq!(energy(far), 0, "over chunks not loaded, it stands still");
+    }
+
+    /// The bug caught: a station anchored at the edge of the chunks loaded, one end of it over
+    /// chunks not loaded, whose networks all stood still, even those in the chunks loaded; or
+    /// whose panel over chunks not loaded charged as under the open sky.
+    #[test]
+    fn a_station_half_over_chunks_not_loaded_runs_and_its_panels_there_see_no_sky() {
+        // a panel on a battery at each end of a beam, two networks
+        let length = 2 * CHUNK_SIZE;
+        let ends = [IVec3::ZERO, IVec3::X * length];
+        let mut blocks = Vec::new();
+        for end in ends {
+            blocks.push((end, BlockId::Battery));
+            blocks.push((end + IVec3::Y, BlockId::SolarPanel));
+        }
+        blocks.extend((1..length).map(|x| (IVec3::X * x, BlockId::OakPlanks)));
+        // its near end in the last chunk loaded along +x, its far end beyond
+        let near_end = Vec3::new(47.0, 8.0, 0.0);
+        let mut station = Vehicle::from_blocks(
+            blocks
+                .into_iter()
+                .map(|(cell, id)| (cell, BlockData::new(id, BlockDirection::Front))),
+            VehiclePose::at(near_end),
+        );
+        let mut chunks = ground();
+        assert!(chunks.is_chunk_loaded(global_block_to_chunk_pos(&near_end.as_ivec3())));
+        let far_end = near_end.as_ivec3() + IVec3::X * length;
+        assert!(!chunks.is_chunk_loaded(global_block_to_chunk_pos(&far_end)));
+        for end in ends {
+            station.grid.insert_power_cell(end, PowerCell::default());
+        }
+        station.anchored = true;
+        let id = VehicleId(1);
+        chunks.vehicles_mut().insert(id, station);
+        let mut sims = HashMap::new();
+        for tick in 1..=40 {
+            let context = PowerContext {
+                tick,
+                day: tick,
+                daylight: shared::world::signal::MAX_POWER,
+                weather: WeatherKind::Clear,
+                shields: Vec::new(),
+                drilling: true,
+                sockets: Default::default(),
+            };
+            step_vehicles(&mut sims, &mut chunks, &context, &[]);
+        }
+        let energy = |end: IVec3| {
+            let station = chunks.vehicles().get(id).unwrap();
+            station.grid.power_cell(end).unwrap().energy
+        };
+        assert!(energy(ends[0]) > 0, "its end in the chunks loaded runs");
+        assert_eq!(
+            energy(ends[1]),
+            0,
+            "its panel over chunks not loaded sees no sky"
+        );
     }
 }
