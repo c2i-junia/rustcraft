@@ -355,6 +355,17 @@ impl ChunkMap {
         }
     }
 
+    /// The density of the open air at the height `y`: 1 without a vault, else as thin as the
+    /// vault makes it there (`Vault::air_at`). Sealed rooms are not counted here.
+    pub fn air_at(&self, y: f32) -> f32 {
+        self.vault.map_or(1.0, |vault| vault.air_at(y))
+    }
+
+    /// Whether the open air at the height `y` can be breathed (`vault::BREATHABLE_AIR`).
+    pub fn breathable_air_at(&self, y: f32) -> bool {
+        self.air_at(y) >= crate::world::vault::BREATHABLE_AIR
+    }
+
     pub fn ziplines(&self) -> &Ziplines {
         &self.ziplines
     }

@@ -3,8 +3,15 @@
 //! to nothing at `void_bottom`, and nothing above it. Down stays down. The server asks it of the
 //! packs at load and sends it at login, so that the client and the server weigh alike
 //! (`ChunkMap::world_pull`).
+//!
+//! The air thins with the weight (`docs/rfcs/space-living.md`, section 1): its density is the
+//! share of the weight at that height, and below `BREATHABLE_AIR` nobody breathes it. With the
+//! vault of Space (400 to 1 500), that is above y 1 005.
 
 use serde::{Deserialize, Serialize};
+
+/// The density of the air under which it cannot be breathed (`ChunkMap::air_at`).
+pub const BREATHABLE_AIR: f32 = 0.55;
 
 /// Where the world's weight fades: heights in blocks, `fade_bottom` under `void_bottom`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +43,12 @@ impl Vault {
         // exact in integers, so never 0 however high the vault lies
         let span = (i64::from(self.void_bottom) - i64::from(self.fade_bottom)) as f32;
         ((self.void_bottom as f32 - y) / span).clamp(0.0, 1.0)
+    }
+
+    /// The density of the open air at the height `y`, from 1 (the world's) to 0 (none): it
+    /// thins as the weight fades, so the same as `weight_at`.
+    pub fn air_at(&self, y: f32) -> f32 {
+        self.weight_at(y)
     }
 }
 
@@ -73,5 +86,20 @@ mod tests {
             let middle = vault.weight_at((fade as f32 + void as f32) / 2.0);
             assert!((0.25..=0.75).contains(&middle), "{vault:?}: {middle}");
         }
+    }
+
+    #[test]
+    fn the_air_can_be_breathed_low_in_the_vault_and_not_up_in_the_void() {
+        let vault = Vault::new(400, 1500).unwrap();
+        assert!(vault.air_at(vault.fade_bottom as f32) >= BREATHABLE_AIR);
+        assert!(vault.air_at(vault.void_bottom as f32) < BREATHABLE_AIR);
+        // somewhere inside the vault the air turns too thin, and stays so higher up
+        let mut thin = false;
+        for y in vault.fade_bottom..=vault.void_bottom {
+            let breathable = vault.air_at(y as f32) >= BREATHABLE_AIR;
+            assert!(!(thin && breathable), "the air thickens again at {y}");
+            thin |= !breathable;
+        }
+        assert!(thin);
     }
 }
