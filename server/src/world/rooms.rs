@@ -17,8 +17,8 @@
 //!
 //! The rooms are not saved: they are found again with their chunks. Their air is, in the
 //! furnace of their generators (`Furnace::cook`, which a generator does not cook with) and in
-//! the cell of their regenerators (`PowerCell::depth`): a room found anew takes the most they
-//! hold.
+//! the cell of their regenerators, with the cell each breathed it through (`regen::keep_air`):
+//! a room found anew takes the most they hold for it.
 
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
@@ -428,11 +428,11 @@ pub fn tick_rooms(rooms: &mut Rooms, world_map: &mut ServerWorldMap, check_unloa
         .collect();
     regenerators.sort_by_key(|pos| pos.to_array());
     for pos in regenerators {
-        let id = generator_cell(chunks, pos)
+        let vent_room = generator_cell(chunks, pos)
             .filter(|cell| !chunks.breathable_air_at(cell.y as f32 + 0.5))
-            .and_then(|cell| rooms.ensure(chunks, cell, &mut budget));
-        anchored.extend(id);
-        regenerate(rooms, chunks, pos, id);
+            .and_then(|vent| Some((vent, rooms.ensure(chunks, vent, &mut budget)?)));
+        anchored.extend(vent_room.map(|(_, id)| id));
+        regenerate(rooms, chunks, pos, vent_room);
     }
 
     // the pumps
@@ -547,13 +547,19 @@ fn burn(
     }
 }
 
-/// Turns into air for the room `id` what the air regenerator at `pos` was delivered, and notes
-/// in its cell whether the room takes more, for the next tick's want, and the room's air, as a
-/// generator keeps it in its furnace. In no sealed room, it keeps the energy it holds; the air
-/// it kept is gone only when its room was found open, and kept when none was found this tick
-/// (walled in, its vent's chunk not loaded, the fills of the tick used up) or the one found is
-/// not known (`Room::unloaded`).
-fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<RoomId>) {
+/// Turns into air for the room it breathes into, `vent_room` with its vent, what the air
+/// regenerator at `pos` was delivered, and notes in its cell whether the room takes more, for
+/// the next tick's want, and the room's air with its vent (`regen::keep_air`), as a generator
+/// keeps it in its furnace. In no sealed room, it keeps the energy it holds; the air it kept is
+/// gone only when its room was found open, and kept when none was found this tick (walled in,
+/// its vent's chunk not loaded, the fills of the tick used up) or the one found is not known
+/// (`Room::unloaded`).
+fn regenerate(
+    rooms: &mut Rooms,
+    chunks: &mut ChunkMap,
+    pos: IVec3,
+    vent_room: Option<(IVec3, RoomId)>,
+) {
     let Some(before) = chunks.power_cell(pos).copied() else {
         return;
     };
@@ -561,14 +567,15 @@ fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<R
         .get_block(pos)
         .map_or(0, |block| block.id.power_props().rate);
     let mut cell = before;
-    let room = id
-        .and_then(|id| rooms.rooms.get_mut(&id))
-        .filter(|room| room.known());
+    let room = vent_room.and_then(|(vent, id)| {
+        let room = rooms.rooms.get_mut(&id).filter(|room| room.known())?;
+        Some((vent, room))
+    });
     match room {
-        Some(room) if room.sealed => {
+        Some((vent, room)) if room.sealed => {
             let cells = room.cells.len() as f32;
             if room.fresh {
-                room.air = room.air.max(f32::from(cell.depth)).min(cells);
+                room.air = room.air.max(regen::kept_air(&cell, vent)).min(cells);
             }
             room.air = regen::breathe(&mut cell, rate, room.air, cells);
             let found = if room.pressurised() {
@@ -577,11 +584,11 @@ fn regenerate(rooms: &mut Rooms, chunks: &mut ChunkMap, pos: IVec3, id: Option<R
                 RegenRoom::Takes
             };
             found.mark(&mut cell);
-            cell.depth = room.air.round() as u16;
+            regen::keep_air(&mut cell, vent, room.air);
         }
-        Some(_) => {
+        Some((vent, _)) => {
             RegenRoom::NotSealed.mark(&mut cell);
-            cell.depth = 0;
+            regen::keep_air(&mut cell, vent, 0.0);
         }
         None => RegenRoom::NotSealed.mark(&mut cell),
     }
@@ -1214,5 +1221,36 @@ mod tests {
             "found again with the air it had: {:?}",
             station.rooms.room_at(cell).map(|room| room.air)
         );
+    }
+
+    #[test]
+    fn a_regenerator_turned_toward_another_room_gives_it_none_of_the_air_it_kept() {
+        // in the wall between two boxes, its vent in the first, which it fills; the second,
+        // behind it, is empty and nothing holds it
+        let mut world_map = world(MIN, MAX);
+        let far = IVec3::new(MAX.x + 8, MAX.y, MAX.z);
+        wall(&mut world_map.chunks, IVec3::new(MAX.x, MIN.y, MIN.z), far);
+        let at = IVec3::new(MAX.x, INSIDE.y, INSIDE.z);
+        let fed = regenerator(&mut world_map.chunks, at, BlockDirection::Left);
+        let mut boxes = Powered::new(world_map);
+        boxes.fed = fed;
+        let (vent, behind) = (at - IVec3::X, at + IVec3::X);
+        boxes.run(1);
+        let cells = boxes
+            .rooms
+            .room_at(vent)
+            .expect("its room is kept")
+            .cells
+            .len();
+        assert!(boxes.until(ticks_to_fill(cells, 1), |boxes| boxes
+            .rooms
+            .pressurised_at(vent.as_vec3())));
+        assert!(boxes.rooms.room_at(behind).is_none());
+        // its vent walled up, it breathes into the second
+        put(&mut boxes.world_map.chunks, vent, BlockId::Stone);
+        boxes.run(1);
+        let air = boxes.rooms.room_at(behind).expect("its room is kept").air;
+        // what it held and a tick of its rate at most
+        assert!(air <= 2.0 * REGEN_AIR_PER_TICK, "{air}");
     }
 }

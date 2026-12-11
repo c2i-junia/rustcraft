@@ -5,7 +5,8 @@
 //! block change of the tick (`server::world::rooms`), turn that energy into air and note what
 //! they found of the room (`timer`, a `RegenRoom`), which the next tick's want reads. What the
 //! room cannot take stays in the cell for later: nothing is lost. `depth` keeps the air of its
-//! room, rounded, for a room found anew, as an air generator's `Furnace::cook` does.
+//! room, rounded, for a room found anew, as an air generator's `Furnace::cook` does, and `work`
+//! the cell it breathed into then (`kept_air`).
 
 use bevy::math::IVec3;
 
@@ -68,6 +69,34 @@ pub(super) fn deliver(world: &mut ChunkMap, pos: IVec3, got: u64) {
     if let Some(cell) = world.power_cell_mut(pos) {
         cell.energy = cell.energy.saturating_add(got);
     }
+}
+
+/// The air a regenerator's `cell` kept of its room, for that room found anew through `vent`:
+/// none when it was kept through another cell, as when its vent was walled up and it now
+/// breathes into another room, or its cell was carried elsewhere.
+pub fn kept_air(cell: &PowerCell, vent: IVec3) -> f32 {
+    if cell.work == vent_key(vent) {
+        f32::from(cell.depth)
+    } else {
+        0.0
+    }
+}
+
+/// Keeps in a regenerator's `cell` `air`, the air of the room it breathes into through `vent`.
+pub fn keep_air(cell: &mut PowerCell, vent: IVec3, air: f32) {
+    cell.depth = air.round() as u16;
+    cell.work = vent_key(vent);
+}
+
+/// What a regenerator's cell keeps of its vent: the low 21 bits of each coordinate, and a bit
+/// set, so that no two vents less than two million blocks apart share it and a cell that kept
+/// nothing (0) matches none.
+fn vent_key(vent: IVec3) -> u64 {
+    const BITS: u32 = 21;
+    let [x, y, z] = vent
+        .to_array()
+        .map(|c| u64::from(c as u32) & ((1 << BITS) - 1));
+    1 << 63 | x | y << BITS | z << (2 * BITS)
 }
 
 /// Turns the energy a regenerator of `rate` holds (`cell.energy`) into air for a sealed room of
@@ -140,5 +169,23 @@ mod tests {
         let air = breathe(&mut cell, RATE, 0.0, cells);
         assert!((air + fed_air / 4.0 - fed_air).abs() < 1e-2, "{air}");
         assert_eq!(cell.energy, 0);
+    }
+
+    #[test]
+    fn a_regenerator_gives_the_air_it_kept_only_to_the_room_of_the_vent_it_kept_it_through() {
+        let vent = IVec3::new(-3, 1500, 7);
+        let mut cell = PowerCell::default();
+        assert_eq!(kept_air(&cell, vent), 0.0);
+        assert_eq!(kept_air(&cell, IVec3::ZERO), 0.0);
+        keep_air(&mut cell, vent, 40.0);
+        assert_eq!(kept_air(&cell, vent), 40.0);
+        // through any other cell beside it, or far away
+        for other in [
+            vent + IVec3::X,
+            vent - IVec3::Y,
+            vent + IVec3::new(0, 0, 1 << 20),
+        ] {
+            assert_eq!(kept_air(&cell, other), 0.0, "{other}");
+        }
     }
 }
