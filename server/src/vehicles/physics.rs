@@ -192,6 +192,7 @@ pub fn step(physics: &mut VehiclePhysics, chunks: &mut ChunkMap, tick: u64) -> V
     open_chutes(physics, chunks);
     let burnt = apply_forces(physics, chunks);
     burn_fuel(chunks, &burnt);
+    ask_power(chunks, &burnt);
     let VehiclePhysics { world, impacts, .. } = physics;
     world.step_with_events(&(), impacts);
     cap_speed(physics);
@@ -233,6 +234,20 @@ fn burn_fuel(chunks: &mut ChunkMap, burnt: &[(VehicleId, forces::Push)]) {
         }
         if push.ergol > 0.0 {
             vehicle.set_ergol(vehicle.ergol() - push.ergol * STEP);
+        }
+    }
+}
+
+/// Records on each vehicle what its electric motors and ion thrusters were asked in a step
+/// (`forces::Push::asked`), for its power networks at the next world tick
+/// (`docs/rfcs/electricity-aboard.md`, Ticks, 1): the most asked since the last one.
+fn ask_power(chunks: &mut ChunkMap, pushes: &[(VehicleId, forces::Push)]) {
+    for (id, push) in pushes {
+        let Some(vehicle) = chunks.vehicles_mut().get_mut(*id) else {
+            continue;
+        };
+        for &(cell, share) in &push.asked {
+            vehicle.ask_power(cell, share);
         }
     }
 }
@@ -698,7 +713,8 @@ fn freeze_over_unloaded(
 }
 
 /// Puts the forces of this step on each moving body. Returns what each vehicle burnt for them
-/// (`forces::Push::burn`, `forces::Push::ergol`).
+/// (`forces::Push::burn`, `forces::Push::ergol`) and asked of its electric motors and ion
+/// thrusters (`forces::Push::asked`).
 fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(VehicleId, forces::Push)> {
     let mut pushes = Vec::new();
     let mut burnt = Vec::new();
@@ -750,8 +766,11 @@ fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(Vehicle
             chunks,
             &cast,
         );
+        pushes.push((
+            body.handle,
+            Some((push.force, push.torque, !vehicle.controls.is_idle())),
+        ));
         burnt.push((id, push));
-        pushes.push((body.handle, Some((push, !vehicle.controls.is_idle()))));
     }
     for (handle, push) in pushes {
         let Some(rb) = physics.world.bodies.get_mut(handle) else {
@@ -760,9 +779,9 @@ fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(Vehicle
         rb.reset_forces(false);
         // `reset_forces` leaves the torques of `add_force_at_point`: they would pile up
         rb.reset_torques(false);
-        if let Some((push, wake)) = push {
-            rb.add_force(to_r(push.force), wake);
-            rb.add_torque(to_r(push.torque), wake);
+        if let Some((force, torque, wake)) = push {
+            rb.add_force(to_r(force), wake);
+            rb.add_torque(to_r(torque), wake);
         }
     }
     burnt

@@ -1,7 +1,7 @@
-//! Electricity aboard vehicles (`docs/rfcs/electricity-aboard.md`, lot 7a) on a server without a
-//! network (`server::testing`): a panel aboard charges a battery aboard, a vehicle's network
-//! never joins the world's, the multimeter reads a battery aboard, and the charge aboard reaches
-//! the clients with the vehicle's motion.
+//! Electricity aboard vehicles (`docs/rfcs/electricity-aboard.md`, lots 7a and 7b) on a server
+//! without a network (`server::testing`): a panel aboard charges a battery aboard, a vehicle's
+//! network never joins the world's, the multimeter reads a battery aboard, and the charge aboard
+//! and whether its motors are fed reach the clients with the vehicle's motion.
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
@@ -319,4 +319,66 @@ fn the_charge_aboard_reaches_the_clients_with_the_ships_motion_even_at_rest() {
         Vec::<Option<u8>>::new(),
         "told once, at rest"
     );
+}
+
+/// Whether the motors of `SHIP` got what they asked, as the client was told by its sighting and
+/// its motions, in order.
+fn powers(messages: &[ServerToClientMessage]) -> Vec<bool> {
+    let mut told = Vec::new();
+    for message in messages {
+        match message {
+            ServerToClientMessage::Vehicles(VehicleNews::Spawned(view)) if view.id == SHIP => {
+                told.push(view.powered);
+            }
+            ServerToClientMessage::VehicleMotions(motions) => told.extend(
+                motions
+                    .motions
+                    .iter()
+                    .filter(|motion| motion.id == SHIP)
+                    .map(|motion| motion.powered),
+            ),
+            _ => {}
+        }
+    }
+    told
+}
+
+/// `n` world ticks of `app`, `SHIP`'s physics asking its motor at `motor` all it gives before
+/// each, as a driver flat out between two world ticks does (`Vehicle::ask_power`).
+fn ticks_driven(app: &mut App, motor: IVec3, n: u64) {
+    for _ in 0..n {
+        let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+        let vehicle = world_map.chunks.vehicles_mut().get_mut(SHIP).unwrap();
+        vehicle.ask_power(motor, 1.0);
+        app.update();
+    }
+}
+
+/// The bug caught: a pilot never told that the motors lack the power they ask, or never told
+/// that they have it again (`docs/rfcs/electricity-aboard.md`, A8).
+#[test]
+fn a_motor_short_of_power_reaches_the_clients_with_the_ships_motion() {
+    let mut world_map = world();
+    let (battery, motor) = (IVec3::ZERO, IVec3::X);
+    ship(
+        &mut world_map,
+        IVec3::new(3, 1, 3),
+        &[(battery, BlockId::Battery), (motor, BlockId::ElectricMotor)],
+    );
+    let mut app = tick_app(world_map, 1);
+    let mut client = connect_local(&mut app, ID);
+    ticks(&mut app, 3);
+    received(&mut app, &mut client);
+
+    // its battery empty
+    ticks_driven(&mut app, motor, 3);
+    let told = powers(&received(&mut app, &mut client));
+    assert_eq!(told.last(), Some(&false), "{told:?}");
+
+    let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+    let vehicle = world_map.chunks.vehicles_mut().get_mut(SHIP).unwrap();
+    vehicle.grid.power_cell_mut(battery).unwrap().energy = BlockId::Battery.power_props().capacity;
+    ticks_driven(&mut app, motor, 3);
+    let told = powers(&received(&mut app, &mut client));
+    assert_eq!(told.last(), Some(&true), "{told:?}");
 }

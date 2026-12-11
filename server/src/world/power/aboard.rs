@@ -2,9 +2,16 @@
 //! vehicle (`Power::vehicles`), stepped right after the world's in the same world tick, with the
 //! world's daylight and weather, its panels reading the world at the vehicle's pose
 //! (`shared::world::power::step_vehicle`). Nothing of the world's effects of a step runs for
-//! them: no gauge, no liquid, no signal, no drill, no strike, no Tesla coil.
+//! them: no gauge, no liquid, no signal, no drill, no strike, no Tesla coil. Their motors and
+//! ion thrusters ask what the physics asked of them since the last world tick, and the physics
+//! drives with what they got until the next (Ticks, 1 and 3).
+
+use std::collections::HashMap;
 
 use bevy::prelude::*;
+use shared::vehicles::VehicleId;
+use shared::world::power::{PowerContext, PowerSim};
+use shared::world::ChunkMap;
 
 use super::{context, Power};
 use crate::init::ServerTime;
@@ -27,11 +34,168 @@ pub fn vehicle_power_system(
     shared::perf_scope!("server.power.vehicles");
     // no drill digs aboard whatever the rule (`NotOnVehicles`), which then shows
     let context = context(map, &time, &weather, Vec::new(), true);
+    step_vehicles(&mut power.vehicles, &mut map.chunks, &context);
+}
+
+/// A world tick of the networks of the vehicles of `chunks`, whose sims are in `sims`, in
+/// `context`; the sims of the vehicles gone are dropped.
+pub fn step_vehicles(
+    sims: &mut HashMap<VehicleId, PowerSim>,
+    chunks: &mut ChunkMap,
+    context: &PowerContext,
+) {
     // taken out of the world for the time of their step, which reads the world around them
-    let mut vehicles = std::mem::take(map.chunks.vehicles_mut());
-    power.vehicles.retain(|id, _| vehicles.contains(*id));
+    let mut vehicles = std::mem::take(chunks.vehicles_mut());
+    sims.retain(|id, _| vehicles.contains(*id));
     for (id, vehicle) in vehicles.iter_mut() {
-        shared::world::power::step_vehicle(&mut power.vehicles, id, vehicle, &map.chunks, &context);
+        shared::world::power::step_vehicle(sims, id, vehicle, chunks, context);
     }
-    *map.chunks.vehicles_mut() = vehicles;
+    *chunks.vehicles_mut() = vehicles;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vehicles::physics::{step, VehiclePhysics};
+    use bevy::math::{IVec3, Vec3};
+    use shared::vehicles::{fuel::MAX_FUEL, Controls, Vehicle, VehiclePose};
+    use shared::world::power::PowerCell;
+    use shared::world::{BlockData, BlockDirection, BlockId, WeatherKind};
+
+    /// A flat stone ground, its top at y = 0, under a wide strip of loaded chunks.
+    fn ground() -> ChunkMap {
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::new(-48, -16, -160), IVec3::new(47, 47, 47));
+        chunks.fill_box(
+            IVec3::new(-48, -4, -160),
+            IVec3::new(47, -1, 47),
+            BlockId::Stone,
+        );
+        chunks.take_changed_blocks();
+        chunks
+    }
+
+    /// The battery of `electric_buggy`, on its motor.
+    const BATTERY: IVec3 = IVec3::new(0, 1, 2);
+
+    /// The buggy of `/vehicle spawn buggy` at `at`, whose engine is an electric motor under a
+    /// battery holding `energy`, its tank full.
+    fn electric_buggy(energy: u64, at: Vec3) -> Vehicle {
+        let (_, text) = crate::vehicles::command::PREFABS
+            .iter()
+            .find(|(name, _)| *name == "buggy")
+            .expect("the buggy");
+        let mut blocks = shared::vehicles::blueprint::Blueprint::parse(text)
+            .and_then(|blueprint| blueprint.blocks())
+            .expect("the buggy reads");
+        for (_, block) in &mut blocks {
+            if block.id == BlockId::VehicleEngine {
+                block.id = BlockId::ElectricMotor;
+            }
+        }
+        assert!(blocks.iter().any(|(cell, _)| *cell == BATTERY - IVec3::Y));
+        blocks.push((
+            BATTERY,
+            BlockData::new(BlockId::Battery, BlockDirection::Front),
+        ));
+        let mut vehicle = Vehicle::from_blocks(blocks, VehiclePose::at(at));
+        vehicle.grid.insert_power_cell(
+            BATTERY,
+            PowerCell {
+                energy,
+                ..PowerCell::default()
+            },
+        );
+        vehicle.fuel = MAX_FUEL;
+        vehicle
+    }
+
+    /// A world whose vehicles move as on the server: physics steps, and a world tick of their
+    /// networks every `WORLD_TICK_RATIO` of them, at night.
+    struct Run {
+        chunks: ChunkMap,
+        physics: VehiclePhysics,
+        sims: HashMap<VehicleId, PowerSim>,
+        step: u64,
+    }
+
+    impl Run {
+        fn new(chunks: ChunkMap) -> Self {
+            Self {
+                chunks,
+                physics: VehiclePhysics::default(),
+                sims: HashMap::new(),
+                step: 0,
+            }
+        }
+
+        fn steps(&mut self, n: u64) {
+            for _ in 0..n {
+                step(&mut self.physics, &mut self.chunks, self.step);
+                if self.step % shared::WORLD_TICK_RATIO == 0 {
+                    let tick = self.step / shared::WORLD_TICK_RATIO;
+                    let context = PowerContext {
+                        tick,
+                        day: tick,
+                        daylight: 0,
+                        weather: WeatherKind::Clear,
+                        shields: Vec::new(),
+                        drilling: true,
+                    };
+                    step_vehicles(&mut self.sims, &mut self.chunks, &context);
+                }
+                self.step += 1;
+            }
+        }
+
+        fn vehicle(&self, id: VehicleId) -> &Vehicle {
+            self.chunks.vehicles().get(id).unwrap()
+        }
+
+        fn battery(&self, id: VehicleId) -> u64 {
+            self.vehicle(id).grid.power_cell(BATTERY).unwrap().energy
+        }
+    }
+
+    /// The bugs caught: a motor that drives without power or not at all with it, one that
+    /// draws while its car stands idle, and one that burns the tank
+    /// (`docs/rfcs/electricity-aboard.md`, A9).
+    #[test]
+    fn a_motor_drives_a_car_with_a_charged_battery_and_not_with_an_empty_one() {
+        let full = BlockId::Battery.power_props().capacity;
+        let (charged, empty) = (VehicleId(1), VehicleId(2));
+        let mut chunks = ground();
+        let cars = [
+            (charged, electric_buggy(full, Vec3::new(-12.0, 1.5, 0.0))),
+            (empty, electric_buggy(0, Vec3::new(12.0, 1.5, 0.0))),
+        ];
+        for (id, car) in cars {
+            chunks.vehicles_mut().insert(id, car);
+        }
+        let mut run = Run::new(chunks);
+        // on its wheels, idle
+        run.steps(120);
+        assert_eq!(run.battery(charged), full, "idle, the motor draws nothing");
+        let from = [charged, empty].map(|id| run.vehicle(id).centre_of_mass());
+        for id in [charged, empty] {
+            run.chunks.vehicles_mut().get_mut(id).unwrap().controls = Controls {
+                forward: 1.0,
+                ..Controls::IDLE
+            };
+        }
+        run.steps(180);
+        let moved = |id: VehicleId, from: Vec3| run.vehicle(id).centre_of_mass() - from;
+        let (went, stayed) = (moved(charged, from[0]), moved(empty, from[1]));
+        // the helm faces north, -Z
+        assert!(went.z < -5.0, "charged, it drove ahead: {went}");
+        // held ahead with no power, it creeps as a dry fuel buggy does (its hull pitched on its
+        // suspension), but is never driven ahead
+        assert!(stayed.z > -0.5, "empty, it was not driven: {stayed}");
+        assert!(run.battery(charged) < full, "and drew on its battery");
+        assert!(run.vehicle(charged).powered);
+        assert!(!run.vehicle(empty).powered);
+        for id in [charged, empty] {
+            assert_eq!(run.vehicle(id).fuel, MAX_FUEL, "a motor burns no fuel");
+        }
+    }
 }

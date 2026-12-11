@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 use bevy::math::{IVec3, Vec3};
 use shared::vehicles::parts::{parts_of, Part, PartKind};
-use shared::vehicles::{gravity_at, standard_gravity, Controls, Vehicle, VehiclePose};
+use shared::vehicles::{gravity_at, power_share, standard_gravity, Controls, Vehicle, VehiclePose};
 use shared::world::liquid::liquid_height;
 use shared::world::ChunkMap;
 
@@ -43,6 +43,9 @@ const WATER_GAIN: f32 = 4.0;
 const REVERSE: f32 = 0.4;
 /// The thrust of a thruster, which needs no engine.
 const THRUSTER_THRUST: f32 = 900.0;
+/// The thrust of an ion thruster at full throttle and fully fed, in any air and in the void
+/// (`docs/rfcs/electricity-aboard.md`, A10).
+const ION_THRUST: f32 = THRUSTER_THRUST / 3.0;
 /// What a thruster burns at full throttle, in engines at full power (`Push::burn`).
 const THRUSTER_BURN: f32 = 2.0;
 /// The thrust of a rocket nozzle, twice a thruster's, in any air and in the void
@@ -164,7 +167,10 @@ pub struct GridForces {
     frame: Frame,
     /// The centre of mass, in grid coordinates.
     centre: Vec3,
+    /// How many engines burn fuel.
     engines: f32,
+    /// The cells of its electric motors.
+    motors: Vec<IVec3>,
     /// Whether `rise` is the wheels' handbrake: on a vehicle where no part climbs with it (an
     /// elevator, a lifting propeller or thruster, a balloon), so that a plane pulled up on its
     /// run-up does not stand on its nose.
@@ -215,7 +221,9 @@ impl GridForces {
                 .is_some_and(|(channel, _)| channel == Channel::Rise)
         }) && !parts.iter().any(|part| match part.kind {
             PartKind::Balloon => true,
-            PartKind::Propeller | PartKind::Thruster | PartKind::Nozzle => part.facing.y != 0,
+            PartKind::Propeller | PartKind::Thruster | PartKind::Nozzle | PartKind::IonThruster => {
+                part.facing.y != 0
+            }
             _ => false,
         });
         Self {
@@ -230,6 +238,11 @@ impl GridForces {
                 .iter()
                 .filter(|part| part.kind == PartKind::Engine)
                 .count() as f32,
+            motors: parts
+                .iter()
+                .filter(|part| part.kind == PartKind::Motor)
+                .map(|part| part.cell)
+                .collect(),
             parts,
             frame,
             centre,
@@ -379,7 +392,7 @@ impl BodyState {
 }
 
 /// The sum of the forces on a body, and of their torques about its centre of mass.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Push {
     pub force: Vec3,
     pub torque: Vec3,
@@ -388,24 +401,36 @@ pub struct Push {
     pub burn: f32,
     /// What the rocket nozzles burnt for it, in ergol a second.
     pub ergol: f32,
+    /// What it asked of each electric motor and ion thruster, by grid cell, as a share of its
+    /// rated power (`Vehicle::ask_power`).
+    pub asked: Vec<(IVec3, f32)>,
 }
 
 /// What a vehicle runs on this step: fuel for its engines and thrusters, ergol for its nozzles,
-/// and whether its parachutes are open.
+/// power for its electric motors and ion thrusters, and whether its parachutes are open.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Running {
+pub struct Running<'a> {
     pub fueled: bool,
     pub ergol: bool,
     pub chute_open: bool,
+    /// What each electric motor and ion thruster got at the last world tick, by grid cell, as a
+    /// share of its rated power (`Vehicle::power_fed`).
+    pub fed: &'a [(IVec3, f32)],
 }
 
-impl Running {
-    pub fn of(vehicle: &Vehicle) -> Self {
+impl<'a> Running<'a> {
+    pub fn of(vehicle: &'a Vehicle) -> Self {
         Self {
             fueled: vehicle.has_fuel(),
             ergol: vehicle.has_ergol(),
             chute_open: vehicle.chute_open,
+            fed: &vehicle.power_fed,
         }
+    }
+
+    /// What the motor or ion thruster at `cell` got, as a share of its rated power.
+    fn fed(&self, cell: IVec3) -> f32 {
+        power_share(self.fed, cell)
     }
 }
 
@@ -447,7 +472,9 @@ fn submerged(world: &ChunkMap, at: Vec3) -> (f32, f32) {
 }
 
 /// Every force on a vehicle for this step. Without fuel (`Running::fueled` false), its engines
-/// give no power and its thrusters no thrust; without ergol, its nozzles none.
+/// give no power and its thrusters no thrust; without ergol, its nozzles none. Its electric
+/// motors and ion thrusters give what they got at the last world tick (`Running::fed`), and the
+/// push records what they are asked (`Push::asked`).
 pub fn apply(
     grid: &GridForces,
     controls: &Controls,
@@ -577,12 +604,23 @@ pub fn apply(
         .map(|(throttle, _)| throttle.abs() * PROPELLER_DEMAND)
         .sum::<f32>()
         + wheels.len() as f32 * controls.forward.abs() * WHEEL_DEMAND;
-    let power = if demand > 0.0 && running.fueled {
-        (grid.engines / demand).min(1.0)
+    // the fuel engines give first, the electric motors the rest (A9): each motor is asked its
+    // share of what the fuel engines leave, and gives what it got of what it was asked
+    let fuel_engines = if running.fueled { grid.engines } else { 0.0 };
+    let motors: f32 = grid.motors.iter().map(|&cell| running.fed(cell)).sum();
+    let power = if demand > 0.0 {
+        ((fuel_engines + motors) / demand).min(1.0)
     } else {
         0.0
     };
-    push.burn += demand * power;
+    push.burn += (demand * power).min(fuel_engines);
+    if !grid.motors.is_empty() {
+        let share = ((demand - fuel_engines) / grid.motors.len() as f32).clamp(0.0, 1.0);
+        if share > 0.0 {
+            push.asked
+                .extend(grid.motors.iter().map(|&cell| (cell, share)));
+        }
+    }
 
     for part in parts {
         let at = to_world(part.centre());
@@ -615,6 +653,17 @@ pub fn apply(
                     let throttle = throttle.min(1.0) * air;
                     push.at(dir(toward) * (throttle * THRUSTER_THRUST), at, centre);
                     push.burn += throttle * THRUSTER_BURN;
+                }
+            }
+            PartKind::IonThruster => {
+                // power alone, in any air and in the void: no more than what it got at the
+                // last world tick, nor than its throttle asks now
+                let toward = -part.facing.as_vec3();
+                let throttle = jet_throttle(part, grid, controls).min(1.0);
+                if throttle > 0.0 {
+                    push.asked.push((part.cell, throttle));
+                    let fed = running.fed(part.cell).min(throttle);
+                    push.at(dir(toward) * (fed * ION_THRUST), at, centre);
                 }
             }
             PartKind::Nozzle => {
@@ -812,11 +861,12 @@ mod tests {
         vaulted().vault().unwrap()
     }
 
-    /// Fuel and ergol aboard, the parachutes folded.
+    /// Fuel and ergol aboard, the parachutes folded, no motor fed.
     const FULL: Running = Running {
         fueled: true,
         ergol: true,
         chute_open: false,
+        fed: &[],
     };
 
     /// The push on a vehicle of `blocks` whose centre of mass is at the height `y` of `world`,
@@ -962,6 +1012,216 @@ mod tests {
         let (none, push) = lift_at(&nozzle, 10.0, dry);
         assert!(none.abs() < 1e-4, "nothing without ergol: {none}");
         assert_eq!(push.ergol, 0.0);
+    }
+
+    fn part(id: BlockId, cell: IVec3, toward: IVec3) -> (IVec3, BlockData) {
+        (cell, shared::vehicles::parts::facing_block(id, toward))
+    }
+
+    const AHEAD: Controls = Controls {
+        forward: 1.0,
+        turn: 0.0,
+        rise: 0.0,
+    };
+
+    /// How hard `push` drives a vehicle without a helm forward, along its grid's `-Z`.
+    fn ahead(push: &Push) -> f32 {
+        -push.force.z
+    }
+
+    /// What `push` asks of the motor or ion thruster at `cell`, as a share of its rated power.
+    fn asked(push: &Push, cell: IVec3) -> f32 {
+        shared::vehicles::power_share(&push.asked, cell)
+    }
+
+    /// The bugs caught: a motor that drives without power, a starved one that drives as hard
+    /// as a fed one, one weaker or stronger than the engine it stands for, or one that burns
+    /// the tank (`docs/rfcs/electricity-aboard.md`, A9).
+    #[test]
+    fn a_motor_drives_with_the_power_it_got_as_an_engine_and_burns_no_fuel() {
+        let motor = IVec3::ZERO;
+        let propeller = part(BlockId::VehiclePropeller, IVec3::Z, IVec3::Z);
+        let electric = vec![
+            (
+                motor,
+                BlockData::new(BlockId::ElectricMotor, BlockDirection::Front),
+            ),
+            propeller,
+        ];
+        let fuelled = vec![
+            (
+                motor,
+                BlockData::new(BlockId::VehicleEngine, BlockDirection::Front),
+            ),
+            propeller,
+        ];
+        let world = ChunkMap::default();
+        let drive = |blocks: &Vec<(IVec3, BlockData)>, fed: &[(IVec3, f32)]| {
+            let running = Running { fed, ..FULL };
+            push_with(&world, blocks.clone(), 10.0, Vec3::ZERO, AHEAD, running)
+        };
+        let fed = drive(&electric, &[(motor, 1.0)]);
+        let starved = drive(&electric, &[(motor, 0.5)]);
+        let unfed = drive(&electric, &[]);
+        let engine = drive(&fuelled, &[]);
+        assert!(ahead(&fed) > 0.0, "fed, it drives: {}", ahead(&fed));
+        assert!(
+            ahead(&starved) > 0.0 && ahead(&starved) < ahead(&fed),
+            "starved, it drives less: {} of {}",
+            ahead(&starved),
+            ahead(&fed)
+        );
+        assert!(ahead(&unfed).abs() < 1e-4, "unfed, it drives nothing");
+        assert!(
+            (ahead(&fed) - ahead(&engine)).abs() < 1e-3,
+            "fed, as an engine: {} and {}",
+            ahead(&fed),
+            ahead(&engine)
+        );
+        for push in [&fed, &starved, &unfed] {
+            assert_eq!(push.burn, 0.0, "a motor burns no fuel");
+            assert_eq!(asked(push, motor), 1.0, "the drive asks it all");
+        }
+        assert!(engine.burn > 0.0);
+    }
+
+    /// The bug caught: a motor that draws on its vehicle's batteries while its driver lets go.
+    #[test]
+    fn an_idle_motor_asks_nothing() {
+        let motor = IVec3::ZERO;
+        let blocks = vec![
+            (
+                motor,
+                BlockData::new(BlockId::ElectricMotor, BlockDirection::Front),
+            ),
+            part(BlockId::VehiclePropeller, IVec3::Z, IVec3::Z),
+        ];
+        let fed = [(motor, 1.0)];
+        let running = Running { fed: &fed, ..FULL };
+        let push = push_with(
+            &ChunkMap::default(),
+            blocks,
+            10.0,
+            Vec3::ZERO,
+            Controls::IDLE,
+            running,
+        );
+        assert_eq!(asked(&push, motor), 0.0);
+        assert!(ahead(&push).abs() < 1e-4);
+    }
+
+    /// The bugs caught: a car with an engine and a motor that runs on its batteries while its
+    /// tank is full, or that stops when the tank runs dry; the engines give first, the motors
+    /// the rest (A9).
+    #[test]
+    fn fuel_engines_drive_first_and_motors_for_the_rest() {
+        let motor = IVec3::new(1, 0, 0);
+        // two propellers ask two engines at full throttle: an engine and a motor give them
+        let blocks = vec![
+            (
+                IVec3::ZERO,
+                BlockData::new(BlockId::VehicleEngine, BlockDirection::Front),
+            ),
+            (
+                motor,
+                BlockData::new(BlockId::ElectricMotor, BlockDirection::Front),
+            ),
+            part(BlockId::VehiclePropeller, IVec3::new(0, 0, 1), IVec3::Z),
+            part(BlockId::VehiclePropeller, IVec3::new(1, 0, 1), IVec3::Z),
+        ];
+        let world = ChunkMap::default();
+        let fed = [(motor, 1.0)];
+        let drive = |controls: Controls, running: Running| {
+            push_with(&world, blocks.clone(), 10.0, Vec3::ZERO, controls, running)
+        };
+        let half = Controls {
+            forward: 0.5,
+            ..AHEAD
+        };
+        // half the throttle: the engine alone, the motor asked nothing
+        let slow = drive(half, Running { fed: &fed, ..FULL });
+        assert_eq!(asked(&slow, motor), 0.0, "the engine is enough");
+        assert!(slow.burn > 0.0);
+        // full throttle: the engine burns, the motor gives the rest
+        let both = drive(AHEAD, Running { fed: &fed, ..FULL });
+        let engine_only = drive(AHEAD, FULL);
+        assert!(asked(&both, motor) > 0.0, "the motor is asked the rest");
+        assert!(ahead(&both) > ahead(&engine_only), "and drives it");
+        assert_eq!(both.burn, engine_only.burn, "the motor burns nothing more");
+        // the tank dry: the motor alone, asked all it gives
+        let dry = Running {
+            fueled: false,
+            fed: &fed,
+            ..FULL
+        };
+        let electric = drive(AHEAD, dry);
+        assert_eq!(electric.burn, 0.0);
+        assert_eq!(asked(&electric, motor), 1.0);
+        assert!(ahead(&electric) > 0.0 && ahead(&electric) < ahead(&both));
+    }
+
+    /// The bugs caught: an ion thruster that needs air, fuel or ergol, one that pushes unfed,
+    /// more than its throttle, or as hard as a thruster (`docs/rfcs/electricity-aboard.md`,
+    /// A10); and a fuel thruster beside it pushing in the Void.
+    #[test]
+    fn an_ion_thruster_pushes_on_power_alone_in_the_void_and_nothing_unfed() {
+        let ion = IVec3::ZERO;
+        let ship = vec![
+            part(BlockId::IonThruster, ion, IVec3::NEG_Y),
+            part(BlockId::VehicleThruster, IVec3::X, IVec3::NEG_Y),
+        ];
+        let mass = mass_of(&ship);
+        let world = vaulted();
+        let void = vault().void_bottom as f32 + 10.0;
+        let rise = |share: f32| Controls {
+            rise: share,
+            ..Controls::IDLE
+        };
+        let fed = [(ion, 1.0)];
+        let dry = Running {
+            fueled: false,
+            ergol: false,
+            fed: &fed,
+            ..FULL
+        };
+        let lift_of = |y: f32, controls: Controls, running: Running| {
+            let push = push_with(&world, ship.clone(), y, Vec3::ZERO, controls, running);
+            (lift(&world, &push, y, mass), push)
+        };
+        let (pushed, push) = lift_of(void, rise(1.0), dry);
+        assert!(pushed > 0.0, "it pushes in the Void, dry: {pushed}");
+        assert_eq!((push.burn, push.ergol), (0.0, 0.0), "burning nothing");
+        assert_eq!(asked(&push, ion), 1.0);
+        let (unfed, push) = lift_of(void, rise(1.0), FULL);
+        assert!(
+            unfed.abs() < 1e-4,
+            "unfed, nothing; nor the fuel thruster: {unfed}"
+        );
+        assert_eq!(asked(&push, ion), 1.0, "it still asks");
+        let (half, push) = lift_of(void, rise(0.5), dry);
+        assert!(
+            half > 0.0 && half < pushed,
+            "half the throttle: {half} of {pushed}"
+        );
+        assert_eq!(asked(&push, ion), 0.5);
+        let (_, push) = lift_of(void, Controls::IDLE, dry);
+        assert_eq!(asked(&push, ion), 0.0, "idle, it asks nothing");
+
+        // in the air, weaker than a thruster
+        let one = |id| vec![part(id, IVec3::ZERO, IVec3::NEG_Y)];
+        let (ions, jets) = (one(BlockId::IonThruster), one(BlockId::VehicleThruster));
+        let fed = [(IVec3::ZERO, 1.0)];
+        let low = |blocks: &Vec<(IVec3, BlockData)>| {
+            let running = Running { fed: &fed, ..FULL };
+            let push = push_with(&world, blocks.clone(), 10.0, Vec3::ZERO, rise(1.0), running);
+            lift(&world, &push, 10.0, mass_of(blocks))
+        };
+        assert!(
+            low(&ions) > 0.0 && low(&ions) < low(&jets),
+            "{} and {}",
+            low(&ions),
+            low(&jets)
+        );
     }
 
     /// The bug caught: a parachute that brakes in the Void, or not at all in the air.
