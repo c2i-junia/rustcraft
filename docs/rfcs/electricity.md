@@ -185,8 +185,9 @@ starting point of `generate_power_blocks.py`) are the reference.
 - **Power cable** (`power_cable`): a 4/16 thick insulated cable that reaches out to the
   electrical blocks around it on six faces, as the copper wire to its links
   (`client/src/world/rendering/voxel.rs`, `arms`). No collision, a thin outline. A `LIVE` bit
-  while its network moved energy in the last seconds (on at once, off after 2 s without flow, at
-  most one change per 5 s): a cyan line pulses along it (an animated texture, glowing).
+  while its network moved energy in the last seconds (on at once when energy moves, off after 2 s
+  without flow but never sooner than 5 s after it last went on or off): a cyan line pulses along
+  it (an animated texture, glowing).
 - **Power pole** (`power_pole`): a thin post with a crossarm and two insulators, a conductor. A
   **wire spool** (`wire_spool` item) used on a pole then on another strings an overhead line
   between them, within `LINE_REACH` (32) blocks and in sight (the zipline's test), at most four

@@ -37,8 +37,8 @@ use crate::world::{
 
 /// A cable goes out after this many ticks without energy moving in its network,
 pub const LIVE_OFF_TICKS: u64 = 40;
-/// and the cables of a network go live or out no sooner than this many ticks after they last
-/// did: at most one change in this many.
+/// and no sooner than this many ticks after it last went live or out. It goes live at once: at
+/// most two changes in this many.
 pub const LIVE_HOLD_TICKS: u64 = 100;
 /// A battery's bars change only once its energy is this far past the boundary between two of
 /// them, in thousandths of its capacity.
@@ -315,8 +315,9 @@ fn set_cables(world: &mut ChunkMap, net: &Net, on: bool) {
 
 /// The cables of `net` follow whether it `moved` energy this tick: live as soon as it moves,
 /// out after `LIVE_OFF_TICKS` without, but never sooner than `LIVE_HOLD_TICKS` after they last
-/// went live or out. A network just flooded starts as live as any of its cables, and makes them
-/// all alike: that counts as going live, not as going out.
+/// went live or out, so that a flow that flickers does not make them blink. A network just
+/// flooded starts as live as any of its cables, and makes them all alike: that counts as going
+/// live, not as going out.
 fn update_live(world: &mut ChunkMap, net: &mut Net, tick: u64, moved: bool) {
     let changed = match &mut net.live {
         None => {
@@ -337,15 +338,15 @@ fn update_live(world: &mut ChunkMap, net: &mut Net, tick: u64, moved: bool) {
             if moved {
                 live.last_flow = tick;
             }
-            let wanted = if live.on {
-                tick.saturating_sub(live.last_flow) >= LIVE_OFF_TICKS
-            } else {
-                moved
-            };
             let held = live
                 .since
                 .is_some_and(|since| tick.saturating_sub(since) < LIVE_HOLD_TICKS);
-            let flip = wanted && !held;
+            // a flow that comes back lights them at once
+            let flip = if live.on {
+                tick.saturating_sub(live.last_flow) >= LIVE_OFF_TICKS && !held
+            } else {
+                moved
+            };
             if flip {
                 live.on = !live.on;
                 live.since = Some(tick);
@@ -997,15 +998,11 @@ mod tests {
         assert!(live(&run.world, IVec3::X), "held since it went live");
         run.ticks(LIVE_HOLD_TICKS + 1 - run.tick);
         assert!(!live(&run.world, IVec3::X), "out");
-        let out = run.tick;
 
-        // energy moves again: live once it has been out for the hold, and for long
+        // energy moves again, for long
         set_energy(&mut run.world, BATTERY, 0);
-        run.ticks(1);
-        assert!(!live(&run.world, IVec3::X), "held out");
-        run.ticks(out + LIVE_HOLD_TICKS - run.tick);
-        assert!(live(&run.world, IVec3::X));
         run.ticks(LIVE_HOLD_TICKS);
+        assert!(live(&run.world, IVec3::X));
         // a short stop does not put it out, a longer one does
         set_energy(&mut run.world, BATTERY, capacity);
         run.ticks(LIVE_OFF_TICKS - 1);
@@ -1361,12 +1358,13 @@ mod tests {
     }
 
     #[test]
-    fn a_flow_that_comes_and_goes_flips_the_cables_at_most_once_a_hold() {
+    fn a_flickering_flow_puts_the_cables_out_at_most_once_a_hold() {
         let mut run = Run::new(generator_and_battery(64));
         let capacity = props(BlockId::Battery).capacity;
         // energy moves for a tick, then not for as long as cables stay live without it
         let period = LIVE_OFF_TICKS + 1;
         let mut shown = live(&run.world, IVec3::X);
+        // each change, and whether it put them live
         let mut flips = Vec::new();
         for t in 0..5 * LIVE_HOLD_TICKS {
             let room = if t % period == 0 { capacity } else { 0 };
@@ -1374,13 +1372,34 @@ mod tests {
             run.ticks(1);
             if live(&run.world, IVec3::X) != shown {
                 shown = !shown;
-                flips.push(run.tick);
+                flips.push((run.tick, shown));
             }
         }
-        assert!(flips.len() > 2, "{flips:?}");
+        let outs = flips.iter().filter(|&&(_, on)| !on).count();
+        assert!(outs > 1, "{flips:?}");
+        // out no sooner than a hold after they last went live
         for pair in flips.windows(2) {
-            assert!(pair[1] - pair[0] >= LIVE_HOLD_TICKS, "{flips:?}");
+            let ((went, _), (out, on)) = (pair[0], pair[1]);
+            if !on {
+                assert!(out - went >= LIVE_HOLD_TICKS, "{flips:?}");
+            }
         }
+    }
+
+    #[test]
+    fn a_network_whose_flow_restarts_lights_its_cables_at_once() {
+        let mut run = Run::new(generator_and_battery(64));
+        let capacity = props(BlockId::Battery).capacity;
+        run.ticks(1);
+        assert!(live(&run.world, IVec3::X));
+        // nothing moves until the cables are out
+        set_energy(&mut run.world, BATTERY, capacity);
+        run.ticks(LIVE_HOLD_TICKS + LIVE_OFF_TICKS);
+        assert!(!live(&run.world, IVec3::X));
+        // and it moves again a tick after
+        set_energy(&mut run.world, BATTERY, 0);
+        run.ticks(1);
+        assert!(live(&run.world, IVec3::X), "at once");
     }
 
     #[test]
