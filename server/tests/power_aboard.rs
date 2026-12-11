@@ -3,7 +3,7 @@
 //! network never joins the world's, the multimeter reads a battery aboard, and the charge aboard
 //! and whether its motors are fed reach the clients with the vehicle's motion.
 
-use bevy::math::{IVec3, Vec3};
+use bevy::math::{IVec3, Quat, Vec3};
 use bevy::prelude::{App, Transform};
 use bevy_renet::{RenetClient, RenetServer};
 use server::modules::FeatureMessageRouter;
@@ -228,13 +228,24 @@ fn readings(messages: &[ServerToClientMessage]) -> Vec<PowerReading> {
         .collect()
 }
 
+/// The bugs caught: a battery aboard read from out of reach, or out of reach from beside it, its
+/// reach measured from its cell on the grid instead of from where the turned ship carries it.
 #[test]
 fn the_multimeter_reads_a_battery_aboard_within_reach_only() {
     let mut world_map = world();
-    // the player stands at the origin, the ship's battery two blocks away
-    let cell = IVec3::new(0, 0, 0);
-    let at = IVec3::new(2, 1, 0);
-    ship(&mut world_map, at, &[(cell, BlockId::Battery)]);
+    // the ship far from the origin and turned a quarter round, its battery at the end of a beam
+    let cell = IVec3::new(4, 0, 0);
+    let mut blocks: Vec<(IVec3, BlockId)> =
+        (0..4).map(|x| (IVec3::X * x, BlockId::OakPlanks)).collect();
+    blocks.push((cell, BlockId::Battery));
+    ship(&mut world_map, IVec3::new(20, 3, -20), &blocks);
+    let vehicle = world_map.chunks.vehicles_mut().get_mut(SHIP).unwrap();
+    vehicle.pose.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let battery = vehicle.pose.to_world(cell.as_vec3() + Vec3::splat(0.5));
+    // the player beside it, its eyes two blocks off on each side
+    let player = world_map.players.get_mut(&ID).unwrap();
+    let eyes = player.eye_position() - player.position;
+    player.position = battery + Vec3::new(-2.0, 0.0, -2.0) - eyes;
     let mut app = tick_app(world_map, 1);
     let mut client = connect_local(&mut app, ID);
     ticks(&mut app, 2);
@@ -247,8 +258,8 @@ fn the_multimeter_reads_a_battery_aboard_within_reach_only() {
     assert_eq!((read[0].at, read[0].vehicle), (cell, Some(SHIP)));
     assert_eq!(read[0].device.kind, PowerKind::Battery);
 
-    // the same cell in the world holds nothing; a ship's cell where nothing stands neither
-    probe(&mut app, cell, None);
+    // the world's cell where it stands holds nothing; a ship's cell where nothing stands neither
+    probe(&mut app, battery.floor().as_ivec3(), None);
     ticks(&mut app, 1);
     probe(&mut app, cell + IVec3::Y, Some(SHIP));
     ticks(&mut app, 1);
