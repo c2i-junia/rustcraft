@@ -160,6 +160,12 @@ pub fn power_system(
     }
     for dug in &effects.dug {
         drill::deliver(map, dug);
+        // the drill filled its containers after the signal read those of the tick
+        if let Some(signal) = signal.as_mut() {
+            for step in shared::world::power::drill::OUTPUTS {
+                signal.sim.notify_container(&map.chunks, dug.drill + step);
+            }
+        }
     }
     let mut pulls = std::mem::take(&mut power.pulls);
     pulls.extend(effects.drills_gone.iter().map(|&gone| gone - IVec3::Y));

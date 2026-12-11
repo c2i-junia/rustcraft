@@ -740,6 +740,29 @@ fn a_drill_digs_into_the_chest_above_it() {
 }
 
 #[test]
+fn a_gauge_beside_the_chest_of_a_drill_reads_it_as_the_drill_fills_it() {
+    let mut world_map = drill_world();
+    let chest = DRILL + IVec3::Y;
+    let chunks = &mut world_map.chunks;
+    // the gauge faces west, its back to the chest, the lamp before it, both on stone: away from
+    // the battery, whose gauges read it again as it drains
+    chunks.fill_box(DRILL - IVec3::X * 2, DRILL - IVec3::X, BlockId::Stone);
+    chunks.set_block(
+        chest - IVec3::X,
+        BlockData::new(BlockId::Gauge, BlockDirection::Left),
+    );
+    let lamp = chest - IVec3::X * 2;
+    chunks.set_block(
+        lamp,
+        BlockData::new(BlockId::SignalLamp, BlockDirection::Front),
+    );
+    let mut app = tick_app(world_map, 1);
+    assert!(until(&mut app, 400, |app| !chest_items(app, chest).is_empty()));
+    assert!(until(&mut app, 40, |app| block_at(app, lamp).map(|b| b.id)
+        == Some(BlockId::LitSignalLamp)));
+}
+
+#[test]
 fn a_drill_with_its_chest_full_stops() {
     let mut world_map = drill_world();
     let chest = DRILL + IVec3::Y;
