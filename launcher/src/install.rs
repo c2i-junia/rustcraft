@@ -508,6 +508,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_zip_of_windows_is_unpacked_too_but_never_outside_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("rustcraft-nightly-windows-x86_64.zip");
+        let options = zip::write::SimpleFileOptions::default();
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        for name in [
+            "bin/rustcraft",
+            "bin/rustcraft.exe",
+            "data/fonts/readme.txt",
+        ] {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(b"game").unwrap();
+        }
+        zip.finish().unwrap();
+        let layout = Layout::new(dir.path().join("launcher"));
+        let build = build_for(&archive, archive.to_string_lossy().into_owned());
+        let folder = install(&layout, &build, &Progress::default()).unwrap();
+        assert!(crate::paths::game_binary(&folder).is_file());
+        assert!(folder.join("data/fonts/readme.txt").is_file());
+
+        let evil = dir.path().join("evil.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&evil).unwrap());
+        zip.start_file("../../escaped.txt", options).unwrap();
+        zip.write_all(b"out").unwrap();
+        zip.finish().unwrap();
+        let into = dir.path().join("a/b/into");
+        fs::create_dir_all(&into).unwrap();
+        let _ = unpack(&evil, &into);
+        assert!(!dir.path().join("a/escaped.txt").exists());
+    }
+
+    #[test]
     fn a_damaged_download_is_refused_and_thrown_away() {
         let dir = tempfile::tempdir().unwrap();
         let archive = game_archive(dir.path(), "#!/bin/sh\n");
