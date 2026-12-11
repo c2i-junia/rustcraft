@@ -8,7 +8,8 @@
 //! chunks whose palette may hold one. What each reads of the blocks around it (whether its rotor's
 //! disk is free, the water around its wheel, the signal) is read when it is found, and again at
 //! once when a block near it changes; a scan reads it again only if some of the chunks around it
-//! were not there to read. Blades turning fast are drawn as a blurred disk.
+//! were not there to read. Blades turning fast are drawn as a blurred disk; a turbine whose disk
+//! is blocked shows its hub alone, never blades through the blocks in their way.
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -170,6 +171,26 @@ pub fn rotor_speed(rotor: &Rotor, weather: WeatherKind, tick: u64) -> f32 {
         RotorKind::Paddles { water } => {
             WHEEL_SPEED * water.min(MAX_WATER_SCORE) as f32 / MAX_WATER_SCORE as f32
         }
+    }
+}
+
+/// Which of a turbine's blades and their blur `rotor`, turning at `speed`, shows: its blades, or
+/// their blur past `BLUR_SPEED`; neither while its disk is blocked, so that no blade is drawn
+/// through the blocks in its way: it shows its hub alone.
+fn blade_parts_shown(rotor: &Rotor, speed: f32) -> (bool, bool) {
+    if matches!(rotor.kind, RotorKind::Blades { blocked: true }) {
+        return (false, false);
+    }
+    let blurred = speed > BLUR_SPEED;
+    (!blurred, blurred)
+}
+
+/// The visibility of a part shown or not.
+fn shown_if(shown: bool) -> Visibility {
+    if shown {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
     }
 }
 
@@ -459,17 +480,19 @@ fn sync_rotors(
             Transform::from_translation(rotor.centre()).with_rotation(facing_turn(rotor.facing));
         match rotor.kind {
             RotorKind::Blades { .. } => {
+                let (blades_shown, blur_shown) = blade_parts_shown(&rotor, 0.0);
                 let blades = commands
                     .spawn((
                         Mesh3d(looks.blades.clone()),
                         MeshMaterial3d(looks.white.clone()),
+                        shown_if(blades_shown),
                     ))
                     .id();
                 let blur = commands
                     .spawn((
                         Mesh3d(looks.blur.clone()),
                         MeshMaterial3d(looks.blur_white.clone()),
-                        Visibility::Hidden,
+                        shown_if(blur_shown),
                         NotShadowCaster,
                     ))
                     .id();
@@ -508,8 +531,8 @@ fn sync_rotors(
     }
 }
 
-/// Turns each rotor at its speed, eased toward what the wind or the water gives it now, and
-/// blurs blades turning fast.
+/// Turns each rotor at its speed, eased toward what the wind or the water gives it now, blurs
+/// blades turning fast, and hides those of a turbine whose disk is blocked.
 fn turn_rotors(
     time: Res<Time>,
     weather: Option<Res<ClientWeather>>,
@@ -530,15 +553,10 @@ fn turn_rotors(
         let Some((blades, blur)) = turning.blades else {
             continue;
         };
-        let blurred = turning.speed > BLUR_SPEED;
-        for (part, shown) in [(blades, !blurred), (blur, blurred)] {
+        let (blades_shown, blur_shown) = blade_parts_shown(&turning.rotor, turning.speed);
+        for (part, shown) in [(blades, blades_shown), (blur, blur_shown)] {
             if let Ok(mut visibility) = parts.get_mut(part) {
-                let wanted = if shown {
-                    Visibility::Inherited
-                } else {
-                    Visibility::Hidden
-                };
-                visibility.set_if_neq(wanted);
+                visibility.set_if_neq(shown_if(shown));
             }
         }
     }
@@ -723,5 +741,52 @@ mod tests {
         assert_eq!(kind(turned), RotorKind::Blades { blocked: false });
         assert_eq!(kind(new), RotorKind::Blades { blocked: false });
         assert_eq!(kind(edge), RotorKind::Blades { blocked: false });
+    }
+
+    /// A turbine whose disk is blocked (by the ground, a wall, another rotor) stands still: its
+    /// blades, drawn, would cut through the blocks in their way. It shows its hub alone; a free
+    /// one its blades, or their blur in a storm.
+    #[test]
+    fn a_blocked_turbine_shows_its_hub_and_no_blades_and_a_free_one_its_blades() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_systems(Startup, setup_looks)
+            .add_systems(Update, (sync_rotors, turn_rotors).chain());
+        let rotor = |x: i32, blocked: bool| Rotor {
+            at: IVec3::new(x, SEA_LEVEL, 0),
+            facing: IVec3::NEG_Z,
+            kind: RotorKind::Blades { blocked },
+            stopped: false,
+        };
+        let (free, blocked) = (rotor(0, false), rotor(10, true));
+        app.insert_resource(NearRotors(vec![free, blocked]));
+        app.update();
+        app.update();
+
+        let shown = |app: &mut App, at: IVec3| -> Vec<bool> {
+            let world = app.world_mut();
+            let turning = world
+                .query::<&RotorTurning>()
+                .iter(world)
+                .find(|turning| turning.rotor.at == at)
+                .expect("a rotor drawn");
+            let (blades, blur) = turning.blades.expect("a turbine has blades");
+            [blades, blur]
+                .map(|part| world.get::<Visibility>(part) != Some(&Visibility::Hidden))
+                .to_vec()
+        };
+        assert_eq!(shown(&mut app, free.at), [true, false], "its blades");
+        assert_eq!(shown(&mut app, blocked.at), [false, false], "its hub alone");
+
+        // a block taken away from its disk: it shows its blades again, at once
+        let freed = Rotor {
+            at: blocked.at,
+            ..free
+        };
+        app.insert_resource(NearRotors(vec![free, freed]));
+        app.update();
+        assert_eq!(shown(&mut app, freed.at), [true, false]);
     }
 }
