@@ -506,10 +506,10 @@ pub fn simulate_player_block_interactions(
                 Some(ItemId::WireSpool) => {
                     player.place_wait_ms = UNTIL_RELEASED_MS;
                     let strung = string_line(player, world_map, action, &mut dropped);
-                    if strung.is_err() {
-                        if let CallerType::Server = caller_type {
-                            world_map.power_lines_mut().touch();
-                        }
+                    // Whatever comes of it, the server tells the lines again: a client may have
+                    // predicted a line it did not string, its first pole gone since
+                    if let CallerType::Server = caller_type {
+                        world_map.power_lines_mut().touch();
                     }
                     ("string a power line", strung)
                 }
@@ -5324,6 +5324,21 @@ mod spool_tests {
         assert_eq!(spools(&player), held);
         let dropped: Vec<ItemId> = used.dropped.iter().map(|stack| stack.item_id).collect();
         assert_eq!(dropped, vec![ItemId::WireSpool]);
+    }
+
+    #[test]
+    fn a_spool_used_after_its_first_pole_went_has_the_server_tell_the_lines_again() {
+        let a = IVec3::ZERO;
+        let b = IVec3::new(LINE_REACH.floor() as i32 / 2, 0, 0);
+        let mut world = world_with_poles(&[a, b]);
+        let mut player = spooler(1);
+        use_on(&mut player, &mut world, a);
+        world.remove_block(a);
+        world.power_lines_mut().take_changed();
+        // the client that saw the pole still there predicted a line
+        use_on(&mut player, &mut world, b);
+        assert!(lines(&world).is_empty());
+        assert!(world.power_lines_mut().take_changed());
     }
 
     #[test]
