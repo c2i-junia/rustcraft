@@ -5,15 +5,16 @@
 //! is laid again. It digs no more than a blast may, and no cell of a layer before it may dig them
 //! all: it stops, saying why, at a liquid, at a block that holds something, at a block no blast
 //! breaks, in a mod's blast shield or a portal, at a chunk not loaded and at the floor of the
-//! world. What it digs goes into the container above it, else beside it (`OUTPUTS`); it stops
-//! while they are all full.
+//! world. It leaves the pipe of another drill beside it standing. What it digs goes into the
+//! container above it, else beside it (`OUTPUTS`); it stops while they are all full.
 
 use bevy::math::IVec3;
 
 use super::specs::{PowerProps, DRILL_KJ_PER_HARDNESS, MJ_PER_KJ};
 use super::PowerStatus;
 use crate::world::{
-    global_block_to_chunk_pos, logistics, BlockData, BlockTransparency, ChunkMap, ItemStack,
+    global_block_to_chunk_pos, logistics, BlockData, BlockId, BlockTransparency, ChunkMap,
+    ItemStack,
 };
 
 /// The cells of a layer around its centre, in the order a drill digs them: from the north,
@@ -44,7 +45,7 @@ pub struct Dug {
 fn is_pipe(world: &ChunkMap, pos: IVec3) -> bool {
     world
         .get_block(pos)
-        .is_some_and(|block| block.id == crate::world::BlockId::DrillPipe)
+        .is_some_and(|block| block.id == BlockId::DrillPipe)
 }
 
 /// The layer the drill at `drill` digs: the first under it whose centre is not drill pipe, and
@@ -105,7 +106,12 @@ fn diggable(
     if shielded(shields, cell) || holds_portal(world, cell) {
         return Err(PowerStatus::Shielded);
     }
-    let Some(block) = world.get_block(cell).copied() else {
+    // the pipe of another drill beside it is passed over as air: that drill would lay it again
+    let Some(block) = world
+        .get_block(cell)
+        .copied()
+        .filter(|b| b.id != BlockId::DrillPipe)
+    else {
         return Ok(None);
     };
     let id = block.id;
@@ -192,7 +198,7 @@ pub fn outputs_full(world: &ChunkMap, drill: IVec3, block: &BlockData) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{BlockDirection, BlockId, Container, Furnace, ItemId};
+    use crate::world::{BlockDirection, Container, Furnace, ItemId};
 
     const DRILL: IVec3 = IVec3::new(0, 8, 0);
 
@@ -245,9 +251,10 @@ mod tests {
         let centre = DRILL - IVec3::Y;
         assert_eq!(layer(&world, DRILL), centre.y);
         assert_eq!(next_cell(&world, DRILL, &[]), Ok(centre + RING[0]));
-        // the cells of air are passed over
+        // the cells of air are passed over, and the pipe of another drill beside it, which
+        // would lay it again as soon as dug
         world.remove_block(centre + RING[0]);
-        world.remove_block(centre + RING[1]);
+        put(&mut world, centre + RING[1], BlockId::DrillPipe);
         assert_eq!(next_cell(&world, DRILL, &[]), Ok(centre + RING[2]));
         for step in RING {
             world.remove_block(centre + step);
