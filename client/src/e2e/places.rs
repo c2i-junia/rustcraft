@@ -45,6 +45,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use shared::players::game_mode::GameMode;
+use shared::players::Player;
 use shared::world::{Vault, WeatherKind};
 use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
 
@@ -588,6 +589,31 @@ pub(super) fn enter_at(
     stand: Vec3,
     hour: Option<f32>,
 ) -> Harness {
+    let mut h = enter_as(name, seed, packs, render, hour, move |player| {
+        player.position = stand;
+        player.game_mode = GameMode::Creative;
+        player.is_flying = true;
+    });
+    let world = h.world_mut();
+    let camera = world
+        .query_filtered::<Entity, With<CameraController>>()
+        .single(world)
+        .unwrap();
+    world.entity_mut(camera).remove::<CameraController>();
+    settle(&mut h);
+    h
+}
+
+/// A client in a new world as `enter_at` makes it, its player saved as `edit` changes it, in the
+/// game as soon as it shows: its camera still the player's, the chunks perhaps still loading.
+pub(super) fn enter_as(
+    name: &str,
+    seed: u32,
+    packs: &[String],
+    render: u32,
+    hour: Option<f32>,
+    edit: impl FnOnce(&mut Player),
+) -> Harness {
     let noon = 10 * DAY_DURATION_IN_TICKS + NOON_IN_DAY;
     let start = hour.map_or(noon, |hour| tick_at(hour, noon));
     let folder = GameFolder::new();
@@ -595,11 +621,7 @@ pub(super) fn enter_at(
     let folder = folder
         .with_file("video.ron", &format!("(render_distance: {render})"))
         .with_seeded_world(name, seed, start, Duration::ZERO)
-        .with_player(name, "Tester", move |player| {
-            player.position = stand;
-            player.game_mode = GameMode::Creative;
-            player.is_flying = true;
-        });
+        .with_player(name, "Tester", edit);
     // clear for good: a long load must not end the clear spell and darken the shots with rain
     let meta = format!(
         "(format_version: 5, name: {name:?}, seed: ({seed}), time: {start}, mobs: {{}}, \
@@ -613,15 +635,7 @@ pub(super) fn enter_at(
         shaders: Some(ShaderQuality::High),
         ..Options::default()
     };
-    let mut h = enter_world_with(folder, name, options);
-    let world = h.world_mut();
-    let camera = world
-        .query_filtered::<Entity, With<CameraController>>()
-        .single(world)
-        .unwrap();
-    world.entity_mut(camera).remove::<CameraController>();
-    settle(&mut h);
-    h
+    enter_world_with(folder, name, options)
 }
 
 /// Copies the built `.wasm` of each pack of `packs` (`assets/content/<pack>/`) into `content`, the
@@ -644,7 +658,7 @@ fn copy_mods(packs: &[String], content: &std::path::Path) {
 }
 
 /// Runs frames until no chunk has come for 3 s.
-fn settle(h: &mut Harness) {
+pub(super) fn settle(h: &mut Harness) {
     let mut last = (usize::MAX, Instant::now());
     while last.1.elapsed().as_secs_f64() < 3. {
         h.frames(1);
@@ -669,7 +683,7 @@ pub(super) fn settle_frames(h: &mut Harness, seconds: f64) {
 }
 
 /// Saves the picture `name` from `from`, looking at `to`, `up` the camera's up.
-fn shoot(h: &mut Harness, name: &str, from: Vec3, to: Vec3, up: Vec3) {
+pub(super) fn shoot(h: &mut Harness, name: &str, from: Vec3, to: Vec3, up: Vec3) {
     let world = h.world_mut();
     let camera = world
         .query_filtered::<Entity, With<Camera3d>>()

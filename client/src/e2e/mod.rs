@@ -77,6 +77,7 @@ mod settings;
 mod shaders;
 mod skins;
 mod solo;
+mod space_living;
 mod spells;
 mod staging;
 mod survival;
