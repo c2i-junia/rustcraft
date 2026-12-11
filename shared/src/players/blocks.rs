@@ -1708,7 +1708,7 @@ fn place_block(
     if block_id == BlockId::Chest {
         join_placed_chest(world_map, position);
     }
-    if block_id == BlockId::Furnace || block_id == BlockId::Alembic {
+    if block_id.holds_furnace() {
         world_map.insert_furnace(position, Furnace::default());
     }
     if block_id.holds_power_cell() {
@@ -2569,26 +2569,36 @@ mod tests {
 
     #[test]
     fn placing_a_furnace_gives_it_an_empty_furnace() {
-        let mut world = ChunkMap::with_loaded_region(IVec3::new(0, 0, -1), IVec3::new(0, 0, 0));
-        let position = Vec3::new(0.5, 0.5, 2.5);
-        let camera = Transform::from_translation(position);
-        let mut player = Player::new(1, "tester".to_string(), position, camera);
-        player.inventory.inner.insert(0, stack(ItemId::Furnace, 1));
-        world.fill_box(IVec3::new(0, 0, -1), IVec3::new(0, 0, -1), BlockId::Stone);
-        let input = PlayerFrameInput {
-            inputs: [NetworkAction::RightClick].into(),
-            camera,
-            ..Default::default()
-        };
+        // A generator and an induction furnace hold theirs as a furnace does
+        for (item, block) in [
+            (ItemId::Furnace, BlockId::Furnace),
+            (ItemId::CombustionGenerator, BlockId::CombustionGenerator),
+            (ItemId::InductionFurnace, BlockId::InductionFurnace),
+        ] {
+            let mut world =
+                ChunkMap::with_loaded_region(IVec3::new(0, 0, -1), IVec3::new(0, 0, 0));
+            let position = Vec3::new(0.5, 0.5, 2.5);
+            let camera = Transform::from_translation(position);
+            let mut player = Player::new(1, "tester".to_string(), position, camera);
+            player.inventory.inner.insert(0, stack(item, 1));
+            world.fill_box(IVec3::new(0, 0, -1), IVec3::new(0, 0, -1), BlockId::Stone);
+            let input = PlayerFrameInput {
+                inputs: [NetworkAction::RightClick].into(),
+                camera,
+                ..Default::default()
+            };
 
-        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+            simulate_player_block_interactions(
+                &mut player,
+                &mut world,
+                &input,
+                CallerType::Server,
+            );
 
-        assert_eq!(
-            world.get_block(IVec3::ZERO).map(|b| b.id),
-            Some(BlockId::Furnace)
-        );
-        assert_eq!(world.furnace(IVec3::ZERO), Some(&Furnace::default()));
-        assert_eq!(world.container(IVec3::ZERO), None);
+            assert_eq!(world.get_block(IVec3::ZERO).map(|b| b.id), Some(block));
+            assert_eq!(world.furnace(IVec3::ZERO), Some(&Furnace::default()));
+            assert_eq!(world.container(IVec3::ZERO), None);
+        }
     }
 
     #[test]

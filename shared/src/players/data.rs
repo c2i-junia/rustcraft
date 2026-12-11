@@ -26,8 +26,8 @@ use crate::{
     gravity::Gravity,
     messages::PlayerId,
     world::{
-        cartography::Waypoints, CombatStyle, ForbiddenMoves, ItemId, ItemStack, ItemType, MobKind,
-        Passer, PortalRest,
+        cartography::Waypoints, power::PowerKind, CombatStyle, ForbiddenMoves, ItemId, ItemStack,
+        ItemType, MobKind, Passer, PortalRest,
     },
     HOTBAR_SLOTS, MAX_INVENTORY_SLOTS,
 };
@@ -70,6 +70,11 @@ pub struct Inventory {
     /// output takes a vial (`inventory::OpenContents::Alembic`). Never sent nor saved.
     #[serde(skip)]
     pub alembic_lent: bool,
+    /// Whether the furnace lent to the inventory is a generator's, whose fuel slot alone is
+    /// used, or an induction furnace's, which has no fuel (`inventory::OpenContents`). Never
+    /// sent nor saved.
+    #[serde(skip)]
+    pub power_lent: Option<PowerKind>,
     /// The harness buckles the player used, each a distinct item: each opens one more passive
     /// accessory slot for good (`Inventory::open_passives`). Saved and sent with the inventory,
     /// kept at death. Saves from before them have none.
@@ -104,6 +109,7 @@ impl Inventory {
             open_anvil: None,
             open_pack: None,
             alembic_lent: false,
+            power_lent: None,
             buckles: Vec::new(),
             loan: None,
             in_creative: false,

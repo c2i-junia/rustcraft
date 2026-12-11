@@ -462,9 +462,15 @@ fn opened(
         Some(BlockId::Chest | BlockId::Barrel | BlockId::Ejector | BlockId::Funnel) => {
             Some(InventoryAction::OpenChest(position))
         }
-        Some(BlockId::Furnace | BlockId::LitFurnace | BlockId::Alembic) => {
-            Some(InventoryAction::OpenFurnace(position))
-        }
+        Some(
+            BlockId::Furnace
+            | BlockId::LitFurnace
+            | BlockId::Alembic
+            | BlockId::CombustionGenerator
+            | BlockId::LitCombustionGenerator
+            | BlockId::InductionFurnace
+            | BlockId::LitInductionFurnace,
+        ) => Some(InventoryAction::OpenFurnace(position)),
         // the player's own chest, the same from every ender chest (`ENDER_CHEST_PACK`)
         Some(BlockId::EnderChest) => {
             Some(InventoryAction::OpenPack(shared::world::ENDER_CHEST_PACK))
@@ -607,6 +613,10 @@ mod tests {
             (BlockId::Furnace, InventoryAction::OpenFurnace(at)),
             (BlockId::LitFurnace, InventoryAction::OpenFurnace(at)),
             (BlockId::Alembic, InventoryAction::OpenFurnace(at)),
+            (BlockId::CombustionGenerator, InventoryAction::OpenFurnace(at)),
+            (BlockId::LitCombustionGenerator, InventoryAction::OpenFurnace(at)),
+            (BlockId::InductionFurnace, InventoryAction::OpenFurnace(at)),
+            (BlockId::LitInductionFurnace, InventoryAction::OpenFurnace(at)),
         ] {
             for held in [None, Some(ItemId::Dirt), Some(ItemId::WaterBucket)] {
                 assert_eq!(opened(Some(block), at, held), Some(open), "{block:?}");

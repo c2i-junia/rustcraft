@@ -3,6 +3,10 @@
 //! pointing to a larger output slot. The flame and the arrow are the pack's
 //! `gui/sprites/container/furnace/` sprites, drawn at twice their texels like the item icons,
 //! over silhouettes of them.
+//!
+//! An alembic opens the same section; a combustion generator only its flame and its fuel slot;
+//! an induction furnace all but its fuel slot, a bolt where the flame was, which shows how much
+//! of the power it asks for it gets (`FurnaceKind`).
 
 use crate::i18n::tr;
 use accesskit::Role;
@@ -10,7 +14,8 @@ use bevy::a11y::AccessibilityNode;
 use bevy::prelude::*;
 use shared::players::inventory::{FURNACE_FUEL_SLOT, FURNACE_INPUT_SLOT, FURNACE_OUTPUT_SLOT};
 use shared::players::Inventory;
-use shared::world::{Furnace, Station};
+use shared::world::power::PowerKind;
+use shared::world::{BlockId, Furnace, Station};
 
 use super::setup::icon;
 use super::{FurnaceRow, InventoryCell};
@@ -21,21 +26,88 @@ use crate::world::{AtlasWrapper, ClientWorldMap};
 
 pub const FURNACE_TITLE: &str = "furnace.title";
 pub const ALEMBIC_TITLE: &str = "alembic.title";
+pub const GENERATOR_TITLE: &str = "power.generator.title";
+pub const INDUCTION_TITLE: &str = "power.induction.title";
 
-/// Whether the block at `at` is an alembic, whose furnace distils (`shared::world::alchemy`).
-pub fn is_alembic(world_map: Option<&ClientWorldMap>, at: IVec3) -> bool {
-    world_map
-        .and_then(|map| map.blocks.get_block(at))
-        .is_some_and(|block| block.id == shared::world::BlockId::Alembic)
+/// What the block of an open furnace is, which sets the title, the slots and the gauges of its
+/// section.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FurnaceKind {
+    Furnace,
+    /// Distils (`shared::world::alchemy`).
+    Alembic,
+    /// A combustion generator, which only burns its fuel.
+    Generator,
+    /// An induction furnace, which smelts on electricity and has no fuel.
+    Induction,
+}
+
+impl FurnaceKind {
+    /// What the block at `at` is: a furnace when it is not known.
+    pub fn of(world_map: Option<&ClientWorldMap>, at: IVec3) -> Self {
+        let id = world_map
+            .and_then(|map| map.blocks.get_block(at))
+            .map(|block| block.id);
+        match (id, id.and_then(BlockId::power)) {
+            (Some(BlockId::Alembic), _) => Self::Alembic,
+            (_, Some(PowerKind::Generator)) => Self::Generator,
+            (_, Some(PowerKind::Induction)) => Self::Induction,
+            _ => Self::Furnace,
+        }
+    }
+
+    /// The lang key of the title of its section.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Furnace => FURNACE_TITLE,
+            Self::Alembic => ALEMBIC_TITLE,
+            Self::Generator => GENERATOR_TITLE,
+            Self::Induction => INDUCTION_TITLE,
+        }
+    }
+
+    /// What it makes, whose ticks fill the arrow.
+    fn station(self) -> Station {
+        match self {
+            Self::Alembic => Station::Alembic,
+            Self::Induction => Station::Induction,
+            Self::Furnace | Self::Generator => Station::Furnace,
+        }
+    }
+
+    /// Whether its section shows the slot `slot`: a generator only its fuel, an induction
+    /// furnace all but its fuel.
+    fn shows_slot(self, slot: u32) -> bool {
+        match self {
+            Self::Generator => slot == FURNACE_FUEL_SLOT,
+            Self::Induction => slot != FURNACE_FUEL_SLOT,
+            Self::Furnace | Self::Alembic => true,
+        }
+    }
+
+    /// Whether its section shows `gauge`: the bolt in place of the flame for an induction
+    /// furnace, the flame alone for a generator.
+    fn shows_gauge(self, gauge: FurnaceGauge) -> bool {
+        match self {
+            Self::Generator => gauge == FurnaceGauge::Flame,
+            Self::Induction => gauge != FurnaceGauge::Flame,
+            Self::Furnace | Self::Alembic => gauge != FurnaceGauge::Bolt,
+        }
+    }
 }
 
 pub const FLAME_PATH: &str = "./graphics/hud/furnace_flame.png";
 pub const FLAME_EMPTY_PATH: &str = "./graphics/hud/furnace_flame_empty.png";
 pub const ARROW_PATH: &str = "./graphics/hud/furnace_arrow.png";
 pub const ARROW_EMPTY_PATH: &str = "./graphics/hud/furnace_arrow_empty.png";
+/// The bolt of an induction furnace: the cyan bolt of the storm charge of the wings, its
+/// silhouette the same sprite in the colour of the others.
+pub const BOLT_PATH: &str = crate::ui::hud::wings::STORM_CHARGE_PATH;
 
 /// The side of the flame's sprite, in texels.
 const FLAME_TEXELS: u32 = 14;
+/// The side of the bolt's sprite, in texels.
+const BOLT_TEXELS: u32 = 9;
 /// The width and the height of the arrow's sprite, in texels.
 const ARROW_TEXELS: UVec2 = UVec2::new(24, 16);
 /// The logical px of a texel of the sprites: two, like the item icons.
@@ -52,6 +124,8 @@ pub fn output_size() -> f32 {
 pub enum FurnaceGauge {
     Flame,
     Arrow,
+    /// The power an induction furnace gets of what it asks for.
+    Bolt,
 }
 
 /// The lit sprite of a gauge, cut to the part its furnace shows.
@@ -70,6 +144,17 @@ pub fn flame_rows(furnace: &Furnace) -> u32 {
     (left * (FLAME_TEXELS - 1) as f32).ceil() as u32 + 1
 }
 
+/// The rows of the bolt of an induction furnace shown from its bottom: its satisfaction, which it
+/// keeps in `burn_left` out of `burn_total` (`shared::world::power::devices`), all of them at
+/// full power, none without.
+pub fn bolt_rows(furnace: &Furnace) -> u32 {
+    if furnace.burn_left == 0 || furnace.burn_total == 0 {
+        return 0;
+    }
+    let got = f32::from(furnace.burn_left.min(furnace.burn_total)) / f32::from(furnace.burn_total);
+    (got * BOLT_TEXELS as f32).ceil() as u32
+}
+
 /// The columns of the arrow of a furnace that makes a thing in `work_ticks`: an alembic's
 /// distils slower.
 pub fn arrow_columns_of(furnace: &Furnace, work_ticks: u16) -> u32 {
@@ -83,6 +168,7 @@ impl FurnaceGauge {
         match self {
             FurnaceGauge::Flame => UVec2::splat(FLAME_TEXELS),
             FurnaceGauge::Arrow => ARROW_TEXELS,
+            FurnaceGauge::Bolt => UVec2::splat(BOLT_TEXELS),
         }
     }
 
@@ -93,6 +179,7 @@ impl FurnaceGauge {
         match self {
             FurnaceGauge::Flame => URect::new(0, full.y - flame_rows(furnace), full.x, full.y),
             FurnaceGauge::Arrow => URect::new(0, 0, arrow_columns_of(furnace, work_ticks), full.y),
+            FurnaceGauge::Bolt => URect::new(0, full.y - bolt_rows(furnace), full.x, full.y),
         }
     }
 
@@ -101,6 +188,7 @@ impl FurnaceGauge {
         match self {
             FurnaceGauge::Flame => tr("furnace.fuel"),
             FurnaceGauge::Arrow => tr("furnace.smelting"),
+            FurnaceGauge::Bolt => tr("power.gauge"),
         }
     }
 }
@@ -111,6 +199,7 @@ fn gauge(gauge: FurnaceGauge, assets: &AssetServer) -> impl Bundle {
     let (empty, lit) = match gauge {
         FurnaceGauge::Flame => (FLAME_EMPTY_PATH, FLAME_PATH),
         FurnaceGauge::Arrow => (ARROW_EMPTY_PATH, ARROW_PATH),
+        FurnaceGauge::Bolt => (BOLT_PATH, BOLT_PATH),
     };
     let size = gauge.texels().as_vec2() * TEXEL;
     let mut accessible = accesskit::Node::new(Role::ProgressIndicator);
@@ -211,6 +300,7 @@ pub(super) fn spawn_furnace_row(
             .with_children(|column| {
                 column.spawn(cell(FURNACE_INPUT_SLOT, tr("furnace.input")));
                 column.spawn(gauge(FurnaceGauge::Flame, assets));
+                column.spawn(gauge(FurnaceGauge::Bolt, assets));
                 column.spawn(cell(FURNACE_FUEL_SLOT, tr("furnace.fuel_slot")));
             });
             row.spawn(gauge(FurnaceGauge::Arrow, assets));
@@ -223,29 +313,47 @@ pub(super) fn spawn_furnace_row(
         });
 }
 
-/// Draws the flame and the arrow of the open furnace as the server last sent it, and tells their
-/// values in percent. They show nothing while its state is not known.
+/// Draws the gauges of the open furnace as the server last sent it, and tells their values in
+/// percent. They show nothing while its state is not known. Shows the slots and the gauges its
+/// kind has (`FurnaceKind`).
 pub fn display_furnace_system(
     inventory: Res<Inventory>,
     world_map: Res<ClientWorldMap>,
-    mut gauges: Query<(&FurnaceGauge, &mut AccessibilityNode, &Children)>,
-    mut fills: Query<(&mut Node, &mut ImageNode, &mut Visibility), With<GaugeFill>>,
+    mut gauges: Query<
+        (&FurnaceGauge, &mut AccessibilityNode, &Children, &mut Node),
+        Without<GaugeFill>,
+    >,
+    mut fills: Query<
+        (&mut Node, &mut ImageNode, &mut Visibility),
+        (With<GaugeFill>, Without<FurnaceGauge>),
+    >,
+    mut cells: Query<(&InventoryCell, &mut Node), (Without<FurnaceGauge>, Without<GaugeFill>)>,
 ) {
     let furnace = inventory
         .open_furnace
         .and_then(|pos| world_map.blocks.furnace(pos))
         .cloned()
         .unwrap_or_default();
-    let alembic = inventory
+    let kind = inventory
         .open_furnace
-        .is_some_and(|at| is_alembic(Some(&world_map), at));
-    let station = if alembic {
-        Station::Alembic
-    } else {
-        Station::Furnace
-    };
-    for (&gauge, mut accessible, children) in &mut gauges {
-        let shown = gauge.shown(&furnace, station.work_ticks());
+        .map_or(FurnaceKind::Furnace, |at| {
+            FurnaceKind::of(Some(&world_map), at)
+        });
+    let display = |shown: bool| if shown { Display::Flex } else { Display::None };
+    for (cell, mut node) in &mut cells {
+        if [FURNACE_INPUT_SLOT, FURNACE_FUEL_SLOT, FURNACE_OUTPUT_SLOT].contains(&cell.id) {
+            let wanted = display(kind.shows_slot(cell.id));
+            if node.display != wanted {
+                node.display = wanted;
+            }
+        }
+    }
+    for (&gauge, mut accessible, children, mut frame) in &mut gauges {
+        let wanted = display(kind.shows_gauge(gauge));
+        if frame.display != wanted {
+            frame.display = wanted;
+        }
+        let shown = gauge.shown(&furnace, kind.station().work_ticks());
         let full = gauge.texels();
         let value = f64::from(shown.width() * shown.height()) / f64::from(full.x * full.y) * 100.0;
         if accessible.numeric_value() != Some(value) {
@@ -307,6 +415,57 @@ mod tests {
         assert_eq!(flame_rows(&burning(1, 1600)), 2);
         assert_eq!(flame_rows(&burning(1, 100)), 2);
         assert_eq!(flame_rows(&burning(100, 0)), 14);
+    }
+
+    #[test]
+    fn a_bolt_is_full_at_full_power_and_empty_without() {
+        use shared::world::power::devices::SATISFACTION_SCALE;
+        let full = SATISFACTION_SCALE;
+        assert_eq!(bolt_rows(&burning(full, full)), BOLT_TEXELS);
+        assert_eq!(bolt_rows(&burning(0, full)), 0);
+        let half = bolt_rows(&burning(full / 2, full));
+        assert!(half > 0 && half < BOLT_TEXELS, "{half}");
+        assert!(bolt_rows(&burning(1, full)) > 0, "a little power shows");
+        // a furnace never told its scale shows nothing
+        assert_eq!(bolt_rows(&burning(full, 0)), 0);
+    }
+
+    #[test]
+    fn a_generator_shows_its_fuel_alone_and_an_induction_furnace_no_fuel() {
+        use FurnaceKind as K;
+        let all = [FURNACE_INPUT_SLOT, FURNACE_FUEL_SLOT, FURNACE_OUTPUT_SLOT];
+        for slot in all {
+            assert!(K::Furnace.shows_slot(slot) && K::Alembic.shows_slot(slot));
+            assert_eq!(K::Generator.shows_slot(slot), slot == FURNACE_FUEL_SLOT);
+            assert_eq!(K::Induction.shows_slot(slot), slot != FURNACE_FUEL_SLOT);
+        }
+        // The flame or the bolt, never both
+        for kind in [K::Furnace, K::Alembic, K::Generator, K::Induction] {
+            assert_ne!(
+                kind.shows_gauge(FurnaceGauge::Flame),
+                kind.shows_gauge(FurnaceGauge::Bolt),
+                "{kind:?}"
+            );
+        }
+        for gauge in [FurnaceGauge::Flame, FurnaceGauge::Arrow, FurnaceGauge::Bolt] {
+            assert_eq!(K::Generator.shows_gauge(gauge), gauge == FurnaceGauge::Flame);
+            assert_eq!(K::Induction.shows_gauge(gauge), gauge != FurnaceGauge::Flame);
+        }
+        let blocks = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+        let mut world_map = ClientWorldMap {
+            blocks,
+            ..default()
+        };
+        let at = IVec3::new(1, 2, 3);
+        for (id, kind) in [
+            (BlockId::Furnace, K::Furnace),
+            (BlockId::Alembic, K::Alembic),
+            (BlockId::LitCombustionGenerator, K::Generator),
+            (BlockId::InductionFurnace, K::Induction),
+        ] {
+            world_map.blocks.fill_box(at, at, id);
+            assert_eq!(K::of(Some(&world_map), at), kind, "{id:?}");
+        }
     }
 
     #[test]

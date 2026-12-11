@@ -17,7 +17,8 @@ use crate::{
     },
     world::{
         copies_a_map, fuel_ticks, grid_slot, lacking_cells, large_chest,
-        logistics::container_slots, match_recipe, plan_fill, recipes, smelting_result, BlockId,
+        logistics::container_slots, match_recipe, plan_fill, power::PowerKind, recipes,
+        smelting_result, BlockId,
         ChunkMap, Container, CraftingGrid, Enchantment, FillPlan, ForgeRefusal, Furnace,
         ItemCategory, ItemId, ItemName, ItemStack, ItemType, RecipeView, CHEST_SLOTS,
         CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
@@ -311,11 +312,20 @@ fn container_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> 
         || in_reach(pos, BlockId::Funnel)
 }
 
-/// Whether `pos` holds a furnace, lit or out, or an alembic, `in_reach`: both open alike.
+/// Whether `pos` holds a furnace, lit or out, an alembic, a combustion generator or an induction
+/// furnace, lit or out, `in_reach`: all open alike.
 fn furnace_in_reach(in_reach: impl Fn(IVec3, BlockId) -> bool, pos: IVec3) -> bool {
-    in_reach(pos, BlockId::Furnace)
-        || in_reach(pos, BlockId::LitFurnace)
-        || in_reach(pos, BlockId::Alembic)
+    [
+        BlockId::Furnace,
+        BlockId::LitFurnace,
+        BlockId::Alembic,
+        BlockId::CombustionGenerator,
+        BlockId::LitCombustionGenerator,
+        BlockId::InductionFurnace,
+        BlockId::LitInductionFurnace,
+    ]
+    .into_iter()
+    .any(|id| in_reach(pos, id))
 }
 
 impl<'a> OpenContents<'a> {
@@ -349,15 +359,21 @@ pub enum OpenContents<'a> {
     Furnace(&'a mut Furnace),
     /// The `Furnace` of an alembic: its output is the vial, which takes what goes in a vial.
     Alembic(&'a mut Furnace),
+    /// The `Furnace` of a combustion generator: only its fuel slot is used.
+    Generator(&'a mut Furnace),
+    /// The `Furnace` of an induction furnace: it has no fuel.
+    Induction(&'a mut Furnace),
 }
 
 impl<'a> OpenContents<'a> {
-    /// The contents of the furnace of the block `id`: an alembic's, or a furnace's.
+    /// The contents of the furnace of the block `id`: an alembic's, a generator's, an induction
+    /// furnace's, or a furnace's.
     pub fn of_furnace(id: Option<BlockId>, furnace: &'a mut Furnace) -> Self {
-        if id == Some(BlockId::Alembic) {
-            Self::Alembic(furnace)
-        } else {
-            Self::Furnace(furnace)
+        match (id, id.and_then(BlockId::power)) {
+            (Some(BlockId::Alembic), _) => Self::Alembic(furnace),
+            (_, Some(PowerKind::Generator)) => Self::Generator(furnace),
+            (_, Some(PowerKind::Induction)) => Self::Induction(furnace),
+            _ => Self::Furnace(furnace),
         }
     }
 }
@@ -372,6 +388,8 @@ enum Lent {
     LargeChest,
     Furnace,
     Alembic,
+    Generator,
+    Induction,
 }
 
 /// The slots of an open chest of `slots` slots.
@@ -712,6 +730,18 @@ fn with_lent<T>(
             inventory.alembic_lent = true;
             let applied = lend_furnace(inventory, furnace, Lent::Alembic, apply);
             inventory.alembic_lent = false;
+            applied
+        }
+        Some(OpenContents::Generator(furnace)) if inventory.open_furnace.is_some() => {
+            inventory.power_lent = Some(PowerKind::Generator);
+            let applied = lend_furnace(inventory, furnace, Lent::Generator, apply);
+            inventory.power_lent = None;
+            applied
+        }
+        Some(OpenContents::Induction(furnace)) if inventory.open_furnace.is_some() => {
+            inventory.power_lent = Some(PowerKind::Induction);
+            let applied = lend_furnace(inventory, furnace, Lent::Induction, apply);
+            inventory.power_lent = None;
             applied
         }
         _ => apply(inventory, Lent::Nothing),
@@ -1218,6 +1248,14 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
                 Some(vec![FURNACE_FUEL_SLOT..FURNACE_OUTPUT_SLOT])
             }
             Lent::Alembic => Some(vec![slot..slot]),
+            // A generator takes only its fuel, an induction furnace only what it smelts
+            Lent::Generator if fuel_ticks(stack.item_id).is_some() => {
+                Some(vec![FURNACE_FUEL_SLOT..FURNACE_OUTPUT_SLOT])
+            }
+            Lent::Induction if smelting_result(stack.item_id).is_some() => {
+                Some(vec![FURNACE_INPUT_SLOT..FURNACE_FUEL_SLOT])
+            }
+            Lent::Generator | Lent::Induction => Some(vec![slot..slot]),
             Lent::Nothing
                 if inventory.open_engraver.is_some() && stack.item_id.is_enchantable() =>
             {
@@ -1607,7 +1645,9 @@ fn is_lent(slot: u32, lent: Lent) -> bool {
         Lent::Chest(_) | Lent::LargeChest => {
             chest_ranges(lent).iter().any(|range| range.contains(&slot))
         }
-        Lent::Furnace | Lent::Alembic => furnace_slots().contains(&slot),
+        Lent::Furnace | Lent::Alembic | Lent::Generator | Lent::Induction => {
+            furnace_slots().contains(&slot)
+        }
     }
 }
 
@@ -1678,14 +1718,17 @@ fn anvil_slot_for(inventory: &Inventory, stack: &ItemStack) -> Option<Range<u32>
 }
 
 /// Whether `item` may be put into `slot` of `inventory`: the output of a furnace takes nothing,
-/// that of an alembic a vial, their fuel slot only a fuel, an armour slot only its piece, an
-/// accessory slot only an accessory of its kind (`Inventory::accessory_slot_takes`), the
-/// engraving slot only what may be enchanted, the first slot of the anvil only what wears,
-/// every other slot anything.
+/// that of an alembic a vial, their fuel slot only a fuel, an induction furnace's nothing, a
+/// generator's input nothing, an armour slot only its piece, an accessory slot only an
+/// accessory of its kind (`Inventory::accessory_slot_takes`), the engraving slot only what may
+/// be enchanted, the first slot of the anvil only what wears, every other slot anything.
 fn takes(inventory: &Inventory, slot: u32, item: ItemId) -> bool {
     match slot {
         FURNACE_OUTPUT_SLOT => inventory.alembic_lent && item.is_vial(),
-        FURNACE_FUEL_SLOT => fuel_ticks(item).is_some(),
+        FURNACE_FUEL_SLOT => {
+            inventory.power_lent != Some(PowerKind::Induction) && fuel_ticks(item).is_some()
+        }
+        FURNACE_INPUT_SLOT if inventory.power_lent == Some(PowerKind::Generator) => false,
         ENGRAVING_SLOT => item.is_enchantable(),
         ANVIL_LEFT_SLOT => item.durability().is_some(),
         _ if armour_slots().contains(&slot) => {
@@ -3120,6 +3163,103 @@ mod tests {
         // Sand is no ingredient: it stays
         assert_eq!(player.inventory.inner[&2], stack(ItemId::Sand, 2));
         assert!(!player.inventory.alembic_lent);
+    }
+
+    /// The number of items `player` and the furnace at `FURNACE` of `world` hold, in all.
+    fn items_held(player: &Player, world: &ChunkMap) -> u32 {
+        let furnace = world.furnace(FURNACE).unwrap();
+        let count = |stack: Option<&ItemStack>| stack.map_or(0, |stack| stack.nb);
+        let inventory: u32 = player.inventory.inner.values().map(|stack| stack.nb).sum();
+        inventory
+            + count(player.inventory.floating.as_ref())
+            + [furnace.input, furnace.fuel, furnace.output]
+                .iter()
+                .map(|stack| count(stack.as_ref()))
+                .sum::<u32>()
+    }
+
+    #[test]
+    fn a_generator_takes_only_fuel_and_an_induction_furnace_no_fuel() {
+        let coal = stack(ItemId::Coal, 3);
+        let sand = stack(ItemId::Sand, 2);
+        for (id, taken, kept, closed) in [
+            (
+                BlockId::CombustionGenerator,
+                coal,
+                sand,
+                FURNACE_INPUT_SLOT,
+            ),
+            (BlockId::InductionFurnace, sand, coal, FURNACE_FUEL_SLOT),
+        ] {
+            let (mut player, mut world) = player_by(id, NEAR);
+            world.insert_furnace(FURNACE, Furnace::default());
+            act(
+                &mut player,
+                &mut world,
+                vec![InventoryAction::OpenFurnace(FURNACE)],
+            );
+            assert_eq!(player.inventory.open_furnace, Some(FURNACE), "{id:?}");
+            player.inventory.inner.insert(0, taken);
+            player.inventory.inner.insert(1, kept);
+            let before = items_held(&player, &world);
+            act(
+                &mut player,
+                &mut world,
+                vec![
+                    InventoryAction::QuickMoveSlot(0),
+                    InventoryAction::QuickMoveSlot(1),
+                ],
+            );
+            let furnace = world.furnace(FURNACE).unwrap().clone();
+            let (slot_of_taken, unused) = if id == BlockId::CombustionGenerator {
+                (furnace.fuel, [furnace.input, furnace.output])
+            } else {
+                (furnace.input, [furnace.fuel, furnace.output])
+            };
+            assert_eq!(slot_of_taken, Some(taken), "{id:?}");
+            assert_eq!(unused, [None, None], "{id:?}");
+            assert_eq!(player.inventory.inner.get(&1), Some(&kept), "{id:?}");
+
+            // Nor does a click put into the slot it does not use what goes there in a furnace
+            player.inventory.floating = player.inventory.inner.remove(&1);
+            act(
+                &mut player,
+                &mut world,
+                vec![InventoryAction::LeftClickSlot(closed)],
+            );
+            assert_eq!(player.inventory.floating, Some(kept), "{id:?}");
+            assert_eq!(items_held(&player, &world), before, "{id:?}");
+            assert_eq!(player.inventory.power_lent, None);
+        }
+    }
+
+    #[test]
+    fn a_generator_and_an_induction_furnace_open_within_reach() {
+        for id in [
+            BlockId::CombustionGenerator,
+            BlockId::LitCombustionGenerator,
+            BlockId::InductionFurnace,
+            BlockId::LitInductionFurnace,
+        ] {
+            let (mut player, mut world) = player_by(id, FAR);
+            act(
+                &mut player,
+                &mut world,
+                vec![InventoryAction::OpenFurnace(FURNACE)],
+            );
+            assert_eq!(player.inventory.open_furnace, None, "{id:?}");
+
+            let (mut player, mut world) = player_by(id, NEAR);
+            act(
+                &mut player,
+                &mut world,
+                vec![InventoryAction::OpenFurnace(FURNACE)],
+            );
+            assert_eq!(player.inventory.open_furnace, Some(FURNACE), "{id:?}");
+            player.position = FAR;
+            act(&mut player, &mut world, Vec::new());
+            assert_eq!(player.inventory.open_furnace, None, "{id:?}");
+        }
     }
 
     #[test]

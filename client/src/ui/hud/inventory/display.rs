@@ -2,7 +2,7 @@ use super::gestures::{planned_drag, CellGestures};
 use super::setup::hud_bottom_padding;
 use super::{
     ANVIL_TITLE, CHEST_TITLE, CRAFTING_TABLE_TITLE, ENDER_CHEST_TITLE, ENGRAVING_TITLE,
-    FURNACE_TITLE, INVENTORY_TITLE, LARGE_CHEST_TITLE, PACK_TITLE,
+    INVENTORY_TITLE, LARGE_CHEST_TITLE, PACK_TITLE,
 };
 use crate::constants::MAX_HOTBAR_SLOTS;
 use crate::i18n::{item_summary, tr, trf};
@@ -785,10 +785,9 @@ pub fn display_crafting_system(
             crate::i18n::tr(LARGE_CHEST_TITLE)
         }
         (Some(_), _, _) => crate::i18n::tr(CHEST_TITLE),
-        (None, Some(at), _) if super::furnace::is_alembic(world_map.as_deref(), at) => {
-            crate::i18n::tr(super::furnace::ALEMBIC_TITLE)
+        (None, Some(at), _) => {
+            crate::i18n::tr(super::furnace::FurnaceKind::of(world_map.as_deref(), at).title())
         }
-        (None, Some(_), _) => crate::i18n::tr(FURNACE_TITLE),
         (None, None, Some(_)) => crate::i18n::tr(CRAFTING_TABLE_TITLE),
         (None, None, None) if is_anvil_shown(&inventory) => crate::i18n::tr(ANVIL_TITLE),
         (None, None, None) if is_engraving_shown(&inventory) => crate::i18n::tr(ENGRAVING_TITLE),
@@ -2046,7 +2045,7 @@ mod tests {
         hud.show_crafting();
         assert_eq!(
             hud.world.get::<Text>(title).unwrap().0,
-            crate::i18n::tr(FURNACE_TITLE)
+            crate::i18n::tr(super::super::FURNACE_TITLE)
         );
         assert_eq!(display(&hud, crafting), Display::None);
         assert_eq!(display(&hud, chest), Display::None);
