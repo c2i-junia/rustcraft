@@ -38,6 +38,9 @@ use crate::world::ClientWorldMap;
 const WIDTH: f32 = 44.0;
 /// How long a pilot in space is told its keys, in seconds of flight.
 const KEYS_TOLD: f32 = 45.0;
+/// Where they are told, in percent of the window from its top: clear of the crosshair, around
+/// which the marks of the planets tell their distance.
+const KEYS_TOP: f32 = 14.0;
 
 /// The height over the hotbar, the hearts, the armour and the name of the item held, above the
 /// bottom of the window, in logical px.
@@ -62,7 +65,6 @@ pub fn spawn_mount_line(mut commands: Commands, assets: Res<AssetServer>) {
         Name::new(tr("hud.mount")),
         Node {
             position_type: PositionType::Absolute,
-            // over the messages of the action bar too, which are over the name of the item
             bottom: px(clear_of_the_bars() + item_name_band()),
             left: px(0.),
             right: px(0.),
@@ -232,16 +234,18 @@ pub fn update_mount_line(
     mobs: Query<&Mob>,
     world: Res<ClientWorldMap>,
     (time, pilot, key_map): (Res<Time>, Res<Pilot>, Option<Res<KeyMap>>),
-    mut lines: Query<&mut Text, With<MountLine>>,
+    mut lines: Query<(&mut Text, &ChildOf), With<MountLine>>,
+    mut places: Query<&mut Node>,
     mut told: Local<f32>,
 ) {
-    let Ok(mut line) = lines.single_mut() else {
+    let Ok((mut line, place)) = lines.single_mut() else {
         return;
     };
     let Ok(player) = player.single() else {
         return;
     };
     let driven = helm_of(player, &world.blocks).and_then(|id| world.blocks.vehicles().get(id));
+    let mut telling_keys = false;
     let text = match (player.riding, driven) {
         (Some(riding), _) => {
             let mob = entities.get(riding.mob).and_then(|e| mobs.get(e).ok());
@@ -259,6 +263,7 @@ pub fn update_mount_line(
                     leave.to_string()
                 } else if *told < KEYS_TOLD {
                     *told += time.delta_secs();
+                    telling_keys = true;
                     format!("{}  ·  {leave}", space_keys(key_map.as_deref()))
                 } else {
                     String::new()
@@ -278,6 +283,17 @@ pub fn update_mount_line(
     };
     if line.0 != text {
         line.0 = text;
+    }
+    let (top, bottom) = if telling_keys {
+        (percent(KEYS_TOP), Val::Auto)
+    } else {
+        // over the messages of the action bar too, which are over the name of the item
+        (Val::Auto, px(clear_of_the_bars() + item_name_band()))
+    };
+    if let Ok(mut node) = places.get_mut(place.parent()) {
+        if node.top != top || node.bottom != bottom {
+            (node.top, node.bottom) = (top, bottom);
+        }
     }
 }
 

@@ -74,27 +74,6 @@ impl Sight {
     pub fn earth(&self) -> Vec3 {
         self.view.seen(self.eye, self.solar.centre)
     }
-
-    /// How fast `planet` goes, in the frame of the camera: still from its own frame.
-    pub fn velocity_of(&self, planet: &Planet) -> Vec3 {
-        let speed = |planet: &Planet| {
-            if self.running {
-                planet.orbit.velocity(self.time)
-            } else {
-                Vec3::ZERO
-            }
-        };
-        let own = self.solar.planet(self.frame).map_or(Vec3::ZERO, speed);
-        self.view.direction(speed(planet) - own)
-    }
-
-    /// How fast the Earth goes, in the frame of the camera: still but from a planet's.
-    pub fn velocity_of_earth(&self) -> Vec3 {
-        match self.solar.planet(self.frame) {
-            Some(planet) if self.running => self.view.direction(-planet.orbit.velocity(self.time)),
-            _ => Vec3::ZERO,
-        }
-    }
 }
 
 fn run_the_clock(
