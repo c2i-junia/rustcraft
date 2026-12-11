@@ -144,9 +144,10 @@ pub fn find_busy(
 ) {
     *since += time.delta_secs();
     let busy_kind = |block: Option<BlockData>| block.is_some_and(|block| may_be_busy(block.id));
-    let touched = changed
-        .read()
-        .any(|change| busy_kind(change.before) || busy_kind(change.after));
+    // all of them read, so that none is left to touch the next frame
+    let touched = changed.read().fold(false, |touched, change| {
+        touched || busy_kind(change.before) || busy_kind(change.after)
+    });
     if !touched && *since < SCAN_SECONDS {
         return;
     }
