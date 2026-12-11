@@ -1050,7 +1050,7 @@ mod tests {
 
     #[test]
     fn the_classic_biomes_set_no_look_v2_value() {
-        for def in Biomes::vanilla().defs() {
+        for def in Biomes::classic().defs() {
             let look = &def.look;
             let neutral = BiomeLook {
                 precipitation: look.precipitation,

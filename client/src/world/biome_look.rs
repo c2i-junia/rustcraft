@@ -379,7 +379,7 @@ mod tests {
 
     #[test]
     fn looks_without_values_blend_into_the_look_of_today() {
-        let biomes = Biomes::vanilla();
+        let biomes = Biomes::classic();
         let place = PlaceLook::of(biomes.defs());
         assert!(place.air.is_neutral());
         assert_eq!(place.particles, None);

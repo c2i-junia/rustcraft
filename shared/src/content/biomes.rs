@@ -37,10 +37,10 @@ use super::files::{content_name_flaw, present, Kind, Named, Names};
 use super::trees::key_of;
 use super::ContentError;
 use crate::world::{
-    relief_fits, Bands, BiomeDef, BiomeLook, Biomes, BorderRule, Canyons, Chance, ClimateBox,
-    Dunes, Flora, Ground, Herd, Patch, Plateau, Precipitation, Relief, Span, Spires, Stratum,
-    Terraces, Tree, TreeShape, VillageStyle, BASE_NAMESPACE, DEEPEST_GROUND, LOWEST_SURFACE,
-    SUB_SURFACE_DEPTH,
+    relief_fits, AmbientParticles, Bands, BiomeDef, BiomeLook, Biomes, BorderRule, Canyons, Chance,
+    ClimateBox, Dunes, Flora, Ground, Herd, Patch, Plateau, Precipitation, Relief, Span, Spires,
+    Stratum, Terraces, Tint, Tree, TreeShape, VillageStyle, BASE_NAMESPACE, DEEPEST_GROUND,
+    LOWEST_SURFACE, SUB_SURFACE_DEPTH,
 };
 
 /// A biome in a file. What it leaves out is `BiomeDef::new`'s: a biome of grass over dirt,
@@ -451,6 +451,33 @@ pub(super) struct LookDef {
     pub colormap: (f64, f64),
     pub precipitation: Precipitation,
     pub map_colour: (u8, u8, u8),
+    pub water: Option<TintDef>,
+    pub fog: Option<TintDef>,
+    pub fog_density: Option<f32>,
+    pub sky: Option<TintDef>,
+    pub particles: AmbientParticles,
+    pub ambience: Option<String>,
+}
+
+/// A `Tint`: a colour and how strongly it is mixed in, in `[0, 1]`.
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TintDef {
+    pub colour: (u8, u8, u8),
+    pub strength: f32,
+}
+
+impl TintDef {
+    fn build(self, field: &str) -> Result<Tint, String> {
+        if !(0.0..=1.0).contains(&self.strength) {
+            return Err(format!(
+                "look: {field}: strength {} is not within (0.0, 1.0)",
+                self.strength
+            ));
+        }
+        let (r, g, b) = self.colour;
+        Ok(Tint::new([r, g, b], self.strength))
+    }
 }
 
 impl Default for LookDef {
@@ -460,6 +487,12 @@ impl Default for LookDef {
             colormap: (look.colormap[0], look.colormap[1]),
             precipitation: look.precipitation,
             map_colour: (look.map_colour[0], look.map_colour[1], look.map_colour[2]),
+            water: None,
+            fog: None,
+            fog_density: None,
+            sky: None,
+            particles: look.particles,
+            ambience: None,
         }
     }
 }
@@ -592,6 +625,20 @@ impl BiomeFileDef {
             }
         }
         let (r, g, b) = self.look.map_colour;
+        let tint = |tint: Option<TintDef>, field| tint.map(|tint| tint.build(field)).transpose();
+        let (water, fog, sky) = (
+            tint(self.look.water, "water")?,
+            tint(self.look.fog, "fog")?,
+            tint(self.look.sky, "sky")?,
+        );
+        if let Some(density) = self.look.fog_density {
+            if !(density.is_finite() && density > 0.0) {
+                return Err(format!("look: fog_density: {density} is not positive"));
+            }
+        }
+        if self.look.ambience.as_deref() == Some("") {
+            return Err("look: ambience: an empty name".into());
+        }
         Ok(BiomeDef {
             climate,
             offset: self.offset,
@@ -614,6 +661,12 @@ impl BiomeFileDef {
                 colormap: [temperature, downfall],
                 precipitation: self.look.precipitation,
                 map_colour: [r, g, b],
+                water,
+                fog,
+                fog_density: self.look.fog_density,
+                sky,
+                particles: self.look.particles,
+                ambience: self.look.ambience,
             },
             village: self.village,
             ..BiomeDef::new(&key, &self.name)
@@ -774,6 +827,17 @@ mod tests {
             (
                 biome("badlands", "flora: (tall_grass: (0.1, 1.5))"),
                 r#"biome "badlands": flora: tall_grass: 1.5 is not a chance"#,
+            ),
+            (
+                biome(
+                    "badlands",
+                    "look: (water: Some((colour: (1, 2, 3), strength: 1.5)))",
+                ),
+                r#"biome "badlands": look: water: strength 1.5"#,
+            ),
+            (
+                biome("badlands", "look: (fog_density: Some(0.0))"),
+                r#"biome "badlands": look: fog_density: 0"#,
             ),
             (biome("badlands", "colour: 3"), r#"biome "badlands""#),
             (
