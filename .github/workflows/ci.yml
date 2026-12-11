@@ -160,7 +160,9 @@ jobs:
     # it): without mold or the mods, every suite fails and buries the one cause.
     - name: Run the tests of shared and the Codex
       if: ${{ !cancelled() && steps.mods.outcome == 'success' }}
-      run: cargo test -p shared -p codex -p rc_core -p rc_perf -p rc_audio -p xtask --no-fail-fast
+      run: >-
+        cargo test -p shared -p codex -p rc_core -p rc_perf -p rc_audio -p xtask -p rustcraft-protocol
+        --no-fail-fast
       env:
         RUST_BACKTRACE: 1
 
@@ -188,6 +190,29 @@ jobs:
         # one more try for a test that fails, reported FLAKY when it then passes (.config/nextest.toml)
         NEXTEST_PROFILE: ci
 
+  # The native tests of the mods' plain libraries, of the kit of the mini-games and of the
+  # habitants (tools/dev/test-native-mods.sh, as `just check` runs them), with the profile
+  # `mod-test` of each workspace that has one. Not among the jobs that the server's machine
+  # waits for.
+  native-mods:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: native-mods
+        save-cache: 'true'
+
+    - name: Run the native tests of the mods
+      run: tools/dev/test-native-mods.sh
+      env:
+        RUST_BACKTRACE: 1
+
   # The client's tests but the end-to-end ones: units and goldens, in one process. It saves the
   # cache of the test builds: its build holds the server's (a dev-dependency of the client).
   client-unit:
@@ -213,12 +238,21 @@ jobs:
     - name: Clear the report of the goldens
       run: rm -f target/golden-report.tsv
 
-    # lavapipe's threads, one per core by default: as `just test` sets them (Justfile)
+    # lavapipe's threads, one per core by default: two on the runner's 4 cores, where 8 per
+    # client thrashed them
     - name: Run the tests of the client but the end-to-end ones
       run: cargo test -p client --lib --no-fail-fast -- --skip 'e2e::'
       env:
         RUST_BACKTRACE: 1
-        LP_NUM_THREADS: 8
+        LP_NUM_THREADS: 2
+
+    # The game's binary (crates/game), which links the client: here rather than in
+    # `shared-server`, so that a red client never holds the server back
+    - name: Run the tests of the game's binary
+      if: ${{ !cancelled() }}
+      run: cargo test -p rustcraft-game --no-fail-fast
+      env:
+        RUST_BACKTRACE: 1
 
     - name: Upload the UI screenshots that differ from their golden
       if: always()
@@ -289,7 +323,8 @@ jobs:
         --partition count:${{ matrix.shard }}/2
       env:
         RUST_BACKTRACE: 1
-        LP_NUM_THREADS: 8
+        # lavapipe's threads per client: two on the runner's 4 cores, two clients drawing at once
+        LP_NUM_THREADS: 2
 
     - name: Upload the UI screenshots that differ from their golden
       if: always()

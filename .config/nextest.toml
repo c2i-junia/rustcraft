@@ -22,10 +22,17 @@ failure-output = "immediate-final"
 path = "junit.xml"
 
 # Known to be unsteady on the 4-core runners: the seas of clouds, whose views take long to hold
-# still under load (#233), and the portal seams, the longest scenes. Two more tries.
+# still under load (#233). Two more tries.
 [[profile.ci.overrides]]
-filter = "test(/^e2e::veil::/) | test(/^e2e::portal_seam::/)"
+filter = "test(/^e2e::veil::/)"
 retries = 2
+
+# The tests of the menus and widgets, whose clients draw only screens of UI: one place each. A
+# setting takes the first override that sets it, so this one comes before the two places of the
+# other end-to-end tests below.
+[[profile.default.overrides]]
+filter = "test(/^e2e::(widgets|settings|main_menu|solo|multi|account|hosted|locator|input)::/)"
+threads-required = 1
 
 # A test of `e2e` runs clients that draw with lavapipe on threads of their own: it takes two
 # places, so that at most half the cores run clients at once, as the harness allows within one
@@ -40,7 +47,7 @@ threads-required = 2
 # of the run had ended. A setting takes the first override that sets it, so these tests keep
 # the two places above.
 [[profile.default.overrides]]
-filter = "test(/^e2e::portals::/) | test(/^e2e::shaders::/) | test(/^e2e::weather::no_bolt/) | test(/^e2e::scenery::/) | test(/^e2e::veil::/)"
+filter = "test(/^e2e::portals::/) | test(/^e2e::shaders::/) | test(/^e2e::weather::no_bolt/) | test(/^e2e::scenery::/) | test(/^e2e::veil::/) | test(/^e2e::netcode::/) | test(/^e2e::spells::/)"
 priority = 100
 
 # The smoke tests (`--profile smoke`, `just test-smoke`): 101 of the end-to-end tests, at least
@@ -60,7 +67,7 @@ test(=e2e::capture::tests::the_main_menu_matches_its_golden) |
 test(=e2e::main_menu::the_main_menu_shows_the_version_and_the_key_hints) |
 test(=e2e::main_menu::the_keyboard_alone_opens_a_screen) |
 test(=e2e::main_menu::the_first_launch_asks_for_a_name_and_saves_it) |
-test(=e2e::main_menu::the_credits_open_from_the_main_menu_and_escape_leaves_them) |
+test(=e2e::main_menu::the_version_opens_about_whose_credits_roll_until_escape) |
 test(=e2e::main_menu::escape_asks_before_quitting_with_cancel_focused) |
 test(=e2e::solo::the_world_list_matches_its_golden) |
 test(=e2e::solo::the_empty_world_list_matches_its_golden) |
@@ -133,7 +140,7 @@ test(=e2e::item_browser::creative_takes_from_the_catalog_and_the_list_destroys_t
 test(=e2e::furnace::a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does) |
 test(=e2e::chat::the_chat_sends_a_message_and_escape_or_a_click_outside_closes_it) |
 test(=e2e::chat::commands_are_completed_as_they_are_typed) |
-test(=e2e::codex::f1_opens_the_codex_whose_links_lead_from_page_to_page) |
+test(=e2e::codex::the_journal_opens_on_the_codex_whose_links_lead_from_page_to_page) |
 test(=e2e::minimap::the_minimap_draws_the_world_top_right_and_its_key_opens_the_world_map) |
 test(=e2e::survival::a_deadly_fall_opens_the_death_screen_and_respawn_brings_the_player_back) |
 test(=e2e::survival::a_hungry_player_cannot_sprint_until_it_eats_and_its_drumsticks_fill) |

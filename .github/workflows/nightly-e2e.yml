@@ -51,7 +51,8 @@ jobs:
         -E 'test(/^e2e::/)' --partition count:${{ matrix.shard }}/4
       env:
         RUST_BACKTRACE: 1
-        LP_NUM_THREADS: 8
+        # lavapipe's threads per client: two on the runner's 4 cores, two clients drawing at once
+        LP_NUM_THREADS: 2
 
     - name: Upload the report of the tests
       if: success() || failure()

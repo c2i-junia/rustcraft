@@ -15,6 +15,9 @@
 # - in a .rs file of client/src/e2e/, `L::text("` or `L::text_containing("` (a locator by a literal
 #   English text).
 #
+# Refused as well, whatever the diff: a test named one by one in .config/nextest.toml (the smoke
+# profile's `test(=e2e::...)`) that is no `fn` of its module under client/src/e2e/ any more.
+#
 # The rules on .rs files skip the comment lines (`//`, `///`, `//!`). A line that carries
 # `// hygiene: <reason>` passes. Exit status: 0 passes, 1 refused, 2 usage error.
 # tools/dev/test-hygiene-selftest.sh tests the rules.
@@ -124,6 +127,27 @@ problems=$(
     }
 )
 
+# The tests that .config/nextest.toml names one by one (`test(=e2e::<module>::...::<name>)`, the
+# smoke profile): each must still be a `fn` of its module under client/src/e2e/. Nextest skips a
+# name that matches nothing without a word, so a renamed test would silently leave the smoke run.
+dangling=$(
+    { grep -oE 'test\(=e2e::[A-Za-z0-9_:]+\)' .config/nextest.toml 2>/dev/null || true; } |
+        while IFS= read -r entry; do
+            path=${entry#test(=e2e::}
+            path=${path%)}
+            module=${path%%::*}
+            name=${path##*::}
+            if ! grep -rqE "fn[[:space:]]+$name[[:space:]]*[(<]" \
+                "client/src/e2e/$module.rs" "client/src/e2e/$module" 2>/dev/null; then
+                printf '.config/nextest.toml: e2e::%s is no test of client/src/e2e/ (renamed or removed?)\n' "$path"
+            fi
+        done
+)
+if [ -n "$dangling" ]; then
+    printf '%s\n' "$dangling" >&2
+    echo "test-hygiene: refused. Follow the rename of these tests in .config/nextest.toml." >&2
+fi
+
 if [ -n "$problems" ]; then
     printf '%s\n' "$problems" >&2
     cat >&2 <<'EOF'
@@ -133,4 +157,5 @@ must stay takes `// hygiene: <reason>`, with a reason a reviewer would accept.
 EOF
     exit 1
 fi
+[ -z "$dangling" ] || exit 1
 echo "test-hygiene: ok" >&2

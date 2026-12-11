@@ -21,16 +21,18 @@ create-game-folders:
     # server
     mkdir -p .run/server .run/server/saves
 
-debug: create-game-folders build-mods
+debug: create-game-folders (build-mods "--play")
     tools/dev/cargo.sh build
 
 release: create-game-folders build-mods
     tools/dev/cargo.sh build --release --no-default-features
 
 # Runs the client at release speed with a fast rebuild (the `play` profile), the mods built
-# without their LTO (`mod-play`): an edit of a mod or of the SDK rebuilds in seconds. Extra
-# arguments go to the client.
+# without their LTO (`mod-play`): an edit of a mod or of the SDK rebuilds in seconds. Built
+# through tools/dev/cargo.sh first, so that cargo-gc drops the stale `play` builds; `cargo run`
+# then only starts it. Extra arguments go to the client.
 play *args: create-game-folders (build-mods "--play")
+    tools/dev/cargo.sh build --profile play --package rustcraft-game --bin client
     cargo run --profile play --package rustcraft-game --bin client -- \
         --game-folder-path {{justfile_directory()}}/.run/client-1 \
         --assets-folder-path {{justfile_directory()}}/assets {{args}}
@@ -50,7 +52,7 @@ profile := "dev"
 # Runs client N, with its own game folder (.run/client-N) and its own name (PlayerOne,
 # PlayerTwo, then PlayerN): two clients and `just server` test multiplayer on one machine. Extra
 # arguments go to the client. RUST_LOG replaces the debug logs of our crates.
-client n="1" *args="": create-game-folders build-mods
+client n="1" *args="": create-game-folders (build-mods "--play")
     mkdir -p {{justfile_directory()}}/.run/client-{{n}}/saves
     RUST_LOG="${RUST_LOG:-client=debug,server=debug,shared=debug,rc_audio=debug,rc_core=debug,rc_perf=debug,warn}" \
     cargo run --profile {{profile}} --package rustcraft-game --bin client -- \
@@ -60,7 +62,7 @@ client n="1" *args="": create-game-folders build-mods
 
 # Runs a dedicated server on port 8000, with its game folder in .run/server. Extra arguments
 # go to the server. RUST_LOG replaces the debug logs of our crates.
-server *args: create-game-folders build-mods
+server *args: create-game-folders (build-mods "--play")
     RUST_LOG="${RUST_LOG:-server=debug,shared=debug,rc_core=debug,warn}" \
     cargo run --profile {{profile}} --package server --bin server -- \
         --port 8000 --game-folder-path {{justfile_directory()}}/.run/server {{args}}
@@ -151,7 +153,7 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
 # Runs the client headless under gamescope for SECONDS with the Bevy Remote Protocol on
 # http://127.0.0.1:15702 (the `brp` feature), for an agent to drive it and take screenshots of it.
 # Run it in the background; docs/how-to/brp.md lists the calls. Extra arguments go to the client.
-brp seconds="240" *args="": create-game-folders build-mods
+brp seconds="240" *args="": create-game-folders (build-mods "--play")
     tools/dev/headless.sh {{seconds}} cargo run --package rustcraft-game --bin client --features brp -- \
         --game-folder-path {{justfile_directory()}}/.run/client-1 \
         --assets-folder-path {{justfile_directory()}}/assets --player-name PlayerOne {{args}}

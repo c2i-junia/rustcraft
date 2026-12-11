@@ -1,7 +1,7 @@
 # The mods of the Abyss pack. `common` holds the shaft, a plain library tested natively
-# (`--target x86_64-unknown-linux-gnu --release`, as `tools/dev/check.sh` does); `worldgen` carves
-# it into the chunks as `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) opens its seals, puts
-# out its torches and drives its moths.
+# (`--target x86_64-unknown-linux-gnu --profile mod-test`, as `tools/dev/test-native-mods.sh`
+# does); `worldgen` carves it into the chunks as `worldgen.wasm`, and `gameplay` (`gameplay.wasm`)
+# opens its seals, puts out its torches and drives its moths.
 [workspace]
 resolver = "2"
 members = ["common", "gameplay", "worldgen"]
@@ -24,5 +24,13 @@ inherits = "release"
 opt-level = 1
 lto = false
 codegen-units = 256
+incremental = true
+strip = false
+
+# The native tests of `common` (`tools/dev/test-native-mods.sh`): no LTO, as for the other packs.
+[profile.mod-test]
+inherits = "release"
+lto = false
+codegen-units = 16
 incremental = true
 strip = false
