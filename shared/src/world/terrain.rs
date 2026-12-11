@@ -957,7 +957,12 @@ impl TerrainNoises {
     ) -> ColumnShape {
         let ground = self.ground(x, z, climate, relief);
         let height = ground.height.round() as i32;
-        let altitude = ground.altitude.round() as i32;
+        // the same without a relief, as in most columns: not rounded twice
+        let altitude = if ground.altitude == ground.height {
+            height
+        } else {
+            ground.altitude.round() as i32
+        };
         let (biome, depth_in_biome) = self.biome(x, z, climate, altitude, ground.river);
         ColumnShape {
             height,
@@ -1027,6 +1032,7 @@ impl TerrainNoises {
 
     /// The biome of the column `(x, z)` where its climate falls in `pick`, and how deep inside
     /// it the column is: the biome picked, its border or one of its sub-biomes.
+    #[inline(always)]
     fn local_biome(&self, x: i32, z: i32, pick: Pick) -> (BiomeId, f32) {
         let biomes = &self.biomes;
         let depth = smoothstep(0.0, HEART_MARGIN, pick.margin) as f32;

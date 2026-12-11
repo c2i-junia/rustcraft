@@ -3277,6 +3277,85 @@ mod tests {
     }
 
     #[test]
+    fn a_chunk_shaped_by_reliefs_equals_it_generated_amid_its_neighbours() {
+        use shared::world::{Dunes, Plateau, Relief, Spires};
+        // dunes in the deserts, tables in the savannas, towers in the jungles, blending across
+        // the borders of the chunks
+        let reliefs = [
+            (
+                vanilla::DESERT,
+                Relief {
+                    dunes: Some(Dunes {
+                        height: 14.0,
+                        wavelength: 56.0,
+                    }),
+                    ..Relief::default()
+                },
+            ),
+            (
+                vanilla::SAVANNA,
+                Relief {
+                    plateau: Some(Plateau {
+                        from: 70.0,
+                        height: 88.0,
+                    }),
+                    ..Relief::default()
+                },
+            ),
+            (
+                vanilla::JUNGLE,
+                Relief {
+                    spires: Some(Spires {
+                        chance: 0.5,
+                        height: 38.0,
+                        radius: 7.0,
+                    }),
+                    ..Relief::default()
+                },
+            ),
+        ];
+        let mut defs = vanilla::definitions();
+        for (id, relief) in reliefs {
+            defs[id.0 as usize].relief = relief;
+        }
+        let biomes = Arc::new(Biomes::from_defs(defs).unwrap());
+        let settings = WorldGenSettings {
+            biomes: shared::world::BiomeSet::Classic,
+            ..Default::default()
+        };
+        let shaped = || WorldGenerator::with(42, &settings, biomes.clone());
+        let heights = |generator: &WorldGenerator, cx: i32, cz: i32| -> Vec<i32> {
+            generator
+                .terrain()
+                .column_shapes((cx * CHUNK_SIZE, cz * CHUNK_SIZE), CHUNK_SIZE, CHUNK_SIZE)
+                .iter()
+                .map(|shape| shape.height)
+                .collect()
+        };
+        let (bare, probe) = (classic_generator(42), shaped());
+        // the first chunk a relief shapes eastwards, from a desert's edge, a savanna, a jungle
+        for (from, cz) in [(-181, -214), (57, -116), (460, 7)] {
+            let cx = (from..from + 64)
+                .find(|&cx| heights(&probe, cx, cz) != heights(&bare, cx, cz))
+                .unwrap_or_else(|| panic!("no relief east of ({from}, {cz})"));
+            for cy in 3..=6 {
+                let chunk_pos = IVec3::new(cx, cy, cz);
+                let amid = shaped();
+                for dx in -1..=1 {
+                    for dz in -1..=1 {
+                        amid.generate_chunk(chunk_pos + IVec3::new(dx, 0, dz));
+                    }
+                }
+                assert_eq!(
+                    blocks(&shaped().generate_chunk(chunk_pos)),
+                    blocks(&amid.generate_chunk(chunk_pos)),
+                    "chunk {chunk_pos}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn giants_grow_in_the_jungle_of_the_seed_42_never_within_eight_columns() {
         let seed = 42;
         let generator = WorldGenerator::new(seed);
