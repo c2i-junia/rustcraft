@@ -11,6 +11,7 @@ pub mod aboard;
 pub mod blueprint;
 pub mod building;
 pub mod ergol;
+pub mod flight;
 pub mod fuel;
 pub mod mass;
 pub mod parts;
@@ -117,12 +118,16 @@ impl VehiclePose {
 
 /// What the driver asks of a vehicle, each from -1 to 1 (`docs/rfcs/vehicles.md`, Parts and
 /// channels): `forward` (forward and back keys), `turn` (right is positive) and `rise` (jump
-/// up, sprint down).
+/// up, sprint down); in space, `strafe` too (left and right keys) and what `flight` says.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Controls {
     pub forward: f32,
     pub turn: f32,
     pub rise: f32,
+    /// Aside, right is positive: in space only, where the mouse turns the ship.
+    pub strafe: f32,
+    /// What the pilot of a ship in space asks beside; none in the air. Not sent back.
+    pub flight: Option<flight::Flight>,
 }
 
 impl Controls {
@@ -130,24 +135,35 @@ impl Controls {
         forward: 0.0,
         turn: 0.0,
         rise: 0.0,
+        strafe: 0.0,
+        flight: None,
     };
 
     /// The controls as sent: each channel in 1/127.
-    pub fn to_wire(self) -> [i8; 3] {
-        [self.forward, self.turn, self.rise].map(|c| (c.clamp(-1.0, 1.0) * 127.0).round() as i8)
+    pub fn to_wire(self) -> [i8; 4] {
+        [self.forward, self.turn, self.rise, self.strafe]
+            .map(|c| (c.clamp(-1.0, 1.0) * 127.0).round() as i8)
     }
 
-    pub fn from_wire(wire: [i8; 3]) -> Self {
-        let [forward, turn, rise] = wire.map(|c| f32::from(c) / 127.0);
+    pub fn from_wire(wire: [i8; 4]) -> Self {
+        let [forward, turn, rise, strafe] = wire.map(|c| f32::from(c) / 127.0);
         Self {
             forward,
             turn,
             rise,
+            strafe,
+            flight: None,
         }
     }
 
+    /// Whether no throttle is open.
     pub fn is_idle(&self) -> bool {
-        *self == Self::IDLE
+        [self.forward, self.turn, self.rise, self.strafe] == [0.0; 4]
+    }
+
+    /// Whether the vehicle may sleep: no throttle is open, and no pilot holds its attitude.
+    pub fn is_at_rest(&self) -> bool {
+        self.is_idle() && self.flight.is_none()
     }
 }
 
@@ -174,6 +190,11 @@ pub struct Vehicle {
     /// An anchored vehicle does not move (`docs/rfcs/vehicles.md`, D7).
     pub anchored: bool,
     pub controls: Controls,
+    /// The velocity its dampeners keep it at (`flight::reference_velocity`). Only the server
+    /// knows it.
+    pub reference: Vec3,
+    /// How hard its jets push each way now, from 0 to 1 (`flight::Way`).
+    pub throttles: [f32; 6],
     /// The fuel in its tank, in ticks of a furnace's burning (`fuel`), `fuel::MAX_FUEL` at most.
     pub fuel: f32,
     /// Whether its driver plays in Creative: it burns no fuel (`fuel`) nor ergol (`ergol`). Set
@@ -236,6 +257,8 @@ impl Vehicle {
             spin: Vec3::ZERO,
             anchored: false,
             controls: Controls::IDLE,
+            reference: Vec3::ZERO,
+            throttles: [0.0; 6],
             fuel: 0.0,
             free_fuel: false,
             gear_held: false,
@@ -904,10 +927,11 @@ mod tests {
         let controls = Controls {
             forward: 1.0,
             turn: -0.5,
-            rise: 0.0,
+            strafe: -1.0,
+            ..Controls::IDLE
         };
         let back = Controls::from_wire(controls.to_wire());
         assert!((back.forward - 1.0).abs() < 0.01 && (back.turn + 0.5).abs() < 0.01);
-        assert_eq!(back.rise, 0.0);
+        assert_eq!((back.rise, back.strafe), (0.0, -1.0));
     }
 }

@@ -7,7 +7,8 @@
 
 use std::collections::VecDeque;
 
-use bevy::math::{IVec3, Vec3};
+use bevy::math::{IVec3, Mat2, Mat3, Vec2, Vec3};
+use shared::vehicles::flight::{Axes, Flight, Way};
 use shared::vehicles::parts::{parts_of, Part, PartKind};
 use shared::vehicles::{gravity_at, power_share, standard_gravity, Controls, Vehicle, VehiclePose};
 use shared::world::liquid::liquid_height;
@@ -53,6 +54,9 @@ const THRUSTER_BURN: f32 = 2.0;
 const NOZZLE_THRUST: f32 = 2.0 * THRUSTER_THRUST;
 /// The ergol a nozzle burns at full throttle, a second (`Push::ergol`).
 const NOZZLE_BURN: f32 = 90.0;
+/// The thrust of a maneuvering thruster, a quarter of a nozzle's, and what it burns.
+const MANEUVERING_THRUST: f32 = NOZZLE_THRUST / 4.0;
+const MANEUVERING_BURN: f32 = NOZZLE_BURN / 4.0;
 /// The drag of an open parachute, per (block/s)² of its speed, in air of density 1.
 const CHUTE_DRAG: f32 = 40.0;
 
@@ -84,38 +88,23 @@ const GYRO_RIGHTING: f32 = 500.0;
 const GYRO_DAMPING: f32 = 180.0;
 const GYRO_YAW: f32 = 260.0;
 
+/// The strength of a gyroscope that holds the attitude a pilot gives in space.
+const GYRO_ATTITUDE: f32 = 4000.0;
+/// The fastest it turns a ship there, in radians a second, and the share of its strength it
+/// counts on to stop the turn in time.
+const MAX_TURN: f32 = std::f32::consts::FRAC_PI_2;
+const BRAKING_SHARE: f32 = 0.6;
+/// How fast it closes a small gap, per second, and takes the spin it wants, in seconds.
+const ATTITUDE_GAIN: f32 = 5.0;
+const SPIN_LAG: f32 = 0.05;
+/// How long the dampeners take to stop a slow drift, in seconds, and the drift they leave.
+const DAMPENING_TIME: f32 = 0.25;
+const DRIFT_LEFT: f32 = 0.02;
+/// The least share of its thrust a jet keeps when its group is balanced.
+const LEAST_BALANCED: f32 = 0.2;
+
 /// The most cells a grid's box may hold for its sealed air to be found.
 const SEALED_AIR_MAX_CELLS: usize = 1 << 19;
-
-/// The forward, right and up of a vehicle, in grid axes: its helm's facing, or the grid's `-Z`
-/// without a helm.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Frame {
-    pub forward: Vec3,
-    pub right: Vec3,
-    pub up: Vec3,
-}
-
-impl Default for Frame {
-    fn default() -> Self {
-        Self::facing(IVec3::NEG_Z)
-    }
-}
-
-impl Frame {
-    fn facing(forward: IVec3) -> Self {
-        let forward = if forward.y == 0 && forward != IVec3::ZERO {
-            forward.as_vec3()
-        } else {
-            Vec3::NEG_Z
-        };
-        Self {
-            forward,
-            right: forward.cross(Vec3::Y),
-            up: Vec3::Y,
-        }
-    }
-}
 
 /// A force put on a grid: the plate, the propeller, the wheel... it acts at a point.
 #[derive(Clone, Copy, Debug)]
@@ -126,6 +115,43 @@ struct Plate {
     normal: Vec3,
     /// For a flap: the channel that turns it, and which way.
     hinge: Option<(Channel, f32)>,
+}
+
+/// A thruster, a nozzle or an ion thruster, and the way it pushes.
+#[derive(Clone, Copy, Debug)]
+struct Jet {
+    part: Part,
+    way: Way,
+}
+
+impl Jet {
+    /// Its thrust at full throttle.
+    fn strength(&self) -> f32 {
+        match self.part.kind {
+            PartKind::Thruster => THRUSTER_THRUST,
+            PartKind::Nozzle => NOZZLE_THRUST,
+            PartKind::IonThruster => ION_THRUST,
+            _ => MANEUVERING_THRUST,
+        }
+    }
+
+    /// The share of its thrust it can give: a thruster burns fuel and breathes the air, as thick
+    /// as it is there; a rocket carries what it burns, and pushes the same in the void; an ion
+    /// thruster is counted whole, as what it gets of the networks follows what it asks.
+    fn breath(&self, running: Running, air: f32) -> f32 {
+        match self.part.kind {
+            PartKind::Thruster if running.fueled => air,
+            PartKind::Thruster => 0.0,
+            PartKind::IonThruster => 1.0,
+            _ => f32::from(u8::from(running.ergol)),
+        }
+    }
+
+    /// The thrust it can give now, on a vehicle moving as `state`.
+    fn thrust(&self, running: Running, state: &BodyState, world: &ChunkMap) -> f32 {
+        let air = world.air_at(state.pose.to_world(self.part.centre()));
+        self.strength() * self.breath(running, air)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +190,8 @@ pub struct GridForces {
     faces: Vec<(Vec3, Vec3)>,
     plates: Vec<Plate>,
     parts: Vec<Part>,
-    frame: Frame,
+    jets: Vec<Jet>,
+    frame: Axes,
     /// The centre of mass, in grid coordinates.
     centre: Vec3,
     /// How many engines burn fuel.
@@ -182,12 +209,7 @@ impl GridForces {
         let blocks: Vec<(IVec3, shared::world::BlockData)> = vehicle.blocks().collect();
         let parts = parts_of(blocks.iter().copied());
         let centre = vehicle.mass().centre;
-        let frame = Frame::facing(
-            parts
-                .iter()
-                .find(|part| part.kind == PartKind::Helm)
-                .map_or(IVec3::NEG_Z, |helm| helm.side),
-        );
+        let frame = Axes::of(&parts);
         let air = sealed_air(vehicle);
         let air_cells: std::collections::HashSet<IVec3> =
             air.iter().map(|centre| centre.floor().as_ivec3()).collect();
@@ -221,9 +243,11 @@ impl GridForces {
                 .is_some_and(|(channel, _)| channel == Channel::Rise)
         }) && !parts.iter().any(|part| match part.kind {
             PartKind::Balloon => true,
-            PartKind::Propeller | PartKind::Thruster | PartKind::Nozzle | PartKind::IonThruster => {
-                part.facing.y != 0
-            }
+            PartKind::Propeller
+            | PartKind::Thruster
+            | PartKind::Nozzle
+            | PartKind::Maneuvering
+            | PartKind::IonThruster => part.facing.y != 0,
             _ => false,
         });
         Self {
@@ -243,6 +267,13 @@ impl GridForces {
                 .filter(|part| part.kind == PartKind::Motor)
                 .map(|part| part.cell)
                 .collect(),
+            jets: parts
+                .iter()
+                .filter_map(|part| {
+                    let way = frame.way_of(part)?;
+                    Some(Jet { part: *part, way })
+                })
+                .collect(),
             parts,
             frame,
             centre,
@@ -251,7 +282,7 @@ impl GridForces {
     }
 
     /// The vehicle's forward, right and up, in grid axes.
-    pub fn frame(&self) -> Frame {
+    pub fn frame(&self) -> Axes {
         self.frame
     }
 
@@ -279,7 +310,7 @@ const SIX: [IVec3; 6] = [
 /// (`docs/rfcs/vehicles.md`, Flap): a horizontal flap further to the side than ahead or
 /// behind is an aileron (`turn`), else an elevator (`rise`); a vertical one is a rudder
 /// (`turn`).
-fn plate(part: &Part, frame: &Frame, centre: Vec3) -> Plate {
+fn plate(part: &Part, frame: &Axes, centre: Vec3) -> Plate {
     let normal = part.plate_normal().as_vec3();
     let offset = part.centre() - centre;
     let (ahead, aside) = (offset.dot(frame.forward), offset.dot(frame.right));
@@ -383,6 +414,8 @@ pub struct BodyState {
     pub velocity: Vec3,
     pub spin: Vec3,
     pub mass: f32,
+    /// About the centre of mass, in grid axes.
+    pub inertia: Mat3,
 }
 
 impl BodyState {
@@ -407,6 +440,8 @@ pub struct Push {
     /// What it asked of each ion thruster, by grid cell in the parts' order, as a share of its
     /// rated power (`Vehicle::ask_power`).
     pub asked: Vec<(IVec3, f32)>,
+    /// How hard its jets pushed each way (`Vehicle::throttles`).
+    pub throttles: [f32; 6],
 }
 
 /// What a vehicle runs on this step: fuel for its engines and thrusters, ergol for its nozzles,
@@ -419,6 +454,8 @@ pub struct Running<'a> {
     /// What each electric motor and ion thruster got at the last world tick, by grid cell, as a
     /// share of its rated power (`Vehicle::power_fed`).
     pub fed: &'a [(IVec3, f32)],
+    /// The velocity the dampeners keep (`Vehicle::reference`).
+    pub reference: Vec3,
 }
 
 impl<'a> Running<'a> {
@@ -428,6 +465,7 @@ impl<'a> Running<'a> {
             ergol: vehicle.has_ergol(),
             chute_open: vehicle.chute_open,
             fed: &vehicle.power_fed,
+            reference: vehicle.reference,
         }
     }
 
@@ -519,6 +557,7 @@ pub fn apply(
     }
 
     // the faces moving into the water or the air are held back
+    let mut windage = Vec3::ZERO;
     for (local, normal) in &grid.faces {
         let at = to_world(*local);
         let normal = dir(*normal);
@@ -527,8 +566,10 @@ pub fn apply(
             continue;
         }
         let (share, _) = submerged(world, at);
-        let k = AIR_FACE_DRAG * world.air_at(at) * (1.0 - share) + WATER_FACE_DRAG * share;
+        let air = AIR_FACE_DRAG * world.air_at(at) * (1.0 - share);
+        let k = air + WATER_FACE_DRAG * share;
         push.at(-normal * (k * into * into), at, centre);
+        windage += (at - centre).cross(-normal * (air * into * into));
     }
 
     // the plates: lift and drag across them, a flap turned by its control
@@ -637,6 +678,55 @@ pub fn apply(
     push.burn += (demand * power).min(fuel_engines);
     push.drive = (demand - fuel_engines).clamp(0.0, grid.motors.len() as f32);
 
+    // the jets, each group as its way is asked: their torque is what the gyroscopes hold
+    let shares = balanced_jets(grid, running, state, world);
+    let throttles = match &controls.flight {
+        Some(flight) => space_throttles(grid, &shares, controls, flight, running, state, world),
+        None => grid
+            .jets
+            .iter()
+            .zip(&shares)
+            .map(|(jet, share)| {
+                let throttle = jet_throttle(&jet.part, grid, controls);
+                match jet.way {
+                    // these turn the vehicle
+                    Way::Right | Way::Left => throttle,
+                    _ => throttle.min(1.0) * share,
+                }
+            })
+            .collect(),
+    };
+    let before = push.torque;
+    for (jet, throttle) in grid.jets.iter().zip(throttles) {
+        let at = to_world(jet.part.centre());
+        let throttle = throttle.clamp(0.0, 1.0) * jet.breath(running, world.air_at(at));
+        if throttle <= 0.0 {
+            continue;
+        }
+        let throttle = if jet.part.kind == PartKind::IonThruster {
+            // power alone, in any air and in the void: no more than what it got at the last
+            // world tick, nor than its throttle asks now
+            push.asked.push((jet.part.cell, throttle));
+            running.fed(jet.part.cell).min(throttle)
+        } else {
+            throttle
+        };
+        push.at(
+            dir(frame.toward(jet.way)) * (throttle * jet.strength()),
+            at,
+            centre,
+        );
+        match jet.part.kind {
+            PartKind::Thruster => push.burn += throttle * THRUSTER_BURN,
+            PartKind::Nozzle => push.ergol += throttle * NOZZLE_BURN,
+            PartKind::IonThruster => {}
+            _ => push.ergol += throttle * MANEUVERING_BURN,
+        }
+        let shown = &mut push.throttles[jet.way.index()];
+        *shown = shown.max(throttle);
+    }
+    let jets = push.torque - before;
+
     for part in parts {
         let at = to_world(part.centre());
         match part.kind {
@@ -656,37 +746,6 @@ pub fn apply(
                     at,
                     centre,
                 );
-            }
-            PartKind::Thruster => {
-                let toward = -part.facing.as_vec3();
-                let throttle = jet_throttle(part, grid, controls);
-                // an air-breathing jet: it pushes and burns as thick as the air is there
-                let air = world.air_at(at);
-                if throttle > 0.0 && running.fueled && air > 0.0 {
-                    let throttle = throttle.min(1.0) * air;
-                    push.at(dir(toward) * (throttle * THRUSTER_THRUST), at, centre);
-                    push.burn += throttle * THRUSTER_BURN;
-                }
-            }
-            PartKind::IonThruster => {
-                // power alone, in any air and in the void: no more than what it got at the
-                // last world tick, nor than its throttle asks now
-                let toward = -part.facing.as_vec3();
-                let throttle = jet_throttle(part, grid, controls).min(1.0);
-                if throttle > 0.0 {
-                    push.asked.push((part.cell, throttle));
-                    let fed = running.fed(part.cell).min(throttle);
-                    push.at(dir(toward) * (fed * ION_THRUST), at, centre);
-                }
-            }
-            PartKind::Nozzle => {
-                // a rocket: it carries what it burns, and pushes the same in the void
-                let toward = -part.facing.as_vec3();
-                let throttle = jet_throttle(part, grid, controls).min(1.0);
-                if throttle > 0.0 && running.ergol {
-                    push.at(dir(toward) * (throttle * NOZZLE_THRUST), at, centre);
-                    push.ergol += throttle * NOZZLE_BURN;
-                }
             }
             PartKind::Parachute if running.chute_open => {
                 // an open canopy holds back the motion through the air, as thick as it is
@@ -774,7 +833,12 @@ pub fn apply(
         .iter()
         .filter(|part| part.kind == PartKind::Gyroscope)
         .count() as f32;
-    if gyros > 0.0 {
+    if let (true, Some(flight)) = (gyros > 0.0, &controls.flight) {
+        let torque = hold_attitude(flight, state, gyros * GYRO_ATTITUDE, jets);
+        if torque.is_finite() {
+            push.torque += torque;
+        }
+    } else if gyros > 0.0 {
         let up_w = dir(up);
         let world_up = -down;
         let righting = up_w.cross(world_up) * GYRO_RIGHTING;
@@ -782,7 +846,9 @@ pub fn apply(
         let wanted_yaw = controls.turn * -1.5;
         let damping = -(state.spin - world_up * yaw_rate) * GYRO_DAMPING
             + world_up * ((wanted_yaw - yaw_rate) * GYRO_YAW);
-        let torque = clamp_length((righting + damping) * gyros, gyros * 1500.0);
+        // and they hold it against the wind on a hull larger on a side, which would lean a
+        // rocket on its climb
+        let torque = clamp_length((righting + damping) * gyros - windage, gyros * 1500.0);
         if torque.is_finite() {
             push.torque += torque;
         }
@@ -791,10 +857,125 @@ pub fn apply(
     push
 }
 
-/// The throttle of a thruster or a nozzle: it pushes away from its mouth, read from the
+/// The throttle of each jet of a ship flown as in space (`Controls::flight`): its group pushes
+/// as its way is asked, or, where nothing is asked along an axis, as the dampeners need to stop
+/// the ship there beside its reference and to hold its weight. `shares`: `balanced_jets`.
+fn space_throttles(
+    grid: &GridForces,
+    shares: &[f32],
+    controls: &Controls,
+    flight: &Flight,
+    running: Running,
+    state: &BodyState,
+    world: &ChunkMap,
+) -> Vec<f32> {
+    let gravity = gravity_at(world, state.centre);
+    let drift = state.velocity - running.reference;
+    let asked = |way: Way| match way {
+        Way::Ahead => controls.forward,
+        Way::Back => -controls.forward,
+        Way::Right => controls.strafe,
+        Way::Left => -controls.strafe,
+        Way::Up => controls.rise,
+        Way::Down => -controls.rise,
+    };
+    let throttles = Way::ALL.map(|way| {
+        if asked(way) != 0.0 {
+            return asked(way);
+        }
+        let full: f32 = grid
+            .jets
+            .iter()
+            .zip(shares)
+            .filter(|(jet, _)| jet.way == way)
+            .map(|(jet, share)| jet.thrust(running, state, world) * share)
+            .sum();
+        if !flight.dampeners || full <= 0.0 {
+            return 0.0;
+        }
+        let axis = state.pose.dir_to_world(grid.frame.toward(way));
+        let drift = drift.dot(axis);
+        let braking = if drift.abs() < DRIFT_LEFT {
+            0.0
+        } else {
+            drift / DAMPENING_TIME
+        };
+        -(braking + gravity.dot(axis)) * state.mass / full
+    });
+    grid.jets
+        .iter()
+        .zip(shares)
+        .map(|(jet, share)| throttles[jet.way.index()].clamp(0.0, 1.0) * share)
+        .collect()
+}
+
+/// The share of its thrust each jet gives, the strongest of its group 1, so that together those
+/// of a group turn the vehicle as little as they can: less from those farther from its centre of mass.
+fn balanced_jets(
+    grid: &GridForces,
+    running: Running,
+    state: &BodyState,
+    world: &ChunkMap,
+) -> Vec<f32> {
+    let centre = state.pose.to_local(state.centre);
+    let mut shares = vec![1.0; grid.jets.len()];
+    for way in Way::ALL {
+        // across the push, on two axes
+        let toward = grid.frame.toward(way);
+        let side = toward.any_orthonormal_vector();
+        let over = toward.cross(side);
+        let group: Vec<(usize, Vec2, f32)> = grid
+            .jets
+            .iter()
+            .enumerate()
+            .filter(|(_, jet)| jet.way == way)
+            .map(|(i, jet)| {
+                let at = jet.part.centre() - centre;
+                let lever = Vec2::new(at.dot(side), at.dot(over));
+                (i, lever, jet.thrust(running, state, world))
+            })
+            .collect();
+        // a share 1 - k.lever, with the k that leaves no torque
+        let (mut sum, mut spread) = (Vec2::ZERO, Mat2::ZERO);
+        for &(_, lever, thrust) in &group {
+            sum += lever * thrust;
+            spread += Mat2::from_cols(lever * lever.x, lever * lever.y) * thrust;
+        }
+        // jets in line leave a way across it that no share changes
+        spread += Mat2::IDENTITY * (1e-3 * (spread.x_axis.x + spread.y_axis.y) + 1e-3);
+        let k = spread.inverse() * sum;
+        let share = |lever: Vec2| 1.0 - k.dot(lever);
+        let most = group
+            .iter()
+            .map(|(_, lever, _)| share(*lever))
+            .fold(1e-3, f32::max);
+        for (i, lever, _) in group {
+            shares[i] = (share(lever) / most).clamp(LEAST_BALANCED, 1.0);
+        }
+    }
+    shares
+}
+
+/// The torque by which gyroscopes of `strength` turn a ship to the attitude its pilot asks,
+/// without going past it, and hold it against the torque of its `jets`.
+fn hold_attitude(flight: &Flight, state: &BodyState, strength: f32, jets: Vec3) -> Vec3 {
+    let turn = Mat3::from_quat(state.pose.rotation);
+    let inertia = turn * state.inertia * turn.transpose();
+    let gap = flight.attitude * state.pose.rotation.inverse();
+    // the short way round
+    let gap = if gap.w < 0.0 { -gap } else { gap }.to_scaled_axis();
+    let (axis, angle) = (gap.normalize_or_zero(), gap.length());
+    let heavy = (inertia * axis).length().max(1e-3);
+    // the fastest turn it can still stop in time
+    let stopped = (2.0 * BRAKING_SHARE * strength / heavy * angle).sqrt();
+    let wanted = axis * MAX_TURN.min(stopped).min(ATTITUDE_GAIN * angle);
+    clamp_length(inertia * (wanted - state.spin) / SPIN_LAG - jets, strength)
+}
+
+/// The throttle of a jet in the air: it pushes away from its mouth, read from the
 /// channel of that way.
 fn jet_throttle(part: &Part, grid: &GridForces, controls: &Controls) -> f32 {
-    let Frame { forward, right, up } = grid.frame;
+    let Axes { forward, right, up } = grid.frame;
     let toward = -part.facing.as_vec3();
     let offset = part.centre() - grid.centre;
     if toward.dot(forward).abs() > 0.5 {
@@ -880,6 +1061,7 @@ mod tests {
         ergol: true,
         chute_open: false,
         fed: &[],
+        reference: Vec3::ZERO,
     };
 
     /// The push on a vehicle of `blocks` whose centre of mass is at the height `y` of `world`,
@@ -911,6 +1093,7 @@ mod tests {
             velocity,
             spin: Vec3::ZERO,
             mass: vehicle.mass().mass,
+            inertia: vehicle.mass().inertia,
         };
         apply(&grid, &controls, running, &state, world, &|_, _, _| None)
     }
@@ -1033,8 +1216,7 @@ mod tests {
 
     const AHEAD: Controls = Controls {
         forward: 1.0,
-        turn: 0.0,
-        rise: 0.0,
+        ..Controls::IDLE
     };
 
     /// How hard `push` drives a vehicle without a helm forward, along its grid's `-Z`.
@@ -1273,6 +1455,7 @@ mod tests {
             velocity: Vec3::ZERO,
             spin: Vec3::ZERO,
             mass: vehicle.mass().mass,
+            inertia: vehicle.mass().inertia,
         };
         let fed = [(motor, 1.0)];
         let running = Running { fed: &fed, ..FULL };

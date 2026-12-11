@@ -1,5 +1,5 @@
 """Draws the 16x16 textures of the parts of the space ships (docs/rfcs/space-living.md, 5.2):
-the rocket nozzle, the ergol tank, the cockpit, the magnetic landing gear, the parachute and the
+the rocket nozzle, the maneuvering thruster, the ergol tank, the cockpit, the magnetic landing gear, the parachute and the
 still, and the icon of the ergol, in the style of the vehicle parts (generate_vehicle_parts.py,
 whose palettes and helpers it takes): crisp pixels, a few shades per texture, lit from the
 top-left. Deterministic (fixed seeds).
@@ -71,6 +71,34 @@ def nozzle_front():
     disc(t, 7.5, 7.5, 5.5, DARK_IRON[0])
     ring_shaded(t, 7.5, 7.5, 3.6, 2.6, ORANGE)
     disc(t, 7.5, 7.5, 1.4, ORANGE[4])
+    return t
+
+
+# --- Maneuvering thruster --------------------------------------------------
+def maneuvering_side():
+    t = plate(WHITE, 29, 2)
+    t.rect(1, 1, 14, 2, ORANGE[2])  # the valves' band, on the hull's side
+    t.rect(1, 1, 14, 1, ORANGE[3])
+    for left in (2, 9):  # two small bells open toward the bottom
+        for y in range(8, 15):
+            widen = (y - 8) // 3
+            for x in range(left + 1 - min(widen, 1), left + 4 + min(widen, 1)):
+                lit = x - left
+                t.set(x, y, DARK_IRON[4 if lit < 1 else 3 if lit < 3 else 1])
+        t.rect(left + 1, 6, left + 3, 7, COPPER[2])
+        t.rect(left, 14, left + 4, 14, DARK_IRON[0])
+    return t
+
+
+def maneuvering_front():
+    t = plate(WHITE, 31, 2)
+    for x in (4.0, 11.0):  # four small bells
+        for y in (4.0, 11.0):
+            ring_shaded(t, x, y, 3.2, 2.1, IRON)
+            disc(t, x, y, 2.0, DARK_IRON[0])
+            t.set(int(x), int(y), GLASS[4])
+    t.rect(7, 6, 8, 9, ORANGE[2])
+    t.rect(6, 7, 9, 8, ORANGE[3])
     return t
 
 
@@ -210,6 +238,8 @@ def ergol():
 BLOCKS = {
     "RocketNozzle.png": nozzle_side,
     "RocketNozzleFront.png": nozzle_front,
+    "ManeuveringThruster.png": maneuvering_side,
+    "ManeuveringThrusterFront.png": maneuvering_front,
     "ErgolTank.png": tank_side,
     "ErgolTankTop.png": tank_top,
     "VehicleCockpit.png": cockpit,

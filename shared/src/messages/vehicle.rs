@@ -107,7 +107,9 @@ pub struct VehicleMotion {
     pub velocity: [i16; 3],
     /// In 1/512 radian per second: up to 64 radians per second.
     pub spin: [i16; 3],
-    pub controls: [i8; 3],
+    pub controls: [i8; 4],
+    /// How hard its jets push each way (`flight::Way`), in 255ths.
+    pub throttles: [u8; 6],
     pub anchored: bool,
     /// The fuel in the tank, in whole ticks of a furnace's burning (`fuel::MAX_FUEL` fits).
     pub fuel: u16,
@@ -136,6 +138,10 @@ impl VehicleMotion {
             velocity: pack(vehicle.velocity, VELOCITY_STEP),
             spin: pack(vehicle.spin, SPIN_STEP),
             controls: vehicle.controls.to_wire(),
+            // a push, however small, shows
+            throttles: vehicle
+                .throttles
+                .map(|t| (t.clamp(0.0, 1.0) * 255.0).ceil() as u8),
             anchored: vehicle.anchored,
             fuel: vehicle.fuel.round().clamp(0.0, f32::from(u16::MAX)) as u16,
             free_fuel: vehicle.free_fuel,
@@ -165,6 +171,10 @@ impl VehicleMotion {
 
     pub fn controls(&self) -> Controls {
         Controls::from_wire(self.controls)
+    }
+
+    pub fn throttles(&self) -> [f32; 6] {
+        self.throttles.map(|t| f32::from(t) / 255.0)
     }
 }
 

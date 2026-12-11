@@ -5,6 +5,8 @@
 pub mod broadcast;
 pub mod command;
 pub mod damage;
+#[cfg(test)]
+mod flight_tests;
 pub mod forces;
 pub mod helm;
 pub mod physics;

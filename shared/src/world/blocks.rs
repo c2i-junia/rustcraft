@@ -654,6 +654,8 @@ engine_blocks! {
     ShipPlug,
     /// Gives the power of its network to the ship plug resting against it.
     ShoreSocket,
+    /// A small rocket nozzle, which pushes its vehicle away from the face it is put on.
+    ManeuveringThruster,
 }
 
 impl BlockId {

@@ -32,9 +32,12 @@ const LIFT_STEP: f32 = 0.05;
 const LEAVE_MARGIN: f32 = 2.0;
 /// The steepest a deck leans from the world's up for a player to board it, in radians (45°).
 const MAX_BOARD_TILT: f32 = std::f32::consts::FRAC_PI_4;
-/// Past this lean of its deck, in radians (70°), a player standing aboard is thrown off; one
-/// seated stays on its seat (the driver of a plane diving or climbing).
+/// Past this lean of its deck from the gravity there, in radians (70°), a player standing aboard
+/// is thrown off; one seated stays on its seat (the driver of a plane diving or climbing).
 const MAX_ABOARD_TILT: f32 = 70.0 * std::f32::consts::PI / 180.0;
+/// The least gravity, as a share of the world's, that throws a player off a leaning deck: in
+/// space, a ship may turn over with its passengers.
+const LEAST_THROWING: f32 = 0.25;
 /// How far, in blocks, from the vehicle's pose on the server the pose a client saw may be for the
 /// server to take it: the client draws the vehicles a little in the past.
 pub const FRAME_TOLERANCE: f32 = 16.0;
@@ -222,6 +225,7 @@ fn move_aboard(
     let swept = world_map.check_collision_box(&Aabb3d::new(player.position, half));
     if swept
         || is_off(
+            world_map,
             vehicle,
             &frame.pose,
             deck.position,
@@ -253,13 +257,21 @@ fn set_world_motion(player: &mut Player, deck: &Deck, frame: &DeckFrame) {
 
 /// Whether a player at `at` in the grid of `vehicle` posed at `pose` is off it: out of its box, or
 /// standing on a deck too steep.
-fn is_off(vehicle: &Vehicle, pose: &VehiclePose, at: Vec3, seated: bool) -> bool {
+fn is_off(world: &ChunkMap, vehicle: &Vehicle, pose: &VehiclePose, at: Vec3, seated: bool) -> bool {
     let Some((lo, hi)) = vehicle.bounds() else {
         return true;
     };
     let lo = lo.as_vec3() - Vec3::splat(LEAVE_MARGIN);
     let hi = (hi + 1).as_vec3() + Vec3::splat(LEAVE_MARGIN);
-    at.cmplt(lo).any() || at.cmpgt(hi).any() || (!seated && pose.tilt() > MAX_ABOARD_TILT)
+    at.cmplt(lo).any() || at.cmpgt(hi).any() || (!seated && is_too_steep(world, pose, at))
+}
+
+/// Whether the gravity at `at`, in the grid posed at `pose`, throws off who stands there: the
+/// deck leans too far from it.
+fn is_too_steep(world: &ChunkMap, pose: &VehiclePose, at: Vec3) -> bool {
+    let gravity = super::gravity_at(world, pose.to_world(at));
+    gravity.length() > LEAST_THROWING * super::standard_gravity()
+        && pose.dir_to_world(Vec3::NEG_Y).angle_between(gravity) > MAX_ABOARD_TILT
 }
 
 /// Takes `player` off its deck, where it is in the world, with the velocity it has there. What
@@ -577,6 +589,33 @@ mod tests {
             }
             assert_eq!(player.deck.is_some(), seated, "seated: {seated}");
             assert_eq!(player.sitting.is_some(), seated, "seated: {seated}");
+        }
+    }
+
+    /// The bug caught: a ship turning over in space that throws its passengers into it.
+    #[test]
+    fn a_ship_turning_over_where_nothing_weighs_keeps_who_stands_in_it() {
+        let over = VehiclePose {
+            rotation: Quat::from_rotation_x(170f32.to_radians()),
+            ..deck_pose()
+        };
+        for weightless in [false, true] {
+            let mut world = world_with_deck(over, Vec3::ZERO);
+            if weightless {
+                world.set_vault(crate::world::Vault::new(-100, 0));
+            }
+            let mut player = player_at(Vec3::ZERO);
+            player.deck = Some(Deck {
+                vehicle: BOAT,
+                position: Vec3::new(2.5, 1.0 + player.height / 2.0, 2.5),
+                velocity: Vec3::ZERO,
+            });
+            carry(&mut player, &world);
+            for _ in 0..3 {
+                let action = input(&world, &player, &[]);
+                simulate_player_movement(&mut player, &world, &action);
+            }
+            assert_eq!(player.deck.is_some(), weightless);
         }
     }
 

@@ -1283,6 +1283,8 @@ outputs = [
     "assets/graphics/base_textures/blocks/ErgolTank.png",
     "assets/graphics/base_textures/blocks/ErgolTankTop.png",
     "assets/graphics/base_textures/blocks/LandingGear.png",
+    "assets/graphics/base_textures/blocks/ManeuveringThruster.png",
+    "assets/graphics/base_textures/blocks/ManeuveringThrusterFront.png",
     "assets/graphics/base_textures/blocks/RocketNozzle.png",
     "assets/graphics/base_textures/blocks/RocketNozzleFront.png",
     "assets/graphics/base_textures/blocks/Still.png",

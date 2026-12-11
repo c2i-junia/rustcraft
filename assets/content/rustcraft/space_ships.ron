@@ -12,6 +12,8 @@
         "vehicle_cockpit": (look: Decoration, hardness: 2.0, tools: [Pickaxe], density: 1.5, usable: true, collision: Aabb((min: (0, 0, 0), max: (1, 0.5, 1))), shape: Box, faces: (all: "VehicleCockpit")),
         "landing_gear": (hardness: 3.0, tools: [Pickaxe], density: 3.0, faces: (all: "LandingGear")),
         "vehicle_parachute": (hardness: 0.8, density: 0.5, faces: (all: "VehicleParachute")),
+        // a quarter of a nozzle, for the sides of a ship
+        "maneuvering_thruster": (look: Decoration, hardness: 2.0, tools: [Pickaxe], density: 1.0, faces: (all: "ManeuveringThruster", front: "ManeuveringThrusterFront")),
         // a furnace that distils (`distilling` below) instead of smelting
         "still": (hardness: 3.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, faces: (sides: "Still", top: "StillTop", bottom: "StillTop", front: "StillFront")),
     },
@@ -21,6 +23,7 @@
         "vehicle_cockpit": (category: Stations, name: (en: "Cockpit", fr: "Cockpit")),
         "landing_gear": (category: Stations, name: (en: "Magnetic Landing Gear", fr: "Train magnétique")),
         "vehicle_parachute": (category: Stations, name: (en: "Parachute", fr: "Parachute")),
+        "maneuvering_thruster": (category: Stations, name: (en: "Maneuvering Thruster", fr: "Propulseur de manœuvre")),
         "still": (category: Stations, name: (en: "Still", fr: "Distillateur")),
         "ergol": (category: Materials, name: (en: "Ergol", fr: "Ergol")),
     },
@@ -31,6 +34,8 @@
         (out: "vehicle_cockpit", pattern: ["GGG", "GHG", "IWI"], key: {'G': "glass", 'H': "vehicle_helm", 'I': "iron_ingot", 'W': "copper_wire"}),
         (out: "landing_gear", pattern: ["I I", " I ", "CWC"], key: {'I': "iron_ingot", 'C': "copper_ingot", 'W': "copper_wire"}),
         (out: "vehicle_parachute", pattern: ["WWW", "W W", "R R"], key: {'W': "#wool", 'R': "rope"}),
+        // small bells primed with ergol, two at a time: a ship needs many
+        (out: "maneuvering_thruster", count: 2, pattern: ["CIC", "IEI", "C C"], key: {'C': "copper_ingot", 'I': "iron_ingot", 'E': "ergol"}),
         (out: "still", pattern: ["CCC", "CFC", "III"], key: {'C': "copper_ingot", 'F': "furnace", 'I': "iron_ingot"}),
     ],
     // what the still makes of each item, `count` of it at a time

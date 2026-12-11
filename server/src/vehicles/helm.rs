@@ -3,6 +3,8 @@
 //! makes a vehicle of itself.
 
 use bevy::math::{IVec3, Vec3};
+use shared::vehicles::flight::{in_space, is_ship, reference_velocity, Flight, Lock};
+use shared::world::solar::Frame;
 use shared::{
     messages::{NetworkAction, PlayerFrameInput, PlayerId},
     players::Player,
@@ -11,24 +13,75 @@ use shared::{
 };
 
 /// The controls of the vehicle whose helm `player` sits at, from the keys of `input`: forward
-/// and back, left and right, jump to rise and sprint to sink. A driver in Creative burns no
-/// fuel (`Vehicle::free_fuel`).
-pub fn steer(player: &Player, input: &PlayerFrameInput, chunks: &mut ChunkMap) {
+/// and back, left and right, jump to rise and sprint to sink. A ship in space goes aside by the
+/// left and right keys, and takes the attitude and the dampeners of `input.flight`, beside the
+/// body locked as it goes at `clock` (the time of the planets, and whether it runs). A driver in
+/// Creative burns no fuel (`Vehicle::free_fuel`). `input` is the client's, its `deck_frame` as it
+/// saw it.
+pub fn steer(player: &Player, input: &PlayerFrameInput, chunks: &mut ChunkMap, clock: (f64, bool)) {
     let Some(id) = helm_of(player, chunks) else {
         return;
     };
+    let flight = input.flight.and_then(|flight| {
+        // the client chose, a little behind: near enough to where it may
+        let vehicle = chunks.vehicles().get(id)?;
+        let may = in_space(chunks, vehicle.pose.translation.y, true) && is_ship(vehicle);
+        may.then(|| checked(flight, id, input, vehicle, chunks))
+    });
+    let reference = flight.and_then(|flight| {
+        let vehicle = chunks.vehicles().get(id)?;
+        let at = vehicle.pose.translation;
+        reference_velocity(chunks, at, clock, vehicle.sky_anchor, flight.lock)
+    });
     let Some(vehicle) = chunks.vehicles_mut().get_mut(id) else {
         return;
     };
     let axis = |plus, minus| {
         f32::from(u8::from(input.is_pressed(plus))) - f32::from(u8::from(input.is_pressed(minus)))
     };
+    let aside = axis(NetworkAction::MoveRight, NetworkAction::MoveLeft);
+    let (turn, strafe) = match flight {
+        Some(_) => (0.0, aside),
+        None => (aside, 0.0),
+    };
     vehicle.controls = Controls {
         forward: axis(NetworkAction::MoveForward, NetworkAction::MoveBackward),
-        turn: axis(NetworkAction::MoveRight, NetworkAction::MoveLeft),
+        turn,
         rise: axis(NetworkAction::JumpOrFlyUp, NetworkAction::Sprint),
+        strafe,
+        flight,
     };
+    vehicle.reference = reference.unwrap_or(Vec3::ZERO);
     vehicle.free_fuel = player.game_mode.is_creative();
+}
+
+/// What the client asks of the ship `id`, as the server may follow it: no lock on itself, and no
+/// attitude given in a frame the ship left since, whose axes are turned (`Solar::crossing`): it
+/// keeps its own until the client crossed too.
+fn checked(
+    flight: Flight,
+    id: VehicleId,
+    input: &PlayerFrameInput,
+    vehicle: &Vehicle,
+    chunks: &ChunkMap,
+) -> Flight {
+    let on_earth = |at: Vec3| {
+        chunks
+            .solar()
+            .map(|solar| solar.frame_of(at) == Frame::Earth)
+    };
+    let crossed = input.deck_frame.is_some_and(|frame| {
+        on_earth(frame.pose.translation) != on_earth(vehicle.pose.translation)
+    });
+    Flight {
+        attitude: if crossed {
+            vehicle.pose.rotation
+        } else {
+            flight.attitude
+        },
+        lock: flight.lock.filter(|&lock| lock != Lock::Vehicle(id)),
+        ..flight
+    }
 }
 
 /// Leaves idle the controls of every vehicle that no player sits at the helm of: a driver who

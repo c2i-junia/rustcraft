@@ -30,6 +30,8 @@ pub enum PartKind {
     Gyroscope,
     /// A rocket nozzle: a thruster burning ergol, in any air (`docs/rfcs/space-living.md`, 5.2).
     Nozzle,
+    /// A maneuvering thruster: a small nozzle, put on a ship's sides to push it every way.
+    Maneuvering,
     /// An ergol tank (`ergol`).
     Tank,
     /// The magnetic landing gear: anchors its vehicle where it touches a block, at rest.
@@ -62,6 +64,7 @@ impl PartKind {
             BlockId::VehicleThruster => Self::Thruster,
             BlockId::VehicleGyroscope => Self::Gyroscope,
             BlockId::RocketNozzle => Self::Nozzle,
+            BlockId::ManeuveringThruster => Self::Maneuvering,
             BlockId::ErgolTank => Self::Tank,
             BlockId::LandingGear => Self::Gear,
             BlockId::VehicleParachute => Self::Parachute,
@@ -82,6 +85,7 @@ impl PartKind {
                 | Self::Flap
                 | Self::Wheel
                 | Self::Nozzle
+                | Self::Maneuvering
                 | Self::Gear
                 | Self::Parachute
                 | Self::IonThruster

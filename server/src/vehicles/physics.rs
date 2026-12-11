@@ -219,13 +219,18 @@ fn lose_the_fallen(chunks: &mut ChunkMap) {
 /// Takes from each vehicle's tank what its engines and thrusters burnt in a step, `burnt`
 /// giving how many engines at full power that was (`forces::Push::burn`), and from its ergol
 /// tanks what its nozzles burnt (`forces::Push::ergol`). A furnace burns one of its ticks a
-/// world tick; a vehicle whose driver is in Creative burns nothing.
+/// world tick; a vehicle whose driver is in Creative burns nothing. Keeps how hard the jets of
+/// each pushed, for its driver to see.
 fn burn_fuel(chunks: &mut ChunkMap, burnt: &[(VehicleId, forces::Push)]) {
     let per_engine = STEP * shared::WORLD_TICKS_PER_SECOND as f32;
+    for (_, vehicle) in chunks.vehicles_mut().iter_mut() {
+        vehicle.throttles = [0.0; 6];
+    }
     for (id, push) in burnt {
         let Some(vehicle) = chunks.vehicles_mut().get_mut(*id) else {
             continue;
         };
+        vehicle.throttles = push.throttles;
         if vehicle.free_fuel {
             continue;
         }
@@ -574,7 +579,7 @@ fn needed_terrain(physics: &VehiclePhysics, chunks: &ChunkMap) -> HashMap<Vehicl
             continue;
         }
         // a driver about to wake it needs the ground under it
-        let asleep = vehicle.controls.is_idle()
+        let asleep = vehicle.controls.is_at_rest()
             && physics
                 .bodies
                 .get(&id)
@@ -729,7 +734,7 @@ fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(Vehicle
         let Some(rb) = physics.world.bodies.get(body.handle) else {
             continue;
         };
-        if rb.is_sleeping() && vehicle.controls.is_idle() {
+        if rb.is_sleeping() && vehicle.controls.is_at_rest() {
             pushes.push((body.handle, None));
             continue;
         }
@@ -745,6 +750,7 @@ fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(Vehicle
             velocity: from_r(rb.linvel()),
             spin: from_r(rb.angvel()),
             mass: rb.mass(),
+            inertia: vehicle.mass().inertia,
         };
         let world = &physics.world;
         let own = body.handle;
@@ -769,7 +775,7 @@ fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(Vehicle
         );
         pushes.push((
             body.handle,
-            Some((push.force, push.torque, !vehicle.controls.is_idle())),
+            Some((push.force, push.torque, !vehicle.controls.is_at_rest())),
         ));
         burnt.push((id, push));
     }
@@ -1211,7 +1217,7 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        crate::vehicles::helm::steer(&driver, &input, &mut chunks);
+        crate::vehicles::helm::steer(&driver, &input, &mut chunks, (0.0, false));
         let controls = chunks.vehicles().get(id).unwrap().controls;
         assert!(
             controls.forward > 0.0 && controls.turn < 0.0,
@@ -1261,6 +1267,7 @@ mod tests {
                     forward: 1.0,
                     turn: side,
                     rise: 0.0,
+                    ..Controls::IDLE
                 },
             );
             ticks(&mut chunks, &mut physics, 300, 120);
@@ -1348,6 +1355,7 @@ mod tests {
                 forward: 1.0,
                 turn: -1.0,
                 rise: 0.0,
+                ..Controls::IDLE
             },
         );
         ticks(&mut chunks, &mut physics, 300, 60);
@@ -1393,6 +1401,7 @@ mod tests {
                     forward: 1.0,
                     turn: 0.0,
                     rise,
+                    ..Controls::IDLE
                 },
             );
         }
@@ -1620,6 +1629,7 @@ mod tests {
         forward: 0.0,
         turn: 0.0,
         rise: 1.0,
+        ..Controls::IDLE
     };
 
     /// The bug caught: a rocket that cannot reach Space on its own ergol, whose nozzles choke
@@ -1679,7 +1689,9 @@ mod tests {
         let tanks = shared::vehicles::ergol::tanks(&probe) as f32;
         let full_tank = mass(BlockId::ErgolTank)
             + shared::vehicles::ergol::mass_of(shared::vehicles::ergol::TANK_ERGOL);
-        let layers = (2.0 * tanks * full_tank / (mass(BlockId::Stone) * 9.0)).ceil() as i32;
+        let (lo, hi) = probe.bounds().unwrap();
+        let layer = ((hi.x - lo.x + 1) * (hi.z - lo.z + 1)) as f32;
+        let layers = (2.0 * tanks * full_tank / (mass(BlockId::Stone) * layer)).ceil() as i32;
         let id = sparrow(&mut chunks, Vec3::new(0.0, 2.0, 0.0), layers);
         ticks(&mut chunks, &mut physics, 0, 120);
         let rest = chunks.vehicles().get(id).unwrap().centre_of_mass().y;

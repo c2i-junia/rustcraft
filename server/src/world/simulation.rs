@@ -582,13 +582,21 @@ pub fn handle_player_inputs_system(
         Option<Res<crate::mob::rewind::RoundTrips>>,
         Option<Res<shared::ActiveFeatures>>,
     ),
-    (queues, realtime, mut taken_log, agent): (
+    (queues, realtime, mut taken_log, agent, time): (
         Option<ResMut<crate::network::input_queue::InputQueues>>,
         Option<Res<crate::init::RealtimeTick>>,
         Option<ResMut<crate::testing::TakenInputs>>,
         Option<ResMut<crate::agent::AgentBridge>>,
+        Option<Res<ServerTime>>,
     ),
 ) {
+    // the time the planets go by, and whether it runs
+    let clock = world_map
+        .day_frozen_at
+        .map_or((time.map_or(0, |time| time.0), true), |still| {
+            (still, false)
+        });
+    let clock = (clock.0 as f64, clock.1);
     // The inputs of the tick, by client in the order of their ids, then the server's own
     // (the input, whether the server made it up for its client's, missing)
     let mut tick_inputs: Vec<(PlayerInputsEvent, bool)> = Vec::new();
@@ -916,7 +924,7 @@ pub fn handle_player_inputs_system(
         let outcome = started.finish(player, mob_world.chunks, input);
         // A Core placed in the world makes a vehicle, and a driver at its helm steers it
         crate::vehicles::helm::found_on_cores(mob_world.chunks, &outcome.placed_at);
-        crate::vehicles::helm::steer(player, input, mob_world.chunks);
+        crate::vehicles::helm::steer(player, &guarded, mob_world.chunks, clock);
         // A chain of hits ends once its target is back on the ground and out of its hitstun
         if player.on_ground && player.fencing.hitstun_ms == 0 {
             player.chain_hits = 0;
