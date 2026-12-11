@@ -1,6 +1,6 @@
 # Space, wave 2: Rising
 
-Status: ordered 2026-12-10, being built on `feat/space-rise`.
+Status: built on feat/space-rise, 2026-12-11.
 
 The second wave of the space extension studied in "Franchir la Voûte" (French artifact:
 https://claude.ai/artifact/YbJtJqqEpBXv3RQgZ1MBxG), after wave 1, Floating
@@ -495,3 +495,98 @@ space lies between them. The clouds' look is not carried onto the globe. Lightni
 still light the sky up there. Player builds are not on the globe. The Void light leaks through
 the unloaded chunks around the lit box (they count as open sky). Unloaded ground under y 380
 still shows the dark skirt below the horizon, as before this lot.
+
+## As built — lot 4 (The far Pâle and polish)
+
+Built on `feat/space-rise`, 2026-12-11.
+
+**The far impostor** (`client/src/world/vault_look/far_bodies.rs`, `far_bodies.wgsl`). Each
+body of `ChunkMap::bodies().declared()` has one entity `FarBody` (spawned when the list changes,
+despawned with it; none without a declared body), its mesh built once at the body's middle: a
+cube of `CELLS` (48) × 48 squares a face pushed onto the superellipsoid of `Body` (exponent 4),
+`INSET` (16) blocks under the surface in the body's norm, its normals the gradient of the norm.
+The inset is deeper than the Pâle's deepest crater bowl (`0.3 r + 1`, r ≤ 40), so a crater whose
+chunks are loaded never shows the shell across its bowl, rather than lot 3's 2 blocks; the norm
+growing no faster than the distance, the shell is at least as deep along any line. Back faces
+are culled (Bevy's default): from inside a crater, a cave or a shaft the camera is inside the
+shell and sees nothing of it; within `NEAR` (24) blocks of the camera the fragment shader
+discards it, for a shaft dug deeper than the inset. Colour: the look block's `MinimapColors`
+(the mean of its top texture, the minimap's grey when unknown), patched by two octaves of a value
+noise over the directions and by `CRATERS_PER_FACE` (14) craters a face drawn from the body's
+centre (darker bowls, lighter rims). The pack's own craters live in its wasm, which the client
+does not link: these are painted alike, not the same. Material `FarBodyMaterial` (a plain
+`Material`, no prepass nor shadows, `NoFrustumCulling`, `NotShadowCaster`): the shader lights it
+on screen by the direction of the sun (`sky_rotation(sky_tick) * Z`, below the ground by night,
+so a moon seen from under it is full), `SUNLIT` on the faces turned to it, the ambient
+`GROUND_AMBIENT` + `VOID_AMBIENT × rise` on the others (about as dark as the sides of its
+chunks in the Void), and by day the faces turned down by `GROUNDSHINE`, the sunlit ground under
+it, fading up the vault: from the spawn at noon it is a pale grey cube in the blue; opaque, it hides the sky and the stars
+(drawn on the far plane); the clouds of the rain hide it as the sun
+(`Overcast::celestial_visibility`, toward `sky_radiance`); with the physical sky Bevy's aerial
+perspective hazes it as the rest of the world, with the shaders off it fades toward the clear
+colour with the distance (`OFF_HAZE`). Per frame: one uniform compared and written when it
+changes.
+
+**The stripes on the Pâle's side** (lot 3's `07_void_pale_side`): no bug of the meshing nor
+of the LOD (at render 12 no group is coarser than `Dark`). The `places` harness takes the
+`CameraController` off the camera; the culling of the buckets seen from behind
+(`meshing::turned_away`, `SolidView`) then takes the eye at the player's group, the stand, while
+the shot's camera stood 200 blocks south of it: the faces turned north of the groups between
+(the risers of the terraces of the east face, as the face curves) were left out, and the sky
+showed through. In the game the camera always has its controller. The harness now puts its
+camera on `TURNED_AWAY_LAYER` too, so it draws every bucket.
+
+**The band** (`vault_look::VaultSky`). Bevy's planet of 6 360 km dips its horizon a few degrees
+under the camera while the globe's limb (`globe::edge_dip`: where the sphere of the globe turns
+away, or its far end at `FARTHEST`) lies 30 to 60° under it. `VaultSky::at(rise, height)` keeps
+lot 3's lift (`sky_lift`, how dark the sky above is) and shrinks the radius of the atmosphere's
+planet (`Atmosphere::inner_radius`, `outer_radius` 100 km above it) so that its horizon lies
+on the globe's limb: `planet = lift cos θ / (1 - cos θ)`, θ the limb weighed by the globe's
+`presence`, never larger than Bevy's own (from y 400 to about 450 it is Bevy's own; 700 km at y 600,
+350 km at y 1 200, 280 km at y 1 500, 100 km at y 4 200). `lift_the_sky` sets the radii and the
+place; the horizon skirt and the globe's fade read `VaultSky::dip` in place of `sky_dip`. The
+blue glow of the air now sits on the globe's limb, a thin rim, and black space above it.
+
+**Existing worlds** (`WorldManifest::adopt_new_packs`, called by the server as it loads a world,
+`server/src/init.rs`). A pack its world's experience has on (one of `builtin_experiences`, not
+the custom one), installed in the data folder, and that the manifest does not list at all, on
+or off, is turned on and listed, in the order the packs load. Listed, it has been seen: a pack a
+player turned off (`PackEntry::enabled = false`, as the packs editor keeps it) stays off, and a
+custom world keeps what its player picked. The world saves its manifest, so this happens once. A server told its packs on the command
+line (`ModSource::SelectedPacks`, the network's games) adopts nothing.
+A world of the full experience made before Space gets it; its chunks already generated up there
+stay as saved. `ActiveFeatures::all_default()` (worlds before the manifests, a client told
+nothing) now takes the packs of the built-in full experience, which a test of the experiences
+already holds equal to the manifests' `default_enabled`: Space with the Abyss.
+
+**Polish.** The minimap names the Voûte from halfway up the vault (`MinimapPlace`, rise 0.5) and
+the Void above it (`minimap.vault`, `minimap.void`, en and fr), with a black swatch, never the
+biome far under. `Lightning::above_clouds` (set with `ClientWeather::above_clouds`): no flash
+lights the sky, the exposure or the ambient above the clouds of the vault.
+
+**Docs.** Codex guide `space` (en, fr; module `space`; listed in `SLUGS` and the wiki's nav),
+changelog fragment `changelog.d/2026-12-11-space-rising.md` for the whole wave.
+
+**Tests.** `far_bodies`: each declared body has its far mesh, kept and not doubled, and none
+without one; the mesh lies under its body's surface by the inset and faces out; it looks the same
+each time. `vault_look`: up the vault the horizon of the sky lies on the globe's limb (never
+under it, only sinking, the planet only shrinking, the lift unchanged); no flash lights the sky
+above the clouds; below the fade the sky is Bevy's own. `globe`: its edge sinks as one climbs.
+`features`: a world made before a pack of its experience gets it, a pack turned off stays off,
+a custom world keeps its packs, a pack not installed is not turned on; two tests frozen on the
+Abyss alone now read the full experience. `minimap`: no ground biome in the Void.
+
+**Pictures** (`target/lot4.places`, seed 42, `e2e::places` in release; in
+`target/ui-snapshots/e2e__places__snapshot_the_places_of_a_file/`). `21_spawn_day`,
+`22_far_day`: the Pâle overhead at noon, a small pale grey rounded cube, from the spawn and from
+2 500 blocks off. `27_spawn_night`, `28_far_night`: at midnight, its underside full as a moon
+among the stars. `01_y600`, `02_y1200`, `23b_y1500_limb`, `03_y3000`: the blue rim on the
+globe's limb, no black band. `23_y1500_pale`: the Pâle from the Void, grey on black.
+`24_approach_600`: its north face, nothing of it loaded, craters painted; `25_approach_160`: its
+loaded face. `26_top_across`, `26b_top_far`: standing on it. `07_void_pale_side`: its east face
+without stripes.
+
+**Left.** A thin dark seam still lies between the globe's edge and the rim of the air (the
+globe's fade at its edge). The far mesh's craters are not the pack's. Only a body that the
+client knows (a pack declares it) has a far mesh.
+
