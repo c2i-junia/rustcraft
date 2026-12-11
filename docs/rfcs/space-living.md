@@ -274,3 +274,92 @@ Two tracks, run side by side.
 - **Lot 5, together:** the cockpit refills the bottle (needs S1), the Codex guide "Living in
   space" with the Sparrow's plan and the airlock's circuit, the changelog, pictures of the
   places (a room on the Pâle, the Sparrow on its pad and over the globe), and this RFC as built.
+
+## As built — track S (lots S1, S2)
+
+### What was built
+
+- **The module and the rule.** `rustcraft:space_living` (`assets/content/rustcraft/pack.toml`,
+  `space_living.ron`), on by default, its world rule `vacuum` on by default and turned off with
+  the module (`shared::features::GATES`). Old worlds adopt it with the core
+  (`ADOPTED_MODULES`), so their vault's void cannot be breathed either.
+- **Breathing** (`shared/src/players/air.rs`, `server::world::simulation::breathe_system`): a
+  player whose eyes are above the height where the open air can be breathed
+  (`ChunkMap::breathable_air_at`), out of a pressurised room, breathes nothing (`Breath::Vacuum`):
+  it loses its air as under water and then suffocates (`DamageSource::Suffocation`,
+  `DeathCause::Suffocated`). Never in Creative, never with `vacuum` off.
+- **The suit.** Four engine items (`SpaceHelmet`, `SpaceSuit`, `SpaceTrousers`, `SpaceBoots`),
+  armour material `ArmourMaterial::Space` (9 points against iron's 15, repaired with leather),
+  drawn on the player model (`assets/graphics/armour/Space.png`), crafted from copper, iron,
+  glass, wool and leather. Worn together, they draw on `Player::bottle` (`MAX_BOTTLE`, five
+  minutes) in the vacuum; the bottle fills back wherever the air is breathed with the suit on.
+  It is saved with the player and sent to its own client (`OwnVitals::bottle`).
+- **The gauge** (`client/src/ui/hud/bottle.rs`): the helmet's icon and a bar over the hotbar,
+  shown while the suit draws on its bottle, in the danger colour under a quarter, where a soft
+  two-note alarm sounds once (`Sound::BottleAlarm`); a HUD setting of its own.
+- **The bed** sets no respawn point where the air cannot be breathed, and says why.
+- **Rooms** (`shared::world::rooms`, `server::world::rooms`): the fill, what seals, `MAX_ROOM`,
+  `MAX_FILLS_PER_TICK` (8), the rooms kept (generators', pumps', and those around the players
+  whose eyes are above the breathable height), stale marking, split and join by cells, leaks
+  with a hiss (`player/air_hiss`, heard within 32 blocks) and the dropped items pushed to the
+  breach for a second. A server module `space_living` gates them (`FeatureSet::Rooms`).
+- **The air generator** (`AirGenerator`, `LitAirGenerator`): one fuel slot, ice and snow
+  (blocks and balls), 40 cells' worth a second while it burns; it lights only when its room
+  wants air (open, or sealed and not full, above the breathable height). Funnels feed it at its
+  side. Its screen is the furnace section with its flame and fuel slot, and a line on its room
+  (cells and pressure, "not sealed", walled in, or in the open air), which the client fills
+  again itself every 15 frames.
+- **The air pump** (`AirPump`): while `signal::power_at` powers it, 40 cells' worth a second
+  from the room behind it to the room in front; into an open room the air is lost.
+- **The greenhouse**: crops, berry bushes and saplings get their random ticks only where the air
+  can be breathed (`server::world::ticks`). Crops grow by block light alone (the growth tick has
+  no light check), so nothing was changed there.
+- **The respawn beacon** (`RespawnBeacon`): used at any hour and anywhere, it sets the respawn
+  point on top of it (no sleep), says "No air here" where the air cannot be breathed, and is
+  forgotten once broken (the player comes back at the spawn).
+- **Assets**: `tools/assetgen/generate_space_living.py` draws the suit's icons and layer, the
+  faces of the four blocks and the two sounds (target `space_living`).
+
+### Deviations
+
+- The bottle is filled again at a respawn: a player who comes back at a beacon in a room
+  without air has five minutes, not what was left (the RFC kept the bottle as saved).
+- The bottle is not drawn under water: the suit is for the void; drowning is unchanged.
+- Packed ice and blue ice do not exist in the game: the generator burns ice and snow blocks
+  (20 s each) and snowballs (5 s).
+- Panes of glass seal ("leaves of glass").
+- A room's air is saved in its generators' furnace, in `Furnace::cook` (unused by a generator):
+  no new file. A room found anew takes the most its generators hold. A room whose only machines
+  are pumps (an airlock) is empty after a restart.
+- A leak empties the room at once (its air no longer counts); the items are pushed for a second.
+- A room is filled again only when a block changes whether it seals (a crop growing, a generator
+  lighting do not), and the rooms run at the end of the world tick: the players breathe the
+  rooms of the tick before.
+- The notices ("No air here", "You cannot sleep here...") are plain server text, as the other
+  notices of the beds, not translated by the client.
+
+### Known limits
+
+- The block changes made after the rooms in a tick (the weather, the cracks, the ether's slabs)
+  are not seen by them.
+- A player moving through the open void has its room (up to `MAX_ROOM` cells) filled again each
+  time its eyes leave it: a few fills a second at a run.
+- A sealed room holding air is kept until a chunk of it unloads, even with nothing in it.
+- The gauge shares its row over the hotbar with the stamina of the ice axes.
+- Not done here (lot 5): the cockpit refilling the bottle, the Codex guide and the airlock's
+  circuit, the changelog, the pictures of the places; the lit generator has no particles or
+  sound of its own.
+
+### Tests run
+
+Targeted only (the full suite did not run): `cargo test -p shared --lib` on `rooms`, `air`,
+`armour`, `inventory`, `logistics`, `furnace`, `players::blocks`, `crafting`, `items`;
+`cargo test -p server --lib` on `rooms`, `ticks`, `home`, `simulation`, `furnaces`,
+`load_from_file`, `player_states`, `dispatcher`, `modules`, `rules`, `commands`;
+`cargo test -p client --lib` on `bottle`, `settings`, `i18n`, `audio`, `armour`, `hud`,
+`furnace`, `interactions`, `e2e::survival`; `just check-content`; clippy on `shared`, `server`
+and `client` with `-D warnings`; `cargo fmt`; `just prepush`. Four tests of `shared` failed
+before this track and still do (`every_recipe_with_planks_is_made_by_each_species`,
+`what_smelts_into_an_item_is_listed_in_the_order_of_the_items`,
+`every_tool_is_an_unworn_tool_of_its_tier_that_stacks_to_one`,
+`items_fall_in_the_categories_of_the_browser`): content of other modules, not this track's.
