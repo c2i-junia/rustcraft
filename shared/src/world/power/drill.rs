@@ -51,28 +51,6 @@ fn is_pipe(world: &ChunkMap, pos: IVec3) -> bool {
         .is_some_and(|block| block.id == BlockId::DrillPipe)
 }
 
-/// Whether drill pipe hangs from nothing under `pos`, where its drill may have stood: pipe under
-/// it, and no drill on top of it, past the gaps broken in it. Up from `pos` over air and pipe, the
-/// first other block is the drill or not. A walk that leaves the chunks loaded first met pipe, and
-/// the drill may stand beyond: the pipe is kept; or met none, and the top of the pipe is under
-/// `pos`, where no drill stands.
-pub fn pipe_hangs_under(world: &ChunkMap, pos: IVec3) -> bool {
-    if !is_pipe(world, pos - IVec3::Y) {
-        return false;
-    }
-    let mut met_pipe = false;
-    let mut at = pos;
-    while world.is_chunk_loaded(global_block_to_chunk_pos(&at)) {
-        match world.get_block(at).map(|block| block.id) {
-            None => {}
-            Some(BlockId::DrillPipe) => met_pipe = true,
-            Some(id) => return id != BlockId::Drill,
-        }
-        at.y += 1;
-    }
-    !met_pipe
-}
-
 /// The layer the drill at `drill` digs: the first under it whose centre is not drill pipe, and
 /// one under the floor of the world once its pipe reaches it.
 pub fn layer(world: &ChunkMap, drill: IVec3) -> i32 {

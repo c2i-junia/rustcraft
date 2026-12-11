@@ -21,7 +21,6 @@ use bevy::math::IVec3;
 
 use super::balance::share;
 use super::devices::{self, battery_fullness, DeviceState, PowerContext, PowerEffects};
-use super::drill;
 use super::msg::{DeviceReading, NetReading, PowerReading, READING_TICKS};
 use super::{conducts, state, PowerCell, PowerKind, PowerLine, PowerStatus, Role};
 use crate::world::signal::{self, SIDES};
@@ -211,6 +210,10 @@ pub struct PowerSim {
     hot: BTreeSet<[i32; 3]>,
     /// The batteries a strike filled since the last step: the gauges beside them read them again.
     struck: Vec<IVec3>,
+    /// The drills of the chunks loaded, whatever their networks: one that is no more is gone
+    /// (`notify`). Those of a chunk no longer loaded are forgotten (`check_unloaded`) until it is
+    /// loaded again.
+    drills: BTreeSet<[i32; 3]>,
     /// The drills broken since the last step.
     drills_gone: Vec<IVec3>,
     /// The power lines of the world as the networks were last flooded with them, and the
@@ -234,6 +237,7 @@ impl Default for PowerSim {
             rods: BTreeSet::new(),
             hot: BTreeSet::new(),
             struck: Vec::new(),
+            drills: BTreeSet::new(),
             drills_gone: Vec::new(),
             lines_seen: (0, HashSet::new()),
             breakers: BTreeSet::new(),
@@ -262,21 +266,24 @@ impl PowerSim {
 
     /// The block at `pos` changed: its networks and those around it are flooded again, if it
     /// became or stopped being a node, or changed kind. A change of its look only (a cable live,
-    /// a battery's bars, a generator lit) rebuilds nothing. A drill that is no more is reported
-    /// by the next step (`PowerEffects::drills_gone`): one its network knew, or one whose pipe
-    /// hangs under where it stood (its network dissolved, not flooded again yet).
+    /// a battery's bars, a generator lit) rebuilds nothing. A drill that is no more where the sim
+    /// knew one is reported by the next step (`PowerEffects::drills_gone`), whatever its network
+    /// (dissolved, not flooded again yet) and whatever took its place; nothing else is, such as a
+    /// block or a liquid filling a gap broken in the pipe of a drill standing.
     pub fn notify(&mut self, world: &ChunkMap, pos: IVec3) {
-        // an open breaker is in no network: it is known apart
-        if world.get_block(pos).and_then(|block| block.id.power()) == Some(PowerKind::Breaker) {
+        let kind = world.get_block(pos).and_then(|block| block.id.power());
+        // an open breaker is in no network, and a drill gone in none any more: they are known
+        // apart
+        if kind == Some(PowerKind::Breaker) {
             self.breakers.insert(pos.to_array());
+        }
+        if kind == Some(PowerKind::Drill) {
+            self.drills.insert(pos.to_array());
+        } else if self.drills.remove(&pos.to_array()) {
+            self.drills_gone.push(pos);
         }
         let before = self.index.get(&pos).map(|&(_, kind)| kind);
         let now = node_kind(world, pos);
-        if now != Some(PowerKind::Drill)
-            && (before == Some(PowerKind::Drill) || drill::pipe_hangs_under(world, pos))
-        {
-            self.drills_gone.push(pos);
-        }
         if now == before {
             return;
         }
@@ -301,13 +308,21 @@ impl PowerSim {
             if kind == PowerKind::Breaker {
                 self.breakers.insert(pos.to_array());
             }
+            if kind == PowerKind::Drill {
+                self.drills.insert(pos.to_array());
+            }
             self.disturb(pos);
         }
     }
 
-    /// Floods again the networks that span a chunk no longer loaded, from what is left of them.
-    /// The server calls it once a second: there is no hook for a chunk unloaded.
+    /// Floods again the networks that span a chunk no longer loaded, from what is left of them,
+    /// and forgets the drills there. The server calls it once a second: there is no hook for a
+    /// chunk unloaded.
     pub fn check_unloaded(&mut self, world: &ChunkMap) {
+        self.drills.retain(|&at| {
+            let chunk = crate::world::global_block_to_chunk_pos(&IVec3::from_array(at));
+            world.is_chunk_loaded(chunk)
+        });
         let gone: Vec<NetId> = self
             .nets
             .iter()

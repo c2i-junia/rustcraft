@@ -1151,6 +1151,45 @@ fn a_gap_of_two_cells_broken_in_the_pipe_of_a_standing_drill_leaves_the_pipe_und
     assert_eq!(pipe_left(&app, depth), kept);
 }
 
+#[test]
+fn a_gap_in_the_pipe_of_a_standing_drill_filled_by_a_block_or_water_leaves_the_pipe_under_it() {
+    let depth = 6;
+    let dirt = BlockData::new(BlockId::Dirt, BlockDirection::Front);
+    let water = BlockData::new(BlockId::Water, BlockDirection::Front);
+    // a gap of one cell, and one of two cells filled a cell at a time, from the top
+    for gap in [vec![3], vec![3, 4]] {
+        for fill in [dirt, water] {
+            let mut app = tick_app(piped_drill_world(depth, 0), 1);
+            ticks(&mut app, 2);
+            for &down in &gap {
+                chunks_mut(&mut app).remove_block(DRILL - IVec3::Y * down);
+            }
+            ticks(&mut app, 2);
+            for &down in &gap {
+                put_block(chunks_mut(&mut app), DRILL - IVec3::Y * down, fill);
+                ticks(&mut app, 2);
+            }
+            let kept: Vec<IVec3> = (1..=depth)
+                .filter(|down| !gap.contains(down))
+                .map(|down| DRILL - IVec3::Y * down)
+                .collect();
+            assert_eq!(pipe_left(&app, depth), kept, "{:?} in {gap:?}", fill.id);
+        }
+    }
+}
+
+#[test]
+fn a_block_placed_where_a_drill_stood_takes_its_pipe_away() {
+    let depth = 6;
+    let mut app = tick_app(piped_drill_world(depth, 0), 1);
+    ticks(&mut app, 2);
+    // its chest stays above it
+    put(chunks_mut(&mut app), DRILL, BlockId::Stone);
+    ticks(&mut app, 2);
+    assert_eq!(block_at(&app, DRILL + IVec3::Y).unwrap().id, BlockId::Chest);
+    assert_eq!(pipe_left(&app, depth), Vec::<IVec3>::new());
+}
+
 const COIL: IVec3 = IVec3::new(0, 1, 6);
 
 /// A Tesla coil at `COIL` beside a full battery: its buffer charges.
