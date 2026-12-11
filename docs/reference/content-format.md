@@ -500,6 +500,14 @@ however high, while the steep faces of either take the `slope` of the ground (an
 from the mountains' height). The check refuses a relief that could raise a column above the
 highest ground (183) or sink it below the lowest (16, with the roughness of the beds).
 
+`look` also takes the air and water of the biome, each left out for today's look:
+`water`, `fog` and `sky` are tints (`Some((colour: (40, 150, 170), strength: 0.6))`, strength
+within 0 and 1), mixed into the water of its columns, the fog and the sky around the camera;
+`fog_density: Some(1.5)` brings the fog nearer (above 1) or pushes it back (below 1, never past
+today's); `particles` is `None`, `Fireflies`, `Pollen`, `FallingLeaves`, `Petals`, `Sand`,
+`SnowDust`, `Spores` or `Ash`; `ambience: Some("…")` names a loop of the block ambiences. The
+client blends them across the borders of the biomes.
+
 A biome is defined once in the files of a folder. A pack that defines a biome of the base game
 (or of a pack read before it) replaces its whole definition, in its place: write it out from
 `biomes.ron`, then change it. The biomes of the base game keep the order of its files and the
