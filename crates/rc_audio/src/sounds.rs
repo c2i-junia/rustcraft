@@ -583,6 +583,9 @@ pub enum Sound {
     EjectorFire,
     /// A breaker opens or closes: the clack of its lever.
     BreakerClack,
+    /// A ship plug goes in or out of its shore socket: the energy starts or stops flowing
+    /// through them (`docs/rfcs/electricity-aboard.md`, A11).
+    PlugClick,
     /// A player's gravity turns (`world::crystals`): a deep whoomp and a chime of the crystal.
     GravityTurn,
     /// A rift pearl thrown: the whip of the air.
@@ -737,7 +740,7 @@ impl Sound {
 
     /// The sounds of the later features (`tools/assetgen/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 66] = [
+    pub const FEATURES: [Sound; 67] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -801,6 +804,7 @@ impl Sound {
         Sound::RamMove,
         Sound::EjectorFire,
         Sound::BreakerClack,
+        Sound::PlugClick,
         Sound::GravityTurn,
         Sound::PearlThrow,
         Sound::PearlLand,
@@ -986,6 +990,7 @@ impl Sound {
             Sound::RamMove => one("signal/ram"),
             Sound::EjectorFire => one("signal/ejector"),
             Sound::BreakerClack => one("power/clack"),
+            Sound::PlugClick => one("power/plug"),
             Sound::GravityTurn => one("gravity/turn"),
             // No sounds of their own: the grapple's throw, and the ether step's snap
             Sound::PearlThrow => one("player/grapple_throw"),

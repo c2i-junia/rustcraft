@@ -120,17 +120,27 @@ fn signal_sound(before: Option<BlockData>, after: Option<BlockData>) -> Option<O
 }
 
 /// The sound of an electrical block changing its state, `Some(None)` for a change heard as
-/// nothing: a breaker thrown clacks; a generator or a furnace lit or out, a rod hot or cool, a
-/// cable live and a battery's bars are the power's doing, silent.
+/// nothing: a breaker thrown clacks; a shore socket, or a ship plug, whose energy starts or stops
+/// flowing (`state::LIVE`) clicks, its plug going in or out; a generator or a furnace lit or out,
+/// a rod hot or cool, a cable live and a battery's bars are the power's doing, silent.
+///
+/// Only the world's blocks come here (`BlockChanged`): those of a vehicle's grid change in
+/// `VehicleNews::Blocks`, unheard, so a plug aboard is heard by the socket it rests against.
 fn power_sound(before: Option<BlockData>, after: Option<BlockData>) -> Option<Option<Sound>> {
-    use shared::world::power::{is_open, PowerKind};
+    use shared::world::power::{is_open, state, PowerKind};
     let (before, after) = (before?, after?);
     let kind = before.id.power()?;
     if after.id.power() != Some(kind) || before.breaking_progress != after.breaking_progress {
         return None;
     }
-    let thrown = kind == PowerKind::Breaker && is_open(before.level) != is_open(after.level);
-    Some(thrown.then_some(Sound::BreakerClack))
+    let flipped = |bit: u8| (before.level ^ after.level) & bit != 0;
+    Some(match kind {
+        PowerKind::Breaker if is_open(before.level) != is_open(after.level) => {
+            Some(Sound::BreakerClack)
+        }
+        PowerKind::Plug | PowerKind::Socket if flipped(state::LIVE) => Some(Sound::PlugClick),
+        _ => None,
+    })
 }
 
 /// Plays the sounds of the blocks changed, but of those broken where a giant's quake came a
@@ -375,6 +385,35 @@ mod tests {
         let heard = heard(&mut app);
         assert!(!heard.is_empty() && heard.len() <= MOST_HEARD_PER_FRAME);
         assert_eq!(heard[0], Sound::Break(SoundMaterial::Sand));
+    }
+
+    /// The bugs caught: a ship plug going into its shore socket, or out of it, never heard or
+    /// heard more than once; or a click while the energy keeps flowing, or keeps not flowing,
+    /// through them.
+    #[test]
+    fn a_plug_going_in_or_out_of_its_socket_clicks_once_and_one_left_as_it_was_is_silent() {
+        use shared::world::power::state;
+        let with = |id: BlockId, level: u8| {
+            Some(BlockData {
+                level,
+                ..BlockData::new(id, BlockDirection::Front)
+            })
+        };
+        for id in [BlockId::ShoreSocket, BlockId::ShipPlug] {
+            let (out, plugged) = (with(id, 0), with(id, state::LIVE));
+            let mut app = app();
+            for (before, after) in [(out, plugged), (plugged, out)] {
+                app.world_mut().write_message(change(before, after, false));
+                app.update();
+                assert_eq!(heard(&mut app), vec![Sound::PlugClick], "{id:?}");
+            }
+            for unchanged in [out, plugged] {
+                app.world_mut()
+                    .write_message(change(unchanged, unchanged, false));
+                app.update();
+                assert!(heard(&mut app).is_empty(), "{id:?}");
+            }
+        }
     }
 
     #[test]
