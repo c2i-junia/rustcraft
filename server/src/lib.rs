@@ -42,4 +42,6 @@ pub use world::explosion;
 pub use world::flow::LiquidFlow;
 pub use world::format::{write_meta, WorldMeta, FORMAT_VERSION, WORLD_FILE};
 pub use world::generation::{generate_chunk, WorldGenerator};
+/// Electricity, whose networks the tests watch.
+pub use world::power;
 pub use world::saved_map::SavedMap;

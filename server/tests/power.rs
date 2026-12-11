@@ -1,0 +1,327 @@
+//! Electricity (`server::power`) on a server without a network (`server::testing`): a generator
+//! burning coal charges a battery through cables, a starved induction furnace smelts slower than
+//! a fed one, the signal stops a generator, a gauge reads a battery, a funnel feeds a generator
+//! from a side only, and a network whose chunk goes keeps balancing what is left.
+
+use bevy::math::{IVec3, Vec3};
+use bevy::prelude::{App, Transform};
+use server::testing::tick_app;
+use server::ServerWorldMap;
+use shared::players::{Player, PLAYER_HEIGHT};
+use shared::world::power::specs::INDUCTION_COOK_TICKS;
+use shared::world::power::PowerCell;
+use shared::world::signal::state;
+use shared::world::{
+    BlockData, BlockDirection, BlockId, ChunkMap, Container, Furnace, ItemId, ItemStack,
+};
+
+const ID: u64 = 1;
+/// The half side of the world loaded, in blocks.
+const HALF: i32 = 48;
+
+/// A floor of stone whose top is at y = 0, the air above it loaded, and a player standing at
+/// the origin.
+fn world() -> ServerWorldMap {
+    let mut chunks = ChunkMap::with_loaded_region(
+        IVec3::new(-HALF, -16, -HALF),
+        IVec3::new(HALF - 1, 15, HALF - 1),
+    );
+    chunks.fill_box(
+        IVec3::new(-HALF, -16, -HALF),
+        IVec3::new(HALF - 1, 0, HALF - 1),
+        BlockId::Stone,
+    );
+    chunks.take_changed_blocks();
+    let mut world_map = ServerWorldMap {
+        name: "power".into(),
+        chunks,
+        ..Default::default()
+    };
+    let feet = Vec3::new(0.5, 1.0 + PLAYER_HEIGHT / 2.0, 0.5);
+    let player = Player::new(ID, "Ada".into(), feet, Transform::default());
+    world_map.players.insert(ID, player);
+    world_map
+}
+
+fn chunks_mut(app: &mut App) -> &mut ChunkMap {
+    &mut app
+        .world_mut()
+        .resource_mut::<ServerWorldMap>()
+        .into_inner()
+        .chunks
+}
+
+fn map(app: &App) -> &ServerWorldMap {
+    app.world().resource::<ServerWorldMap>()
+}
+
+/// Places `id` at `pos` as a player does: with its furnace and its power cell.
+fn put(chunks: &mut ChunkMap, pos: IVec3, id: BlockId) {
+    put_block(chunks, pos, BlockData::new(id, BlockDirection::Front));
+}
+
+fn put_block(chunks: &mut ChunkMap, pos: IVec3, block: BlockData) {
+    chunks.set_block(pos, block);
+    if block.id.holds_furnace() {
+        chunks.insert_furnace(pos, Furnace::default());
+    }
+    if block.id.holds_power_cell() {
+        chunks.insert_power_cell(pos, PowerCell::default());
+    }
+    if block.id.is_container() {
+        chunks.insert_container(pos, Container::default());
+    }
+}
+
+fn stack(item_id: ItemId, nb: u32) -> ItemStack {
+    ItemStack {
+        item_id,
+        item_type: item_id.get_default_type(),
+        nb,
+    }
+}
+
+/// A generator at `pos` with `coal` coal in its fuel slot.
+fn generator(chunks: &mut ChunkMap, pos: IVec3, coal: u32) {
+    put(chunks, pos, BlockId::CombustionGenerator);
+    chunks.furnace_mut(pos).unwrap().fuel = Some(stack(ItemId::Coal, coal));
+}
+
+/// An induction furnace at `pos` with `sand` sand to smelt.
+fn induction(chunks: &mut ChunkMap, pos: IVec3, sand: u32) {
+    put(chunks, pos, BlockId::InductionFurnace);
+    chunks.furnace_mut(pos).unwrap().input = Some(stack(ItemId::Sand, sand));
+}
+
+fn energy(app: &App, pos: IVec3) -> u64 {
+    map(app)
+        .chunks
+        .power_cell(pos)
+        .map_or(0, |cell| cell.energy)
+}
+
+fn furnace(app: &App, pos: IVec3) -> &Furnace {
+    map(app).chunks.furnace(pos).unwrap()
+}
+
+fn block_at(app: &App, pos: IVec3) -> Option<BlockData> {
+    map(app).chunks.get_block(pos).copied()
+}
+
+fn ticks(app: &mut App, n: u64) {
+    for _ in 0..n {
+        app.update();
+    }
+}
+
+/// Runs `app` until `done`, at most `most` ticks: whether it came.
+fn until(app: &mut App, most: u64, done: impl Fn(&App) -> bool) -> bool {
+    for _ in 0..most {
+        if done(app) {
+            return true;
+        }
+        app.update();
+    }
+    done(app)
+}
+
+#[test]
+fn a_generator_burning_coal_charges_a_battery_through_cables() {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    let at = IVec3::new(0, 1, 6);
+    generator(chunks, at, 4);
+    for x in 1..5 {
+        put(chunks, at + IVec3::X * x, BlockId::PowerCable);
+    }
+    let battery = at + IVec3::X * 5;
+    put(chunks, battery, BlockId::Battery);
+    let mut app = tick_app(world_map, 1);
+
+    ticks(&mut app, 20);
+    assert!(energy(&app, battery) > 0);
+    assert_eq!(
+        block_at(&app, at).unwrap().id,
+        BlockId::LitCombustionGenerator
+    );
+    let cable = block_at(&app, at + IVec3::X).unwrap();
+    assert_ne!(cable.level & shared::world::power::state::LIVE, 0);
+    let charged = energy(&app, battery);
+    ticks(&mut app, 20);
+    assert!(energy(&app, battery) > charged, "it goes on charging");
+}
+
+/// The items made by `furnaces` induction furnaces in a row fed by `generators` generators, in
+/// `ticks` ticks: furnaces under a cable, generators on it.
+fn smelted(generators: i32, furnaces: i32, ticks_run: u64) -> u32 {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    let row = IVec3::new(0, 1, 6);
+    for x in 0..generators.max(furnaces) {
+        put(chunks, row + IVec3::new(x, 1, 0), BlockId::PowerCable);
+    }
+    for x in 0..generators {
+        generator(chunks, row + IVec3::new(x, 2, 0), 64);
+    }
+    for x in 0..furnaces {
+        induction(chunks, row + IVec3::new(x, 0, 0), 64);
+    }
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, ticks_run);
+    (0..furnaces)
+        .map(|x| {
+            furnace(&app, row + IVec3::new(x, 0, 0))
+                .output
+                .map_or(0, |s| s.nb)
+        })
+        .sum()
+}
+
+#[test]
+fn a_starved_induction_furnace_smelts_slower_than_a_fed_one() {
+    let generator = BlockId::CombustionGenerator.power_props().rate;
+    let induction = BlockId::InductionFurnace.power_props().rate;
+    // more furnaces than one generator runs, and enough generators for them all
+    let furnaces = (generator / induction + 1) as i32;
+    let generators = (furnaces as u64 * induction).div_ceil(generator) as i32;
+    let ticks_run = 4 * u64::from(INDUCTION_COOK_TICKS);
+    let starved = smelted(1, furnaces, ticks_run);
+    let fed = smelted(generators, furnaces, ticks_run);
+    assert!(starved > 0);
+    assert!(starved < fed, "{starved} against {fed}");
+}
+
+#[test]
+fn a_signal_stops_a_generator() {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    let at = IVec3::new(0, 1, 6);
+    generator(chunks, at, 4);
+    put(chunks, at + IVec3::X, BlockId::PowerCable);
+    let battery = at + IVec3::X * 2;
+    put(chunks, battery, BlockId::Battery);
+    let lever = at - IVec3::X;
+    let lever_at = |level| BlockData {
+        level,
+        ..BlockData::new(BlockId::Lever, BlockDirection::Front)
+    };
+    chunks.set_block(lever, lever_at(state::ON));
+    let mut app = tick_app(world_map, 1);
+
+    ticks(&mut app, 20);
+    assert_eq!(energy(&app, battery), 0);
+    assert_eq!(
+        furnace(&app, at).fuel.map(|s| s.nb),
+        Some(4),
+        "nothing burnt"
+    );
+
+    chunks_mut(&mut app).set_block(lever, lever_at(0));
+    ticks(&mut app, 20);
+    assert!(energy(&app, battery) > 0);
+}
+
+#[test]
+fn a_gauge_behind_a_battery_lights_a_lamp_once_it_holds_energy() {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    let battery = IVec3::new(0, 1, 6);
+    put(chunks, battery, BlockId::Battery);
+    let at = battery - IVec3::X;
+    generator(chunks, at, 1);
+    let furnace_at = battery + IVec3::Z;
+    put(chunks, furnace_at, BlockId::InductionFurnace);
+    // the gauge faces east, its back to the battery, the lamp before it
+    chunks.set_block(
+        battery + IVec3::X,
+        BlockData::new(BlockId::Gauge, BlockDirection::Right),
+    );
+    let lamp = battery + IVec3::X * 2;
+    chunks.set_block(
+        lamp,
+        BlockData::new(BlockId::SignalLamp, BlockDirection::Front),
+    );
+    let mut app = tick_app(world_map, 1);
+    let lit = |app: &App| block_at(app, lamp).map(|b| b.id) == Some(BlockId::LitSignalLamp);
+
+    assert!(
+        until(&mut app, 200, lit),
+        "lit once the battery holds energy"
+    );
+    assert!(energy(&app, battery) > 0);
+
+    // the generator out, an induction furnace drains the battery
+    let chunks = chunks_mut(&mut app);
+    let fire = chunks.furnace_mut(at).unwrap();
+    fire.fuel = None;
+    fire.burn_left = 0;
+    chunks.power_cell_mut(at).unwrap().work = 0;
+    chunks.furnace_mut(furnace_at).unwrap().input = Some(stack(ItemId::Sand, 64));
+    assert!(
+        until(&mut app, 20_000, |app| !lit(app)),
+        "out once the battery is empty"
+    );
+    assert_eq!(energy(&app, battery), 0);
+    assert_eq!(block_at(&app, lamp).unwrap().id, BlockId::SignalLamp);
+}
+
+#[test]
+fn a_funnel_feeds_a_generator_from_a_side_but_not_from_above() {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    let at = IVec3::new(0, 1, 6);
+    put(chunks, at, BlockId::CombustionGenerator);
+    // a funnel pointing east into its side, and one pointing down into its top
+    let side = at - IVec3::X;
+    put_block(
+        chunks,
+        side,
+        BlockData::new(BlockId::Funnel, BlockDirection::Right),
+    );
+    let above = at + IVec3::Y;
+    put_block(
+        chunks,
+        above,
+        BlockData {
+            level: state::DOWN,
+            ..BlockData::new(BlockId::Funnel, BlockDirection::Front)
+        },
+    );
+    for funnel in [side, above] {
+        chunks.container_mut(funnel).unwrap().slots[0] = Some(stack(ItemId::Coal, 4));
+    }
+    let mut app = tick_app(world_map, 1);
+
+    let fed = |app: &App| furnace(app, at).fuel.is_some_and(|fuel| fuel.nb == 4);
+    assert!(until(&mut app, 400, fed), "{:?}", furnace(&app, at));
+    let left = map(&app).chunks.container(above).unwrap().slots[0];
+    assert_eq!(left, Some(stack(ItemId::Coal, 4)), "nothing from above");
+    assert_eq!(furnace(&app, at).input, None);
+}
+
+#[test]
+fn a_battery_stops_charging_once_its_generators_chunk_is_unloaded() {
+    let mut world_map = world();
+    let chunks = &mut world_map.chunks;
+    // the generator in the chunk at x = -1, the battery in the chunk at x = 0
+    let at = IVec3::new(-1, 1, 6);
+    generator(chunks, at, 8);
+    put(chunks, IVec3::new(0, 1, 6), BlockId::PowerCable);
+    let battery = IVec3::new(1, 1, 6);
+    put(chunks, battery, BlockId::Battery);
+    let mut app = tick_app(world_map, 1);
+    ticks(&mut app, 10);
+    assert!(energy(&app, battery) > 0);
+
+    let gone = shared::world::global_block_to_chunk_pos(&at);
+    assert!(chunks_mut(&mut app).remove_chunk(gone).is_some());
+    let charged = energy(&app, battery);
+    ticks(&mut app, 25);
+    assert_eq!(energy(&app, battery), charged);
+    let power = app.world().resource::<server::power::Power>();
+    assert_eq!(power.sim.net_of(at), None);
+    assert!(
+        power.sim.net_of(battery).is_some(),
+        "what is left is a network"
+    );
+}

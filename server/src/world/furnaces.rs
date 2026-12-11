@@ -14,10 +14,17 @@ pub fn tick_furnaces_system(mut world_map: ResMut<ServerWorldMap>) {
 /// Ticks every furnace of `chunks` once. One that changed is recorded, for the save and for the
 /// player who has it open. Its block is a `LitFurnace` while it burns and a `Furnace` otherwise,
 /// turned as it was: the clients learn it lit or went out from the block updates. An alembic
-/// distils instead (`alchemy`), and stays an alembic.
+/// distils instead (`alchemy`), and stays an alembic. The furnaces of the electrical devices (a
+/// generator's fuel, an induction furnace's items) are the power networks' (`super::power`).
 fn tick_furnaces(chunks: &mut ChunkMap) {
     let positions: Vec<IVec3> = chunks.furnace_positions().collect();
     for pos in positions {
+        if chunks
+            .get_block(pos)
+            .is_some_and(|block| block.id.power().is_some())
+        {
+            continue;
+        }
         let Some(mut furnace) = chunks.furnace(pos).cloned() else {
             continue;
         };
@@ -109,6 +116,21 @@ mod tests {
         tick_furnaces(&mut chunks);
         assert_eq!(chunks.take_changed_furnaces(), vec![AT]);
         assert!(chunks.take_changed_blocks().is_empty());
+    }
+
+    #[test]
+    fn the_furnace_of_a_generator_or_an_induction_furnace_is_not_ticked_as_a_furnace() {
+        for id in [BlockId::CombustionGenerator, BlockId::InductionFurnace] {
+            let furnace = Furnace {
+                input: Some(stack(ItemId::Sand, 2)),
+                fuel: Some(stack(ItemId::Coal, 1)),
+                ..Default::default()
+            };
+            let mut chunks = holding(BlockData::new(id, BlockDirection::Front), furnace.clone());
+            tick_furnaces(&mut chunks);
+            assert_eq!(chunks.furnace(AT), Some(&furnace), "{id:?}");
+            assert_eq!(chunks.get_block(AT).unwrap().id, id);
+        }
     }
 
     #[test]

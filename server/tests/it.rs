@@ -90,6 +90,8 @@ mod photos;
 mod pit_pack;
 #[path = "placeholder_block.rs"]
 mod placeholder_block;
+#[path = "power.rs"]
+mod power;
 #[path = "recipes_live.rs"]
 mod recipes_live;
 #[path = "redline_pack.rs"]

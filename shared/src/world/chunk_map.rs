@@ -86,6 +86,10 @@ pub struct ChunkMap {
     /// second log beside `loaded`, which the signal drains first, for the server's electricity
     /// (`power`), whose networks take in the devices of each chunk loaded.
     power_loaded: Option<Vec<IVec3>>,
+    /// The blocks changed since the last `take_power_changed_blocks`, kept with `power_loaded`:
+    /// the electricity runs before the TNT and the weather of a tick, whose changes are drained
+    /// from `changed` before its next turn.
+    power_changed: Option<HashSet<IVec3>>,
     /// The blocks changed since the last `take_journal`, each with the block there before it,
     /// in the order they changed, if the map keeps them: the server's replays draw the world as
     /// it was (`server::ghosts`).
@@ -709,6 +713,9 @@ impl ChunkMap {
     fn log_change(&mut self, pos: IVec3) {
         self.changed.insert(pos);
         self.unsent.insert(pos);
+        if let Some(changed) = &mut self.power_changed {
+            changed.insert(pos);
+        }
     }
 
     /// Keeps the chunks inserted from now on, for `take_loaded_chunks`.
@@ -727,9 +734,11 @@ impl ChunkMap {
     }
 
     /// Keeps the chunks inserted from now on, for `take_power_loaded_chunks`: a log of its own,
-    /// which `take_loaded_chunks` does not empty.
+    /// which `take_loaded_chunks` does not empty; and the blocks changed, for
+    /// `take_power_changed_blocks`.
     pub fn keep_power_loaded_chunks(&mut self) {
         self.power_loaded.get_or_insert_with(Vec::new);
+        self.power_changed.get_or_insert_with(HashSet::new);
     }
 
     /// Whether the map keeps the chunks inserted for the power (`keep_power_loaded_chunks`).
@@ -742,6 +751,15 @@ impl ChunkMap {
         self.power_loaded
             .as_mut()
             .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// The blocks changed since the last call, as `take_changed_blocks` gives them, if the map
+    /// keeps them for the power (`keep_power_loaded_chunks`), from a log of its own.
+    pub fn take_power_changed_blocks(&mut self) -> Vec<IVec3> {
+        self.power_changed
+            .as_mut()
+            .map(|changed| sorted(changed.drain()))
             .unwrap_or_default()
     }
 
@@ -1628,5 +1646,22 @@ mod tests {
         map.keep_loaded_chunks();
         map.insert_chunk(IVec3::X, Chunk::new());
         assert!(map.take_power_loaded_chunks().is_empty());
+    }
+
+    #[test]
+    fn the_power_log_of_changed_blocks_outlives_the_drain_of_the_tick() {
+        let mut map = loaded(IVec3::ZERO, IVec3::new(15, 15, 15));
+        map.set_block(IVec3::ONE, block(BlockId::Stone));
+        assert!(map.take_power_changed_blocks().is_empty(), "not kept");
+        map.keep_power_loaded_chunks();
+        map.set_block(IVec3::new(2, 1, 1), block(BlockId::Stone));
+        map.remove_block(IVec3::ONE);
+        // the server drains the change log at the end of every tick
+        map.take_changed_blocks();
+        assert_eq!(
+            map.take_power_changed_blocks(),
+            vec![IVec3::ONE, IVec3::new(2, 1, 1)]
+        );
+        assert!(map.take_power_changed_blocks().is_empty());
     }
 }

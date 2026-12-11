@@ -18,6 +18,7 @@ use bevy::math::{IVec3, Vec3};
 use super::furnace::{fuel_ticks, smelting_result};
 use super::growth::reaped;
 use super::liquid::Liquid;
+use super::power::PowerKind;
 use super::signal::{facing, state, EJECTOR_SLOTS};
 use super::{BlockData, BlockDirection, BlockId, ChunkMap, ItemId, ItemStack, ItemType};
 use crate::world::alchemy::is_ingredient;
@@ -131,7 +132,8 @@ fn into_container(world: &mut ChunkMap, pos: IVec3, stack: ItemStack) -> Option<
 /// (`from_above`) or from a side, and returns what is left. A chest, a barrel, an ejector or a
 /// funnel takes it in its slots; a furnace takes what it smelts from above and its fuel from a
 /// side; an alembic its ingredients from above, and from a side its fuel, or an empty vial when
-/// it has none. Nothing else takes anything.
+/// it has none; a combustion generator its fuel from a side, nothing from above; an induction
+/// furnace what it smelts from above, nothing from a side. Nothing else takes anything.
 pub fn insert(
     world: &mut ChunkMap,
     pos: IVec3,
@@ -157,15 +159,18 @@ pub fn insert(
     };
     let item = stack.item_id;
     let alembic = block.id == BlockId::Alembic;
+    let power = block.id.power();
     let fits = |slot: &Option<ItemStack>| room_in(std::slice::from_ref(slot), &stack) > 0;
     // 0: the input, 1: the fuel, 2: the output
     let target = if from_above {
         let takes = if alembic {
             is_ingredient(item)
         } else {
-            smelting_result(item).is_some()
+            power != Some(PowerKind::Generator) && smelting_result(item).is_some()
         };
         (takes && fits(&furnace.input)).then_some(0)
+    } else if power == Some(PowerKind::Induction) {
+        None
     } else if fuel_ticks(item).is_some() && fits(&furnace.fuel) {
         Some(1)
     } else if alembic && item.is_vial() && furnace.output.is_none() {
@@ -195,8 +200,9 @@ pub fn insert(
 }
 
 /// Takes one item out of the block at `pos` that holds things, for a funnel under it: the first
-/// stack of a chest, a barrel, an ejector or a funnel, what a furnace made, a potion an alembic
-/// is done with. `accepts` says whether the funnel has room for it.
+/// stack of a chest, a barrel, an ejector or a funnel, what a furnace or an induction furnace
+/// made, a potion an alembic is done with; nothing of a combustion generator. `accepts` says
+/// whether the funnel has room for it.
 pub fn extract_one(
     world: &mut ChunkMap,
     pos: IVec3,
@@ -212,7 +218,7 @@ pub fn extract_one(
         let container = world.container_mut(pos)?;
         return take_one(&mut container.slots[index]);
     }
-    if !block.id.holds_furnace() {
+    if !block.id.holds_furnace() || block.id.power() == Some(PowerKind::Generator) {
         return None;
     }
     let furnace = world.furnace(pos)?;
@@ -373,6 +379,33 @@ mod tests {
         if id.holds_furnace() {
             world.insert_furnace(pos, Furnace::default());
         }
+    }
+
+    #[test]
+    fn a_generator_takes_fuel_from_a_side_and_an_induction_furnace_its_input_from_above() {
+        let mut world = world();
+        let (generator, induction) = (IVec3::new(0, 1, 0), IVec3::new(3, 1, 0));
+        put(&mut world, generator, BlockId::CombustionGenerator, 0);
+        put(&mut world, induction, BlockId::InductionFurnace, 0);
+        let coal = stack(ItemId::Coal, 1);
+        let sand = stack(ItemId::Sand, 1);
+        // a generator: fuel from a side, nothing from above, nothing out below
+        assert_eq!(insert(&mut world, generator, coal, true), Some(coal));
+        assert_eq!(insert(&mut world, generator, sand, true), Some(sand));
+        assert_eq!(insert(&mut world, generator, sand, false), Some(sand));
+        assert_eq!(insert(&mut world, generator, coal, false), None);
+        assert_eq!(world.furnace(generator).unwrap().fuel, Some(coal));
+        world.furnace_mut(generator).unwrap().output = Some(sand);
+        assert_eq!(extract_one(&mut world, generator, |_| true), None);
+        // an induction furnace: its input from above, nothing from a side, its output below
+        assert_eq!(insert(&mut world, induction, coal, false), Some(coal));
+        assert_eq!(insert(&mut world, induction, sand, false), Some(sand));
+        assert_eq!(insert(&mut world, induction, sand, true), None);
+        assert_eq!(world.furnace(induction).unwrap().input, Some(sand));
+        assert_eq!(world.furnace(induction).unwrap().fuel, None);
+        let glass = stack(ItemId::Glass, 1);
+        world.furnace_mut(induction).unwrap().output = Some(glass);
+        assert_eq!(extract_one(&mut world, induction, |_| true), Some(glass));
     }
 
     #[test]

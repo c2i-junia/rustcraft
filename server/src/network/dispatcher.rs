@@ -79,6 +79,7 @@ pub fn setup_resources_and_events(app: &mut App) {
         .init_resource::<world::cracks::Cracks>()
         .init_resource::<world::chest_lids::ChestLids>()
         .init_resource::<world::signal::Signal>()
+        .init_resource::<world::power::Power>()
         .init_resource::<world::logistics::Logistics>()
         .init_resource::<Locator>()
         // a dedicated server replaces them with those of its files (`init::run`)
@@ -197,6 +198,8 @@ pub enum FeatureSet {
     Signal,
     /// Funnels and conveyors.
     Logistics,
+    /// The power networks (`world::power`).
+    Power,
     Tnt,
     /// The natural disasters (`world::disasters`).
     Disasters,
@@ -371,11 +374,13 @@ pub fn register_systems(app: &mut App) {
                     )
                         .chain(),
                     // the signal after every other change of the blocks of the tick, which wakes
-                    // it, then the funnels and the conveyors
+                    // it, then the funnels and the conveyors, then the power networks, whose
+                    // generators the funnels fed
                     (
                         world::flow::liquid_flow_system.in_set(FeatureSet::Flow),
                         world::signal::signal_system.in_set(FeatureSet::Signal),
                         world::logistics::logistics_system.in_set(FeatureSet::Logistics),
+                        world::power::power_system.in_set(FeatureSet::Power),
                         // the TNT lit by every change of the tick, and the blasts, before the
                         // portals whose walls they broke are looked at
                         world::explosion::tnt_system.in_set(FeatureSet::Tnt),
@@ -575,7 +580,7 @@ pub fn register_systems(app: &mut App) {
 /// world's `ActiveFeatures`, its systems do not run. The sets of no module, or whose moves the
 /// world rules turn off (`ActiveFeatures::apply_module_gates_to_rules`), always run.
 #[cfg(test)]
-pub const FEATURE_MODULES: [(FeatureSet, &str); 14] = [
+pub const FEATURE_MODULES: [(FeatureSet, &str); 15] = [
     (FeatureSet::Survival, ids::SURVIVAL),
     (FeatureSet::Spells, ids::MAGIC),
     (FeatureSet::Ether, ids::MAGIC),
@@ -590,6 +595,7 @@ pub const FEATURE_MODULES: [(FeatureSet, &str); 14] = [
     (FeatureSet::Tnt, ids::ENGINEERING),
     (FeatureSet::Combat, ids::COMBAT),
     (FeatureSet::Disasters, ids::DISASTERS),
+    (FeatureSet::Power, ids::ELECTRICITY),
 ];
 
 /// Gives each set of `FEATURE_MODULES` the condition that its module is on, through the
