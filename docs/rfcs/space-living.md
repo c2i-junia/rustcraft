@@ -363,3 +363,75 @@ before this track and still do (`every_recipe_with_planks_is_made_by_each_specie
 `what_smelts_into_an_item_is_listed_in_the_order_of_the_items`,
 `every_tool_is_an_unworn_tool_of_its_tier_that_stacks_to_one`,
 `items_fall_in_the_categories_of_the_browser`): content of other modules, not this track's.
+
+## As built — track R (lots R1, R2)
+
+Commits `46f510b06` (R1) and `0809d4dd0` (R2), on `feat/space-rockets`.
+
+### Built
+
+- **R1, ships in the sky.** `vehicles::gravity_at(world, at)` reads the map: a body's free pull
+  (`Bodies::free_pull`, toward the face of its dominant axis) where one reaches, else the
+  world's down weighted by the vault (`ChunkMap::world_pull`). Every air force (face drag,
+  plates, propellers, thrusters, balloons) is scaled by `ChunkMap::air_at`; the thruster
+  breathes air and burns as thick as it is. Bodies are clamped to `MAX_VEHICLE_SPEED` (60) after
+  each step. A six-way part placed against a floor or a ceiling faces away from it
+  (`parts::placed`).
+- **R2, rocket parts**, in the module `rustcraft:space_ships` (`space_ships.ron`), engine blocks
+  at the end of `engine_blocks!` and the engine item `Ergol`:
+  - rocket nozzle (`PartKind::Nozzle`): twice a thruster's thrust, the thruster's channels,
+    burns `NOZZLE_BURN` ergol a second at full throttle, the same in the Void (`forces.rs`);
+  - ergol tank (`vehicles::ergol`): `TANK_ERGOL` each, poured by a right click with ergol;
+    the ergol is shared over the tanks in the mass report, and the body's mass follows it
+    (`Vehicle::mass_revision`);
+  - still (`Station::Still`): the furnace machinery with the content list `distilling`
+    (`(input, count, out)`, tags allowed): coal, charcoal, four kelp give ergol; funnels and
+    shift-clicks feed it;
+  - cockpit: a helm (`PartKind::Helm`) that is sealed; track S reads
+    `shared::vehicles::aboard::in_sealed_cockpit(player: &Player, world: &ChunkMap) -> bool`;
+  - magnetic landing gear (`physics::land_on_gear`): a gear touching a block with a hitbox, at
+    under 4 blocks/s, controls idle, for 0.5 s anchors the ship (`Vehicle::gear_held`); any
+    throttle frees it; told as "landed"/"lifted" with the anchor's sounds;
+  - parachute (`physics::open_chutes`): opens falling over 8 blocks/s along the gravity with air
+    over 0.2 at a chute, folds under 1 block/s; drag `CHUTE_DRAG × air × |v| v` at the part; the
+    client spreads a canopy (`moving::Canopy`);
+  - the Sparrow (`assets/vehicles/sparrow.ron`, 27 blocks, `/vehicle spawn sparrow` fills its
+    ergol); the HUD line of a cockpit's pilot adds the climb, the weight in g and the ergol.
+- Protocol: `crates/protocol/changes/space-ships.md`. `vehicles.bin` starts with a version
+  number and carries the ergol, the gear and the parachutes; a file of before is still read.
+
+### Deviations
+
+- The module is `rustcraft:space_ships`, not `rustcraft:space_living`, so that the two tracks
+  never edit the same file; worlds that have engineering on adopt it (`ADOPTED_MODULES`).
+- The flight display is in the driver's line over the hotbar (`ui/hud/mount.rs`), not a panel
+  of its own; altitude and speed were already there.
+- The still is « Distillateur » in French: « Alambic » is the alchemy's alembic. It has no lit
+  variant.
+- The gear's clank is the anchor's sound (`vehicle/anchor_drop`, `anchor_lift`).
+- "Twice the tanks of stone ballast" is read as stone weighing twice the four full tanks.
+  `TANK_FULL_MASS` is 20 so that this keeps the overloaded Sparrow on its pad while a full one
+  climbs (a full Sparrow is about 145 blocks of water: thrust over weight 1.7).
+- Body pull replaces the world's down where a body reaches, as for players: the sky islets now
+  pull the vehicles in their fields (the only change under y 400). The impacts keep the ground
+  gravity as their unit.
+
+### Known limits
+
+- The item browser does not list what the still makes: ergol reads as "gathered".
+- A ship unanchored by hand on its gear, at rest, is held again after half a second.
+- The client does not predict the vehicles: the nozzle plume and roar follow the server's
+  controls and ergol.
+- The French weight shows a decimal point (`0.4 g`).
+
+### Tests run
+
+Targeted only; the full suite (`just check`, `just test-fast`) did not run.
+`cargo test -p server --lib vehicles` (43 tests, the Sparrow's flight, the overload, the gear
+on a body's face, the parachute in air and in the Void, the saves old and new); `-p shared
+--lib` on vehicles, ergol, furnace, content, features, experiences, inventory, logistics
+(green but `world::furnace::tests::what_smelts_into_an_item_is_listed_in_the_order_of_the_items`,
+red before this track: the disasters' `charred_log`); `-p client --lib` on vehicles, furnace,
+mount, interactions, i18n, materials (green but two item browser tests red before this track:
+`charred_log` and the count of cobblestone's uses). `just check-content`, `cargo fmt`, clippy
+on shared, server and client with `-D warnings`, `just prepush`, and the `play` build.
