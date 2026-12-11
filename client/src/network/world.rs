@@ -772,6 +772,11 @@ pub fn update_world_from_network(
                 }
             }
             ServerToClientMessage::Feature(msg) => {
+                // The power lines, which the wire spool predicts, are known at once: the server
+                // tells them as a player joins, before the game reads the features' messages
+                if crate::world::power::lines::receive_lines(&mut world.blocks, &msg) {
+                    continue;
+                }
                 debug!(
                     "Feature message {} (version {}, {} bytes)",
                     msg.feature,

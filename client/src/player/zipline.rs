@@ -94,7 +94,7 @@ fn spans(line: &Zipline, mut alongs: Vec<f32>) -> Vec<(Vec3, Vec3)> {
 
 /// The pieces of a span of cable from `from` to `to`, hanging toward -Y: where each is, turned
 /// along it and stretched to its length.
-fn pieces(from: Vec3, to: Vec3) -> impl Iterator<Item = Transform> {
+pub(crate) fn pieces(from: Vec3, to: Vec3) -> impl Iterator<Item = Transform> {
     let length = from.distance(to);
     let sag = (length * SAG_PER_BLOCK).min(MOST_SAG);
     let at = move |t: f32| from.lerp(to, t) + Vec3::NEG_Y * (sag * 4.0 * t * (1.0 - t));
