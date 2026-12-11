@@ -1065,6 +1065,23 @@ fn a_drill_broken_takes_its_pipe_in_a_chunk_not_loaded_once_it_is() {
     assert_eq!(pipe_left(&app, depth), Vec::<IVec3>::new());
 }
 
+#[test]
+fn a_gap_of_two_cells_broken_in_the_pipe_of_a_standing_drill_leaves_the_pipe_under_it() {
+    let depth = 6;
+    let mut app = tick_app(piped_drill_world(depth, 0), 1);
+    ticks(&mut app, 2);
+    // a player breaks one cell, then the one under it
+    for down in [3, 4] {
+        chunks_mut(&mut app).remove_block(DRILL - IVec3::Y * down);
+        ticks(&mut app, 2);
+    }
+    let kept: Vec<IVec3> = [1, 2, 5, 6]
+        .into_iter()
+        .map(|down| DRILL - IVec3::Y * down)
+        .collect();
+    assert_eq!(pipe_left(&app, depth), kept);
+}
+
 const COIL: IVec3 = IVec3::new(0, 1, 6);
 
 /// A Tesla coil at `COIL` beside a full battery: its buffer charges.
