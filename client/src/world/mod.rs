@@ -22,6 +22,7 @@ pub mod disasters;
 pub mod flock;
 pub mod lightning;
 pub mod movers;
+pub mod power;
 pub mod precipitation;
 pub mod prediction;
 pub mod rendering;
@@ -110,6 +111,7 @@ pub fn world_plugin(app: &mut App) {
             tnt::tnt_plugin,
             movers::movers_plugin,
             disasters::disasters_plugin,
+            power::power_plugin,
         ))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()

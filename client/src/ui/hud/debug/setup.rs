@@ -135,20 +135,33 @@ pub(crate) fn debug_line(text: &str, color: Color, font: TextFont) -> impl Bundl
     (Text::new(text), font, TextColor(color))
 }
 
-/// The fonts of the overlay: the numbers, the labels and the titles of the cards.
+/// The fonts of the overlay: the numbers, the labels and the titles of the cards. The
+/// multimeter's card (`world::power::meter`) is drawn with them too.
 #[derive(Clone)]
-struct Fonts {
-    value: TextFont,
-    label: TextFont,
-    title: TextFont,
+pub(crate) struct Fonts {
+    pub(crate) value: TextFont,
+    pub(crate) label: TextFont,
+    pub(crate) title: TextFont,
 }
 
 impl Fonts {
-    fn value(&self, text: &str) -> impl Bundle {
+    pub(crate) fn new(assets: &AssetServer) -> Self {
+        let value = debug_font(assets);
+        Self {
+            label: sized(&value, theme::font_s() - 2.0),
+            title: TextFont {
+                font: assets.load(FONT_PATH).into(),
+                ..TextFont::from_font_size(theme::font_s())
+            },
+            value,
+        }
+    }
+
+    pub(crate) fn value(&self, text: &str) -> impl Bundle {
         debug_line(text, theme::text(), self.value.clone())
     }
 
-    fn muted(&self, text: &str) -> impl Bundle {
+    pub(crate) fn muted(&self, text: &str) -> impl Bundle {
         debug_line(text, theme::muted(), self.label.clone())
     }
 
@@ -179,7 +192,7 @@ fn bevel() -> BorderColor {
     }
 }
 
-fn row(gap: f32) -> Node {
+pub(crate) fn row(gap: f32) -> Node {
     Node {
         flex_direction: FlexDirection::Row,
         align_items: AlignItems::Center,
@@ -189,7 +202,12 @@ fn row(gap: f32) -> Node {
 }
 
 /// A card of the overlay, titled, with the thing on the right of its title if any.
-fn card(commands: &mut Commands, fonts: &Fonts, parent: Entity, title: &str) -> (Entity, Entity) {
+pub(crate) fn card(
+    commands: &mut Commands,
+    fonts: &Fonts,
+    parent: Entity,
+    title: &str,
+) -> (Entity, Entity) {
     let card = commands
         .spawn((
             Node {
@@ -259,7 +277,7 @@ fn labelled(
 }
 
 /// A thin bar under a value.
-fn bar() -> impl Bundle {
+pub(crate) fn bar() -> impl Bundle {
     (
         Node {
             width: percent(100),
@@ -307,15 +325,7 @@ pub fn setup_hud(
     assets: Res<AssetServer>,
     column: Single<Entity, With<TopLeftColumn>>,
 ) {
-    let value = debug_font(&assets);
-    let fonts = Fonts {
-        label: sized(&value, theme::font_s() - 2.0),
-        title: TextFont {
-            font: assets.load(FONT_PATH).into(),
-            ..TextFont::from_font_size(theme::font_s())
-        },
-        value,
-    };
+    let fonts = Fonts::new(&assets);
     let big = sized(&fonts.value, theme::font_xl());
     let root = commands
         .spawn((

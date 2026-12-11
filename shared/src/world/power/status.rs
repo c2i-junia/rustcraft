@@ -42,6 +42,31 @@ pub enum PowerStatus {
 }
 
 impl PowerStatus {
+    /// Every status, in the order of their declaration.
+    pub const ALL: [PowerStatus; 21] = [
+        Self::Working,
+        Self::Idle,
+        Self::Starved,
+        Self::StoppedBySignal,
+        Self::NoFuel,
+        Self::NoSky,
+        Self::Night,
+        Self::NoWind,
+        Self::Blocked,
+        Self::NoWater,
+        Self::Full,
+        Self::Flooded,
+        Self::Unbreakable,
+        Self::HitContainer,
+        Self::Shielded,
+        Self::ReachedBottom,
+        Self::Charging,
+        Self::Discharging,
+        Self::Open,
+        Self::NotConnected,
+        Self::NetworkTooBig,
+    ];
+
     /// The key of its name in the lang files: `power.status.<snake_case>`.
     pub fn lang_key(self) -> &'static str {
         match self {
@@ -76,31 +101,8 @@ mod tests {
 
     #[test]
     fn every_status_has_a_key_of_its_own_named_after_it() {
-        let all = [
-            PowerStatus::Working,
-            PowerStatus::Idle,
-            PowerStatus::Starved,
-            PowerStatus::StoppedBySignal,
-            PowerStatus::NoFuel,
-            PowerStatus::NoSky,
-            PowerStatus::Night,
-            PowerStatus::NoWind,
-            PowerStatus::Blocked,
-            PowerStatus::NoWater,
-            PowerStatus::Full,
-            PowerStatus::Flooded,
-            PowerStatus::Unbreakable,
-            PowerStatus::HitContainer,
-            PowerStatus::Shielded,
-            PowerStatus::ReachedBottom,
-            PowerStatus::Charging,
-            PowerStatus::Discharging,
-            PowerStatus::Open,
-            PowerStatus::NotConnected,
-            PowerStatus::NetworkTooBig,
-        ];
         let mut keys = std::collections::HashSet::new();
-        for status in all {
+        for status in PowerStatus::ALL {
             let key = status.lang_key();
             // the variant's name in snake case
             let snake: String = format!("{status:?}")

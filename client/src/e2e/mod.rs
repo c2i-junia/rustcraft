@@ -64,6 +64,7 @@ mod plates;
 mod player_model;
 mod portal_seam;
 mod portals;
+mod power;
 mod preload;
 mod progress;
 mod raw_client;
