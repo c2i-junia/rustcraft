@@ -103,7 +103,7 @@ fn roughness(length: f32) -> f32 {
 
 /// The points of a channel from `from` to `to`, by midpoint displacement: each piece is split
 /// in two at a middle thrown sideways by a part of its length, until the pieces are short.
-fn channel(rng: &mut BoltRng, from: Vec3, to: Vec3) -> Vec<Vec3> {
+pub(crate) fn channel(rng: &mut BoltRng, from: Vec3, to: Vec3) -> Vec<Vec3> {
     let mut points = vec![from, to];
     loop {
         let mut split = Vec::with_capacity(points.len() * 2);

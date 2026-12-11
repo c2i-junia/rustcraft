@@ -36,6 +36,7 @@ use crate::shader_assets::embed_shader;
 
 use super::{shown_reach, Lightning};
 use crate::state::GameState;
+use crate::world::power::arcs::{arc_vertices, Arcs};
 use crate::world::precipitation::render::{
     forget_views_no_longer_drawn, PrecipitationView, UnderWaterView,
 };
@@ -170,12 +171,17 @@ pub fn lightning_render_plugin(app: &mut App) {
 /// Tells the pass the bolts seen now.
 fn lightning_draw_system(
     lightning: Res<Lightning>,
+    arcs: Option<Res<Arcs>>,
     graphics: Res<GraphicsSettings>,
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     mut draw: ResMut<LightningDraw>,
 ) {
-    let vertices = bolt_vertices(&lightning);
+    let mut vertices = bolt_vertices(&lightning);
+    // the arcs of the Tesla coils are drawn as bolts
+    if let Some(arcs) = arcs {
+        vertices.extend(arc_vertices(&arcs));
+    }
     if vertices.len() < 2 {
         if draw.0.is_some() {
             draw.0 = None;
