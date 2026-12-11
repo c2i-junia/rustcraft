@@ -265,10 +265,16 @@ impl ChunkMap {
     /// hear about the blocks of a chunk that is gone. This is not a block change.
     pub fn remove_chunk(&mut self, chunk_pos: IVec3) -> Option<Chunk> {
         let chunk = self.chunks.remove(&chunk_pos)?;
-        for log in [&mut self.changed, &mut self.unsent] {
+        for log in [&mut self.changed, &mut self.unsent]
+            .into_iter()
+            .chain(self.power_changed.as_mut())
+        {
             if !log.is_empty() {
                 log.retain(|pos| global_block_to_chunk_pos(pos) != chunk_pos);
             }
+        }
+        if let Some(loaded) = &mut self.power_loaded {
+            loaded.retain(|&pos| pos != chunk_pos);
         }
         self.containers.remove_chunk(chunk_pos);
         self.furnaces.remove_chunk(chunk_pos);
@@ -1684,5 +1690,19 @@ mod tests {
             vec![IVec3::ONE, IVec3::new(2, 1, 1)]
         );
         assert!(map.take_power_changed_blocks().is_empty());
+    }
+
+    #[test]
+    fn the_power_hears_nothing_of_a_chunk_removed_before_its_turn() {
+        // a drill whose chunk unloads with a change pending must not read as broken: its pipe
+        // would be pulled when the chunk comes back
+        let mut map = loaded(IVec3::ZERO, IVec3::new(15, 15, 15));
+        map.keep_power_loaded_chunks();
+        map.insert_chunk(IVec3::X, Chunk::new());
+        map.set_block(IVec3::ONE, block(BlockId::Stone));
+        map.remove_chunk(IVec3::ZERO);
+        map.remove_chunk(IVec3::X);
+        assert!(map.take_power_changed_blocks().is_empty());
+        assert!(map.take_power_loaded_chunks().is_empty());
     }
 }
