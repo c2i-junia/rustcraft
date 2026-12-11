@@ -690,6 +690,7 @@ outputs = [
     "assets/sounds/player/wind_river.ogg",
     "assets/sounds/player/wing_flap.ogg",
     "assets/sounds/player/zipline_whirr.ogg",
+    "assets/sounds/power/*.ogg",
     "assets/sounds/signal/click.ogg",
     "assets/sounds/signal/ejector.ogg",
     "assets/sounds/signal/ram.ogg",

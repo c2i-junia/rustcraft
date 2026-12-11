@@ -9,9 +9,8 @@ use crate::world::data::ServerWorldMap;
 
 /// How far from where a strike was drawn a rod draws it to itself, in blocks.
 pub const ROD_REACH: f32 = 64.0;
-/// The sound of a strike a rod caught, heard from the rod: the spark of the spells, until
-/// electricity has sounds of its own.
-pub const STRIKE_SOUND: &str = "spells/spark_hit";
+/// The sound of a strike a rod caught, heard from the rod.
+pub const STRIKE_SOUND: &str = "power/strike";
 
 /// The rod a strike drawn at `at` lands on instead, if one within `ROD_REACH` of it sees the
 /// sky under no veil of `wells` (`PowerSim::nearest_rod`): that rod takes it

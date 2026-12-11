@@ -39,7 +39,7 @@ fn block_sound(
     }
     // The flow never makes nor takes a source: one that comes or goes amid water or air is a
     // bucket's
-    if let Some(sound) = signal_sound(before, after) {
+    if let Some(sound) = signal_sound(before, after).or_else(|| power_sound(before, after)) {
         return sound;
     }
     // A fire the local player puts out puffs out; one that burns out, or that another player
@@ -117,6 +117,20 @@ fn signal_sound(before: Option<BlockData>, after: Option<BlockData>) -> Option<O
         }
         _ => return None,
     })
+}
+
+/// The sound of an electrical block changing its state, `Some(None)` for a change heard as
+/// nothing: a breaker thrown clacks; a generator or a furnace lit or out, a rod hot or cool, a
+/// cable live and a battery's bars are the power's doing, silent.
+fn power_sound(before: Option<BlockData>, after: Option<BlockData>) -> Option<Option<Sound>> {
+    use shared::world::power::{is_open, PowerKind};
+    let (before, after) = (before?, after?);
+    let kind = before.id.power()?;
+    if after.id.power() != Some(kind) || before.breaking_progress != after.breaking_progress {
+        return None;
+    }
+    let thrown = kind == PowerKind::Breaker && is_open(before.level) != is_open(after.level);
+    Some(thrown.then_some(Sound::BreakerClack))
 }
 
 /// Plays the sounds of the blocks changed, but of those broken where a giant's quake came a
@@ -253,6 +267,50 @@ mod tests {
             block_sound(source, dirt, true),
             Some(Sound::Place(SoundMaterial::Dirt))
         );
+    }
+
+    #[test]
+    fn a_breaker_thrown_clacks_and_a_power_block_changing_its_state_is_silent() {
+        use shared::world::power::state;
+        let with = |id: BlockId, level: u8| {
+            Some(BlockData {
+                level,
+                ..BlockData::new(id, BlockDirection::Front)
+            })
+        };
+        for local in [true, false] {
+            let (closed, open) = (
+                with(BlockId::Breaker, 0),
+                with(BlockId::Breaker, state::MANUAL_OPEN),
+            );
+            let by_signal = with(BlockId::Breaker, state::SIGNAL_OPEN);
+            for (before, after) in [(closed, open), (open, closed), (closed, by_signal)] {
+                assert_eq!(block_sound(before, after, local), Some(Sound::BreakerClack));
+            }
+            // the signal opening one opened by hand moves nothing
+            let both = with(BlockId::Breaker, state::MANUAL_OPEN | state::SIGNAL_OPEN);
+            assert_eq!(block_sound(open, both, local), None);
+            // lit, hot, live, its bars: the power changes them, not a hand
+            for (before, after) in [
+                (
+                    BlockId::CombustionGenerator,
+                    BlockId::LitCombustionGenerator,
+                ),
+                (BlockId::LitInductionFurnace, BlockId::InductionFurnace),
+                (BlockId::LightningRod, BlockId::HotLightningRod),
+            ] {
+                assert_eq!(block_sound(with(before, 0), with(after, 0), local), None);
+            }
+            let cable = |level| with(BlockId::PowerCable, level);
+            assert_eq!(block_sound(cable(0), cable(state::LIVE), local), None);
+            let battery = |level| with(BlockId::Battery, level);
+            assert_eq!(block_sound(battery(1), battery(2), local), None);
+        }
+        // placed and broken as any block
+        assert!(matches!(
+            block_sound(None, with(BlockId::Breaker, 0), true),
+            Some(Sound::Place(_))
+        ));
     }
 
     fn app() -> App {

@@ -257,6 +257,13 @@ pub struct RotorTurning {
     blades: Option<(Entity, Entity)>,
 }
 
+impl RotorTurning {
+    /// How fast it turns now, in radians a second.
+    pub fn speed(&self) -> f32 {
+        self.speed
+    }
+}
+
 pub(super) fn rotors_plugin(app: &mut App) {
     app.init_resource::<NearRotors>()
         .add_systems(Startup, setup_looks)

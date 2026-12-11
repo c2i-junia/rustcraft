@@ -569,6 +569,8 @@ pub enum Sound {
     RamMove,
     /// An ejector throws: a spring's twang and a rattle.
     EjectorFire,
+    /// A breaker opens or closes: the clack of its lever.
+    BreakerClack,
     /// A player's gravity turns (`world::crystals`): a deep whoomp and a chime of the crystal.
     GravityTurn,
     /// A rift pearl thrown: the whip of the air.
@@ -719,7 +721,7 @@ impl Sound {
 
     /// The sounds of the later features (`tools/assetgen/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 65] = [
+    pub const FEATURES: [Sound; 66] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -782,6 +784,7 @@ impl Sound {
         Sound::SignalClick,
         Sound::RamMove,
         Sound::EjectorFire,
+        Sound::BreakerClack,
         Sound::GravityTurn,
         Sound::PearlThrow,
         Sound::PearlLand,
@@ -962,6 +965,7 @@ impl Sound {
             Sound::SignalClick => one("signal/click"),
             Sound::RamMove => one("signal/ram"),
             Sound::EjectorFire => one("signal/ejector"),
+            Sound::BreakerClack => one("power/clack"),
             Sound::GravityTurn => one("gravity/turn"),
             // No sounds of their own: the grapple's throw, and the ether step's snap
             Sound::PearlThrow => one("player/grapple_throw"),

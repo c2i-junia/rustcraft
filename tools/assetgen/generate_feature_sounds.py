@@ -26,7 +26,9 @@ out; the creak of the Spring Soles fully charged and the twang of their jump, an
 the Anvil Heels' slam; the blow of the Gust Bellows and the whoosh of the Dash Bracer; the
 hiss of the jetpack, a seamless loop, and the clank of the magnetic boots catching a wall; and
 the vehicles: an engine and a propeller, both seamless loops, a crash, and an
-anchor dropped and lifted.
+anchor dropped and lifted; and electricity: the hum of a machine at work and the swish of a
+wind turbine's blades, both seamless loops, the zap of a Tesla coil's arc, the clack of a
+breaker, and a strike caught by a lightning rod.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -1440,6 +1442,78 @@ def build_vehicle_anchor_lift(rng):
     return finish(outdoors(rng, chain * 0.6 + latch * 0.8, 0.12), -20)
 
 
+# --- electricity ---------------------------------------------------------------
+
+
+def build_power_hum(rng):
+    """Seamless 4 s loop of a machine at work on the power: a warm hum of 100 Hz and its
+    harmonics, the second doubled a little off so that it beats slowly, and a faint whisper of a
+    coil above it. Every partial has a whole number of cycles in the loop, so the tones wrap at the
+    seam by themselves; the whisper is crossfaded there with equal power."""
+    d, xf = 4.0, 1.0
+    t = t_axis(d)
+
+    def tone(cycles, gain):
+        return gain * np.sin(2 * np.pi * cycles * t / d + rng.uniform(0, 2 * np.pi))
+
+    hum = tone(400, 1.0) + tone(800, 0.45) + tone(801, 0.3) + tone(1200, 0.12) + tone(1600, 0.05)
+    coil = band(colored(rng, d + xf, 1), 900, 3000, order=2)
+    coil = seam(coil * loop_swell(rng, d + xf, d, 0.4, (1, 2)), d, xf)
+    y = hum * loop_swell(rng, d, d, 0.12, (1, 2)) + coil * 0.04
+    return y * 10 ** ((-30 - loudness(y)) / 20)
+
+
+def build_power_swish(rng):
+    """Seamless 2 s loop of the blades of a wind turbine sweeping the air: six soft swishes, a
+    blade passing every third of a second, over a low breath of wind. The client plays it faster
+    as the rotor turns faster. The noise is crossfaded at the seam with equal power; the sweeps
+    are of whole numbers of cycles, so they wrap."""
+    d, xf = 2.0, 0.4
+    t = t_axis(d)
+    air = seam(band(colored(rng, d + xf, 1), 250, 1400, order=2), d, xf)
+    passes = 0.15 + 0.85 * np.abs(np.sin(np.pi * 6 * t / d)) ** 4
+    breath = seam(band(colored(rng, d + xf, 2), 60, 400, order=2), d, xf)
+    y = air * passes + breath * 0.5
+    return y * 10 ** ((-30 - loudness(y)) / 20)
+
+
+def build_power_zap(rng):
+    """The arc of a Tesla coil: a buzz tearing down in pitch, a crackle of sparks through it, and
+    a soft snap of the air at its start."""
+    d = 0.4
+    t = t_axis(d)
+    pitch = np.interp(t, [0, 0.05, d], [900, 240, 160])
+    buzz = np.sin(2 * np.pi * np.cumsum(pitch) / 44100)
+    buzz = np.sign(buzz) * np.abs(buzz) ** 0.5
+    buzz = band(buzz, 80, 2400) * curve(d, (0, 0), (0.004, 1), (0.12, 0.45), (0.3, 0.1), (d, 0))
+    sparks = grains(rng, d, curve(d, (0, 1400), (0.1, 600), (0.3, 80), (d, 0)), 1800, 8000,
+                    (0.0001, 0.0005), 1.0, bands=4)
+    snap = band(white(rng, d), 600, 5000) * env(d, 0.0005, 0.008)
+    return finish(outdoors(rng, buzz * 0.35 + sparks * 0.5 + snap * 0.3), -22)
+
+
+def build_power_clack(rng):
+    """A breaker thrown: the heavy clack of its lever snapping over, the knock of its box, and a
+    short ring of its contacts."""
+    d = 0.3
+    clack = modes(rng, d, [(1500, 0.015, 1.0), (2300, 0.01, 0.5), (900, 0.025, 0.6)], 0.004)
+    knock = thump(rng, d, 240, 120, 0.03) * 0.7
+    ring = place_at(d, modes(rng, 0.25, [(3100, 0.04, 0.3), (4400, 0.03, 0.15)], 0.002), 0.004)
+    return finish(outdoors(rng, clack * 0.5 + knock + ring * 0.2), -23)
+
+
+def build_power_strike(rng):
+    """A strike caught by a lightning rod: a crack of the bolt, a deep thump of its blow, and the
+    rod sizzling out as its charge runs into the batteries."""
+    d = 1.3
+    crack = band(white(rng, d), 500, 7000) * env(d, 0.0005, 0.02)
+    blow = thump(rng, d, 130, 45, 0.18)
+    sizzle = grains(rng, d, curve(d, (0, 0), (0.02, 1600), (0.4, 700), (1.1, 60), (d, 0)), 2000,
+                    9000, (0.0001, 0.0004), 0.9, bands=5)
+    hiss = band(colored(rng, d, 1), 1500, 6000) * curve(d, (0, 0), (0.03, 0.6), (0.5, 0.2), (1.2, 0))
+    return finish(outdoors(rng, crack * 0.6 + blow * 0.8 + sizzle * 0.35 + hiss * 0.15, 0.2), -19)
+
+
 def main():
     write_ogg("armour/leather_on", build_leather_on)
     write_ogg("armour/leather_off", build_leather_off)
@@ -1560,6 +1634,11 @@ def main():
     write_ogg("vehicle/crash", build_vehicle_crash)
     write_ogg("vehicle/anchor_drop", build_vehicle_anchor_drop)
     write_ogg("vehicle/anchor_lift", build_vehicle_anchor_lift)
+    write_ogg("power/hum", build_power_hum)
+    write_ogg("power/swish", build_power_swish)
+    write_ogg("power/zap", build_power_zap)
+    write_ogg("power/clack", build_power_clack)
+    write_ogg("power/strike", build_power_strike)
 
 
 if __name__ == "__main__":
