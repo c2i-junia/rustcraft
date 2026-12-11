@@ -1,7 +1,7 @@
 //! What the busy electrical devices near the camera throw into the air
 //! (`docs/rfcs/electricity.md`, Client): smoke over a generator that burns, dust and sparks at
-//! the head of a drill at work, sparks off a rod still hot from a strike; an air regenerator at
-//! work throws nothing, it is only heard. The devices are found as the rotors are
+//! the head of a drill at work, sparks off a rod still hot from a strike, a pale breath out of the
+//! vent of an air regenerator at work. The devices are found as the rotors are
 //! (`rotors::nearest_rotors`): every `SCAN_SECONDS`, or at once when a block of a busy kind
 //! changes, looking only in the chunks whose palette may hold one. The hums of `sound` come from
 //! the same list.
@@ -10,6 +10,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use rand::Rng;
 use shared::world::power::{state, PowerKind};
+use shared::world::rooms::generator_cell;
 use shared::world::{global_block_to_chunk_pos, BlockData, BlockId, ChunkMap};
 use shared::CHUNK_SIZE;
 
@@ -28,16 +29,19 @@ const SCAN_SECONDS: f32 = 0.5;
 const MOST_PIPE: i32 = 512;
 
 /// Puffs of smoke a second over a generator that burns, specks of dust and sparks a second at a
-/// drill's head, sparks a second off a hot rod.
+/// drill's head, sparks a second off a hot rod, wisps of air a second out of a regenerator.
 const SMOKE_RATE: f32 = 4.0;
 const DUST_RATE: f32 = 14.0;
 const DRILL_SPARK_RATE: f32 = 6.0;
 const ROD_SPARK_RATE: f32 = 12.0;
+const BREATH_RATE: f32 = 5.0;
 
 const SMOKE: [u8; 3] = [78, 76, 74];
 /// The sparks of a drill grinding rock, and the cyan sparks of a rod's charge.
 const GRIND: [u8; 3] = [255, 190, 90];
 const CHARGE: [u8; 3] = [150, 235, 255];
+/// The air a regenerator breathes into its room.
+const BREATH: [u8; 3] = [215, 240, 245];
 
 /// What a busy device near the camera is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,7 +320,26 @@ pub fn throw_particles(
                     ));
                 }
             }
-            Busy::Smelting | Busy::Breathing => {}
+            // out of its vent into the room, slowing as it spreads
+            Busy::Breathing => {
+                let Some(vent) = generator_cell(&world.blocks, at) else {
+                    continue;
+                };
+                let out = (vent - at).as_vec3();
+                let air = looks.material(&mut materials, BREATH, false);
+                for _ in 0..count(BREATH_RATE, secs, &mut rng) {
+                    let spread = scatter(&mut rng, -1.0) * (Vec3::ONE - out.abs());
+                    commands.queue(spawn_particle(
+                        cube.clone(),
+                        air.clone(),
+                        centre + out * 0.55 + spread * 0.3,
+                        rng.gen_range(0.6..1.1),
+                        rng.gen_range(0.04..0.09),
+                        out * rng.gen_range(0.7..1.3) + spread * 0.2,
+                    ));
+                }
+            }
+            Busy::Smelting => {}
         }
     }
 }
