@@ -1665,84 +1665,10 @@ fn place_block(
         block_id
     };
 
-    // A part of a vehicle faces the way it is placed (`vehicles::parts::placed`)
-    let part = PartKind::of(block_id)
-        .map(|kind| crate::vehicles::parts::placed(kind, face, action.camera.forward().into()));
-    // A vine is turned toward the block it is placed against, a furnace or a chest toward the
-    // player
-    let direction = match block_id {
-        _ if part.is_some() => part.map_or(BlockDirection::Front, |(direction, _)| direction),
-        BlockId::Vine | BlockId::Ladder | BlockId::WallTorch => {
-            let Some(toward) = BlockDirection::toward(-target.face.to_ivec3()) else {
-                return refused(Refusal::NotASide);
-            };
-            toward
-        }
-        BlockId::Furnace
-        | BlockId::Still
-        | BlockId::Chest
-        | BlockId::Door
-        | BlockId::Bedroll
-        | BlockId::Sign
-        | BlockId::MapFrame
-        | BlockId::PhotoFrame => facing(&action.camera),
-        id if id.form().is_some_and(Form::faces_placer) => facing(&action.camera),
-        // A frame, a canvas or a banner hangs on the wall it is placed against
-        id if id.decor_kind().is_some_and(DecorKind::on_wall) => {
-            let Some(toward) = BlockDirection::toward(-target.face.to_ivec3()) else {
-                return refused(Refusal::NotASide);
-            };
-            toward
-        }
-        id if id.decor_kind().is_some_and(DecorKind::faces_placer) => facing(&action.camera),
-        id if id.power().is_some_and(PowerKind::faces_placer) => facing(&action.camera),
-        // A lever or a button on a wall is turned toward it
-        _ if on_wall => match BlockDirection::toward(-face) {
-            Some(toward) => toward,
-            None => return refused(Refusal::NotASide),
-        },
-        // A funnel placed against the side of a block passes its items on into it
-        BlockId::Funnel => BlockDirection::toward(-face).unwrap_or(BlockDirection::Front),
-        // A gravity crystal faces the block holding it
-        _ if on_any_face => BlockDirection::toward(-face).unwrap_or(BlockDirection::Front),
-        // A relay, an inverter or a gauge gives its power away from the player, a conveyor
-        // carries away from it
-        BlockId::Conveyor => signal::opposite(facing(&action.camera)),
-        // A harvester faces the player, as an ejector
-        BlockId::Harvester => facing(&action.camera),
-        _ if signal.is_some_and(SignalKind::is_diode) => signal::opposite(facing(&action.camera)),
-        // A ram or an ejector faces the player, up or down too
-        _ if signal.is_some_and(SignalKind::faces_six_ways) => facing(&action.camera),
-        _ => BlockDirection::Front,
-    };
-    let level = if let Some((_, level)) = part {
-        level
-    } else if on_wall {
-        state::ON_WALL
-    } else if on_any_face {
-        match face.y {
-            1 => state::DOWN,
-            -1 => state::UP,
-            _ => 0,
-        }
-    } else if block_id == BlockId::Funnel {
-        // down, unless placed against a side
-        if face.y == 0 {
-            0
-        } else {
-            state::DOWN
-        }
-    } else if signal.is_some_and(SignalKind::faces_six_ways) {
-        let look = action.camera.forward();
-        if look.y < -0.7 {
-            state::UP
-        } else if look.y > 0.7 {
-            state::DOWN
-        } else {
-            0
-        }
-    } else {
-        hinge
+    let (direction, level) = match placement(block_id, face, action.camera.forward().into(), hinge)
+    {
+        Ok(placement) => placement,
+        Err(reason) => return refused(reason),
     };
     // Refused only where what the player would bump into overlaps it: a block under its feet
     // while it jumps, or one it walks through, as a torch, is placed
@@ -2079,10 +2005,136 @@ fn light_fire(
     Ok(())
 }
 
+/// How a hand places `block_id` against the face `face` of the block it aims at, looking along
+/// `look`: where the block is turned and the state of its `level` that says it (on a wall, up
+/// or down, a part's facing), `hinge` for a door. The one rule of the turns of the blocks, which
+/// `place_block` and the blocks laid at a distance (`placed_from`) follow.
+fn placement(
+    block_id: BlockId,
+    face: IVec3,
+    look: Vec3,
+    hinge: u8,
+) -> Result<(BlockDirection, u8), Refusal> {
+    let signal = block_id.signal_kind();
+    let on_wall = signal.is_some_and(SignalKind::goes_on_walls) && face.y == 0;
+    let on_any_face = signal.is_some_and(SignalKind::goes_on_any_face);
+    // A part of a vehicle faces the way it is placed (`vehicles::parts::placed`)
+    let part = PartKind::of(block_id).map(|kind| crate::vehicles::parts::placed(kind, face, look));
+    // A vine is turned toward the block it is placed against, a furnace or a chest toward the
+    // player
+    let direction = match block_id {
+        _ if part.is_some() => part.map_or(BlockDirection::Front, |(direction, _)| direction),
+        BlockId::Vine | BlockId::Ladder | BlockId::WallTorch => {
+            let Some(toward) = BlockDirection::toward(-face) else {
+                return Err(Refusal::NotASide);
+            };
+            toward
+        }
+        BlockId::Furnace
+        | BlockId::Still
+        | BlockId::Chest
+        | BlockId::Door
+        | BlockId::Bedroll
+        | BlockId::Sign
+        | BlockId::MapFrame
+        | BlockId::PhotoFrame => facing_look(look),
+        id if id.form().is_some_and(Form::faces_placer) => facing_look(look),
+        // A frame, a canvas or a banner hangs on the wall it is placed against
+        id if id.decor_kind().is_some_and(DecorKind::on_wall) => {
+            let Some(toward) = BlockDirection::toward(-face) else {
+                return Err(Refusal::NotASide);
+            };
+            toward
+        }
+        id if id.decor_kind().is_some_and(DecorKind::faces_placer) => facing_look(look),
+        id if id.power().is_some_and(PowerKind::faces_placer) => facing_look(look),
+        // A lever or a button on a wall is turned toward it
+        _ if on_wall => match BlockDirection::toward(-face) {
+            Some(toward) => toward,
+            None => return Err(Refusal::NotASide),
+        },
+        // A funnel placed against the side of a block passes its items on into it
+        BlockId::Funnel => BlockDirection::toward(-face).unwrap_or(BlockDirection::Front),
+        // A gravity crystal faces the block holding it
+        _ if on_any_face => BlockDirection::toward(-face).unwrap_or(BlockDirection::Front),
+        // A relay, an inverter or a gauge gives its power away from the player, a conveyor
+        // carries away from it
+        BlockId::Conveyor => signal::opposite(facing_look(look)),
+        // A harvester faces the player, as an ejector
+        BlockId::Harvester => facing_look(look),
+        _ if signal.is_some_and(SignalKind::is_diode) => signal::opposite(facing_look(look)),
+        // A ram or an ejector faces the player, up or down too
+        _ if signal.is_some_and(SignalKind::faces_six_ways) => facing_look(look),
+        _ => BlockDirection::Front,
+    };
+    let level = if let Some((_, level)) = part {
+        level
+    } else if on_wall {
+        state::ON_WALL
+    } else if on_any_face {
+        match face.y {
+            1 => state::DOWN,
+            -1 => state::UP,
+            _ => 0,
+        }
+    } else if block_id == BlockId::Funnel {
+        // down, unless placed against a side
+        if face.y == 0 {
+            0
+        } else {
+            state::DOWN
+        }
+    } else if signal.is_some_and(SignalKind::faces_six_ways) {
+        if look.y < -0.7 {
+            state::UP
+        } else if look.y > 0.7 {
+            state::DOWN
+        } else {
+            0
+        }
+    } else {
+        hinge
+    };
+    Ok((direction, level))
+}
+
+/// `block_id` as a player standing on the side `side` of its cell (a horizontal step) places it,
+/// looking at it, against the block beyond: a chest's lock, a furnace's mouth, the seat of a
+/// chair, the low step of a stair, the foot of a bed and a door's front toward `side`; a ladder,
+/// a wall torch, a painting or a lever on the wall on the other side; a conveyor carrying away
+/// from `side`. None for a step that is not horizontal, or a block that cannot be placed so.
+pub fn placed_from(block_id: BlockId, side: IVec3) -> Option<BlockData> {
+    BlockDirection::toward(side)?;
+    let (direction, level) = placement(block_id, side, -side.as_vec3(), 0).ok()?;
+    Some(BlockData {
+        level,
+        ..BlockData::new(block_id, direction)
+    })
+}
+
+/// The horizontal side of its cell a player stood on to place `block` turned as it is
+/// (`placed_from`), north first; None for a block that every side places alike, as stone.
+pub fn side_placed_from(block: &BlockData) -> Option<IVec3> {
+    let sides = [IVec3::NEG_Z, IVec3::Z, IVec3::X, IVec3::NEG_X];
+    let placed = sides.map(|side| placed_from(block.id, side).map(|placed| placed.direction));
+    if placed.iter().all(|direction| *direction == placed[0]) {
+        return None;
+    }
+    sides
+        .into_iter()
+        .zip(placed)
+        .find(|(_, direction)| *direction == Some(block.direction))
+        .map(|(side, _)| side)
+}
+
 /// The direction that turns the front of a block toward a player looking through `camera`:
 /// against the horizontal axis it looks the most along.
 fn facing(camera: &Transform) -> BlockDirection {
-    let look = camera.forward();
+    facing_look(camera.forward().into())
+}
+
+/// The direction that turns the front of a block toward a player looking along `look`.
+fn facing_look(look: Vec3) -> BlockDirection {
     let step = if look.x.abs() > look.z.abs() {
         IVec3::new(-look.x.signum() as i32, 0, 0)
     } else {
@@ -2757,6 +2809,37 @@ mod tests {
         };
         simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
         (world, player)
+    }
+
+    /// The bug caught: a block laid at a distance (the agents' `build`) turned otherwise than a
+    /// hand turns it from the same side.
+    #[test]
+    fn every_block_placed_from_a_side_turns_as_a_hand_turns_it_from_there() {
+        let stone = IVec3::new(0, 0, -3);
+        let mut turning = 0;
+        for item in ItemId::all() {
+            let ItemType::Block(id) = item.get_default_type() else {
+                continue;
+            };
+            for side in [IVec3::Z, IVec3::NEG_Z, IVec3::X, IVec3::NEG_X] {
+                let (world, _) = place_against(item, stone, side);
+                // a hand may place another block (a torch on a wall), or none (a plant)
+                let Some(placed) = world.get_block(stone + side).filter(|b| b.id == id) else {
+                    continue;
+                };
+                let laid = placed_from(id, side).unwrap_or_else(|| panic!("{id:?} from {side}"));
+                assert_eq!(
+                    (laid.direction, laid.level & !state::HINGE_RIGHT),
+                    (placed.direction, placed.level & !state::HINGE_RIGHT),
+                    "{id:?} from {side}"
+                );
+                if side_placed_from(placed).is_some() {
+                    turning += 1;
+                    assert_eq!(side_placed_from(placed), Some(side), "{id:?} from {side}");
+                }
+            }
+        }
+        assert!(turning > 0, "some block turns");
     }
 
     #[test]

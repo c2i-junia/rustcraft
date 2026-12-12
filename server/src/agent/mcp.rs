@@ -399,16 +399,27 @@ fn reading_tools() -> Vec<Value> {
     ]
 }
 
+/// How the agents name the way a block turns (`names::agent_block`), in the tools that put and
+/// read blocks.
+pub const TURNS: &str = "A block that turns is named with the side it is placed from, \
+`name@north`, `@south`, `@east` or `@west` (none: from the north): turned as a player standing on \
+that side of its cell, looking at it, places it. Its front faces that side: the lock of a chest, \
+the mouth of a furnace, the seat of a chair (who sits there looks that way), the low step of a \
+stair (it climbs away from that side: `oak_stairs@south` climbs toward the north), the foot of a \
+bed (its head on the other side), the front of a door. A ladder, a wall torch, a painting, an item \
+frame, a wall banner or a lever hangs on the wall across (`ladder@south` hangs on the wall north \
+of its cell). A conveyor carries away from that side. `look`, `blocks` and `inspect` name the \
+blocks the same way.";
+
 /// The tools that change the world or the player.
 fn acting_tools() -> Vec<Value> {
     vec![
         json!({
             "name": "build",
-            "description": "Puts blocks, at any distance, as one edit of the player, which `undo` \
+            "description": format!("Puts blocks, at any distance, as one edit of the player, which `undo` \
                 takes back: `shapes`, drawn one over the other, then `cells`.\n\
-                A shape fills the box `from`..`to` with `block`: a name, with the way it faces \
-                for blocks that turn (`oak_stairs@east`), a mix (`stone,cobblestone`), or `air` \
-                to dig. `box`; `cylinder` (along `axis`, y by default); `sphere`; `dome`; `cone`; \
+                A shape fills the box `from`..`to` with `block`: a name (a block that turns with \
+                its side, below), a mix (`stone,cobblestone`), or `air` to dig. `box`; `cylinder` (along `axis`, y by default); `sphere`; `dome`; `cone`; \
                 `pyramid` (its stairs turned outward); `line` from one corner to the other; \
                 `roof`, a gable roof whose two slopes climb, a block up for a block in, from the \
                 lowest y of the box and its long sides to a ridge along `axis` (x or z, the long \
@@ -421,7 +432,7 @@ fn acting_tools() -> Vec<Value> {
                 `cells` holds x, y, z and p for each cell, one after the other, p the index of \
                 its block in `palette`. A cell given twice takes its last block. Doors, beds and \
                 wide paintings are put whole from their first half: the bottom of a door, the \
-                foot of a bed.",
+                foot of a bed.\n{TURNS}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {

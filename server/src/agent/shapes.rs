@@ -5,7 +5,7 @@
 use bevy::math::{IVec3, Vec2, Vec3, Vec3Swizzles};
 use serde::Deserialize;
 use shared::world::world_edit::{fills, EditBox, Fill, Material};
-use shared::world::{BlockData, BlockDirection, BlockId, ChunkMap};
+use shared::world::{BlockData, BlockId, ChunkMap};
 
 use crate::network::names;
 use crate::world_edit::CellEdit;
@@ -156,11 +156,11 @@ fn line(a: IVec3, b: IVec3) -> impl Iterator<Item = IVec3> {
     })
 }
 
-/// `block` turned down the slope that goes down toward `down`, if it is a stair: its high side
-/// is at the back of what it faces.
+/// `block` turned down the slope that goes down toward `down`, if it is a stair: placed from
+/// that side (`placed_from`), its low step down the slope and its high side up.
 fn on_slope(block: BlockData, down: IVec3) -> BlockData {
-    match BlockDirection::toward(down) {
-        Some(direction) if block.id.is_stairs() => BlockData { direction, ..block },
+    match shared::players::blocks::placed_from(block.id, down) {
+        Some(placed) if block.id.is_stairs() => placed,
         _ => block,
     }
 }
@@ -223,9 +223,17 @@ pub fn draw(edit: &mut CellEdit, chunks: &ChunkMap, shapes: &[ShapeOrder]) -> Re
 }
 
 fn draw_one(edit: &mut CellEdit, chunks: &ChunkMap, order: &ShapeOrder) -> Result<(), String> {
-    let material = names::material(&order.block)?;
-    let gable = order.gable.as_deref().map(names::material).transpose()?;
-    let ridge = order.ridge.as_deref().map(names::material).transpose()?;
+    let material = names::agent_material(&order.block)?;
+    let gable = order
+        .gable
+        .as_deref()
+        .map(names::agent_material)
+        .transpose()?;
+    let ridge = order
+        .ridge
+        .as_deref()
+        .map(names::agent_material)
+        .transpose()?;
     if (gable.is_some() || ridge.is_some()) && order.shape != Form::Roof {
         return Err("only a roof has a gable and a ridge".into());
     }

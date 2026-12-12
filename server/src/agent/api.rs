@@ -14,7 +14,6 @@ use shared::players::inventory::{
     anvil_slots, chest_slots, furnace_slots, second_half_slots, ENGRAVING_SLOT, OFFHAND_SLOT,
 };
 use shared::players::Player;
-use shared::vehicles::blueprint::name_of_block;
 use shared::world::raycast::raycast_colliding_face;
 use shared::world::world_edit::{may_put, EditBox, EditNews, MAX_EDIT_CELLS};
 use shared::world::{global_block_to_chunk_pos, ChunkMap, FaceDirectionExt};
@@ -199,7 +198,7 @@ pub fn player_view(chunks: &ChunkMap, player: &Player) -> Value {
         let normal = face.to_ivec3();
         json!({
             "at": ivec3(at),
-            "block": chunks.get_block(at).map(name_of_block),
+            "block": chunks.get_block(at).map(crate::network::names::agent_name),
             "face": ivec3(normal),
             "place": ivec3(at + normal),
         })
@@ -252,7 +251,7 @@ pub fn read_blocks(chunks: &ChunkMap, a: [i32; 3], b: [i32; 3]) -> Value {
                 let index = match chunks.get_block(at) {
                     None => 0,
                     Some(block) => {
-                        let name = name_of_block(block);
+                        let name = crate::network::names::agent_name(block);
                         match palette.iter().position(|known| *known == name) {
                             Some(index) => index,
                             None => {
@@ -297,7 +296,7 @@ pub fn cell_edit(
             "air" => Ok(None),
             name => {
                 let block =
-                    names::facing_block(name).map_err(|err| format!("palette {name}: {err}"))?;
+                    names::agent_block(name).map_err(|err| format!("palette {name}: {err}"))?;
                 if may_put(&block) {
                     Ok(Some(block))
                 } else {

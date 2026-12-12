@@ -480,10 +480,9 @@ fn met(
         Some(hit) if hit.position == cell => None,
         Some(hit) => Some(format!(
             "the ray met {} at {:?} before {:?}",
-            chunks.get_block(hit.position).map_or(
-                "air".to_string(),
-                shared::vehicles::blueprint::name_of_block
-            ),
+            chunks
+                .get_block(hit.position)
+                .map_or("air".to_string(), crate::network::names::agent_name),
             hit.position.to_array(),
             cell.to_array()
         )),

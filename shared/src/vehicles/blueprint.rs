@@ -62,14 +62,14 @@ impl Facing {
         (Facing::Down, "down"),
     ];
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         Self::NAMES
             .iter()
             .find(|(f, _)| *f == self)
             .map_or("north", |(_, n)| n)
     }
 
-    fn named(name: &str) -> Option<Self> {
+    pub fn named(name: &str) -> Option<Self> {
         Self::NAMES
             .iter()
             .find(|(_, n)| *n == name)

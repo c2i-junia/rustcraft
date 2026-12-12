@@ -172,6 +172,50 @@ fn a_door_is_built_whole_and_a_fence_may_be() {
     assert!(build(&names(&[fence]), &[0, 0, 0, 0]).is_ok());
 }
 
+/// The bug caught: the agents' blocks came out turned otherwise than they named them, or named
+/// otherwise than they read them back.
+#[test]
+fn every_block_that_turns_is_built_from_the_side_named_and_read_back_so() {
+    use crate::network::names::{agent_block, agent_name};
+    use shared::players::blocks::{placed_from, side_placed_from};
+    use shared::world::world_edit::may_put;
+    let mut turning = 0;
+    for id in BlockId::all() {
+        let Some(name) = id.name() else { continue };
+        for (word, side) in [
+            ("north", IVec3::NEG_Z),
+            ("south", IVec3::Z),
+            ("east", IVec3::X),
+            ("west", IVec3::NEG_X),
+        ] {
+            let Some(placed) = placed_from(id, side) else {
+                continue;
+            };
+            if side_placed_from(&placed).is_none() || !may_put(&placed) {
+                continue;
+            }
+            turning += 1;
+            let cell = format!("{name}@{word}");
+            let built = build(&names(&[cell.as_str()]), &[0, 0, 0, 0]).unwrap();
+            let block = built.at(IVec3::ZERO).flatten();
+            assert_eq!(
+                block.map(|b| (b.id, b.direction, b.level)),
+                Some((placed.id, placed.direction, placed.level)),
+                "{cell}"
+            );
+            assert_eq!(agent_name(&placed), cell);
+            assert_eq!(agent_block(&agent_name(&placed)), Ok(placed), "{cell}");
+        }
+        // named without a side, it is placed from the north
+        if let Some(north) = placed_from(id, IVec3::NEG_Z).filter(may_put) {
+            if side_placed_from(&north).is_some() {
+                assert_eq!(agent_block(name), Ok(north), "{name}");
+            }
+        }
+    }
+    assert!(turning > 0, "some block turns");
+}
+
 #[test]
 fn a_cell_given_twice_is_one_cell_of_the_build() {
     let edit = build(

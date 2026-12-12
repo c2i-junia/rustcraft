@@ -5,7 +5,7 @@ use shared::players::blocks::INTERACTION_DISTANCE;
 use shared::world::world_edit::may_put;
 use shared::world::{BlockData, BlockDirection, BlockId};
 
-use super::mcp::SERVER_NAME;
+use super::mcp::{SERVER_NAME, TURNS};
 use super::threads::MAX_AGENTS;
 
 /// How every thread writes for the player.
@@ -120,6 +120,7 @@ details: doors, beds, torches, stairs, slabs, flowers. Light the rooms and leave
 - Mix blocks and give walls depth (posts, a base, overhangs) rather than flat boxes. /copy, \
 /paste (with a turn), /stack and /replace repeat and change what is there; /blueprint keeps it.
 - `furnish` fills the chests, writes the signs, puts the items in the frames and the pots.
+- Turn every stair, chest, chair, bed, door, ladder and torch on a wall: {TURNS}
 - When it stands, `look` at it from outside and above and inside, and mend what is wrong: a \
 hole, a floating block, a stair the wrong way. Two or three pictures are enough.
 - Other agents may work in the world at the same time: stay in the place of your task. Each build \

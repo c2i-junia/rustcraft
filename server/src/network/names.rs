@@ -3,7 +3,8 @@
 //! them, needs no search to write it right.
 
 use shared::commands::{material_named, summoned_mobs};
-use shared::vehicles::blueprint::block_of_name;
+use shared::players::blocks::{placed_from, side_placed_from};
+use shared::vehicles::blueprint::{block_of_name, name_of_block, Facing};
 use shared::world::world_edit::Material;
 use shared::world::{BlockData, BlockId, ItemId, MobKind};
 
@@ -36,6 +37,50 @@ pub fn mob(name: &str) -> Result<MobKind, String> {
 pub fn facing_block(cell: &str) -> Result<BlockData, String> {
     block(cell.split('@').next().unwrap_or_default())?;
     block_of_name(cell)
+}
+
+/// The block `cell` names for the agents (`crate::agent`): `name@side` is the block turned as a
+/// player standing on that side of it places it, looking at it (`placed_from`): its front toward
+/// that side, or hung on the wall across; without a side, from the north. `@up` and `@down`, and
+/// a block every side places alike, are read as a palette reads them (`block_of_name`).
+pub fn agent_block(cell: &str) -> Result<BlockData, String> {
+    let id = block(cell.split('@').next().unwrap_or_default())?;
+    let mut words = cell.split('@').skip(1);
+    let side = match (words.next(), words.next()) {
+        // named without a side, it is placed from the north
+        (None, _) => Some(Facing::North.step()),
+        (Some(word), None) => Facing::named(word)
+            .map(Facing::step)
+            .filter(|step| step.y == 0),
+        _ => None,
+    };
+    // a block every side places alike reads as the palette reads it
+    match side.and_then(|side| placed_from(id, side)) {
+        Some(placed) if side_placed_from(&placed).is_some() => Ok(placed),
+        _ => block_of_name(cell),
+    }
+}
+
+/// How the agents name `block` (`agent_block` reads it back): with the side a player stood on
+/// to place it so, or as a palette names it.
+pub fn agent_name(block: &BlockData) -> String {
+    match (block.id.name(), side_placed_from(block)) {
+        (Some(name), Some(side)) => format!("{name}@{}", Facing::of_step(side).name()),
+        _ => name_of_block(block),
+    }
+}
+
+/// The blocks `word` mixes for the agents: each as `agent_block` reads it, checked as
+/// `material` checks them.
+pub fn agent_material(word: &str) -> Result<Material, String> {
+    let material = material(word)?;
+    if word == "air" {
+        return Ok(material);
+    }
+    word.split(',')
+        .map(agent_block)
+        .collect::<Result<Vec<_>, String>>()
+        .map(Material)
 }
 
 /// The blocks `word` mixes, as `material_named` reads them.

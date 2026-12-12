@@ -13,7 +13,6 @@ use serde_json::{json, Map, Value};
 use shared::commands::{effect_name, enchantment_name, summoned_mobs};
 use shared::players::effects::EffectKind;
 use shared::players::Player;
-use shared::vehicles::blueprint::name_of_block;
 use shared::world::furnace::{fuel_ticks, smelting_inputs, smelting_result};
 use shared::world::liquid::Liquid;
 use shared::world::world_edit::may_put;
@@ -233,7 +232,7 @@ pub fn find(
         .map(|at| {
             json!({
                 "at": ivec3(at),
-                "block": chunks.get_block(at).map(name_of_block),
+                "block": chunks.get_block(at).map(crate::network::names::agent_name),
                 "distance": tenth((at.as_vec3() + 0.5).distance(from)),
             })
         })
@@ -324,7 +323,10 @@ pub fn inspect(world_map: &ServerWorldMap, at: [i32; 3]) -> Value {
     };
     let mut view = Map::new();
     view.insert("at".into(), ivec3(at));
-    view.insert("block".into(), name_of_block(block).into());
+    view.insert(
+        "block".into(),
+        crate::network::names::agent_name(block).into(),
+    );
     if block.id.is_container() {
         // a large chest is told whole, the second half after the first
         let halves = match shared::world::large_chest(chunks, at) {
