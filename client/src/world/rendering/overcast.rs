@@ -490,6 +490,10 @@ impl Material for OvercastMaterial {
             .get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?];
         // Seen from inside
         descriptor.primitive.cull_mode = None;
+        // The shader has that of `SkyTintMaterial` too: without a name, no pipeline is made
+        if let Some(fragment) = descriptor.fragment.as_mut() {
+            fragment.entry_point = Some("fragment".into());
+        }
         Ok(())
     }
 }
