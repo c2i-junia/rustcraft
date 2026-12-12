@@ -808,6 +808,9 @@ LarchChair,
 LargeFern,
 DeadBush,
 Lavender,
+/// The meat of the deer and the elk.
+RawVenison,
+RoastVenison,
 }
 
 impl ItemId {

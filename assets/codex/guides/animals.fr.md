@@ -49,6 +49,11 @@ Un loup, cheval, âne ou mulet apprivoisé et blessé mange sa nourriture pour s
 - **Traite.** Utilise un [[Bucket|seau]] sur une [[mob:Cow|vache]] adulte pour obtenir un [[MilkBucket]]. Le boire retire tous les effets de statut.
 - **Œufs.** Chaque [[mob:Chicken|poule]] adulte pond un [[Egg]] environ toutes les 5 minutes, au hasard. Fais-le cuire en [[FriedEgg]] dans un four.
 
+## Cerfs et élans
+
+- Le [[mob:Deer|cerf]] fuit avant que tu sois près de lui, et de plus loin si tu cours. Approche-le discrètement pour le nourrir.
+- L’[[mob:Elk|élan]] te laisse venir, et se défend si tu le frappes.
+
 ## Laisses
 
 {{recipe Lead}}

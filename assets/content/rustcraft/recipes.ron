@@ -6,7 +6,7 @@
     tags: {
         "cobble": ["cobblestone", "cobbled_gloomrock"],
         "raw_fish": ["raw_roach", "raw_perch", "raw_pike", "raw_eel", "raw_glowfin"],
-        "roast_meat": ["roast_mutton", "roast_pork", "roast_beef", "roast_chicken", "roast_rabbit"],
+        "roast_meat": ["roast_mutton", "roast_pork", "roast_beef", "roast_chicken", "roast_rabbit", "roast_venison"],
     },
     recipes: [
         // terracotta, which the dyes of `palette_dyes.ron` colour
@@ -135,6 +135,7 @@
         ("raw_beef", "roast_beef"),
         ("raw_chicken", "roast_chicken"),
         ("raw_rabbit", "roast_rabbit"),
+        ("raw_venison", "roast_venison"),
         ("potato", "baked_potato"),
         ("cobbled_gloomrock", "gloomrock"),
         ("raw_roach", "grilled_roach"),

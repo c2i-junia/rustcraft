@@ -49,6 +49,8 @@
         "roast_chicken": (food_value: (6, 7.2), category: Materials),
         "raw_rabbit": (food_value: (3, 1.8), category: Materials),
         "roast_rabbit": (food_value: (5, 6), category: Materials),
+        "raw_venison": (food_value: (2, 1.2), category: Materials),
+        "roast_venison": (food_value: (6, 9.6), category: Materials),
         "leather": (category: Materials),
         "feather": (category: Materials),
         "carrot": (food_value: (3, 3.6), category: Materials, places: "carrot_sprout"),

@@ -499,6 +499,16 @@ and the others by their names).
 Drawn by `tools/assetgen/generate_biome_blocks.py` (MIT) (4): blocks/Peat, LargeFern (in the greys
 of the pack's fern), Lavender and LeafLitter.
 
+## Added after the audit, the deer and the elk (12)
+
+- Built by `tools/assetgen/generate_animals.py` (MIT, our own designs) (2): models/animated/Deer and Elk.
+- Synthesised by `tools/assetgen/generate_sounds.py` (6): sounds/mob/deer and sounds/mob/elk, each
+  cry1.ogg, cry2.ogg and hurt.ogg.
+- Drawn by `tools/assetgen/generate_spawn_eggs.py` (2): items/DeerSpawnEgg and ElkSpawnEgg.
+- Recoloured, as C, by `tools/assetgen/generate_farm_items.py` from the `master` branch of Pixel
+  Perfection CE, CC BY-SA 4.0 (2): items/RawVenison (`item/mutton`) and items/RoastVenison
+  (`cooked_mutton`).
+
 ## To do before the release
 
 1. Read XSSheep's page, and settle the 79 files of B and C with Nova_Wostra or with XSSheep's originals.

@@ -49,6 +49,11 @@ A hurt tamed wolf, horse, donkey or mule eats its food to heal instead of breedi
 - **Milking.** Use a [[Bucket]] on an adult [[mob:Cow]] for a [[MilkBucket]]. Drinking it removes every status effect.
 - **Eggs.** Each adult [[mob:Chicken]] lays an [[Egg]] about every 5 minutes, by chance. Cook it into a [[FriedEgg]] in a furnace.
 
+## Deer and elk
+
+- The [[mob:Deer]] runs from you before you are near, and from farther if you sprint. Sneak up to it to feed it.
+- The [[mob:Elk]] lets you come, and fights back if you strike it.
+
 ## Leads
 
 {{recipe Lead}}

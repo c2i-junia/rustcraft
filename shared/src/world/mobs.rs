@@ -142,10 +142,15 @@ pub enum MobKind {
     Behemoth,
     /// A boulder a Cairn Titan throws: a projectile, which bursts where it lands.
     Boulder,
+    /// A light animal of the woods, which runs from who comes near (`MobKind::shy`).
+    Deer,
+    /// The great antlered animal of the North: calm, it strikes back at who strikes it
+    /// (`MobKind::strikes_back`).
+    Elk,
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 62] = [
+    pub const ALL: [MobKind; 64] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -208,6 +213,8 @@ impl MobKind {
         MobKind::EmberWyrm,
         MobKind::Behemoth,
         MobKind::Boulder,
+        MobKind::Deer,
+        MobKind::Elk,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -278,6 +285,8 @@ impl MobKind {
             MobKind::EmberWyrm => 59,
             MobKind::Behemoth => 60,
             MobKind::Boulder => 61,
+            MobKind::Deer => 62,
+            MobKind::Elk => 63,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -537,6 +546,17 @@ impl MobKind {
             && !self.is_scripted()
     }
 
+    /// Whether an animal of this kind goes at the player who strikes it, instead of running away:
+    /// one the files give a hunt and a strike.
+    pub fn strikes_back(self) -> bool {
+        self.is_animal() && self.props().strike.is_some()
+    }
+
+    /// From how near the players frighten mobs of this kind away, if they do.
+    pub fn shy(self) -> Option<Shy> {
+        self.props().shy
+    }
+
     /// Whether a player tames mobs of this kind by feeding them (`MobKind::eats`): the wolf,
     /// the cat and the horse. Only tamed ones breed, and a tamed horse takes a saddle.
     pub fn is_tameable(self) -> bool {
@@ -622,6 +642,8 @@ impl MobKind {
             MobKind::EmberWyrm => "Ember Wyrm",
             MobKind::Behemoth => "Stone Behemoth",
             MobKind::Boulder => "Boulder",
+            MobKind::Deer => "Deer",
+            MobKind::Elk => "Elk",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {
@@ -638,6 +660,15 @@ impl MobKind {
     pub fn size(self) -> Vec3 {
         Vec3::from(self.props().size)
     }
+}
+
+/// From how near a player frightens a shy animal, in blocks, by how it moves.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shy {
+    pub sneaking: f32,
+    pub walking: f32,
+    pub running: f32,
 }
 
 /// The coat of a horse, which goes with its breed: some are faster, some last longer at a

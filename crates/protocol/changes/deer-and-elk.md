@@ -1,0 +1,1 @@
+Two animals (`MobKind::Deer` and `MobKind::Elk`, after `Boulder`), and how near the players frighten a shy animal among the numbers of the kinds in the content (`MobProps::shy`, an `Option<Shy>`, after `strike`).

@@ -2,8 +2,8 @@
 """Makes the pictures of the fishing, the cooking and the farm, 16x16, from Pixel Perfection CE
 (CC BY-SA 4.0, https://github.com/Athemis/PixelPerfectionCE): taken as they are where the pack
 has the thing (the rod, the egg, the apple, the bowl, the soups, the stew), recoloured where ours
-is a thing of its own (the five fish from its cod, salmon, tropical fish and pufferfish, the cake
-and the pies, the compost from its bone meal, the apple tree from its oak), and drawn here, from
+is a thing of its own (the five fish from its cod, salmon, tropical fish and pufferfish, the
+venison from its mutton, the cake and the pies, the compost from its bone meal, the apple tree from its oak), and drawn here, from
 pixel art of our own, where it has nothing near (the fried egg).
 
 Requirements: curl and ImageMagick (`magick`).
@@ -41,6 +41,9 @@ TAKEN = [
     ("GrilledPike", "item/cooked_salmon", []),
     ("GrilledEel", "item/cooked_salmon", ["-modulate", "72,90,100"]),
     ("GrilledGlowfin", "item/cooked_cod", ["-modulate", "118,85,100"]),
+    # The venison: darker and redder than the mutton
+    ("RawVenison", "item/mutton", ["-modulate", "76,85,104"]),
+    ("RoastVenison", "item/cooked_mutton", ["-modulate", "76,105,98"]),
     # The cakes and the pies, raw and baked
     ("CakeBatter", "item/mushroom_stew", ["-modulate", "135,35,108"]),
     ("CocoaCake", "item/cake", ["-channel", "RGB", "-colorspace", "gray", "+level-colors", "#2b160a,#c08a5a", "+channel"]),

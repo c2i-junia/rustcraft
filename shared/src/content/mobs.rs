@@ -26,7 +26,7 @@ use super::files::{is_content_name, present, Kind, NameDef, Named, Names};
 use super::{Content, ContentError, DisplayName, ItemProps};
 use crate::utils::snake_case;
 use crate::world::hostiles::{Hunt, Strike};
-use crate::world::{ItemId, Loot, LootCount, LootWhen, MobKind};
+use crate::world::{ItemId, Loot, LootCount, LootWhen, MobKind, Shy};
 
 /// What a mob looks like it does: a clip of the animations of its model. Append only: sent by
 /// index with the content.
@@ -97,6 +97,8 @@ pub struct MobProps {
     pub hunt: Option<Hunt>,
     /// `MobKind::strike`.
     pub strike: Option<Strike>,
+    /// `MobKind::shy`.
+    pub shy: Option<Shy>,
     /// `MobKind::experience`.
     pub experience: u32,
     /// `MobKind::is_tameable`.
@@ -134,8 +136,8 @@ pub enum Body {
     Flyer,
 }
 
-/// A kind of mob in a file. What it leaves out is none: no hunt, no strike, no experience, not
-/// tameable, eats nothing, drops nothing, no lift.
+/// A kind of mob in a file. What it leaves out is none: no hunt, no strike, not shy, no
+/// experience, not tameable, eats nothing, drops nothing, no lift.
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct MobDef {
@@ -146,6 +148,8 @@ pub(super) struct MobDef {
     pub hunt: Option<Hunt>,
     #[serde(default, deserialize_with = "present")]
     pub strike: Option<Strike>,
+    #[serde(default, deserialize_with = "present")]
+    pub shy: Option<Shy>,
     #[serde(default)]
     pub experience: u32,
     #[serde(default)]
@@ -352,15 +356,24 @@ fn build_mob(
             ("strike.knock_back", strike.knock_back),
         ]);
     }
+    if let Some(shy) = def.shy {
+        floats.extend([
+            ("shy.sneaking", shy.sneaking),
+            ("shy.walking", shy.walking),
+            ("shy.running", shy.running),
+        ]);
+    }
     if let Some((field, value)) = floats
         .into_iter()
         .find(|(_, value)| value.is_nan() || *value < 0.0)
     {
         return Err(format!("{field} {value}: a number of 0 or more"));
     }
-    // the AI of a hostile reads its hunt and its strike, and that of an animal neither; a kind
-    // of a pack strikes with its strike, if it has one, when its mod tells it to attack
+    // the AI of a hostile reads its hunt and its strike, and so does that of an animal that
+    // strikes back, which has both; a kind of a pack strikes with its strike, if it has one,
+    // when its mod tells it to attack
     let hostile = kind.is_hostile();
+    let strikes_back = kind.is_animal() && (def.hunt.is_some() || def.strike.is_some());
     for (field, present) in [
         ("hunt", def.hunt.is_some()),
         ("strike", def.strike.is_some()),
@@ -368,13 +381,18 @@ fn build_mob(
         if field == "strike" && kind.is_scripted() {
             continue;
         }
-        if present != hostile {
+        if present != (hostile || strikes_back) {
             return Err(if hostile {
                 format!("{field}: a hostile kind has one")
+            } else if strikes_back {
+                format!("{field}: an animal that strikes back has a hunt and a strike")
             } else {
-                format!("{field}: only a hostile kind has one")
+                format!("{field}: only a hostile kind has one, or an animal that strikes back")
             });
         }
+    }
+    if def.shy.is_some() && (!kind.is_animal() || kind.is_aquatic()) {
+        return Err("shy: only an animal of the land is".to_string());
     }
     if !def.model.ends_with(".glb") {
         return Err(format!("model \"{}\": a .glb file", def.model));
@@ -448,6 +466,7 @@ fn build_mob(
         walk_speed: def.walk_speed,
         hunt: def.hunt,
         strike: def.strike,
+        shy: def.shy,
         experience: def.experience,
         tameable: def.tameable,
         eats,
@@ -487,6 +506,7 @@ mod tests {
             health: 10,
             size: (0.7, 0.7, 0.7),
             walk_speed: 1.6,
+            shy: (sneaking: 6.0, walking: 6.0, running: 6.0),
             eats: ["berries"],
             model: "models/animated/Fox.glb",
             clips: [Idle, Run, Walk],
@@ -590,14 +610,18 @@ mod tests {
                     "walk_speed: 1.6",
                     "walk_speed: 1.6, hunt: (sight: 16.0, forget: 24.0, speed: 2.0)",
                 ),
-                "mob \"fox\": hunt: only a hostile kind has one",
+                "mob \"fox\": strike: an animal that strikes back has a hunt and a strike",
             ),
             (
                 fox(
                     "walk_speed: 1.6",
                     "walk_speed: 1.6, strike: (damage: 1, reach: 1.0, cooldown: 20, knock_back: 0.0)",
                 ),
-                "mob \"fox\": strike: only a hostile kind has one",
+                "mob \"fox\": hunt: an animal that strikes back has a hunt and a strike",
+            ),
+            (
+                fox("running: 6.0", "running: -6.0"),
+                "mob \"fox\": shy.running -6",
             ),
         ];
         for (to, expected) in cases {
@@ -617,6 +641,11 @@ mod tests {
                 gnawer_hunt,
                 "hunt: (sight: 16.0, forget: NaN, speed: 2.8),",
                 "mob \"gnawer\": hunt.forget NaN",
+            ),
+            (
+                gnawer_hunt,
+                "hunt: (sight: 16.0, forget: 24.0, speed: 2.8), shy: (sneaking: 1.0, walking: 1.0, running: 1.0),",
+                "mob \"gnawer\": shy: only an animal of the land is",
             ),
             (
                 gnawer_hunt,

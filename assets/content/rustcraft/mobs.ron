@@ -8,7 +8,9 @@
 //
 // A mob: `health` in points; `size` the width, height and depth of its box, in blocks;
 // `walk_speed` in blocks/s; `hunt` (blocks, blocks, blocks/s) and `strike` (points, blocks,
-// ticks, blocks/s) for a hostile; the points of `experience` it leaves; whether it is
+// ticks, blocks/s) for a hostile, or an animal that strikes back at who strikes it; `shy` for an
+// animal that runs from the players, how near one frightens it, in blocks, by how it moves; the
+// points of `experience` it leaves; whether it is
 // `tameable` by feeding it what it `eats`; the lines of its `drops`, one item by default; its
 // `model` and the `clips` of the model in the order of its animations (the exporter sorts them
 // by name); the `lift` of the bottom of its box above the origin of its model, in metres; the
@@ -53,6 +55,8 @@
         "brinefang_spawn_egg": (spawned_mob: Brinefang, category: Mobs),
         "gloomborer_spawn_egg": (spawned_mob: Gloomborer, category: Mobs),
         "hushstalker_spawn_egg": (spawned_mob: Hushstalker, category: Mobs),
+        "deer_spawn_egg": (spawned_mob: Deer, category: Mobs),
+        "elk_spawn_egg": (spawned_mob: Elk, category: Mobs),
         // the boss and the guardians: hatched, a guardian fights where it was put and is gone once
         // beaten, its structure untouched; the Ember Mother comes only to a world without a lair
         "ember_mother_spawn_egg": (spawned_mob: EmberMother, category: Mobs),
@@ -88,6 +92,7 @@
             health: 10,
             size: (0.7, 0.7, 0.7),
             walk_speed: 1.6,
+            shy: (sneaking: 6.0, walking: 6.0, running: 6.0),
             eats: ["berries"],
             model: "models/animated/Fox.glb",
             clips: [Idle, Run, Walk],
@@ -148,6 +153,7 @@
             health: 4,
             size: (0.4, 0.6, 0.4),
             walk_speed: 1.6,
+            shy: (sneaking: 6.0, walking: 6.0, running: 6.0),
             eats: ["carrot"],
             drops: [
                 (item: "raw_rabbit"),
@@ -163,7 +169,8 @@
             tameable: true,
             eats: [
                 "raw_mutton", "roast_mutton", "raw_pork", "roast_pork", "raw_beef", "roast_beef",
-                "raw_chicken", "roast_chicken", "raw_rabbit", "roast_rabbit",
+                "raw_chicken", "roast_chicken", "raw_rabbit", "roast_rabbit", "raw_venison",
+                "roast_venison",
             ],
             model: "models/animated/Wolf.glb",
             clips: [Idle, Run, Walk],
@@ -201,6 +208,39 @@
             model: "models/animated/Cat.glb",
             clips: [Idle, Run, Walk],
             sounds: "cat",
+        ),
+        "deer": (
+            health: 10,
+            // 0.375 wide, its head 1.44 up and its antlers above
+            size: (0.8, 1.45, 0.8),
+            walk_speed: 1.4,
+            // Who sneaks comes close enough to feed it
+            shy: (sneaking: 2.5, walking: 8.0, running: 13.0),
+            eats: ["rye", "berries", "apple"],
+            drops: [
+                (item: "raw_venison", count: Range(1, 2)),
+                (item: "leather", count: Odds(1, 2)),
+            ],
+            model: "models/animated/Deer.glb",
+            clips: [Eat, Idle, Run, Walk],
+            sounds: "deer",
+        ),
+        "elk": (
+            health: 30,
+            // Its head passes under two blocks, its antlers, 1.9 wide, above and around its box
+            size: (1.4, 1.95, 1.4),
+            walk_speed: 0.9,
+            // It looks for nobody: struck, it charges, faster than a player walks
+            hunt: (sight: 0.0, forget: 16.0, speed: 5.5),
+            strike: (damage: 5, reach: 1.5, cooldown: 30, knock_back: 8.0),
+            eats: ["rye", "berries"],
+            drops: [
+                (item: "raw_venison", count: Range(3, 5)),
+                (item: "leather", count: Range(1, 3)),
+            ],
+            model: "models/animated/Elk.glb",
+            clips: [Attack, Eat, Idle, Run, Walk],
+            sounds: "elk",
         ),
         "gnawer": (
             health: 6,

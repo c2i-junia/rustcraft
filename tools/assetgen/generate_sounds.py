@@ -1034,6 +1034,24 @@ def goat_voice(rng, d=0.8, pitch=1.0):
     return x * env(d, 0.03, d * 0.5)
 
 
+def deer_voice(rng, d=0.55, pitch=1.0):
+    """A soft nasal bleat, thin and breathy, its pitch falling away."""
+    f0 = curve(d, (0, 470), (0.08, 560), (d, 400)) * pitch * vibrato(d, 7, 0.02, rng)
+    x = vowel(glottal(rng, f0, 0.25, 0.02), NASAL, VOWEL_E, curve(d, (0, 0), (0.15, 0.8), (d, 0.3)))
+    return x * env(d, 0.05, d * 0.5)
+
+
+def elk_voice(rng, d=1.9, pitch=1.0):
+    """A long hollow moan, lower than a cow's, ending in a grunt."""
+    body = d - 0.4
+    f0 = curve(body, (0, 78), (0.5, 98), (body, 80)) * pitch * vibrato(body, 3.5, 0.015, rng)
+    buzz = glottal(rng, f0, 0.15, 0.02)
+    x = vowel(buzz, NASAL, VOWEL_O, curve(body, (0, 0), (0.5, 1), (body, 0.4))) * env(body, 0.18, body * 0.6)
+    f0 = curve(0.35, (0, 95), (0.35, 65)) * pitch
+    grunt = formants(glottal(rng, f0, 0.35, 0.04), VOWEL_U, 0.2) * env(0.35, 0.02, 0.12)
+    return band(mix(x, place_at(d, grunt * 0.8, body)), high=2200)
+
+
 def bray(rng, d, pitch, hee, haw):
     """A bray: the breath drawn in on a high rasping 'hee', pushed out on a low 'haw', twice."""
     out = np.zeros(n_of(d))
@@ -1071,6 +1089,8 @@ ANIMALS = {
     "goat": (goat_voice, -20),
     "donkey": (donkey_voice, -19),
     "mule": (mule_voice, -19),
+    "deer": (deer_voice, -22),
+    "elk": (elk_voice, -19),
 }
 
 

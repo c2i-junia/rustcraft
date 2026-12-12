@@ -186,7 +186,8 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    FishChowder.png), the pack's item/fishing_rod, egg, apple, bowl, mushroom_stew, rabbit_stew,
    beetroot_soup and suspicious_stew; recoloured from the pack's cod, salmon, tropical_fish,
    pufferfish, cooked_cod and cooked_salmon, the five fish raw and grilled (items/Raw*.png,
-   items/Grilled*.png); from its cake, pumpkin_pie, mushroom_stew and bone_meal, the cocoa cake, the
+   items/Grilled*.png); from its mutton and cooked_mutton, the venison (items/RawVenison.png,
+   RoastVenison.png); from its cake, pumpkin_pie, mushroom_stew and bone_meal, the cocoa cake, the
    pies, the cake batter and the compost; from its oak_leaves and oak_sapling, the leaves and the
    sapling of the apple tree (blocks/AppleLeaves.png, blocks/AppleSapling.png), apples drawn on
    them. The fried egg is our own, drawn by the same script; the float of the rod

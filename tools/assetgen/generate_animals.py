@@ -2,8 +2,8 @@
 
 They share the voxels, the palette and the way to move of the sheep (generate_sheep.py): rigid
 parts of 1/16 m voxels, no skinning, feet on the origin, facing -Y in Blender. The exporter sorts
-the clips by name: Eat (only for the animals that graze), Idle, Run and Walk, the indices that
-client/src/mob/models.rs expects.
+the clips by name: Attack (only for the elk, which strikes back), Eat (only for the animals that
+graze), Idle, Run and Walk, the order of the `clips` of mobs.ron.
 
 Usage: blender --background --factory-startup --python tools/assetgen/generate_animals.py -- [out_dir]
 """
@@ -26,8 +26,9 @@ EYE = "#1f1a1a"
 class Animal:
     """The voxels of an animal by part, and where each part turns."""
 
-    def __init__(self, name, seed, drop=0, hops=False):
+    def __init__(self, name, seed, drop=0, hops=False, butts=False):
         self.name, self.rng, self.drop, self.hops = name, random.Random(seed), drop, hops
+        self.butts = butts
         self.file = name
         self.parts, self.pivots = {}, {}
 
@@ -376,7 +377,86 @@ def cat():
     return a
 
 
-ANIMALS = (fox, cow, pig, chicken, rabbit, wolf, horse, goat, cat, donkey, mule)
+def deer():
+    a = Animal("Deer", 13, drop=6)
+    coat = a.fur("#b0713c", "#a66834", "#bb7c46")
+    back, cream = a.fur("#8a5429", "#814d25"), a.fur("#f0e4cf", "#e7d9c1")
+    horn, tip, hoof, nose = a.fur("#d9c49a", "#cfb98d"), "#f1e6c8", "#2f2621", "#2b2220"
+
+    def dappled(i, j, k):
+        if k == 10:
+            return cream()
+        if k == 16 and i in (-1, 0):
+            return back()
+        flank = i in (-3, 2) and -5 <= j <= 5
+        return cream() if flank and (j + 5 * k) % 4 == 0 and k in (13, 15) else coat()
+
+    a.part("body", (0, 0, 14))
+    a.box("body", (-3, 3), (-7, 7), (10, 17), dappled)
+    a.box("body", (-2, 2), (6, 7), (12, 16), cream)
+    a.part("head", (0, -6, 16))
+    a.box("head", (-2, 2), (-10, -6), (14, 20), coat)
+    a.box("head", (-1, 1), (-10, -9), (14, 19), cream)
+    a.box("head", (-2, 2), (-13, -8), (19, 23), coat)
+    a.box("head", (-1, 1), (-16, -13), (19, 21), cream)
+    a.box("head", (-1, 1), (-16, -13), (21, 22), coat)
+    a.box("head", (-1, 1), (-16, -15), (21, 22), nose)
+    a.mirror("head", (2, 5), (-9, -8), (21, 23), coat)
+    a.mirror("head", (3, 4), (-9, -8), (21, 22), cream)
+    # The antlers: a beam leaning out and back, a tine forward at its foot and one at its middle
+    a.mirror("head", (1, 2), (-10, -9), (23, 26), horn)
+    a.mirror("head", (2, 3), (-10, -9), (25, 28), horn)
+    a.mirror("head", (3, 4), (-9, -8), (27, 31), horn)
+    a.mirror("head", (2, 3), (-12, -10), (25, 26), horn)
+    a.mirror("head", (2, 3), (-12, -11), (26, 28), tip)
+    a.mirror("head", (4, 5), (-9, -8), (29, 30), horn)
+    a.mirror("head", (5, 6), (-9, -8), (29, 32), tip)
+    a.mirror("head", (3, 4), (-9, -8), (31, 32), tip)
+    a.eyes(1, -13, 21)
+    a.legs(3, 2, -6, 4, 2, 10, lambda i, j, k: hoof if k < 1 else back() if k < 5 else coat())
+    a.part("tail", (0, 7, 16))
+    a.box("tail", (-1, 1), (7, 9), (13, 16), cream)
+    a.box("tail", (-1, 1), (7, 9), (16, 17), back)
+    return a
+
+
+def elk():
+    a = Animal("Elk", 14, drop=7, butts=True)
+    coat = a.fur("#5c3f2c", "#533826", "#674834")
+    hump, shank = a.fur("#7d5d45", "#74553e"), a.fur("#b3a48d", "#a89982")
+    horn, tip, hoof = a.fur("#d8bf91", "#ccb182"), "#f0e2c0", "#26201c"
+    a.part("body", (0, 0, 20))
+    a.box("body", (-6, 6), (-12, 11), (14, 26), coat)
+    a.round_back(6, 26)
+    a.box("body", (-5, 5), (-12, -2), (26, 28), hump)
+    a.box("body", (-3, 3), (-11, -4), (28, 30), hump)
+    a.part("head", (0, -11, 23))
+    a.box("head", (-4, 4), (-17, -11), (18, 27), coat)
+    a.box("head", (-3, 3), (-22, -15), (22, 30), coat)
+    # The long drooping muzzle, and the bell under the throat
+    a.box("head", (-3, 3), (-28, -22), (21, 27), hump)
+    a.box("head", (-3, 3), (-30, -28), (20, 25), shank)
+    a.mirror("head", (1, 2), (-30, -29), (23, 24), hoof)
+    a.box("head", (-1, 1), (-19, -16), (15, 22), coat)
+    a.mirror("head", (3, 6), (-16, -15), (27, 29), hump)
+    # The antlers: a short beam, then a palm rising outward, its edge cut in tines
+    a.mirror("head", (2, 6), (-19, -17), (29, 31), horn)
+    for step in range(5):
+        x, z = 6 + 2 * step, 30 + 2 * step
+        front, back = -21 - min(step, 2), -13 + min(step, 2)
+        a.mirror("head", (x, x + 2), (front, back), (z, z + 2), horn)
+    for y in (-23, -20, -17, -14):
+        a.mirror("head", (15, 17), (y, y + 2), (39, 43), tip)
+    a.mirror("head", (7, 9), (-25, -21), (32, 34), tip)
+    a.mirror("head", (11, 13), (-25, -23), (36, 39), tip)
+    a.eyes(2, -22, 27)
+    a.legs(6, 3, -11, 7, 3, 14, lambda i, j, k: hoof if k < 2 else shank() if k < 9 else coat())
+    a.part("tail", (0, 11, 24))
+    a.box("tail", (-1, 1), (11, 13), (20, 24), hump)
+    return a
+
+
+ANIMALS = (fox, cow, pig, chicken, rabbit, wolf, horse, goat, cat, donkey, mule, deer, elk)
 
 
 # ---------------------------------------------------------------------------- the clips
@@ -414,6 +494,13 @@ def eat(animal, name):
             (72, (0, 0, 0), deg(0, 0, 0))]
 
 
+def butt(_, name):
+    """The head goes down, then the antlers are tossed up."""
+    if name != "head":
+        return [(0, (0, 0, 0), deg(0, 0, 0)), (12, (0, 0, 0), deg(0, 0, 0))]
+    return [(f, None, deg(a, 0, 0)) for f, a in ((0, 0), (4, 42), (7, -14), (12, 0))]
+
+
 def idle(_, name):
     turns = {"head": ((0, 0), (12, 14), (24, 14), (36, -11), (48, -11), (60, 0), (72, 0)),
              "tail": ((0, 0), (12, 16), (24, -16), (36, 0), (72, 0))}
@@ -439,6 +526,8 @@ def export(animal):
     }
     if animal.drop:
         clips = {"Eat": lambda name: eat(animal, name), **clips}
+    if animal.butts:
+        clips = {"Attack": lambda name: butt(animal, name), **clips}
     for name, cells in animal.parts.items():
         # No face is hidden by another part, as they move apart
         obj = part_object(name, cells, animal.pivots[name], {}, material, index, scene.collection)

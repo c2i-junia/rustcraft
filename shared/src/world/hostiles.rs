@@ -83,7 +83,8 @@ impl Difficulty {
     }
 }
 
-/// How a hostile hunts: how far it sees a prey from, how far it follows one before it forgets
+/// How a hostile hunts, or an animal goes at who struck it (which looks for nobody, so that its
+/// sight is 0): how far it sees a prey from, how far it follows one before it forgets
 /// it, and how fast it goes at it, in blocks and blocks per second.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -106,7 +107,7 @@ pub struct Strike {
 }
 
 impl MobKind {
-    /// How a hostile of this kind hunts; `None` for an animal.
+    /// How a hostile of this kind hunts, or an animal that strikes back; `None` for the others.
     pub fn hunt(self) -> Option<Hunt> {
         self.props().hunt
     }
@@ -142,7 +143,7 @@ impl MobKind {
         }
     }
 
-    /// How a hostile of this kind strikes; `None` for an animal.
+    /// How a hostile of this kind strikes, or an animal that strikes back; `None` for the others.
     pub fn strike(self) -> Option<Strike> {
         self.props().strike
     }
@@ -410,10 +411,11 @@ mod tests {
     }
 
     #[test]
-    fn hostiles_hunt_and_strike_and_animals_do_not() {
+    fn hostiles_and_animals_that_strike_back_hunt_and_strike_and_the_others_do_not() {
         for kind in MobKind::ALL {
-            assert_eq!(kind.is_hostile(), kind.hunt().is_some(), "{kind:?}");
-            assert_eq!(kind.is_hostile(), kind.strike().is_some(), "{kind:?}");
+            let fights = kind.is_hostile() || kind.strikes_back();
+            assert_eq!(fights, kind.hunt().is_some(), "{kind:?}");
+            assert_eq!(fights, kind.strike().is_some(), "{kind:?}");
         }
         let gnawer = MobKind::Gnawer.strike().unwrap();
         assert_eq!((gnawer.damage, gnawer.cooldown), (2, 15));

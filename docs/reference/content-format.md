@@ -374,9 +374,13 @@ field it uses written out:
 )
 ```
 
-An engine kind takes the same fields but `name` and `body`, and three more: `hunt: (sight:
-16.0, forget: 24.0, speed: 2.8)` and `strike`, which a hostile has and an animal has not,
-`tameable` (false; tamed by feeding it `eats`) and `eats: ["berries"]`. Its entry cannot be an
+An engine kind takes the same fields but `name` and `body`, and four more: `hunt: (sight:
+16.0, forget: 24.0, speed: 2.8)`, which a hostile has with its `strike`; `shy: (sneaking: 2.5,
+walking: 8.0, running: 13.0)`, for an animal of the land that runs from the players, how near
+one frightens it, in blocks, by how it moves; `tameable` (false; tamed by feeding it `eats`) and
+`eats: ["berries"]`. An animal with a `hunt` and a `strike` goes at the player who strikes it
+instead of running away, until it is farther than `forget`; its `sight` is 0, as it looks for
+nobody. Its entry cannot be an
 example here: a kind is defined in one file only, and `mobs.ron` defines them all.
 
 A giant (the titan, the ember wyrm, the behemoth: `docs/rfcs/giants.md`) has one more,

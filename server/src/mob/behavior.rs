@@ -22,7 +22,7 @@ use shared::{
     },
     world::{
         crystals::body_gravity, BlockHitbox, BlockId, BlockTransparency, ChunkMap, MobAction,
-        MobId, MobKind, MobTarget, Passage, Passer, ServerMob,
+        MobId, MobKind, MobTarget, Passage, Passer, ServerMob, Shy,
     },
     TICKS_PER_SECOND,
 };
@@ -37,8 +37,6 @@ use crate::world::data::ServerWorldMap;
 const ARRIVAL_DISTANCE: f32 = 0.5;
 /// A fleeing mob stops once it is this far from its target.
 const SAFE_DISTANCE: f32 = 15.0;
-/// A shy animal runs away from a player who comes this close.
-const FEAR_DISTANCE: f32 = 6.0;
 /// How long an animal rests before it walks somewhere else, in ticks: 3 to 10 seconds.
 const REST_TICKS: Range<u32> = 3 * TICKS_PER_SECOND as u32..10 * TICKS_PER_SECOND as u32;
 /// How often an animal that grazes does so while it rests.
@@ -121,17 +119,15 @@ fn flee_speed(kind: MobKind) -> f32 {
         | MobKind::Healer
         | MobKind::Mason => 3.0,
         MobKind::Horse => 6.0,
+        // Faster than a player walks, not than one sprints
+        MobKind::Deer => 5.8,
+        MobKind::Elk => super::hostile::own_speed(kind),
         MobKind::Donkey | MobKind::Mule => 5.0,
         MobKind::Fox | MobKind::Wolf | MobKind::Cat | MobKind::Rabbit => 4.0,
         MobKind::Goat => 3.0,
         MobKind::Sheep | MobKind::Cow | MobKind::Pig | MobKind::Chicken => 2.0,
         MobKind::Pack(_) => kind.walk_speed(),
     }
-}
-
-/// Whether a mob runs away from the players.
-fn is_shy(kind: MobKind) -> bool {
-    matches!(kind, MobKind::Fox | MobKind::Rabbit)
 }
 
 /// Whether a mob eats the grass.
@@ -562,6 +558,9 @@ fn act(
             return None;
         }
     }
+    if super::hostile::strike_back(mob, chunks, players, difficulty, delta, rng, pathing) {
+        return None;
+    }
     wander_or_flee(mob, chunks, players, delta, rng, pathing);
     None
 }
@@ -578,8 +577,8 @@ fn wander_or_flee(
     if follow_owner(mob, chunks, players, delta, rng, pathing) {
         return;
     }
-    if is_shy(mob.kind) && mob.action != MobAction::Flee {
-        if let Some(id) = nearest_player(players, mob.position, FEAR_DISTANCE) {
+    if let Some(shy) = mob.kind.shy().filter(|_| mob.action != MobAction::Flee) {
+        if let Some(id) = frightened_by(players, mob.position, shy) {
             mob.action = MobAction::Flee;
             mob.target = MobTarget::Player(id);
             // Until it is safe
@@ -745,20 +744,28 @@ fn target_position(target: MobTarget, players: &HashMap<PlayerId, Player>) -> Op
     }
 }
 
-/// The living player nearest to `position`, if one is within `distance`: a spectator is not
-/// seen.
-fn nearest_player(
+/// The nearest of the living players who frighten an animal at `position` as `shy` as it is: a
+/// spectator is not seen.
+fn frightened_by(
     players: &HashMap<PlayerId, Player>,
     position: Vec3,
-    distance: f32,
+    shy: Shy,
 ) -> Option<PlayerId> {
     players
         .values()
         .filter(|player| !player.is_dead() && !player.game_mode.is_spectator())
-        .map(|player| (player.id, player.position.distance(position)))
-        .filter(|&(_, d)| d < distance)
+        .map(|player| (player, player.position.distance(position)))
+        .filter(|&(player, d)| {
+            d < if player.is_sneaking {
+                shy.sneaking
+            } else if player.is_sprinting {
+                shy.running
+            } else {
+                shy.walking
+            }
+        })
         .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(id, _)| id)
+        .map(|(player, _)| player.id)
 }
 
 /// Stops the mob for a while: some kinds graze some of the time.
@@ -2244,19 +2251,47 @@ mod tests {
     }
 
     #[test]
-    fn a_fox_runs_from_a_player_who_comes_close_and_a_sheep_does_not() {
-        for (kind, flees) in [(MobKind::Fox, true), (MobKind::Sheep, false)] {
+    fn a_shy_animal_flees_from_nearer_who_sneaks_and_the_others_let_players_come() {
+        for kind in MobKind::ALL {
+            if !kind.is_animal() || kind.is_aquatic() {
+                continue;
+            }
+            for (sneaks, sprints) in [(true, false), (false, false), (false, true)] {
+                let fear = kind.shy().map(|shy| match (sneaks, sprints) {
+                    (true, _) => shy.sneaking,
+                    (_, true) => shy.running,
+                    _ => shy.walking,
+                });
+                for share in [0.9, 1.1] {
+                    let mut map = ground_world(false);
+                    let mob = ServerMob {
+                        action_ticks: 1000,
+                        ..standing(kind, 0.5, 0.5)
+                    };
+                    let away = Vec3::X * fear.unwrap_or(2.0) * share;
+                    let mut player = player_at(7, mob.position + away);
+                    (player.is_sneaking, player.is_sprinting) = (sneaks, sprints);
+                    map.players.insert(7, player);
+                    map.mobs.insert(0, mob);
+                    run_ticks(&mut map, 1);
+                    assert_eq!(
+                        map.mobs[&0].action == MobAction::Flee,
+                        fear.is_some() && share < 1.0,
+                        "{kind:?} from {away}, sneaking {sneaks}, sprinting {sprints}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_frightened_animal_runs_away() {
+        for kind in MobKind::ALL.into_iter().filter(|kind| kind.shy().is_some()) {
             let mut map = ground_world(false);
-            let player = player_at(7, Vec3::new(3.5, 1.9, 0.5));
-            map.players.insert(7, player);
-            let mob = ServerMob {
-                action_ticks: 1000,
-                ..standing(kind, 0.5, 0.5)
-            };
-            let map = run_seconds(map, mob, 1);
-            let mob = &map.mobs[&0];
-            assert_eq!(mob.action == MobAction::Flee, flees, "{kind:?}");
-            assert_eq!(mob.position.x < 0.0, flees, "{kind:?} at {}", mob.position);
+            map.players
+                .insert(7, player_at(7, Vec3::new(2.5, 1.9, 0.5)));
+            let map = run_seconds(map, standing(kind, 0.5, 0.5), 1);
+            assert!(map.mobs[&0].position.x < 0.0, "{kind:?}");
         }
     }
 }

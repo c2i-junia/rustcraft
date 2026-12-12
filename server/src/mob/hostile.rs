@@ -89,8 +89,8 @@ pub fn own_speed(kind: MobKind) -> f32 {
     }
 }
 
-/// A hostile struck by `player` takes it as its prey, wherever it is: it does not flee as an
-/// animal does. Its knock back is the blow's.
+/// A hostile, or an animal that strikes back, struck by `player` takes it as its prey, wherever it
+/// is: it does not flee as the other animals do. Its knock back is the blow's.
 pub fn provoke(mob: &mut ServerMob, player: PlayerId) {
     mob.target = MobTarget::Player(player);
 }
@@ -172,6 +172,47 @@ pub fn act(
         ),
     }
     None
+}
+
+/// What an animal that strikes back (`MobKind::strikes_back`) does once struck (`provoke`): it
+/// goes at the player as a hostile does (`melee`), until it is too far from it or is no prey any
+/// more; in a world without hostiles it runs from it instead. Returns whether it fought, which is
+/// all it did this step.
+pub(super) fn strike_back(
+    mob: &mut ServerMob,
+    chunks: &ChunkMap,
+    players: &mut HashMap<PlayerId, Player>,
+    difficulty: Difficulty,
+    delta: f32,
+    rng: &mut impl Rng,
+    pathing: &mut Pathing,
+) -> bool {
+    let (MobTarget::Player(_), Some(hunt), Some(mut strike)) =
+        (mob.target, mob.kind.hunt(), mob.kind.strike())
+    else {
+        return false;
+    };
+    // From a wolf's bite, or a young one
+    if mob.action == MobAction::Flee {
+        return false;
+    }
+    if !difficulty.has_hostiles() {
+        (mob.action, mob.action_ticks) = (MobAction::Flee, super::combat::FLEE_TICKS);
+        return false;
+    }
+    strike.damage = difficulty.strike_damage(strike.damage);
+    let prey = prey(mob, chunks, players, &hunt);
+    melee(
+        mob,
+        chunks,
+        players,
+        prey,
+        (hunt, strike),
+        delta,
+        rng,
+        pathing,
+    );
+    true
 }
 
 /// A hostile that fears the cats (`companions::fears_cats`) keeps away from a tamed one: the
@@ -1132,6 +1173,55 @@ mod tests {
         run(&mut w, 40);
         assert_eq!(player(&w, 1).health, MAX_HEALTH);
         assert_ne!(mob(&w).action, MobAction::Attack);
+    }
+
+    /// Each animal that strikes back, three blocks from a player it never saw strike.
+    fn neutrals(difficulty: Difficulty) -> impl Iterator<Item = (MobKind, World)> {
+        let kinds = MobKind::ALL.into_iter().filter(|kind| kind.strikes_back());
+        kinds.map(move |kind| {
+            let mut w = with(mob_at(kind, 0.5, 0.5), vec![player_at(1, 3.5, 0.5)]);
+            w.resource_mut::<ServerWorldMap>().difficulty = difficulty;
+            (kind, w)
+        })
+    }
+
+    fn strike_it(world: &mut World) {
+        let mut map = world.resource_mut::<ServerWorldMap>();
+        super::super::combat::wound(map.mobs.get_mut(&0).unwrap(), 1, 1, Vec3::ZERO);
+    }
+
+    #[test]
+    fn an_animal_that_strikes_back_fights_only_who_struck_it_until_it_is_far() {
+        for (kind, mut w) in neutrals(Difficulty::Normal) {
+            run(&mut w, 60);
+            assert_eq!(player(&w, 1).health, MAX_HEALTH, "{kind:?} was left alone");
+            strike_it(&mut w);
+            run(&mut w, 60);
+            assert!(player(&w, 1).health < MAX_HEALTH, "{kind:?} was struck");
+            let forget = kind.hunt().unwrap().forget;
+            let mut map = w.resource_mut::<ServerWorldMap>();
+            map.players.get_mut(&1).unwrap().position.x += 2.0 * forget;
+            run(&mut w, 1);
+            assert!(!matches!(mob(&w).target, MobTarget::Player(_)), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn an_animal_that_strikes_back_runs_away_young_or_in_a_peaceful_world() {
+        let peaceful = neutrals(Difficulty::Peaceful);
+        let young = neutrals(Difficulty::Normal).map(|(kind, mut w)| {
+            let young = ServerMob::young(kind, mob(&w).position);
+            w.resource_mut::<ServerWorldMap>().mobs.insert(0, young);
+            (kind, w)
+        });
+        for (kind, mut w) in peaceful.chain(young) {
+            let gap = |w: &World| mob(w).position.distance(player(w, 1).position);
+            let before = gap(&w);
+            strike_it(&mut w);
+            run(&mut w, 60);
+            assert!(gap(&w) > 2.0 * before, "{kind:?} is {} away", gap(&w));
+            assert_eq!(player(&w, 1).health, MAX_HEALTH, "{kind:?}");
+        }
     }
 
     #[test]

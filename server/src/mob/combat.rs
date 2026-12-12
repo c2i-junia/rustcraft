@@ -1696,10 +1696,10 @@ pub fn drinks_blood(item: ItemId) -> bool {
 }
 
 /// The player `striker` takes `damage` points of health from `mob`, which may be hurt
-/// (`ServerMob::hurt_ticks`), and throws it back at the horizontal velocity `push`: a hostile
-/// or a giant turns on the striker, an animal flees from it. A stunned behemoth takes it twice
-/// (`giants::blow_on`). Returns whether the mob dies: a boss, a guardian or a giant is ended
-/// by its own system (`boss::step`, `guardians::step`, `giants::giants_system`), which drops
+/// (`ServerMob::hurt_ticks`), and throws it back at the horizontal velocity `push`: a hostile,
+/// a giant or a grown animal that strikes back turns on the striker, another flees from it. A
+/// stunned behemoth takes it twice (`giants::blow_on`). Returns whether the mob dies: a boss, a
+/// guardian or a giant is ended by its own system (`boss::step`, `guardians::step`, `giants::giants_system`), which drops
 /// what it leaves.
 pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) -> bool {
     // Nothing hurts an orb of ether: a blow pushes it
@@ -1716,7 +1716,7 @@ pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) ->
         mob.velocity = push + Vec3::Y * KNOCK_SPEED;
         mob.on_ground = false;
     }
-    if mob.kind.is_hostile() || mob.kind.is_giant() {
+    if mob.kind.is_hostile() || mob.kind.is_giant() || mob.kind.strikes_back() && !mob.is_young() {
         // A giant does not run away: it fights the striker (`giants`)
         super::hostile::provoke(mob, striker);
     } else {

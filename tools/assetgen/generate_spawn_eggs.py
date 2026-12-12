@@ -63,6 +63,8 @@ EGGS = {
     "AbyssParasol": ("#e7d9f0", "#8fd0c8"),
     "TrainingDummy": ("#d9b45a", "#c33a2c"),
     "EtherOrb": ("#1f9aa3", "#f2c14e"),
+    "Deer": ("#b0713c", "#f0e4cf"),
+    "Elk": ("#5c3f2c", "#d8bf91"),
 }
 # The giants (`docs/rfcs/giants.md`): an egg of each size, its tier's word before the name
 GIANTS = {

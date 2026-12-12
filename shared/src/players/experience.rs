@@ -125,6 +125,7 @@ pub fn smelting_experience(result: ItemId) -> u32 {
         | ItemId::RoastBeef
         | ItemId::RoastChicken
         | ItemId::RoastRabbit
+        | ItemId::RoastVenison
         | ItemId::GrilledRoach
         | ItemId::GrilledPerch
         | ItemId::GrilledPike

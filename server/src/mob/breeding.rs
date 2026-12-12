@@ -48,12 +48,14 @@ fn heal(item: ItemId) -> u32 {
         | ItemId::RoastPork
         | ItemId::RoastBeef
         | ItemId::RoastChicken
-        | ItemId::RoastRabbit => 6,
+        | ItemId::RoastRabbit
+        | ItemId::RoastVenison => 6,
         ItemId::RawMutton
         | ItemId::RawPork
         | ItemId::RawBeef
         | ItemId::RawChicken
-        | ItemId::RawRabbit => 3,
+        | ItemId::RawRabbit
+        | ItemId::RawVenison => 3,
         _ => 2,
     }
 }
