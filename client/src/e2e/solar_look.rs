@@ -13,7 +13,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::window::WindowRef;
-use shared::world::solar::{Solar, View};
+use shared::world::solar::{PlanetClock, Solar, View};
 use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
 
 use super::harness::Harness;
@@ -82,6 +82,13 @@ impl Stage {
         }
     }
 
+    /// Sets the time of the sky, and the one of the planets, which the server tells apart.
+    fn set_the_time(world: &mut World, tick: u64) {
+        world.insert_resource(ClientTime(tick));
+        let mut map = world.resource_mut::<ClientWorldMap>();
+        map.blocks.set_planet_clock(PlanetClock::Still(tick));
+    }
+
     /// The picture `name` at `tick`, from `eye` toward `way`, once the ground of the Earth is
     /// painted for there.
     fn shoot(&mut self, name: &str, tick: u64, eye: Vec3, way: Vec3, up: Vec3) {
@@ -93,7 +100,7 @@ impl Stage {
         self.show_the_chunks(eye);
         let h = &mut self.h;
         let world = h.world_mut();
-        world.insert_resource(ClientTime(tick));
+        Self::set_the_time(world, tick);
         let camera = world
             .query_filtered::<Entity, With<Camera3d>>()
             .iter(world)
@@ -107,7 +114,7 @@ impl Stage {
         });
         // the cameras draw into an image only: the light of the sky follows the clock, and the
         // antialiasing the camera, over some frames drawn
-        h.world_mut().insert_resource(ClientTime(tick));
+        Self::set_the_time(h.world_mut(), tick);
         let image = RenderTarget::Image(h.target.clone().into());
         h.set_camera_targets(image);
         h.frames(40);
@@ -210,6 +217,19 @@ fn the_system_from_the_earth_and_from_space() {
         ("earth_far", lit * 10_000.),
     ] {
         s.shoot(name, morning, centre + from, -from.normalize(), Vec3::Y);
+    }
+    // the planets going around it, from over the orbit of the moon
+    let over = s.solar.planets[0].orbit.axis;
+    for hour in [0, 5, 10, 15, 20] {
+        let name = format!("orbits_{hour}h");
+        let up = over.any_orthonormal_vector();
+        s.shoot(
+            &name,
+            tick(3, hour as f32),
+            centre + over * 11_000.,
+            -over,
+            up,
+        );
     }
     let low = lit * 2100.;
     s.shoot(
