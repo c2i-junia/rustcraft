@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { count, fetchStatus, type Status } from '#lib/status.ts';
+	import { count, fetchStatus, type Status } from '$ui/status.ts';
 
 	const repo = 'https://github.com/rustcraft-dev/rustcraft';
 	// The launcher's binaries, written by each nightly (tools/dev/nightly_release.py)
@@ -103,51 +103,6 @@
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && (menuOpen = false)} />
 
-<header class="bar">
-	<div class="inner">
-		<a class="brand" href="/">Rustcraft</a>
-		<div class="end">
-			<button
-				class="menu-toggle"
-				type="button"
-				aria-expanded={menuOpen}
-				aria-controls="main-nav"
-				onclick={() => (menuOpen = !menuOpen)}
-			>
-				Menu
-			</button>
-			<nav id="main-nav" aria-label="Main" class:open={menuOpen}>
-				<a href="#download" onclick={() => (menuOpen = false)}>Download</a>
-				<a href={wiki}>Wiki</a>
-				<a href="/code/">Code</a>
-				<a href={repo}>GitHub</a>
-			</nav>
-			<span class="pill-slot" aria-live="polite"
-				>{#if status}<span class="pill"
-						><span class="dot {lobby}" aria-hidden="true"></span><span
-							>Official server<span class="state">{` · ${pillState}`}</span></span
-						></span
-					>{/if}</span
-			>
-			<a class="login" href={account}>
-				<svg
-					viewBox="0 0 16 16"
-					width="16"
-					height="16"
-					aria-hidden="true"
-					fill="currentColor"
-					shape-rendering="crispEdges"
-				>
-					<path
-						d="M3 4h4v1h1v1h7v2h-1v2h-2V8h-1v2H9V9H8v1H7v1H3v-1H2V5h1zM4 6v3h2V6z"
-						fill-rule="evenodd"
-					/>
-				</svg>
-				login
-			</a>
-		</div>
-	</div>
-</header>
 
 <main>
 	<section class="hero">
@@ -241,18 +196,6 @@
 	</section>
 </main>
 
-<footer class="inner">
-	<p>
-		Rustcraft is free and open source. Textures from the
-		<a href="https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit">Pixel Perfection</a> resource
-		pack by XSSheep and Nova_Wostra.
-	</p>
-	<p>
-		When few people are online, players controlled by AI may fill the games of the official server.
-		They earn no reward and appear in no ranking.
-	</p>
-	<p>Not affiliated with Mojang or Microsoft. <a href={account}>login</a></p>
-</footer>
 
 <style>
 	.inner {

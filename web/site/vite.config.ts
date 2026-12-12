@@ -10,8 +10,12 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-
-			adapter: adapter()
+			// The look shared with the wiki (web/ui/README.md)
+			alias: { $ui: '../ui' },
+			adapter: adapter({ fallback: '404.html' })
 		})
-	]
+	],
+	// web/ui lies outside this folder: its imports of svelte are this site's
+	resolve: { dedupe: ['svelte'] },
+	server: { fs: { allow: ['..'] } }
 });

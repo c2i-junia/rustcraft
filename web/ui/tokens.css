@@ -1,0 +1,221 @@
+/*
+ * The look of every site of rustcraft.dev, taken from the game's own UI (assets/ui/theme.ron):
+ * opaque charcoal panels, bevelled controls, inventory slots, the gold of the Brasier. Imported
+ * once by each site's root layout; the old names (--rust, --fg, --surface...) stay as aliases so
+ * that pages written before it follow.
+ */
+:root {
+	/* From theme.ron */
+	--panel: #111318;
+	--raise: #252a33;
+	--raise-hover: #2e3440;
+	--bevel-hi: #48505f;
+	--bevel-lo: #07080a;
+	--slot: #0c0e12;
+	--gold: #f0b54a;
+	--gold-hi: #f6cf86;
+	--gold-lo: #8a6524;
+	--teal: #3fc4b4;
+	--teal-hi: #9cf2e4;
+	--green: #78c75f;
+	--red: #e3593f;
+	--text: #efe9da;
+	--muted: #9aa2ae;
+
+	/* The page */
+	--bg: #0b0c10;
+	--line: #232831;
+	--ink-on-gold: #1a1206;
+
+	/* Type */
+	--display: 'Display Digits', 'Pixelify Sans', ui-monospace, monospace;
+	--body: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+	/* Layout */
+	--width: 1240px;
+	--gutter: max(5vw, 16px);
+	--header-h: 64px;
+
+	/* Aliases of the names the pages used before */
+	--fg: var(--text);
+	--surface: var(--panel);
+	--rust: var(--gold);
+	--rust-deep: var(--gold-lo);
+	--good: var(--green);
+	--bad: var(--red);
+
+	color-scheme: dark;
+}
+
+html {
+	scroll-padding-top: calc(var(--header-h) + 16px);
+	-webkit-text-size-adjust: 100%;
+}
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--body);
+	font-size: 1.0625rem;
+	line-height: 1.6;
+	overflow-x: clip;
+	font-variant-ligatures: no-common-ligatures;
+}
+img {
+	max-width: 100%;
+}
+a {
+	color: var(--gold);
+}
+:focus-visible {
+	outline: 2px solid var(--gold);
+	outline-offset: 3px;
+}
+h1,
+h2,
+h3,
+h4 {
+	font-family: var(--display);
+	font-weight: 700;
+	line-height: 1.1;
+	text-wrap: balance;
+	/* The pixel font draws "fi" as one glyph that reads as an R */
+	font-variant-ligatures: none;
+}
+::selection {
+	background: var(--gold);
+	color: var(--ink-on-gold);
+}
+
+/* A full-width band of a page, its content held to --width */
+.band {
+	padding: clamp(40px, 6vw, 88px) var(--gutter);
+}
+.wrap {
+	max-width: var(--width);
+	margin-inline: auto;
+}
+.band.alt {
+	background: var(--panel);
+	border-block: 1px solid var(--line);
+}
+.lead {
+	color: var(--muted);
+	font-size: 1.125rem;
+	max-width: 68ch;
+}
+.kicker {
+	color: var(--teal);
+	font-family: var(--display);
+	font-size: 1.05rem;
+	margin: 0 0 8px;
+}
+
+/* A button of the game: a raised surface with a light and a dark bevel */
+.btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 10px 20px;
+	border: 0;
+	border-radius: 0;
+	background: var(--raise);
+	color: var(--text);
+	font: 600 0.95rem/1.2 var(--body);
+	text-decoration: none;
+	cursor: pointer;
+	box-shadow:
+		inset 2px 2px 0 var(--bevel-hi),
+		inset -2px -2px 0 var(--bevel-lo);
+}
+.btn:hover {
+	background: var(--raise-hover);
+}
+.btn:active {
+	box-shadow:
+		inset 2px 2px 0 var(--bevel-lo),
+		inset -2px -2px 0 var(--bevel-hi);
+}
+.btn.primary {
+	background: var(--gold);
+	color: var(--ink-on-gold);
+	box-shadow:
+		inset 2px 2px 0 var(--gold-hi),
+		inset -2px -2px 0 var(--gold-lo);
+}
+.btn.primary:hover {
+	background: var(--gold-hi);
+}
+.btn.big {
+	min-height: 52px;
+	padding: 12px 26px;
+	font-size: 1.05rem;
+}
+
+/* A panel of the game */
+.panel {
+	background: var(--panel);
+	border: 1px solid var(--line);
+	padding: clamp(16px, 2.4vw, 26px);
+}
+
+/* An inventory slot, sunken */
+.slot {
+	display: grid;
+	place-items: center;
+	background: var(--slot);
+	box-shadow:
+		inset 2px 2px 0 var(--bevel-lo),
+		inset -2px -2px 0 var(--bevel-hi);
+}
+
+/* A small label */
+.tag {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 3px;
+	background: var(--raise);
+	color: var(--muted);
+	font-size: 0.8rem;
+	line-height: 1.5;
+}
+.tag.gold {
+	background: rgb(240 181 74 / 0.15);
+	color: var(--gold);
+}
+.tag.teal {
+	background: rgb(63 196 180 / 0.14);
+	color: var(--teal);
+}
+
+/* Pixel art drawn at a larger scale */
+.pixel {
+	image-rendering: pixelated;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation: none !important;
+		transition: none !important;
+		scroll-behavior: auto !important;
+	}
+}
