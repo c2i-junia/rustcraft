@@ -1005,19 +1005,11 @@ pub(super) fn walk(
 }
 
 /// One step away from `threat` at `speed`, on the horizontal plane only: gravity handles the
-/// vertical axis. The mob stays in place when a block is in the way, unless it climbs out of the
-/// water there.
+/// vertical axis. The mob jumps onto the steps in its way and slides along the rest (`walk`).
 pub(super) fn flee(mob: &mut ServerMob, chunks: &ChunkMap, threat: Vec3, speed: f32, delta: f32) {
     let away = (mob.position - threat).with_y(0.0).normalize_or_zero();
-    let afloat = is_afloat(mob, chunks);
-    let step = away * (swim_speed(afloat, speed) * delta);
-    if may_move_to(mob, chunks, mob.position + step) {
-        mob.position += step;
-    } else if afloat {
-        climb_out(mob, chunks, step);
-    }
     if away != Vec3::ZERO {
-        mob.rotation = Quat::from_rotation_y(atan2(away.x, away.z));
+        walk(mob, chunks, away, speed, delta);
     }
 }
 
@@ -1315,6 +1307,21 @@ mod tests {
             "the fox should have run up to the wall and stopped: {}",
             fox.position
         );
+    }
+
+    #[test]
+    fn a_fleeing_mob_climbs_the_step_in_its_way() {
+        let mut map = ground_world(false);
+        map.chunks.fill_box(
+            IVec3::new(-10, 1, -10),
+            IVec3::new(-3, 1, 9),
+            BlockId::Stone,
+        );
+        let fox = fleeing_fox_at_origin(Vec3::new(5.5, 1.5, 1.5));
+        let start = fox.position;
+        let map = run_seconds(map, fox, 2);
+        let fled = map.mobs[&0].position - start;
+        assert!(fled.x < -4.0 && fled.y > 0.9, "fled by {fled}");
     }
 
     #[test]
