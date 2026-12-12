@@ -55,6 +55,8 @@ pub enum Request {
     Here,
     /// The blocks of the box between two corners, both included.
     Blocks { min: [i32; 3], max: [i32; 3] },
+    /// The palette of the building in a box, by use (`super::style`).
+    CopyStyle { min: [i32; 3], max: [i32; 3] },
     /// Puts blocks, as one edit of the player: `cells` holds `x, y, z, p` for each cell, `p`
     /// the index of its block in `palette` (`"air"`, or a name as the vehicles' blueprints
     /// name blocks, `oak_stairs@east`). A cell given twice takes its last block.

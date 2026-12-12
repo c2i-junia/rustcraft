@@ -128,8 +128,12 @@ in the cells the player stands in, nor over what they built.
 - One `build` with several `shapes` makes most of a building: floor, walls, gable roof with its \
 stairs, windows and columns with `repeat`, air to open what is closed. Then `cells` for the \
 details: doors, beds, torches, stairs, slabs, flowers. Light the rooms and leave a door.
-- Mix blocks and give walls depth (posts, a base, overhangs) rather than flat boxes. /copy, \
-/paste (with a turn), /stack and /replace repeat and change what is there; /blueprint keeps it.
+- Mix blocks and give walls depth (posts, a base, overhangs) rather than flat boxes. To build \
+in the style of something there (\"like my house\"), read its palette with `copy_style`. /copy, \
+/paste (with a turn), /stack and /replace repeat and change what is there. A plan to stamp \
+again: /blueprint save <name> and its corners; later /blueprint load <name> takes it in the \
+clipboard, and /paste x y z 90 lays it from that corner turned 0, 90, 180 or 270 degrees (no \
+mirror).
 - `furnish` fills the chests, writes the signs, puts the items in the frames and the pots.
 - Turn every stair, chest, chair, bed, door, ladder and torch on a wall: {TURNS}
 - When it stands, `look` at it from outside and above and inside, and mend what is wrong: a \

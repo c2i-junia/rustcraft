@@ -253,6 +253,22 @@ fn world_tools() -> Vec<Value> {
 fn reading_tools() -> Vec<Value> {
     vec![
         json!({
+            "name": "copy_style",
+            "description": "The palette of the building in the box `min`..`max` (corners, \
+                both included; 262 144 cells at most), sorted by use, to build in its style: \
+                `walls`, `floor`, `roof` (its stairs and slabs, and the top of its walls), \
+                `frames` (around the doors and windows, and the corners), `openings` (doors, \
+                glass, panes), `details` (fences, lanterns, trapdoors, signs...) and `fill` \
+                (inside the walls); for each, [block, share] the most used first. The land \
+                under it and what grows there are left out.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "min": corner(), "max": corner() },
+                "required": ["min", "max"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
             "name": "here",
             "description": "Where the player stands and looks: `feet` (x, y, z) and `block`, \
                 the cell of the feet; `eyes`, `look` and `facing` (north, south, east or west); \

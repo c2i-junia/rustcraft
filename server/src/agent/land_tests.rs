@@ -563,3 +563,92 @@ mod scatter {
         assert!(scatter(&mut land, &nature(), &order, IVec3::ZERO).is_err());
     }
 }
+
+mod style {
+    use bevy::math::IVec3;
+    use serde_json::Value;
+    use shared::world::ChunkMap;
+
+    use super::super::style::copy_style;
+    use super::{block, hill, hills, nature};
+
+    /// The most used block of `usage` in the answer of `copy_style`.
+    fn first(style: &Value, usage: &str) -> Option<String> {
+        style[usage][0][0].as_str().map(str::to_string)
+    }
+
+    /// A house on the hills at x, z from 0 to 6: a floor, walls 4 high with a glass window and
+    /// a door, a roof of stairs. Its box.
+    fn house(chunks: &mut ChunkMap) -> (IVec3, IVec3) {
+        let base = (0..=6)
+            .flat_map(|x| (0..=6).map(move |z| hill(x, z)))
+            .max()
+            .unwrap()
+            + 1;
+        for x in 0..=6 {
+            for z in 0..=6 {
+                chunks.set_block(IVec3::new(x, base, z), block("oak_planks"));
+                let edge = x == 0 || x == 6 || z == 0 || z == 6;
+                for y in base + 1..=base + 4 {
+                    let at = IVec3::new(x, y, z);
+                    match edge {
+                        true => chunks.set_block(at, block("cobblestone")),
+                        false => {
+                            chunks.remove_block(at);
+                        }
+                    }
+                }
+                chunks.set_block(IVec3::new(x, base + 5, z), block("oak_stairs"));
+            }
+        }
+        chunks.set_block(IVec3::new(3, base + 2, 0), block("glass"));
+        chunks.set_block(IVec3::new(0, base + 2, 3), block("glass"));
+        (IVec3::new(-1, base - 2, -1), IVec3::new(7, base + 7, 7))
+    }
+
+    /// The bug caught: the palette of a house mixed its uses: its walls told as its roof, its
+    /// floor as its walls, the land under it as part of it.
+    #[test]
+    fn the_style_of_a_house_tells_its_walls_floor_roof_and_windows_apart() {
+        let mut chunks = hills();
+        let (min, max) = house(&mut chunks);
+        let style = copy_style(&chunks, &nature(), min.to_array(), max.to_array());
+        assert_eq!(style["ok"], true, "{style}");
+        assert_eq!(
+            first(&style, "walls").as_deref(),
+            Some("cobblestone"),
+            "{style}"
+        );
+        assert_eq!(
+            first(&style, "floor").as_deref(),
+            Some("oak_planks"),
+            "{style}"
+        );
+        assert_eq!(
+            first(&style, "roof").as_deref(),
+            Some("oak_stairs"),
+            "{style}"
+        );
+        assert_eq!(
+            first(&style, "openings").as_deref(),
+            Some("glass"),
+            "{style}"
+        );
+        // the land under it is no part of it
+        let told = style.to_string();
+        assert!(
+            !told.contains("\"grass\"") && !told.contains("\"dirt\""),
+            "{style}"
+        );
+        // the shares of a use add up to one at most
+        for usage in ["walls", "floor", "roof", "frames", "openings"] {
+            let sum: f64 = style[usage]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|pair| pair[1].as_f64())
+                .sum();
+            assert!(sum <= 1.01, "{usage}: {sum}");
+        }
+    }
+}

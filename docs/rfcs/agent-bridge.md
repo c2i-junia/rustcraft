@@ -124,7 +124,7 @@ most:
 | Tool | `kind` | `at` | `area` |
 |---|---|---|---|
 | `look` | `Look` | the point aimed at (ahead of the eyes of the anchor by default) | |
-| `blocks` | `Read` | the middle of the box | the box |
+| `blocks`, `copy_style` | `Read` | the middle of the box | the box |
 | `terrain` | `Read` | the middle, on the ground there (else at the feet of the anchor) | the columns, at that height |
 | `find`, `mobs` | `Read` | `near`, else where the search starts | |
 | `inspect` | `Read` | the block | |
@@ -268,6 +268,7 @@ without the token, 503 once closed.
 | `terraform` | `brush` (`raise`, `lower`, `flatten`, `smooth`, `carve`, `paint`); the zone: `min`, `max` (`x, z`), or `radius` around `center` (the anchor by default), 32 768 columns at most; `amount`, `height`, `soft`, `block`; for `carve`, `points`, `width`, `depth`, `water`, `level` | as `build`, with `columns` (changed), `kept` (built on, left alone), `trees_moved`, `trees_removed`, `ground` (the lowest and highest top laid). Only natural ground under nothing but plants and trees is reshaped; refused whole when a column of the zone is not loaded |
 | `path` | `points` (`[x, z]` or `[x, y, z]`; one: from the anchor), `width` (1 to 9), `block`, `border`, `stairs`, `water` (`avoid`, `bridge`), `bridge`, `rails`, `tunnel`, `lanterns` (every so many cells), `lantern` | as `build`, with `route` (`[x, y, z]` of each cell of its middle, y the top of the road), `length`, `stairs`, `bridge`, `lanterns`, `kept`. Its line is an A* over the columns, side by side, a block up or down at most from one to the next, around buildings and water (or over water on a bridge whose deck goes level or a block up or down); a tunnel goes straight at an even slope, 3 blocks of room under the hill |
 | `scatter` | the zone (as `terraform`); `kinds` (the trees, bushes and spikes of the generator, `rock`, `boulder`, or a plant by its block), `weights`, `density` (0 to 1, the share of the columns tried), `spacing`, `on` (grounds), `seed` | as `build`, with `grown` (a count by kind) and `placed` (`kind`, `at`, the cell over the ground). Only on natural ground, out of water, into air and plants only, nothing resting on a block a player laid |
+| `copy_style` | `min`, `max` (corners) | the palette of the building in the box by use: `walls`, `floor`, `roof`, `frames` (around the openings, the corners), `openings` (doors, glass, panes), `details` (what is no whole block), `fill`; each `[block, share]`, the most used first, the land under and around it left out. Plans need no tool of their own: `/blueprint save`, `/blueprint load` then `/paste x y z <turn>` save one and stamp it turned (not mirrored) |
 | `furnish` | `at`; `items` (`item`, `count`), `empty`, `sign`, `show`, `switch` | fills or empties a chest or a furnace, writes a sign, sets what a frame or a pot shows, opens a door, switches a lever; then as `inspect`, with what did not fit in `left`. Nothing is done when a part is wrong |
 | `undo`, `redo` | | as `build` |
 | `command` | `line` (with or without `/`), or `lines` (64 at most, run in order) | `answer`, or `answers`: what the server answers the player who types it, the outcome of the edit or of the search it orders included (the chat does not show it) |
@@ -356,10 +357,10 @@ not loaded, or when it holds more than `MAX_EDIT_CELLS`.
   build, `furnish.rs` changes what a block holds, says and shows.
 - `land.rs` holds what the tools of the landscape share: the zone, the ground of a column under
   its water, the natural ground (the rocks and the grounds of the biomes), the trees that move
-  with their ground; `terraform.rs` draws the brushes, `roads.rs` finds the line of a road and
+  with their ground. `terraform.rs` draws the brushes, `roads.rs` finds the line of a road and
   lays it, `scatter.rs` grows the trees of the world's generator (`world::generation::grown`),
-  rocks and plants. Each makes a `CellEdit`, ordered as a
-  `build` is.
+  rocks and plants: each makes a `CellEdit`, ordered as a `build` is. `style.rs` reads the
+  palette of a building.
 - `hands.rs` holds the steps of the `act`s and lends them to the player's inputs; their answer
   is written by `agent_replies_system`, from the slots before and after.
 - `mcp.rs` reads the JSON-RPC of `/mcp` into the same requests, with the tools of each thread;

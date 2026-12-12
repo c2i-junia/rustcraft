@@ -40,6 +40,7 @@ pub mod mcp;
 pub mod roads;
 pub mod scatter;
 pub mod shapes;
+pub mod style;
 pub mod survey;
 pub mod terraform;
 #[cfg(test)]
@@ -718,6 +719,9 @@ pub fn agent_requests_system(
                 });
             }
             Request::Blocks { min, max } => reply.send(api::read_blocks(chunks, min, max)),
+            Request::CopyStyle { min, max } => {
+                reply.send(style::copy_style(chunks, &sky.nature(), min, max));
+            }
             Request::Terrain {
                 min,
                 max,

@@ -49,7 +49,7 @@ pub fn place_of(request: &Request, around: &Around) -> Option<Place> {
         area,
     };
     Some(match request {
-        Request::Blocks { min, max } => {
+        Request::Blocks { min, max } | Request::CopyStyle { min, max } => {
             let (a, b) = (IVec3::from(*min), IVec3::from(*max));
             read(middle_of(a, b), Some((a.min(b), a.max(b))))
         }
