@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import PageHead from '$ui/PageHead.svelte';
 	import {
 		deleteWorld,
 		downloadWorld,
@@ -61,9 +62,9 @@
 	// The rules of the hub (`hub/src/password.rs`), said before it is asked: it checks them again.
 	function check(): string {
 		if (mode === 'login') return '';
-		if (!/^[A-Za-z0-9_]{3,20}$/.test(username.trim())) return 'username: 3 to 20 letters, digits or _';
-		if ([...password].length < 10) return 'password: at least 10 characters';
-		if (password !== confirmation) return 'the passwords differ';
+		if (!/^[A-Za-z0-9_]{3,20}$/.test(username.trim())) return 'Username: 3 to 20 letters, digits or _.';
+		if ([...password].length < 10) return 'Password: at least 10 characters.';
+		if (password !== confirmation) return 'The passwords differ.';
 		return '';
 	}
 
@@ -115,7 +116,7 @@
 	}
 
 	async function remove(world: CloudWorld) {
-		if (!confirm(`delete "${world.name}" from the cloud? its backup goes with it.`)) return;
+		if (!confirm(`Delete "${world.name}" from the cloud? Its backup goes with it.`)) return;
 		error = '';
 		try {
 			await deleteWorld(world.id);
@@ -152,173 +153,163 @@
 </script>
 
 <svelte:head>
-	<title>account · rustcraft</title>
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<main class="inner">
-	<p class="back"><a href="/">rustcraft</a></p>
+<PageHead
+	title="Your account"
+	kicker="Rustcraft account"
+	description="The same account as in the game: your profile, your worlds in the cloud and your friends."
+/>
 
-	{#if loading}
-		<p class="muted">loading…</p>
-	{:else if !account}
-		<section class="card login">
-			<h1>{mode === 'login' ? 'login' : 'create an account'}</h1>
-			<p class="muted">
-				{#if mode === 'login'}the same username and password as in the game.{:else}the same
-					account as in the game: online play, friends, skin. solo needs none.{/if}
-			</p>
-			<form onsubmit={submit}>
-				<label>
-					username
-					<input bind:value={username} autocomplete="username" required maxlength="32" />
-				</label>
-				<label>
-					password
-					<input
-						type="password"
-						bind:value={password}
-						autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
-						required
-						maxlength="128"
-					/>
-				</label>
-				{#if mode === 'create'}
+<div class="band">
+	<main class="wrap inner">
+		{#if loading}
+			<p class="muted">Loading…</p>
+		{:else if !account}
+			<section class="panel login">
+				<h2>{mode === 'login' ? 'Log in' : 'Create an account'}</h2>
+				<p class="muted">
+					{#if mode === 'login'}The same username and password as in the game.{:else}The same
+						account as in the game: online play, friends, skin. Playing solo needs none.{/if}
+				</p>
+				<form onsubmit={submit}>
 					<label>
-						confirm password
+						Username
+						<input bind:value={username} autocomplete="username" required maxlength="32" />
+					</label>
+					<label>
+						Password
 						<input
 							type="password"
-							bind:value={confirmation}
-							autocomplete="new-password"
+							bind:value={password}
+							autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
 							required
 							maxlength="128"
 						/>
 					</label>
-				{/if}
-				<button type="submit" disabled={busy}>
-					{mode === 'login' ? 'log in' : 'create account'}
-				</button>
-			</form>
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<p class="muted small switch">
-				{#if mode === 'login'}
-					no account? <button type="button" class="link" onclick={() => switchTo('create')}
-						>create one</button
-					>
-				{:else}
-					already have one? <button type="button" class="link" onclick={() => switchTo('login')}
-						>log in</button
-					>
-				{/if}
-			</p>
-		</section>
-	{:else}
-		{#if recoveryCode}
-			<section class="card">
-				<h2>your recovery code</h2>
-				<p class="muted">
-					the only way back into your account if you forget your password. shown once: write it
-					down.
+					{#if mode === 'create'}
+						<label>
+							Confirm the password
+							<input
+								type="password"
+								bind:value={confirmation}
+								autocomplete="new-password"
+								required
+								maxlength="128"
+							/>
+						</label>
+					{/if}
+					<button class="btn primary" type="submit" disabled={busy}>
+						{mode === 'login' ? 'Log in' : 'Create the account'}
+					</button>
+				</form>
+				{#if error}<p class="error" role="alert">{error}</p>{/if}
+				<p class="muted small switch">
+					{#if mode === 'login'}
+						No account? <button type="button" class="link" onclick={() => switchTo('create')}
+							>Create one</button
+						>
+					{:else}
+						Already have one? <button type="button" class="link" onclick={() => switchTo('login')}
+							>Log in</button
+						>
+					{/if}
 				</p>
-				<p class="code">{recoveryCode}</p>
-				<button type="button" onclick={() => (recoveryCode = '')}>i wrote it down</button>
+			</section>
+		{:else}
+			{#if recoveryCode}
+				<section class="panel recovery">
+					<h2>Your recovery code</h2>
+					<p class="muted">
+						The only way back into your account if you forget your password. It is shown once: write
+						it down.
+					</p>
+					<p class="code">{recoveryCode}</p>
+					<button class="btn" type="button" onclick={() => (recoveryCode = '')}>I wrote it down</button>
+				</section>
+			{/if}
+			<section class="panel profile">
+				<div class="skin slot">
+					<canvas bind:this={canvas} width="16" height="32" aria-label="Skin: {skin}"></canvas>
+				</div>
+				<div class="who">
+					<h2>{account.username}</h2>
+					<p class="muted">
+						Joined {formatDate(account.created_at)}{#if account.roles.length}
+							· {account.roles.join(', ')}{/if}
+					</p>
+					<p class="muted">Skin: {skin}</p>
+					<ul class="stats" aria-label="On the official server">
+						<li><span class="n">{account.played}</span> played</li>
+						<li><span class="n">{account.wins}</span> won</li>
+						<li><span class="n">{account.coins}</span> coins</li>
+					</ul>
+				</div>
+				<div class="actions">
+					{#if account.staff && account.admin_url}
+						<a class="btn" href={account.admin_url}>Admin</a>
+					{/if}
+					<button class="btn" type="button" onclick={leave} disabled={busy}>Log out</button>
+				</div>
+			</section>
+
+			{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+			<section class="panel">
+				<h2>Worlds in the cloud</h2>
+				{#if account.cloud.worlds.length === 0}
+					<p class="muted">
+						None. {#if account.cloud.can_upload}Turn a world's cloud on in the game, under
+							Singleplayer.{:else}Keeping worlds in the cloud is for admins only for now.{/if}
+					</p>
+				{:else}
+					<ul class="worlds">
+						{#each account.cloud.worlds as world (world.id)}
+							<li>
+								<div>
+									<strong>{world.name}</strong>
+									<span class="muted">
+										{formatSize(world.size)} · {formatDate(world.uploaded_at)}{#if world.device}
+											· {world.device}{/if}</span
+									>
+								</div>
+								<div class="row-actions">
+									<button class="btn" type="button" onclick={() => download(world)}>Download</button>
+									<button class="btn danger" type="button" onclick={() => remove(world)}>Delete</button>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<p class="muted small">
+					{formatSize(account.cloud.limits.used_bytes)} of {formatSize(
+						account.cloud.limits.max_total_bytes
+					)} used, backups included.
+				</p>
+			</section>
+
+			<section class="panel">
+				<h2>Friends</h2>
+				{#if account.friends.length === 0}
+					<p class="muted">None yet.</p>
+				{:else}
+					<p>{account.friends.join(', ')}</p>
+				{/if}
 			</section>
 		{/if}
-		<section class="card profile">
-			<canvas bind:this={canvas} width="16" height="32" aria-label="skin: {skin}"></canvas>
-			<div>
-				<h1>{account.username}</h1>
-				<p class="muted">
-					joined {formatDate(account.created_at)}{#if account.roles.length}
-						· {account.roles.join(', ')}{/if}
-				</p>
-				<p class="muted">skin: {skin.toLowerCase()}</p>
-				<p class="muted">
-					official server: {account.played} played · {account.wins} won · {account.coins} coins
-				</p>
-			</div>
-			<div class="actions">
-				{#if account.staff && account.admin_url}
-					<a class="button" href={account.admin_url}>admin</a>
-				{/if}
-				<button type="button" onclick={leave} disabled={busy}>log out</button>
-			</div>
-		</section>
-
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
-
-		<section class="card">
-			<h2>worlds in the cloud</h2>
-			{#if account.cloud.worlds.length === 0}
-				<p class="muted">
-					none. {#if account.cloud.can_upload}turn a world's cloud on in the game, under
-						singleplayer.{:else}keeping worlds in the cloud is for admins only for now.{/if}
-				</p>
-			{:else}
-				<ul class="worlds">
-					{#each account.cloud.worlds as world (world.id)}
-						<li>
-							<div>
-								<strong>{world.name}</strong>
-								<span class="muted">
-									{formatSize(world.size)} · {formatDate(world.uploaded_at)}{#if world.device}
-										· {world.device}{/if}</span
-								>
-							</div>
-							<div class="row-actions">
-								<button type="button" onclick={() => download(world)}>download</button>
-								<button type="button" class="danger" onclick={() => remove(world)}>delete</button>
-							</div>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			<p class="muted small">
-				{formatSize(account.cloud.limits.used_bytes)} of {formatSize(
-					account.cloud.limits.max_total_bytes
-				)} used, backups included.
-			</p>
-		</section>
-
-		<section class="card">
-			<h2>friends</h2>
-			{#if account.friends.length === 0}
-				<p class="muted">none yet.</p>
-			{:else}
-				<p>{account.friends.join(', ')}</p>
-			{/if}
-		</section>
-	{/if}
-</main>
+	</main>
+</div>
 
 <style>
 	.inner {
-		max-width: 720px;
-		margin: 0 auto;
-		padding: 24px max(16px, env(safe-area-inset-left, 0px)) 48px;
+		display: grid;
+		gap: 16px;
+		max-width: 760px;
 	}
-	.back a {
-		font-family: var(--display);
-		color: var(--fg);
-		text-decoration: none;
-	}
-	h1,
 	h2 {
-		font-family: var(--display);
-		font-weight: 500;
 		margin: 0 0 8px;
-	}
-	h1 {
-		font-size: 1.6rem;
-	}
-	h2 {
-		font-size: 1.15rem;
-	}
-	.card {
-		background: var(--surface);
-		border: 1px solid var(--line);
-		padding: 20px;
-		margin-bottom: 16px;
+		font-size: 1.4rem;
 	}
 	.muted {
 		color: var(--muted);
@@ -328,81 +319,114 @@
 		font-size: 0.9rem;
 	}
 	.error {
-		color: #e86a5a;
+		margin: 12px 0 0;
+		color: var(--red);
 	}
 	form {
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
-		max-width: 320px;
-		margin-top: 12px;
+		gap: 14px;
+		max-width: 340px;
+		margin-top: 16px;
 	}
 	label {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 6px;
 		color: var(--muted);
+		font-size: 0.92rem;
 	}
+	/* A text field of the game: a sunken slot */
 	input {
+		min-height: 44px;
+		padding: 8px 12px;
 		font: inherit;
-		color: var(--fg);
-		background: var(--bg);
-		border: 1px solid var(--line);
-		padding: 8px 10px;
+		font-size: 1rem;
+		color: var(--text);
+		background: var(--slot);
+		border: 0;
+		border-radius: 0;
+		box-shadow:
+			inset 2px 2px 0 var(--bevel-lo),
+			inset -2px -2px 0 var(--bevel-hi);
 	}
-	button,
-	.button {
-		font: 500 1rem var(--body);
-		color: var(--fg);
-		background: var(--bg);
-		border: 1px solid var(--line);
-		padding: 6px 14px;
-		cursor: pointer;
-		text-decoration: none;
+	input:focus {
+		outline: 2px solid var(--gold);
+		outline-offset: 0;
 	}
 	button[type='submit'] {
-		border-color: var(--rust);
 		align-self: flex-start;
+		margin-top: 4px;
 	}
-	button:disabled {
+	.btn:disabled {
 		opacity: 0.6;
 		cursor: default;
 	}
 	.danger {
-		color: #e86a5a;
+		color: var(--red);
 	}
 	.link {
-		border: none;
-		background: none;
 		padding: 0;
-		color: var(--fg);
+		font: inherit;
+		color: var(--gold);
+		background: none;
+		border: none;
 		text-decoration: underline;
+		cursor: pointer;
 	}
 	.switch {
-		margin-top: 12px;
+		margin-top: 16px;
+	}
+	.recovery {
+		border-color: var(--gold-lo);
 	}
 	.code {
-		font-family: var(--mono, monospace);
+		margin: 12px 0 16px;
+		padding: 12px 16px;
+		font-family: var(--mono);
 		font-size: 1.2rem;
 		letter-spacing: 0.05em;
+		color: var(--gold);
+		background: var(--slot);
 		user-select: all;
+		overflow-wrap: anywhere;
 	}
 	.profile {
 		display: flex;
-		gap: 20px;
+		gap: 24px;
 		align-items: center;
 		flex-wrap: wrap;
 	}
-	.profile > div:nth-child(2) {
-		flex: 1;
-		min-width: 200px;
+	.skin {
+		width: 96px;
+		height: 152px;
+		flex: none;
 	}
 	canvas {
 		width: 64px;
 		height: 128px;
 		image-rendering: pixelated;
-		background: var(--bg);
-		border: 1px solid var(--line);
+	}
+	.who {
+		flex: 1;
+		min-width: 200px;
+	}
+	.who h2 {
+		font-size: 1.8rem;
+	}
+	.stats {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px 20px;
+		margin: 10px 0 0;
+		padding: 0;
+		list-style: none;
+		color: var(--muted);
+	}
+	.stats .n {
+		color: var(--gold);
+		font-family: var(--display);
+		font-size: 1.2rem;
 	}
 	.actions {
 		display: flex;
@@ -411,7 +435,7 @@
 	.worlds {
 		list-style: none;
 		padding: 0;
-		margin: 0;
+		margin: 0 0 8px;
 	}
 	.worlds li {
 		display: flex;
@@ -419,7 +443,7 @@
 		align-items: center;
 		gap: 12px;
 		flex-wrap: wrap;
-		padding: 10px 0;
+		padding: 12px 0;
 		border-top: 1px solid var(--line);
 	}
 	.worlds li > div:first-child {

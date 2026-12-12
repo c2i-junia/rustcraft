@@ -1,6 +1,8 @@
 <script lang="ts">
 	// The state of the codebase, read from /codebase.json (#lib/codebase.ts) and again each minute.
 	import { onMount } from 'svelte';
+	import PageHead from '$ui/PageHead.svelte';
+	import { REPO } from '$ui/links.ts';
 	import TimeChart from '#lib/TimeChart.svelte';
 	import { ago, big, fetchCodebase, num, short, type Codebase, type Day } from '#lib/codebase.ts';
 
@@ -85,6 +87,29 @@
 				})
 			: ''
 	);
+	const blob = (path: string) => `${REPO}/blob/main/${path}`;
+	const CONTRIBUTE = [
+		{
+			title: 'Build it',
+			text: 'Install Rust, clone the repository and run the game from the sources.',
+			href: blob('docs/tutorials/first-build.md')
+		},
+		{
+			title: 'Architecture',
+			text: 'How the crates fit together, a server tick, a client frame, what must stay true.',
+			href: blob('ARCHITECTURE.md')
+		},
+		{
+			title: 'Mods',
+			text: 'New behaviour as a Rust crate compiled to WebAssembly, loaded by the server.',
+			href: blob('docs/MODS.md')
+		},
+		{
+			title: 'Contributing',
+			text: 'The checks, the tests, the commit messages and the branches.',
+			href: blob('CONTRIBUTING.md')
+		}
+	];
 	const windows = $derived(
 		data
 			? ([
@@ -97,203 +122,213 @@
 </script>
 
 <svelte:head>
-	<title>Code · Rustcraft</title>
-	<meta name="description" content="The Rustcraft codebase, live: lines, languages, commits." />
 	<link rel="canonical" href="https://rustcraft.dev/code/" />
 </svelte:head>
 
-<div class="inner">
-	<p class="back"><a href="/">Rustcraft</a></p>
-	<h1>Code</h1>
-	{#if data}
-		<p class="muted small">
-			Read from <a href={`${data.repository}/commit/${data.head.sha}`}
-				><code>{data.head.sha.slice(0, 9)}</code></a
-			>
-			on main, {ago(headAge)} · updated {ago(updated)} · every 2 minutes
-		</p>
+<PageHead
+	title="Code"
+	kicker="The codebase, live"
+	description="The Rustcraft codebase as it is on main: lines, languages, folders and commits, read again every two minutes."
+>
+	<a class="btn" href={REPO}>Source on GitHub</a>
+	<a class="btn" href="#contribute">Contribute</a>
+</PageHead>
 
-		<section class="tiles" aria-label="Totals">
-			<div class="tile">
-				<span class="label">Lines</span><span class="value">{big(data.totals.lines)}</span>
-				<span class="sub">{num(data.totals.code)} of code</span>
-			</div>
-			<div class="tile">
-				<span class="label">Files</span><span class="value">{big(data.totals.files)}</span>
-				<span class="sub">{data.languages.length} languages</span>
-			</div>
-			<div class="tile">
-				<span class="label">Commits</span><span class="value">{big(data.totals.commits)}</span>
-				<span class="sub">since {since}</span>
-			</div>
-			<div class="tile">
-				<span class="label">Contributors</span><span class="value"
-					>{num(data.totals.contributors)}</span
+<div class="band">
+	<div class="wrap">
+		{#if data}
+			<p class="muted small status">
+				Read from <a href={`${data.repository}/commit/${data.head.sha}`}
+					><code>{data.head.sha.slice(0, 9)}</code></a
 				>
-				<span class="sub">{data.windows['30d'].authors} this month</span>
-			</div>
-		</section>
+				on main, {ago(headAge)} · updated {ago(updated)} · every 2 minutes
+			</p>
 
-		<section class="windows" aria-label="Recent activity">
-			{#each windows as [label, w] (label)}
-				<div class="window">
-					<span class="label">Commits · {label}</span>
-					<span class="value">{big(w.commits)}</span>
-					<span class="sub">{w.authors} {w.authors === 1 ? 'person' : 'people'}</span>
+			<section class="tiles" aria-label="Totals">
+				<div class="tile">
+					<span class="label">Lines</span><span class="value">{big(data.totals.lines)}</span>
+					<span class="sub">{num(data.totals.code)} of code</span>
 				</div>
-				<div class="window">
-					<span class="label">Lines of code · {label}</span>
-					{#if w.code_added !== undefined && w.code_removed !== undefined}
-						<span class="value"
-							><span class="plus">+{big(w.code_added)}</span>
-							<span class="minus">−{big(w.code_removed)}</span></span
-						>
-					{/if}
-					<span class="sub"
-						>all files <span class="plus">+{num(w.added)}</span>
-						<span class="minus">−{num(w.removed)}</span> · net {w.added - w.removed >= 0
-							? '+'
-							: '−'}{num(Math.abs(w.added - w.removed))}</span
+				<div class="tile">
+					<span class="label">Files</span><span class="value">{big(data.totals.files)}</span>
+					<span class="sub">{data.languages.length} languages</span>
+				</div>
+				<div class="tile">
+					<span class="label">Commits</span><span class="value">{big(data.totals.commits)}</span>
+					<span class="sub">since {since}</span>
+				</div>
+				<div class="tile">
+					<span class="label">Contributors</span><span class="value"
+						>{num(data.totals.contributors)}</span
 					>
+					<span class="sub">{data.windows['30d'].authors} this month</span>
 				</div>
-			{/each}
-		</section>
-
-		<div class="ranges" role="group" aria-label="Range of the charts">
-			{#each [['30', '30 days'], ['90', '90 days'], ['all', 'All']] as [key, label] (key)}
-				<button
-					type="button"
-					class:on={range === key}
-					aria-pressed={range === key}
-					onclick={() => (range = key as typeof range)}>{label}</button
-				>
-			{/each}
-		</div>
-
-		<section class="card">
-			<h2>Lines over time</h2>
-			<p class="muted small">At the end of each day, all counted files.</p>
-			<TimeChart points={linesPoints} kind="area" unit=" lines" height={220} />
-		</section>
-
-		<section class="card">
-			<h2>Commits per day</h2>
-			<TimeChart points={commitPoints} unit=" commits" />
-		</section>
-
-		<section class="card">
-			<h2>Lines added per day</h2>
-			<TimeChart points={addedPoints} unit=" added" />
-		</section>
-
-		<section class="card">
-			<h2>Commits per hour, last 48 hours</h2>
-			<TimeChart points={hourPoints} unit=" commits" height={150} />
-		</section>
-
-		<div class="two">
-			<section class="card">
-				<h2>Languages</h2>
-				<ul class="bars">
-					{#each data.languages as l (l.name)}
-						<li>
-							<span class="name">{l.name}</span>
-							<span class="track"><span class="fill" style:width="{(l.lines / maxLang) * 100}%"></span></span>
-							<span class="n" title="{num(l.files)} files">{short(l.lines)}</span>
-						</li>
-					{/each}
-				</ul>
 			</section>
-			<section class="card">
-				<h2>Folders</h2>
-				<ul class="bars">
-					{#each data.areas as a (a.name)}
-						<li>
-							<span class="name mono">{a.name}</span>
-							<span class="track"><span class="fill" style:width="{(a.lines / maxArea) * 100}%"></span></span>
-							<span class="n" title="{num(a.files)} files, {num(a.code)} lines of code">{short(a.lines)}</span>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		</div>
 
-		<div class="two">
-			<section class="card">
-				<h2>Commit types, last 30 days</h2>
-				<ul class="bars">
-					{#each kinds as [kind, n] (kind)}
-						<li>
-							<span class="name mono">{kind}</span>
-							<span class="track"><span class="fill" style:width="{(n / maxKind) * 100}%"></span></span>
-							<span class="n">{num(n)}</span>
-						</li>
-					{/each}
-				</ul>
-			</section>
-			<section class="card">
-				<h2>Contributors</h2>
-				<table>
-					<thead><tr><th>Name</th><th>Commits</th><th>30 days</th></tr></thead>
-					<tbody>
-						{#each authors as a (a.name)}
-							<tr><td>{a.name}</td><td>{num(a.commits)}</td><td>{num(a.commits_30d)}</td></tr>
-						{/each}
-					</tbody>
-				</table>
-			</section>
-		</div>
-
-		<section class="card">
-			<h2>Latest commits</h2>
-			<ul class="commits">
-				{#each data.recent as c (c.sha)}
-					<li>
-						<a class="sha mono" href={`${data.repository}/commit/${c.sha}`}>{c.sha.slice(0, 7)}</a>
-						<span class="title">{c.title}</span>
-						<span class="meta"
-							><span class="plus">+{num(c.added)}</span>
-							<span class="minus">−{num(c.removed)}</span> · {c.author} · {ago(
-								now / 1000 - c.time
-							)}</span
+			<section class="windows" aria-label="Recent activity">
+				{#each windows as [label, w] (label)}
+					<div class="window">
+						<span class="label">Commits · {label}</span>
+						<span class="value">{big(w.commits)}</span>
+						<span class="sub">{w.authors} {w.authors === 1 ? 'person' : 'people'}</span>
+					</div>
+					<div class="window">
+						<span class="label">Lines of code · {label}</span>
+						{#if w.code_added !== undefined && w.code_removed !== undefined}
+							<span class="value"
+								><span class="plus">+{big(w.code_added)}</span>
+								<span class="minus">−{big(w.code_removed)}</span></span
+							>
+						{/if}
+						<span class="sub"
+							>all files <span class="plus">+{num(w.added)}</span>
+							<span class="minus">−{num(w.removed)}</span> · net {w.added - w.removed >= 0
+								? '+'
+								: '−'}{num(Math.abs(w.added - w.removed))}</span
 						>
-					</li>
+					</div>
 				{/each}
-			</ul>
-		</section>
-		<p class="muted small">
-			Lines of text files in a known language (code, data such as RON and TOML, and Markdown);
-			lock files and files over 1 MB are left out. Days are in {data.timezone} time.
-		</p>
-	{:else if failed}
-		<p class="muted">The numbers are not available right now.</p>
-	{:else}
-		<p class="muted">Loading…</p>
-	{/if}
+			</section>
+
+			<div class="ranges" role="group" aria-label="Range of the charts">
+				{#each [['30', '30 days'], ['90', '90 days'], ['all', 'All']] as [key, label] (key)}
+					<button
+						type="button"
+						class:on={range === key}
+						aria-pressed={range === key}
+						onclick={() => (range = key as typeof range)}>{label}</button
+					>
+				{/each}
+			</div>
+
+			<section class="panel card">
+				<h2>Lines over time</h2>
+				<p class="muted small">At the end of each day, all counted files.</p>
+				<TimeChart points={linesPoints} kind="area" unit=" lines" height={220} />
+			</section>
+
+			<section class="panel card">
+				<h2>Commits per day</h2>
+				<TimeChart points={commitPoints} unit=" commits" />
+			</section>
+
+			<section class="panel card">
+				<h2>Lines added per day</h2>
+				<TimeChart points={addedPoints} unit=" added" />
+			</section>
+
+			<section class="panel card">
+				<h2>Commits per hour, last 48 hours</h2>
+				<TimeChart points={hourPoints} unit=" commits" height={150} />
+			</section>
+
+			<div class="two">
+				<section class="panel card">
+					<h2>Languages</h2>
+					<ul class="bars">
+						{#each data.languages as l (l.name)}
+							<li>
+								<span class="name">{l.name}</span>
+								<span class="track"><span class="fill" style:width="{(l.lines / maxLang) * 100}%"></span></span>
+								<span class="n" title="{num(l.files)} files">{short(l.lines)}</span>
+							</li>
+						{/each}
+					</ul>
+				</section>
+				<section class="panel card">
+					<h2>Folders</h2>
+					<ul class="bars">
+						{#each data.areas as a (a.name)}
+							<li>
+								<span class="name mono">{a.name}</span>
+								<span class="track"><span class="fill" style:width="{(a.lines / maxArea) * 100}%"></span></span>
+								<span class="n" title="{num(a.files)} files, {num(a.code)} lines of code">{short(a.lines)}</span>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			</div>
+
+			<div class="two">
+				<section class="panel card">
+					<h2>Commit types, last 30 days</h2>
+					<ul class="bars">
+						{#each kinds as [kind, n] (kind)}
+							<li>
+								<span class="name mono">{kind}</span>
+								<span class="track"><span class="fill" style:width="{(n / maxKind) * 100}%"></span></span>
+								<span class="n">{num(n)}</span>
+							</li>
+						{/each}
+					</ul>
+				</section>
+				<section class="panel card">
+					<h2>Contributors</h2>
+					<table>
+						<thead><tr><th>Name</th><th>Commits</th><th>30 days</th></tr></thead>
+						<tbody>
+							{#each authors as a (a.name)}
+								<tr><td>{a.name}</td><td>{num(a.commits)}</td><td>{num(a.commits_30d)}</td></tr>
+							{/each}
+						</tbody>
+					</table>
+				</section>
+			</div>
+
+			<section class="panel card">
+				<h2>Latest commits</h2>
+				<ul class="commits">
+					{#each data.recent as c (c.sha)}
+						<li>
+							<a class="sha mono" href={`${data.repository}/commit/${c.sha}`}>{c.sha.slice(0, 7)}</a>
+							<span class="title">{c.title}</span>
+							<span class="meta"
+								><span class="plus">+{num(c.added)}</span>
+								<span class="minus">−{num(c.removed)}</span> · {c.author} · {ago(
+									now / 1000 - c.time
+								)}</span
+							>
+						</li>
+					{/each}
+				</ul>
+			</section>
+			<p class="muted small">
+				Lines of text files in a known language (code, data such as RON and TOML, and Markdown);
+				lock files and files over 1 MB are left out. Days are in {data.timezone} time.
+			</p>
+		{:else if failed}
+			<p class="muted">The numbers are not available right now.</p>
+		{:else}
+			<p class="muted">Loading…</p>
+		{/if}
+	</div>
 </div>
 
+<section class="band alt" id="contribute">
+	<div class="wrap">
+		<p class="kicker">Contribute</p>
+		<h2 class="band-title">Work on the code</h2>
+		<p class="lead">
+			Everything in the repository is open, in English, and checked by the same tests on every
+			machine. Start with an issue, or ask on the <a href="/community/">Discord</a>.
+		</p>
+		<ul class="contribute">
+			{#each CONTRIBUTE as item (item.title)}
+				<li>
+					<a class="go" href={item.href}><strong>{item.title}</strong><span>{item.text}</span></a>
+				</li>
+			{/each}
+		</ul>
+	</div>
+</section>
+
 <style>
-	.inner {
-		max-width: 960px;
-		margin: 0 auto;
-		padding: 24px 16px 48px;
-	}
-	.back a {
-		font-family: var(--display);
-		color: var(--fg);
-		text-decoration: none;
-	}
-	h1,
-	h2 {
-		font-family: var(--display);
-		font-weight: 500;
+	.status {
 		margin: 0 0 8px;
 	}
-	h1 {
-		font-size: 1.6rem;
-	}
 	h2 {
-		font-size: 1.1rem;
+		margin: 0 0 8px;
+		font-size: 1.2rem;
 	}
 	.muted {
 		color: var(--muted);
@@ -308,9 +343,6 @@
 		font-size: 0.85em;
 	}
 	.card {
-		background: var(--surface);
-		border: 1px solid var(--line);
-		padding: 16px;
 		margin-bottom: 16px;
 		min-width: 0;
 	}
@@ -321,7 +353,7 @@
 		margin: 16px 0;
 	}
 	.tiles {
-		grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 	}
 	/* each period on a row: its commits, and beside them its lines of code */
 	.windows {
@@ -337,17 +369,29 @@
 	}
 	.tile,
 	.window {
-		background: var(--surface);
-		border: 1px solid var(--line);
-		padding: 12px 14px;
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
+		padding: 14px 16px;
+	}
+	/* The totals as the game's slots: sunken, the number in gold */
+	.tile {
+		background: var(--slot);
+		box-shadow:
+			inset 2px 2px 0 var(--bevel-lo),
+			inset -2px -2px 0 var(--bevel-hi);
+	}
+	.tile .value {
+		color: var(--gold);
+		font-size: 2rem;
+	}
+	.window {
+		background: var(--panel);
+		border: 1px solid var(--line);
 	}
 	.label {
 		color: var(--muted);
 		font-size: 0.8rem;
-		text-transform: lowercase;
 	}
 	.value {
 		font-family: var(--display);
@@ -361,10 +405,10 @@
 	}
 
 	.plus {
-		color: #8fc27a;
+		color: var(--green);
 	}
 	.minus {
-		color: #e08a7a;
+		color: var(--red);
 	}
 	.ranges {
 		display: flex;
@@ -372,21 +416,31 @@
 		margin: 8px 0 12px;
 	}
 	.ranges button {
-		font: inherit;
-		font-size: 0.875rem;
+		min-height: 36px;
+		padding: 6px 14px;
+		font: 500 0.88rem var(--body);
 		color: var(--muted);
-		background: transparent;
-		border: 1px solid var(--line);
-		padding: 4px 12px;
+		background: var(--raise);
+		border: 0;
 		cursor: pointer;
+		box-shadow:
+			inset 2px 2px 0 var(--bevel-hi),
+			inset -2px -2px 0 var(--bevel-lo);
+	}
+	.ranges button:hover {
+		color: var(--text);
+		background: var(--raise-hover);
 	}
 	.ranges button.on {
-		color: var(--fg);
-		border-color: var(--rust);
+		color: var(--ink-on-gold);
+		background: var(--gold);
+		box-shadow:
+			inset 2px 2px 0 var(--gold-hi),
+			inset -2px -2px 0 var(--gold-lo);
 	}
 	.two {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
 		gap: 0 16px;
 	}
 	.bars {
@@ -410,15 +464,15 @@
 		white-space: nowrap;
 	}
 	.track {
-		height: 8px;
-		background: var(--bg);
+		height: 10px;
+		background: var(--slot);
+		box-shadow: inset 1px 1px 0 var(--bevel-lo);
 	}
 	.track .fill {
 		display: block;
 		height: 100%;
 		min-width: 2px;
-		background: var(--rust);
-		border-radius: 0 2px 2px 0;
+		background: var(--gold);
 	}
 	.n {
 		text-align: right;
@@ -468,5 +522,44 @@
 	}
 	.sha {
 		text-decoration: none;
+	}
+
+	/* Contribute */
+	.band-title {
+		margin: 0 0 12px;
+		font-size: clamp(1.6rem, 3.2vw, 2.2rem);
+	}
+	.contribute {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+		gap: 12px;
+		margin: 24px 0 0;
+		padding: 0;
+		list-style: none;
+	}
+	.go {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		height: 100%;
+		padding: 18px;
+		color: var(--text);
+		text-decoration: none;
+		background: var(--raise);
+		box-shadow:
+			inset 2px 2px 0 var(--bevel-hi),
+			inset -2px -2px 0 var(--bevel-lo);
+	}
+	.go:hover {
+		background: var(--raise-hover);
+	}
+	.go strong {
+		color: var(--gold);
+		font-family: var(--display);
+		font-size: 1.1rem;
+	}
+	.go span {
+		color: var(--muted);
+		font-size: 0.92rem;
 	}
 </style>
