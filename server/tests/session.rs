@@ -1183,7 +1183,9 @@ fn chat_message_reaches_every_client_and_empty_ones_are_dropped() {
     // Rejected messages come first: the next accepted one proves they were not relayed.
     alice.send(chat_message(""));
     alice.send(chat_message("   "));
-    alice.send(chat_message(&"x".repeat(257)));
+    alice.send(chat_message(
+        &"x".repeat(shared::messages::CHAT_MAX_MESSAGE_LENGTH + 1),
+    ));
     alice.send(chat_message("hello bob"));
 
     for client in [&mut alice, &mut bob] {
