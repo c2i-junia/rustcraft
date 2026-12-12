@@ -37,6 +37,7 @@ pub mod land;
 #[cfg(test)]
 mod land_tests;
 pub mod mcp;
+pub mod memory;
 pub mod roads;
 pub mod scatter;
 pub mod shapes;
@@ -66,7 +67,7 @@ use shared::features::FeatureCodec;
 use shared::messages::{
     ChatConversation, FeatureMessage, FullChatMessage, LangText, PlayerId, ServerToClientMessage,
 };
-use shared::world::world_edit::EditOrder;
+use shared::world::world_edit::{EditNews, EditOrder};
 use shared::world::{TerrainNoises, WeatherKind, WorldSeed};
 use shared::{GameFolderPaths, GameServerConfig, TICKS_PER_SECOND};
 
@@ -118,8 +119,8 @@ pub struct AgentBridge {
     /// The requests waiting for their edits to end, by the tickets of their orders, with what
     /// their answers tell besides the edit.
     edits: HashMap<u32, (Reply, Value)>,
-    /// The threads whose builds rise, by the tickets of their orders.
-    building: HashMap<u32, ThreadId>,
+    /// The threads whose builds rise, by the tickets of their orders, with the box of each.
+    building: HashMap<u32, (ThreadId, Option<(IVec3, IVec3)>)>,
     /// The requests of commands under way.
     errands: Errands,
     /// The `act`s under way, done by the hands of the player.
@@ -162,6 +163,8 @@ struct Link {
     token: String,
     /// The folder of the files it wrote.
     dir: PathBuf,
+    /// What Claude remembers of the world, in the folder of the world.
+    memory: Option<memory::Store>,
 }
 
 impl Drop for Link {
@@ -213,8 +216,9 @@ impl Link {
         host: PlayerId,
         host_name: &str,
         world: &str,
-        game_folder: &Path,
+        paths: &GameFolderPaths,
     ) -> Result<Self, String> {
+        let game_folder = paths.game_folder_path.as_path();
         let token = new_token();
         let (calls_tx, calls) = mpsc::channel();
         let listener = Listener::start(token.clone(), calls_tx).map_err(|err| err.to_string())?;
@@ -238,6 +242,9 @@ impl Link {
             url,
             token,
             dir: game_folder.join(AGENT_DIR),
+            memory: crate::world::data::world_dir(paths, world)
+                .ok()
+                .map(|dir| memory::Store::new(memory::dir_of(&dir), world)),
         };
         write_private(&mcp_file, &mcp).map_err(|err| format!("{}: {err}", mcp_file.display()))?;
         Ok(link)
@@ -251,6 +258,7 @@ impl Link {
             dir: &self.dir,
             url: &self.url,
             token: &self.token,
+            memory: self.memory.as_ref(),
         }
     }
 }
@@ -461,7 +469,7 @@ pub fn claude_system(
         }
         let name = name_of(&lobby, author);
         if !bridge.is_open() {
-            match Link::open(author, name, &config.world_name, &paths.game_folder_path) {
+            match Link::open(author, name, &config.world_name, &paths) {
                 Ok(link) => {
                     info!(
                         "Agent bridge open for Claude on port {}",
@@ -546,33 +554,31 @@ pub fn agent_switch_system(
                 author,
                 "An agent may already act in this world (/agent off closes it)".to_string(),
             ),
-            (true, false) => {
-                match Link::open(author, name, &config.world_name, &paths.game_folder_path) {
-                    Ok(link) => {
-                        let session = session_file(&paths.game_folder_path);
-                        let session = session.display().to_string();
-                        info!("Agent bridge open on port {}", link.listener.port());
-                        bridge.link = Some(link);
-                        tell(
-                            &mut server,
-                            author,
-                            format!(
-                                "An agent on this computer may now act in this world as you, \
-                                 with {session}. /agent off closes it"
-                            ),
-                        );
-                        others(
-                            &mut server,
-                            &format!("{name} let an agent act in this world"),
-                        );
-                    }
-                    Err(err) => tell(
+            (true, false) => match Link::open(author, name, &config.world_name, &paths) {
+                Ok(link) => {
+                    let session = session_file(&paths.game_folder_path);
+                    let session = session.display().to_string();
+                    info!("Agent bridge open on port {}", link.listener.port());
+                    bridge.link = Some(link);
+                    tell(
                         &mut server,
                         author,
-                        format!("The agent bridge could not open: {err}"),
-                    ),
+                        format!(
+                            "An agent on this computer may now act in this world as you, \
+                                 with {session}. /agent off closes it"
+                        ),
+                    );
+                    others(
+                        &mut server,
+                        &format!("{name} let an agent act in this world"),
+                    );
                 }
-            }
+                Err(err) => tell(
+                    &mut server,
+                    author,
+                    format!("The agent bridge could not open: {err}"),
+                ),
+            },
             (false, true) => {
                 bridge.close();
                 info!("Agent bridge closed");
@@ -713,6 +719,14 @@ pub fn agent_requests_system(
                         if let Some(anchor) = anchor {
                             fields["asked"] = anchor.asked();
                         }
+                        // the places the player named
+                        let memory = bridge.link.as_ref().and_then(|link| link.memory.as_ref());
+                        if let Some(store) = memory.filter(|_| thread.is_some()) {
+                            let places = store.load().places_view();
+                            if places.as_array().is_some_and(|places| !places.is_empty()) {
+                                fields["places"] = places;
+                            }
+                        }
                         ok(fields)
                     }
                     None => error("the player is not in the world"),
@@ -836,7 +850,10 @@ pub fn agent_requests_system(
                     Err(why) => reply.send(error(why)),
                 }
             }
-            Request::StartAgent { .. } | Request::TellAgent { .. } | Request::StopAgent { .. } => {
+            Request::StartAgent { .. }
+            | Request::TellAgent { .. }
+            | Request::StopAgent { .. }
+            | Request::Remember { .. } => {
                 reply.send(if thread == Some(MAIN_THREAD) {
                     direct(bridge, request, name_of(&lobby, host), &config.world_name)
                 } else {
@@ -951,7 +968,8 @@ fn order_edit(
     bridge.edits.insert(ticket, (reply, told));
     let edit = match thread {
         Some(id) => {
-            bridge.building.insert(ticket, id);
+            let area = edit.area().map(|area| (area.min, area.max));
+            bridge.building.insert(ticket, (id, area));
             edit.layered()
         }
         None => edit,
@@ -997,6 +1015,21 @@ fn direct(bridge: &mut AgentBridge, request: Request, player: &str, world: &str)
                 .threads
                 .tell_agent(agent, &message, None, &link.desk(player, world))
                 .map(|()| json!({})),
+            None => Err("the bridge is closed".to_string()),
+        },
+        Request::Remember {
+            section,
+            key,
+            text,
+            at,
+            forget,
+        } => match bridge.link.as_ref() {
+            Some(link) => bridge.threads.remember(
+                (section, &key),
+                (text.as_deref(), at),
+                forget,
+                &link.desk(player, world),
+            ),
             None => Err("the bridge is closed".to_string()),
         },
         _ => Err("not about the agents".to_string()),
@@ -1130,7 +1163,7 @@ pub fn agent_replies_system(
     mut world_map: ResMut<ServerWorldMap>,
 ) {
     for (ticket, layer, area) in std::mem::take(&mut world_map.world_edit.agent_layers) {
-        if let Some(&id) = bridge.building.get(&ticket) {
+        if let Some(&(id, _)) = bridge.building.get(&ticket) {
             let place = activity::Place {
                 kind: ActivityKind::Build,
                 at: activity::middle_of(layer.min, layer.max),
@@ -1140,7 +1173,11 @@ pub fn agent_replies_system(
         }
     }
     for (ticket, news) in std::mem::take(&mut world_map.world_edit.agent_news) {
-        bridge.building.remove(&ticket);
+        if let Some((id, area)) = bridge.building.remove(&ticket) {
+            if let EditNews::Done { changed, .. } = &news {
+                bridge.threads.built(id, area, *changed as u64);
+            }
+        }
         match bridge.edits.remove(&ticket) {
             Some((reply, told)) => reply.send(api::edit_answer(&news, told)),
             None => {

@@ -98,6 +98,10 @@ pub struct Launch {
     /// Whether its process stays once it answered, for the next message to be read at once,
     /// rather than end and give its memory back (about 150 MB).
     pub stays: bool,
+    /// The conversation its first process resumes, kept from an earlier session of the world.
+    pub session: Option<String>,
+    /// The model it runs with (`--model`), none for the default of the CLI.
+    pub model: Option<String>,
 }
 
 /// A conversation with Claude Code, and its process under way.
@@ -123,6 +127,8 @@ struct Run {
     busy: bool,
     /// Whether it told its conversation.
     told_session: bool,
+    /// Whether it was started to resume a conversation.
+    resumed: bool,
 }
 
 impl Drop for Run {
@@ -134,11 +140,11 @@ impl Drop for Run {
 }
 
 impl Talk {
-    pub fn new(launch: Launch) -> Self {
+    pub fn new(mut launch: Launch) -> Self {
         Self {
+            session: launch.session.take(),
             launch,
             run: None,
-            session: None,
             waiting: Vec::new(),
         }
     }
@@ -179,8 +185,10 @@ impl Talk {
             &self.launch.mcp_config,
             &self.launch.system,
             self.session.as_deref(),
+            self.launch.model.as_deref(),
         );
         let mut run = Run::start(&program, &self.launch.dir, &arguments)?;
+        run.resumed = self.session.is_some();
         for message in &messages {
             // a program that ended at once tells why on its errors
             run.send(message);
@@ -192,7 +200,7 @@ impl Talk {
 
     /// What it told since the last call. It is busy no longer once it answered the last message
     /// sent, or failed. A conversation that never started (`--resume` of one that is gone) is
-    /// forgotten: the next message starts another.
+    /// forgotten: its messages start another at once, and its failure is not told.
     pub fn events(&mut self) -> Vec<Event> {
         let Some(run) = self.run.as_mut() else {
             return Vec::new();
@@ -231,11 +239,17 @@ impl Talk {
             run.input = None;
         }
         if ended {
+            let mut waiting = Vec::new();
             if !run.told_session {
                 self.session = None;
+                if run.resumed {
+                    // gone on the side of the CLI: a new conversation takes what it never read
+                    waiting.extend(std::mem::take(&mut run.unread));
+                    events.retain(|event| !matches!(event, Event::Failed(_) | Event::Failing));
+                }
             }
             self.run = None;
-            let waiting = std::mem::take(&mut self.waiting);
+            waiting.append(&mut self.waiting);
             if !waiting.is_empty() {
                 if let Err(failure) = self.start(waiting) {
                     events.push(Event::Failed(failure));
@@ -250,7 +264,12 @@ impl Talk {
 /// it reads told back (`--replay-user-messages`), the bridge's tools only, none of the player's
 /// settings, hooks or plugins, `system` as its system prompt, and the conversation of `session`
 /// continued.
-fn arguments(mcp_config: &Path, system: &str, session: Option<&str>) -> Vec<OsString> {
+fn arguments(
+    mcp_config: &Path,
+    system: &str,
+    session: Option<&str>,
+    model: Option<&str>,
+) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = [
         "--print",
         "--input-format",
@@ -276,6 +295,9 @@ fn arguments(mcp_config: &Path, system: &str, session: Option<&str>) -> Vec<OsSt
     arguments.push(mcp_config.into());
     if let Some(session) = session {
         arguments.extend(["--resume".into(), session.into()]);
+    }
+    if let Some(model) = model {
+        arguments.extend(["--model".into(), model.into()]);
     }
     arguments
 }
@@ -325,6 +347,7 @@ impl Run {
             unread: VecDeque::new(),
             busy: false,
             told_session: false,
+            resumed: false,
         };
         let (Some(stdout), Some(mut stderr)) = (stdout, stderr) else {
             return Err(io::Error::other("no pipes to Claude Code"));

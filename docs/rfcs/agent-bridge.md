@@ -45,8 +45,32 @@ tells the player, or goes on with the next task.
    of the chat. What the agents write stays in their threads. A failure (not installed, not
    signed in, a CLI too old for the options, its limits reached) is told to the player alone, in
    their language (`claude.*` in `assets/lang/`).
-4. The conversation goes on until the world closes. `/agent off` stops every thread at once and
-   closes the bridge.
+4. The conversation goes on until the world closes, and after (below). `/agent off` stops every
+   thread at once and closes the bridge.
+
+### The memory of a world
+
+What Claude remembers of a world stays in the folder of the world (`agent::memory`):
+
+- `saves/<world>/claude/memory.md`, a Markdown file the player reads and edits: `## Places` (a
+  line `- name: x y z note` per place the player named), `## Tastes`, `## Ongoing` (`- name:
+  text`) and `## Journal`. It is read again before each change, so that the player's edits are
+  kept, and written whole through a file renamed over it. A section keeps its last 40 entries,
+  the journal its last 40 lines (`MOST_ENTRIES`, `JOURNAL_LINES`).
+- Claude writes it with `remember` (`section`: `places`, `tastes`, `ongoing`; `key`; `text`; `at`
+  for a place, where the player stood as they wrote by default; `forget`). The journal writes
+  itself: each agent that ends, stops or fails adds a line (the time in UTC, its title, how it
+  ended, the box of its edits and the blocks they changed).
+- Claude is given the memory at the end of its system prompt as its process starts, 8 000
+  characters at most, the oldest lines of the journal left out first (`PROMPT_CHARS`). An agent
+  gets the places and the tastes in the `[Game]` line of its task (`memory`), and `here` lists
+  the places to every thread (`places`).
+- `saves/<world>/claude/session.json` keeps the conversation of Claude: the first `/claude` after
+  the world opened again runs it with `--resume`. A conversation the CLI no longer has (the
+  process ends without telling one) is forgotten without a word: a new one takes the messages
+  at once, with the memory. The first message after the world opened, when there is a memory or
+  a conversation, tells Claude so, for it to recall where things stand if that helps; it never
+  speaks unasked.
 
 ### The threads
 
@@ -61,8 +85,8 @@ number 0 is Claude's, the agents' follow as they start.
 - Stop kills the process; the next message resumes the conversation.
 - Each thread has its own configuration of the bridge, whose endpoint is `/mcp/<thread>`: the
   server knows who calls, and refuses the calls of a thread it stopped. Claude's tools are those
-  that read, `command`, `undo`, `redo`, `teleport`, and `start_agent` (a title and a task),
-  `tell_agent`, `stop_agent`; it has none of the tools of the work (`build`, `terraform`,
+  that read, `command`, `undo`, `redo`, `teleport`, `remember`, and `start_agent` (a title and a
+  task), `tell_agent`, `stop_agent`; it has none of the tools of the work (`build`, `terraform`,
   `path`, `scatter`, `furnish`, `act`), so that it hands the work over. An agent has the tools of the world and `teleport`, and no agent of its own.
 - Each message to Claude ends with a line of the game: where the player is and looks, and the
   agents with their states (`[Game: {"here": ..., "agents": [...]}]`). An agent gets `here` with
@@ -361,6 +385,7 @@ not loaded, or when it holds more than `MAX_EDIT_CELLS`.
   lays it, `scatter.rs` grows the trees of the world's generator (`world::generation::grown`),
   rocks and plants: each makes a `CellEdit`, ordered as a `build` is. `style.rs` reads the
   palette of a building.
+- `memory.rs` reads and writes the memory of the world and the conversation Claude resumes.
 - `hands.rs` holds the steps of the `act`s and lends them to the player's inputs; their answer
   is written by `agent_replies_system`, from the slots before and after.
 - `mcp.rs` reads the JSON-RPC of `/mcp` into the same requests, with the tools of each thread;

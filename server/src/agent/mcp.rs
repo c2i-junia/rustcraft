@@ -130,6 +130,7 @@ pub fn tools(thread: Option<ThreadId>) -> Vec<Value> {
     if thread == Some(MAIN_THREAD) {
         tools.retain(|tool| !WORK.iter().any(|work| tool["name"] == *work));
         tools.extend(agent_tools());
+        tools.push(remember_tool());
     }
     tools
 }
@@ -149,6 +150,32 @@ fn teleport_tool() -> Value {
                 "asked": { "type": "string" },
             },
             "required": ["to", "asked"],
+            "additionalProperties": false,
+        },
+    })
+}
+
+/// The memory of the world, which Claude keeps from a session to the next (`super::memory`).
+fn remember_tool() -> Value {
+    json!({
+        "name": "remember",
+        "description": "Keeps something in your memory of this world, which you find again the \
+            next time it opens (the player reads and edits it too), or forgets it with \
+            `forget`. `section`: `places` (a place the player names, \"my base\": `at` its \
+            coordinates, where the player stood as they wrote by default, `text` a short note), \
+            `tastes` (what they like: a style, a material) or `ongoing` (the work under way or \
+            planned). `key`: the name of the entry, which a new `text` replaces. The places \
+            come back in `here` and go to the agents with their tasks.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "section": { "enum": ["places", "tastes", "ongoing"] },
+                "key": { "type": "string" },
+                "text": { "type": "string" },
+                "at": corner(),
+                "forget": { "type": "boolean" },
+            },
+            "required": ["section", "key"],
             "additionalProperties": false,
         },
     })

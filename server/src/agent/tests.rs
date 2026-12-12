@@ -1028,6 +1028,13 @@ mod at_work {
     impl Desk {
         pub fn new(message: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
+            let program = silent_claude(dir.path());
+            Self::open(dir, program, message)
+        }
+
+        /// The solo world of the game folder in `dir`, opened again, whose player writes
+        /// `message` to Claude, which `program` stands in for.
+        pub fn open(dir: tempfile::TempDir, program: PathBuf, message: &str) -> Self {
             let mut app = tick_app(world(), 1);
             {
                 let mut config = app.world_mut().resource_mut::<GameServerConfig>();
@@ -1041,7 +1048,7 @@ mod at_work {
             app.world_mut()
                 .resource_mut::<AgentBridge>()
                 .threads
-                .program = Some(silent_claude(dir.path()));
+                .program = Some(program);
             app.world_mut()
                 .resource_mut::<ServerWorldMap>()
                 .claude_messages
@@ -1058,6 +1065,32 @@ mod at_work {
                 calls,
                 _dir: dir,
             }
+        }
+
+        /// Closes the world, its threads with it: the folder of the game, to open it again.
+        pub fn close(self) -> tempfile::TempDir {
+            drop(self.app);
+            self._dir
+        }
+
+        /// The folder of the game.
+        pub fn folder(&self) -> &Path {
+            self._dir.path()
+        }
+
+        /// Updates the server until `done` holds, the news of the threads told meanwhile.
+        /// Claude Code runs beside it: past `LONGEST` it has failed.
+        pub fn until(&mut self, mut done: impl FnMut(&mut Self) -> bool) -> Vec<ClaudeNews> {
+            const LONGEST: std::time::Duration = std::time::Duration::from_secs(60);
+            let start = std::time::Instant::now();
+            let mut news = Vec::new();
+            while !done(self) {
+                news.extend(self.news());
+                assert!(start.elapsed() < LONGEST, "never came: {news:?}");
+                std::thread::yield_now();
+            }
+            news.extend(self.news());
+            news
         }
 
         /// What the server told the game of its player of the threads since the last call.
@@ -1419,6 +1452,176 @@ mod landscape {
             desk.block(IVec3::new(0, 2, 6)),
             None,
             "the ground back down"
+        );
+    }
+}
+
+/// What Claude remembers of a world, and its conversation, from a session to the next.
+#[cfg(unix)]
+mod memory {
+    use std::path::{Path, PathBuf};
+
+    use serde_json::{json, Value};
+    use shared::claude::{ClaudeNews, ThreadLine, MAIN_THREAD};
+
+    use super::super::memory::{Store, MEMORY_DIR};
+    use super::at_work::{feet_block, Desk};
+    use bevy::math::Vec3;
+
+    /// A stand-in for `claude` in `dir` that writes its arguments in `args.log` and its input in
+    /// `input.log`, tells its conversation (`s-1`) and each message it read, and ends its answer to a message that says
+    /// "finish". It cannot resume the conversation `gone`.
+    fn recording_claude(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("claude");
+        let text = r#"#!/bin/sh
+dir=$(dirname "$0")
+printf '%s' "$*" | tr '\n' ' ' >> "$dir/args.log"; echo >> "$dir/args.log"
+case " $* " in *" --resume gone "*) echo "No conversation found with session ID: gone" >&2; exit 1;; esac
+echo '{"type":"system","subtype":"init","session_id":"s-1"}'
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$dir/input.log"
+  printf '%s\n' "$line" | sed 's/^{/{"isReplay":true,/'
+  case "$line" in *finish*) echo '{"type":"result","is_error":false,"duration_ms":1,"num_turns":1,"result":"done"}';; esac
+done
+"#;
+        std::fs::write(&script, text).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    fn open(dir: tempfile::TempDir, message: &str) -> Desk {
+        let program = recording_claude(dir.path());
+        Desk::open(dir, program, message)
+    }
+
+    fn read(dir: &Path, file: &str) -> String {
+        std::fs::read_to_string(dir.join(file)).unwrap_or_default()
+    }
+
+    /// The memory of the world of the desk.
+    fn store(desk: &Desk) -> Store {
+        let world = desk.folder().join("game").join("saves").join("bridge");
+        Store::new(world.join(MEMORY_DIR), "bridge")
+    }
+
+    fn places(answer: &Value) -> Vec<(String, [i32; 3])> {
+        let places = answer["places"].as_array().cloned().unwrap_or_default();
+        places
+            .iter()
+            .map(|place| {
+                let name = place["name"].as_str().unwrap_or_default().to_string();
+                (name, serde_json::from_value(place["at"].clone()).unwrap())
+            })
+            .collect()
+    }
+
+    /// The bugs caught: closing the world forgot the places the player named; a place named
+    /// "here" was not where the player stood as they said it; an agent was not told the places.
+    #[test]
+    fn a_place_named_here_is_found_again_after_the_world_opened_again() {
+        let mut desk = open(tempfile::tempdir().unwrap(), "here is my base");
+        let base = feet_block(desk.player());
+        desk.walk(Vec3::new(8.0, 0.0, -6.0), Vec3::Z);
+        desk.done(
+            MAIN_THREAD,
+            json!({ "op": "remember", "section": "places", "key": "my base" }),
+        );
+        let here = desk.done(MAIN_THREAD, json!({ "op": "here" }));
+        let base = [base.x, base.y, base.z];
+        assert_eq!(places(&here), vec![("my base".to_string(), base)]);
+
+        let agent = desk.start_agent();
+        // its task tells it the places
+        desk.until(|desk| read(desk.folder(), "input.log").contains("memory"));
+        let here = desk.done(agent, json!({ "op": "here" }));
+        assert_eq!(places(&here), vec![("my base".to_string(), base)]);
+
+        let dir = desk.close();
+        let mut desk = open(dir, "build next to my base");
+        let here = desk.done(MAIN_THREAD, json!({ "op": "here" }));
+        assert_eq!(places(&here), vec![("my base".to_string(), base)]);
+        // and Claude has it from the start, with a word that the world opened again
+        let args = read(desk.folder(), "args.log");
+        let last = args.lines().last().unwrap_or_default();
+        assert!(last.contains("my base"), "{last}");
+    }
+
+    /// The bug caught: the conversation of Claude started anew each time the world opened.
+    #[test]
+    fn claude_resumes_its_conversation_when_the_world_opens_again() {
+        let mut desk = open(tempfile::tempdir().unwrap(), "hello");
+        let store = store(&desk);
+        desk.until(|_| store.session().is_some());
+        let dir = desk.close();
+
+        let mut desk = open(dir, "hello again");
+        desk.until(|desk| read(desk.folder(), "input.log").contains("hello again"));
+        let args = read(desk.folder(), "args.log");
+        let runs: Vec<&str> = args.lines().collect();
+        assert!(!runs[0].contains("--resume"), "{args}");
+        let session = store.session().unwrap();
+        assert!(
+            runs.last()
+                .unwrap()
+                .contains(&format!("--resume {session}")),
+            "{args}"
+        );
+    }
+
+    /// The bug caught: a conversation the CLI no longer has made the first `/claude` after the
+    /// world opened fail, its message lost.
+    #[test]
+    fn a_conversation_that_cannot_be_resumed_starts_anew_without_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = dir.path().join("game").join("saves").join("bridge");
+        Store::new(world.join(MEMORY_DIR), "bridge")
+            .keep_session("gone")
+            .unwrap();
+        let mut desk = open(dir, "are you there");
+        let news = desk.until(|desk| read(desk.folder(), "input.log").contains("are you there"));
+        let args = read(desk.folder(), "args.log");
+        let runs: Vec<&str> = args.lines().collect();
+        assert!(runs[0].contains("--resume gone"), "{args}");
+        assert!(!runs.last().unwrap().contains("--resume"), "{args}");
+        let failed = news.iter().any(|news| {
+            matches!(
+                news,
+                ClaudeNews::Line {
+                    thread: MAIN_THREAD,
+                    line: ThreadLine::Failed(_)
+                }
+            )
+        });
+        assert!(!failed, "{news:?}");
+        assert!(desk
+            .app
+            .world()
+            .resource::<super::super::AgentBridge>()
+            .threads
+            .is_working(MAIN_THREAD));
+    }
+
+    /// The bug caught: the work of the agents was not written in the journal of the world.
+    #[test]
+    fn an_agent_that_ends_writes_its_work_in_the_journal() {
+        let mut desk = open(tempfile::tempdir().unwrap(), "a glass block");
+        let agent = desk.start_agent();
+        let at = feet_block(desk.player()) + bevy::math::IVec3::new(3, 0, 0);
+        desk.done(
+            agent,
+            json!({ "op": "build", "palette": ["glass"], "cells": [at.x, at.y, at.z, 0] }),
+        );
+        desk.tell(agent, "finish");
+        let store = store(&desk);
+        desk.until(|_| !store.load().journal.is_empty());
+        let journal = store.load().journal;
+        let line = journal.back().unwrap();
+        // its title, where it built, and what
+        assert!(line.contains("Work"), "{line}");
+        assert!(
+            line.contains(&format!("{} {} {}", at.x, at.y, at.z)),
+            "{line}"
         );
     }
 }

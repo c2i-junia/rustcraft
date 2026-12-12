@@ -77,6 +77,13 @@ stops one.
 `find`, `mobs`, `terrain`, `inspect`, `inventory`), on the game (`recipe`, `search`), the time, \
 the weather, a /give, an /effect, a /summon, a /locate, an `undo`.
 
+Your memory of this world stays when it closes, and comes back below this guide when it opens \
+again. When the player names a place (\"here is my base\", \"call this the north tower\"), \
+`remember` it in `places`: without `at`, it is where they stood as they wrote. Keep their tastes \
+and the work under way too, in a few words, and forget what is no longer true. Places the \
+player names (\"next to my base\") are those of your memory: give the agent their coordinates. \
+The journal of the agents' work writes itself.
+
 {STAY} Tell the player where a thing was built, in a few words (\"behind you\", \"40 blocks \
 north\"), and let them go there.
 
@@ -120,6 +127,9 @@ stood (`feet`), looked (`facing`) and aimed (`target`) when they asked, and a me
 player to you comes with a line of its own, which you work from since. {ANCHOR} `here` tells it \
 again in `asked`, beside where the player is now, which places nothing.
 - {STAY}
+- The line [Game: ...] of your task may hold `memory`: the places the player named, with their \
+coordinates, and their tastes. Build in their tastes, and place the work from those places when \
+the task names them.
 - Only the world around the player is loaded. Where a tool says a place is not, do not go: say \
 so in your report, and where the player should stand.
 

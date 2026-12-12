@@ -160,6 +160,17 @@ pub enum Request {
     TellAgent { agent: ThreadId, message: String },
     /// Stops an agent where it is.
     StopAgent { agent: ThreadId },
+    /// Remembers an entry of a section of the memory of the world, or forgets it: Claude's.
+    Remember {
+        section: super::memory::Section,
+        key: String,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        at: Option<[i32; 3]>,
+        #[serde(default)]
+        forget: bool,
+    },
 }
 
 /// A successful answer: `fields` and `"ok": true`.

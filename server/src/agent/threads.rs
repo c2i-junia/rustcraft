@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use bevy::math::Vec3;
+use bevy::math::{IVec3, Vec3};
 use bevy::prelude::Transform;
 use serde_json::{json, Value};
 use shared::claude::{
@@ -19,6 +19,7 @@ use shared::claude::{
 
 use super::activity::Place;
 use super::claude::{answer_detail, call_detail, Event, Failure, Launch, Talk, NAME};
+use super::memory::{self, Section, Store};
 use super::{guide, http};
 
 /// The most agents at work at once.
@@ -40,6 +41,8 @@ pub struct Desk<'a> {
     /// Where the bridge listens, and its token.
     pub url: &'a str,
     pub token: &'a str,
+    /// What Claude remembers of the world, kept in its folder: none for a world with no folder.
+    pub memory: Option<&'a Store>,
 }
 
 /// Where the player's body and eyes were, and where they looked.
@@ -98,6 +101,8 @@ pub struct Threads {
     news: Vec<ClaudeNews>,
     /// The program run instead of the `claude` of the computer: a stand-in, in the tests.
     pub program: Option<PathBuf>,
+    /// The agents that ended, stopped or not, whose line the journal of the memory is to get.
+    journal: Vec<ThreadId>,
 }
 
 struct Thread {
@@ -112,6 +117,32 @@ struct Thread {
     /// Where the player was as they asked for its work: as they wrote to Claude for Claude and
     /// the agents it starts then, as they wrote to the agent itself since.
     anchor: Option<Anchor>,
+    /// What its edits laid in the world.
+    built: Built,
+}
+
+/// What the edits of a thread laid in the world.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Built {
+    /// The edits that ended.
+    pub edits: u32,
+    /// The blocks they changed.
+    pub blocks: u64,
+    /// The box around them, both corners included.
+    pub area: Option<(IVec3, IVec3)>,
+}
+
+impl Built {
+    fn add(&mut self, area: Option<(IVec3, IVec3)>, blocks: u64) {
+        self.edits += 1;
+        self.blocks += blocks;
+        if let Some((a, b)) = area {
+            self.area = Some(match self.area {
+                Some((min, max)) => (min.min(a), max.max(b)),
+                None => (a, b),
+            });
+        }
+    }
 }
 
 /// How many of the player's messages a thread keeps.
@@ -232,7 +263,13 @@ impl Threads {
         }
     }
 
-    fn add(&mut self, title: String, system: String, desk: &Desk) -> ThreadId {
+    fn add(
+        &mut self,
+        title: String,
+        system: String,
+        session: Option<String>,
+        desk: &Desk,
+    ) -> ThreadId {
         let id = self.threads.len() as ThreadId;
         let head = ThreadHead {
             id,
@@ -249,11 +286,14 @@ impl Threads {
                 system,
                 // Claude answers at once; the agents that ended give their memory back
                 stays: id == MAIN_THREAD,
+                session,
+                model: None,
             }),
             since: Instant::now(),
             doing: String::new(),
             asked: VecDeque::new(),
             anchor: None,
+            built: Built::default(),
         });
         id
     }
@@ -287,8 +327,25 @@ impl Threads {
         desk: &Desk,
     ) -> Result<(), Failure> {
         if self.threads.is_empty() {
-            let system = guide::claude(desk.player, desk.world);
-            self.add(NAME.to_string(), system, desk);
+            // what Claude remembers of the world, and the conversation it had in it
+            let mut system = guide::claude(desk.player, desk.world);
+            let remembered = desk.memory.map(Store::load).unwrap_or_default();
+            if !remembered.is_empty() {
+                system.push_str(&format!(
+                    "\n\nWhat you remember of this world (its file, which the player may edit \
+                     too; change it with `remember`):\n{}",
+                    remembered.for_claude()
+                ));
+            }
+            let session = desk.memory.and_then(Store::session);
+            if session.is_some() || !remembered.is_empty() {
+                self.notes.push(
+                    "[The world was opened again since you last talked: if it helps the player, \
+                     recall in one sentence where things stand, from your memory]"
+                        .to_string(),
+                );
+            }
+            self.add(NAME.to_string(), system, session, desk);
         }
         self.tell(MAIN_THREAD, ThreadLine::Asked(message.to_string()));
         self.threads[MAIN_THREAD as usize].keep_asked(message);
@@ -349,10 +406,16 @@ impl Threads {
         }
         // the agent works from where the player was as they wrote to Claude
         let anchor = self.anchor(MAIN_THREAD).cloned();
-        let id = self.add(title, guide::agent(desk.player, desk.world), desk);
+        let id = self.add(title, guide::agent(desk.player, desk.world), None, desk);
         self.tell(id, ThreadLine::Asked(task.to_string()));
         let here = anchor.as_ref().map(|anchor| anchor.here.clone());
-        let text = format!("{task}\n[Game: {}]", here.unwrap_or_default());
+        let mut game = json!({ "here": here.unwrap_or_default() });
+        // the places the player named and their tastes
+        let remembered = desk.memory.map(Store::load).unwrap_or_default();
+        if let Some(memory) = remembered.for_agents() {
+            game["memory"] = memory;
+        }
+        let text = format!("{task}\n[Game: {game}]");
         self.threads[id as usize].anchor = anchor;
         match self.send(id, text, desk) {
             Ok(()) => Ok(id),
@@ -414,6 +477,7 @@ impl Threads {
                 let note = format!("[The player stopped agent {id} \"{title}\"]");
                 self.notes.push(note);
             }
+            self.journal.push(id);
         } else {
             // what the player asked is stopped, not the reports of the agents that ended
             let reports = unread.into_iter().filter(|text| text.starts_with(REPORT));
@@ -448,6 +512,13 @@ impl Threads {
             let mut words = String::new();
             for event in &events {
                 match event {
+                    Event::Session(session) if id == MAIN_THREAD => {
+                        if let Some(store) = desk.memory {
+                            if let Err(err) = store.keep_session(session) {
+                                bevy::log::warn!("Claude's conversation is not kept: {err}");
+                            }
+                        }
+                    }
                     Event::Text(text) => thread.doing.clone_from(text),
                     Event::Called { tool, input } => {
                         thread.doing = format!("{tool} {}", call_detail(tool, input));
@@ -468,11 +539,15 @@ impl Threads {
                 self.set_state(id, state);
                 let report = failure.map_or(words, |why| format!("{why:?}"));
                 reports.push((id, state, report));
+                if id != MAIN_THREAD {
+                    self.journal.push(id);
+                }
             }
             if id == MAIN_THREAD {
                 claude = events;
             }
         }
+        self.write_journal(desk);
         for (id, state, report) in reports {
             let Some(thread) = self.get(id).filter(|thread| thread.is_agent()) else {
                 continue;
@@ -489,6 +564,91 @@ impl Threads {
             }
         }
         claude
+    }
+}
+
+impl Threads {
+    /// Tells the thread `id` that one of its edits ended, in `area`, changing `blocks` blocks.
+    pub fn built(&mut self, id: ThreadId, area: Option<(IVec3, IVec3)>, blocks: u64) {
+        if let Some(thread) = self.threads.get_mut(id as usize) {
+            thread.built.add(area, blocks);
+        }
+    }
+
+    /// What the edits of the thread `id` laid.
+    pub fn built_by(&self, id: ThreadId) -> Built {
+        self.get(id).map(|thread| thread.built).unwrap_or_default()
+    }
+
+    /// Writes in the journal of the memory a line for each agent that ended: when, its title, how
+    /// it ended, the box of its work and the blocks it changed.
+    fn write_journal(&mut self, desk: &Desk) {
+        let ended = std::mem::take(&mut self.journal);
+        let Some(store) = desk.memory else {
+            return;
+        };
+        let lines: Vec<String> = ended
+            .into_iter()
+            .filter_map(|id| self.get(id))
+            .map(|thread| {
+                let mut line = format!(
+                    "{} · {} · {}",
+                    memory::stamp(shared::utils::unix_time_ms()),
+                    thread.head.title,
+                    state_name(thread.head.state),
+                );
+                let built = thread.built;
+                if let Some((min, max)) = built.area {
+                    line.push_str(&format!(
+                        " · {} {} {} → {} {} {}",
+                        min.x, min.y, min.z, max.x, max.y, max.z
+                    ));
+                }
+                if built.edits > 0 {
+                    line.push_str(&format!(" · {} blocks", built.blocks));
+                }
+                line
+            })
+            .collect();
+        if lines.is_empty() {
+            return;
+        }
+        let written = store.change(|memory| lines.iter().for_each(|line| memory.log(line)));
+        if let Err(err) = written {
+            bevy::log::warn!("Claude's journal is not written: {err}");
+        }
+    }
+
+    /// Remembers what Claude asks to (`remember`), or forgets it: a place without coordinates
+    /// is where the player stood as they wrote their last message.
+    pub fn remember(
+        &mut self,
+        (section, key): (Section, &str),
+        (text, at): (Option<&str>, Option<[i32; 3]>),
+        forget: bool,
+        desk: &Desk,
+    ) -> Result<Value, String> {
+        let Some(store) = desk.memory else {
+            return Err("this world keeps no memory".into());
+        };
+        let (text, at) = match (forget, section) {
+            (true, _) => (None, None),
+            (false, Section::Places) => {
+                let here = self.anchor(MAIN_THREAD).and_then(|anchor| {
+                    serde_json::from_value::<[i32; 3]>(anchor.here.get("block")?.clone()).ok()
+                });
+                let at = at.or(here).ok_or("give the place its coordinates `at`")?;
+                (text.or(Some("")), Some(at))
+            }
+            (false, _) => match text.map(str::trim).filter(|text| !text.is_empty()) {
+                Some(text) => (Some(text), None),
+                None => return Err("give the `text` to remember, or `forget`".into()),
+            },
+        };
+        let done = store
+            .change(|memory| memory.remember(section, key, text, at))
+            .map_err(|err| format!("the memory could not be written: {err}"))??;
+        Ok(json!({ "done": done, "places": store.load().places_view() }))
     }
 }
 
