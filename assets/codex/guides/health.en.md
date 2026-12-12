@@ -50,7 +50,7 @@ What each food restores is on the [[page:food|food page]].
 
 ## Falls
 
-A fall of 3 blocks or less does no harm. Beyond that you take **1 point per block**, rounded to the nearest block, so a fall of 23 blocks kills you from full health. Armour does not soften a landing.
+A fall of 3 blocks or less does no harm. Beyond that you take **1 point per block**, rounded to the nearest block, so a fall of 23 blocks kills you from full health. Armour does not soften a landing. In The Pass a fall hurts two and a half times as much: 12 blocks kill.
 
 {{table health.falls | Fall (blocks) | Damage | Hearts | All 10}}
 

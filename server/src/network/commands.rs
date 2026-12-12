@@ -351,14 +351,15 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 value: Some(value.to_string()),
             })
         }
-        ["gamerule", name @ ("rift_pearl_damage" | "rift_pearl_cooldown")] => {
+        ["gamerule", name] if shared::world::WorldRules::NUMBER_NAMES.contains(&name) => {
             Ok(Command::GameRuleChoice {
                 name: name.to_string(),
                 value: None,
             })
         }
-        ["gamerule", name @ ("rift_pearl_damage" | "rift_pearl_cooldown"), value]
-            if value.parse::<u32>().is_ok() =>
+        ["gamerule", name, value]
+            if shared::world::WorldRules::NUMBER_NAMES.contains(&name)
+                && value.parse::<u32>().is_ok() =>
         {
             Ok(Command::GameRuleChoice {
                 name: name.to_string(),

@@ -133,6 +133,13 @@ label = { en = "Fall damage", fr = "Dégâts de chute" }
 help = { en = "A fall hurts.", fr = "Une chute blesse." }
 
 [[modules.settings]]
+key = "fall_damage_percent"
+kind = { Range = { min = 0, max = 500, step = 25, default = 100 } }
+rule = "fall_damage_percent"
+label = { en = "Fall damage (%)", fr = "Dégâts de chute (%)" }
+help = { en = "How much a fall hurts, in percent.", fr = "Ce qu'une chute blesse, en pourcentage." }
+
+[[modules.settings]]
 key = "item_drops"
 kind = { Bool = true }
 rule = "item_drops"

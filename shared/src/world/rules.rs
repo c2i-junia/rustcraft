@@ -124,6 +124,10 @@ pub struct WorldRules {
     /// How long a player waits between two rift pearls, in ticks
     /// (`pearl::PEARL_COOLDOWN_TICKS` by default).
     pub rift_pearl_cooldown: u32,
+    /// How much a fall hurts, in percent of the points it takes by default
+    /// (`game_mode::fall_damage`): 100 by default, more where a game wants its towers feared.
+    /// The crash of a glider into a wall is left as it is.
+    pub fall_damage_percent: u32,
     /// How the players fight with their weapons (`CombatStyle`): crossing blades by default.
     /// The server sets it on each player before each input (`Player::combat`), which the client
     /// predicts with.
@@ -245,6 +249,7 @@ impl Default for WorldRules {
             vacuum: true,
             rift_pearl_damage: super::pearl::PEARL_DAMAGE,
             rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
+            fall_damage_percent: 100,
             combat: CombatStyle::default(),
         }
     }
@@ -290,7 +295,11 @@ impl WorldRules {
     ];
 
     /// The names of the rules that hold a number, as the mods write them (`get_number`).
-    pub const NUMBER_NAMES: [&'static str; 2] = ["rift_pearl_damage", "rift_pearl_cooldown"];
+    pub const NUMBER_NAMES: [&'static str; 3] = [
+        "rift_pearl_damage",
+        "rift_pearl_cooldown",
+        "fall_damage_percent",
+    ];
 
     /// The names of the rules that hold one of a few words, as the mods write them
     /// (`get_choice`), and `/gamerule` with one of the words (`choices`).
@@ -429,11 +438,25 @@ impl WorldRules {
         })
     }
 
+    /// The points a fall that hurts `damage` by default takes under `fall_damage_percent`,
+    /// rounded to the nearest: a fall that hurts keeps hurting at least a point, unless the rule
+    /// is 0.
+    pub fn fall_hurt(&self, damage: u32) -> u32 {
+        let scaled = (u64::from(damage) * u64::from(self.fall_damage_percent) + 50) / 100;
+        let scaled = u32::try_from(scaled).unwrap_or(u32::MAX);
+        if damage > 0 && self.fall_damage_percent > 0 {
+            scaled.max(1)
+        } else {
+            scaled
+        }
+    }
+
     /// The rule named `name` that holds a number, for reading and writing.
     fn number_mut(&mut self, name: &str) -> Option<&mut u32> {
         Some(match name {
             "rift_pearl_damage" => &mut self.rift_pearl_damage,
             "rift_pearl_cooldown" => &mut self.rift_pearl_cooldown,
+            "fall_damage_percent" => &mut self.fall_damage_percent,
             _ => return None,
         })
     }
@@ -638,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rules_of_the_rift_pearls_are_set_by_their_names() {
+    fn the_rules_that_hold_a_number_are_set_by_their_names() {
         let mut rules = WorldRules::default();
         for name in WorldRules::NUMBER_NAMES {
             assert!(
@@ -652,6 +675,24 @@ mod tests {
         assert_eq!(rules.rift_pearl_damage, 7);
         assert!(!rules.set_number("pvp", 1));
         assert_eq!(rules.get_number("pvp"), None);
+    }
+
+    #[test]
+    fn a_fall_hurts_as_the_rule_says_and_a_fall_that_hurt_still_hurts() {
+        let mut rules = WorldRules::default();
+        for damage in 0..30 {
+            assert_eq!(rules.fall_hurt(damage), damage, "the default is the game's");
+        }
+        rules.fall_damage_percent = rules.fall_damage_percent * 5 / 2;
+        for damage in 1..30 {
+            assert!(rules.fall_hurt(damage) > damage, "{damage}");
+            assert!(rules.fall_hurt(damage + 1) >= rules.fall_hurt(damage));
+        }
+        assert_eq!(rules.fall_hurt(0), 0, "a safe fall stays safe");
+        rules.fall_damage_percent = 10;
+        assert!(rules.fall_hurt(1) >= 1, "softened, a fall still hurts");
+        rules.fall_damage_percent = 0;
+        assert_eq!(rules.fall_hurt(20), 0);
     }
 
     #[test]

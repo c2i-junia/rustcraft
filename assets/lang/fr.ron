@@ -4650,6 +4650,7 @@
     "rules.key.mob_spawning": "Apparition des créatures",
     "rules.key.natural_regen": "Régénération naturelle",
     "rules.key.fall_damage": "Dégâts de chute",
+    "rules.key.fall_damage_percent": "Dégâts de chute (%)",
     "rules.key.item_drops": "Objets lâchés",
     "rules.key.keep_inventory": "Garder l’inventaire",
     "rules.key.daylight_cycle": "Cycle jour et nuit",

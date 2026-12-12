@@ -4650,6 +4650,7 @@
     "rules.key.mob_spawning": "Mob spawning",
     "rules.key.natural_regen": "Natural regeneration",
     "rules.key.fall_damage": "Fall damage",
+    "rules.key.fall_damage_percent": "Fall damage (%)",
     "rules.key.item_drops": "Item drops",
     "rules.key.keep_inventory": "Keep inventory",
     "rules.key.daylight_cycle": "Day and night cycle",

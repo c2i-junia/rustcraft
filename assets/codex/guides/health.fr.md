@@ -50,7 +50,7 @@ Ce que rend chaque aliment est sur la [[page:food|page de la nourriture]].
 
 ## Chutes
 
-Une chute de 3 blocs ou moins ne fait aucun mal. Au-delà, tu subis **1 point par bloc**, arrondi au bloc le plus proche : une chute de 23 blocs te tue donc en pleine santé. L’armure n’amortit pas un atterrissage.
+Une chute de 3 blocs ou moins ne fait aucun mal. Au-delà, tu subis **1 point par bloc**, arrondi au bloc le plus proche : une chute de 23 blocs te tue donc en pleine santé. L’armure n’amortit pas un atterrissage. Dans Le Col, une chute blesse deux fois et demie plus : 12 blocs tuent.
 
 {{table health.falls | Chute (blocs) | Dégâts | Cœurs | Les 10}}
 

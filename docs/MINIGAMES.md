@@ -684,8 +684,9 @@ changes the variant itself.
 A point puts each player at its start in survival with an `iron_sword` (slot 0), a stack of its
 side's wool (`orange_wool`, `light_blue_wool`, slot 1, selected), a `bow` (slot 2) and 3 `arrow`s
 (slot 8), and records its way (`ghosts::record_start`). The fight is on (`pvp`, the kit's teams
-keep a side from hurting itself), and so is fall damage (a point a block beyond three, as in
-Minecraft: a fall of 23 blocks off a tower onto a bridge kills, a death as any other; the game
+keep a side from hurting itself), and so is fall damage, two and a half times the game's
+(`fall_damage_percent` at `FALL_DAMAGE_PERCENT`: a fall of 12 blocks off a tower onto a bridge
+kills, a death as any other, a step of 4 costs 3 points; the game
 lends the slide greaves without the knee pads, so that neither a roll nor a tech softens it), hunger, mobs and drops off. A fall into the void or
 a drop into one's own goal (`pass.fell`, `pass.own_goal`) puts the player in its pen for
 `RESPAWN_SECS` (2 s) with nothing in hand, in adventure, then back at its start armed again; a

@@ -160,6 +160,8 @@ struct Game {
     now: u64,
     /// The ghosts that started to show since the last look, to each player.
     ghosts_started: usize,
+    /// The rules of the world, as the server keeps them: the mods' changes are taken once.
+    rules: WorldRules,
 }
 
 impl Game {
@@ -232,6 +234,7 @@ impl Game {
             world_map,
             now: 0,
             ghosts_started: 0,
+            rules: WorldRules::default(),
         }
     }
 
@@ -596,7 +599,8 @@ fn a_duel_ended_by_the_clock_then_played_again_on_a_clear_corridor() {
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
 }
 
-/// The points of health `player`, as the game equipped it, loses to a drop of `height` blocks
+/// The points of health `player`, as the game equipped it and under the rules it set, loses to a
+/// drop of `height` blocks
 /// onto the wool at `floor`, pressing the slide and roll key `press` inputs after it starts to
 /// fall, `thrown` there by a blow or not.
 fn dropped(
@@ -608,8 +612,8 @@ fn dropped(
     thrown: bool,
 ) -> u32 {
     let mut faller = game.world_map.players[&player].clone();
-    let mut rules = WorldRules::default();
-    game.mods.sync_rules(&mut rules);
+    game.mods.sync_rules(&mut game.rules);
+    let rules = game.rules;
     faller.forbidden_moves = rules.forbidden_moves();
     let top = floor.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
     faller.position = top + Vec3::Y * (height + PLAYER_HEIGHT / 2.0);
@@ -633,16 +637,19 @@ fn dropped(
             CallerType::Server,
         );
         if let Some(fallen) = outcome.fallen {
-            return faller
-                .inventory
-                .cushioned_fall(landing_damage(fallen, faller.jump_boost));
+            // as the server hurts it (`world::simulation`), under the rules the game set
+            return rules.fall_hurt(
+                faller
+                    .inventory
+                    .cushioned_fall(landing_damage(fallen, faller.jump_boost)),
+            );
         }
     }
     panic!("never landed");
 }
 
 #[test]
-fn nothing_softens_a_fall_in_the_pass_and_one_of_23_blocks_kills() {
+fn nothing_softens_a_fall_in_the_pass_and_one_off_a_tower_kills() {
     let content = content();
     let hub = hub();
     let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
@@ -655,10 +662,15 @@ fn nothing_softens_a_fall_in_the_pass_and_one_of_23_blocks_kills() {
     }
     let floor = IVec3::new(-7, 64, 0);
     let mut softened = Vec::new();
-    for height in [10.0, 15.0, 23.0] {
+    for height in [10.0, 15.0] {
         for thrown in [false, true] {
             let whole = dropped(&mut game, 1, floor, height, None, thrown);
-            assert_eq!(whole, landing_damage(height, 0), "{height}, {thrown}");
+            // harder than a fall anywhere else
+            assert!(
+                whole > landing_damage(height, 0),
+                "{height}, {thrown}: {whole} against {}",
+                landing_damage(height, 0)
+            );
             // the key pressed at any time of the fall
             let least = (0..150)
                 .map(|press| dropped(&mut game, 1, floor, height, Some(press), thrown))
@@ -673,7 +685,13 @@ fn nothing_softens_a_fall_in_the_pass_and_one_of_23_blocks_kills() {
         softened.is_empty(),
         "(blocks, thrown, whole, softened): {softened:?}"
     );
-    assert!(dropped(&mut game, 1, floor, 23.0, None, false) >= MAX_HEALTH);
+    // a tower of a dozen blocks, half of what a fall needs anywhere else, kills; a step
+    // down off a bridge only stings, and a jump hurts nothing
+    assert!(dropped(&mut game, 1, floor, 12.0, None, false) >= MAX_HEALTH);
+    assert!(landing_damage(12.0, 0) < MAX_HEALTH / 2);
+    let step = dropped(&mut game, 1, floor, 4.0, None, false);
+    assert!(step > 0 && step < MAX_HEALTH / 4, "{step}");
+    assert_eq!(dropped(&mut game, 1, floor, 2.0, None, false), 0);
 }
 
 /// Breach, the variant of the waiting room: the bow traded for fireballs, given once a point,

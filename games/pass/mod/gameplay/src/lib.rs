@@ -537,7 +537,7 @@ impl Game for Passes {
 
     fn setup(_: &mut Registry) -> Self {
         // the players fight and build; no hunger, no mob, nothing dropped (the wool broken would
-        // pile up); a fall hurts, as in a fight: one from a tower onto a bridge may kill, and
+        // pile up); a fall hurts, more than in a fight: one from a tower onto a bridge kills, and
         // `on_death` pens its player as any death
         for (rule, value) in [
             ("pvp", true),
@@ -562,6 +562,8 @@ impl Game for Passes {
         ] {
             rules::set(rule, value);
         }
+        // and harder than elsewhere: a tower is a risk, not a free way across
+        rules::set_number("fall_damage_percent", common::FALL_DAMAGE_PERCENT);
         Passes {
             items: Items {
                 wool: common::WOOL_ITEMS.map(item),

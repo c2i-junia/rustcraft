@@ -103,6 +103,10 @@ pub const BOW_ITEM: &str = "bow";
 pub const ARROW_ITEM: &str = "arrow";
 /// The accessory each player is lent: the slide.
 pub const GREAVES_ITEM: &str = "slide_greaves";
+/// How much a fall hurts here, in percent of the game's (the `fall_damage_percent` rule): two
+/// and a half times, so that a drop off a tower of a dozen blocks onto a bridge kills and one
+/// of three or four only stings. Building a tower to bridge from it costs a life if it goes wrong.
+pub const FALL_DAMAGE_PERCENT: u32 = 250;
 pub const ARROWS: u32 = 3;
 
 /// Breach: the fireballs of each player a point, given once at its start and never again in it

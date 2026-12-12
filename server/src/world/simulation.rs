@@ -1068,7 +1068,7 @@ pub fn handle_player_inputs_system(
             let damage = player
                 .inventory
                 .cushioned_fall(landing_damage(fallen, player.jump_boost));
-            player.hurt(damage, DamageSource::Fall);
+            player.hurt(rules.fall_hurt(damage), DamageSource::Fall);
         }
         if let Some(speed) = outcome.crashed.filter(|_| rules.fall_damage) {
             player.hurt(impact_damage(speed), DamageSource::Crash);
