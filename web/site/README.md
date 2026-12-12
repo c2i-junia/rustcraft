@@ -25,7 +25,7 @@ prints a summary of `HEAD`), and on the official machine `rustcraft-codebase.tim
 To install it on the machine, as root:
 
 ```sh
-cd /srv/rustcraft-hub && git pull --ff-only
+cd /srv/rustcraft && git pull --ff-only   # the site's checkout, not the updaters' /srv/rustcraft-hub
 install -m 755 deploy/systemd/rustcraft-codebase.sh /usr/local/sbin/
 install -m 644 deploy/systemd/rustcraft-codebase.{service,timer} /etc/systemd/system/
 install -d -m 755 /srv/rustcraft-codebase
