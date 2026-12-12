@@ -13,7 +13,7 @@ There are two game modes. Survival is the default.
 | Damage | Falls, creatures, fire, lava, drowning and hunger hurt you | Nothing hurts you |
 | Hunger and air | Food goes down, air runs out under water | Never |
 | Health | Comes back only while food is 18 or more | Comes back on its own, 1 point every 4 s |
-| Flying | No | Yes, F or jumping twice toggles it; you fly through blocks |
+| Flying | No | Yes, F or jumping twice toggles it; blocks stop you as on foot |
 | Items | Mined, crafted, found | Taken from the item browser beside the inventory |
 | Enchanting and the anvil | Cost experience levels | Free |
 | Bows and crossbows | Use an arrow or bolt per shot | Need no ammunition |
@@ -32,9 +32,16 @@ A third mode, Adventure, is Survival in which you neither break nor place blocks
 fire, tilling nor planting either. Doors, levers, buttons and chairs still work. It is the mode of
 the maps of the official network.
 
+### Spectator
+
+A fourth mode, Spectator, lets you look around unseen: you always fly, through blocks, nobody
+sees you, and you touch nothing. You neither break, place nor use blocks, strike nor get struck,
+and pick nothing up; creatures ignore you. **/spectator** switches it on, and again back to the
+mode you had before.
+
 ### Switching mode
 
-Type **/gamemode creative**, **/gamemode survival** or **/gamemode adventure** in the chat (T). It changes your own mode
+Type **/gamemode creative**, **/gamemode survival** or **/gamemode adventure** (or **/gamemode spectator**) in the chat (T). It changes your own mode
 only. In a single-player world you can always use it; on a server it needs operator rights. See
 [[guide:commands|Commands]].
 

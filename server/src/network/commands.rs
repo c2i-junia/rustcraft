@@ -37,6 +37,15 @@ pub(super) fn usage(name: &str) -> String {
     format!("Usage: {}", command.usage())
 }
 
+/// Puts `player` in `mode`, keeping the mode it leaves for `/spectator` to give back. The
+/// simulation lands a player that may no longer fly, and lifts a spectator.
+fn set_game_mode(player: &mut Player, mode: GameMode) {
+    if mode.is_spectator() && !player.game_mode.is_spectator() {
+        player.mode_before_spectator = Some(player.game_mode);
+    }
+    player.game_mode = mode;
+}
+
 /// The most hours `/time add` adds: ten days.
 const MOST_HOURS: f32 = 240.0;
 
@@ -59,8 +68,11 @@ pub enum Command {
         count: u32,
         to: Option<String>,
     },
-    /// `/gamemode <survival|creative|adventure>`: of the author of the command.
+    /// `/gamemode <survival|creative|adventure|spectator>`: of the author of the command.
     SetGameMode(GameMode),
+    /// `/spectator`: the author of the command becomes a spectator, or, a spectator, goes back
+    /// to the mode it had before (`Player::mode_before_spectator`), or to creative.
+    ToggleSpectator,
     /// `/gamerule <rule> [true|false]`: sets a rule of the world (`WorldRules`), or tells it.
     GameRule { name: String, value: Option<bool> },
     /// `/gamerule <rule> [word]` for a rule that holds one of a few words
@@ -328,6 +340,8 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             .map(Command::SetGameMode)
             .ok_or_else(|| usage("gamemode")),
         ["gamemode", ..] => Err(usage("gamemode")),
+        ["spectator"] => Ok(Command::ToggleSpectator),
+        ["spectator", ..] => Err(usage("spectator")),
         ["gamerule", name] | ["gamerule", name, "true" | "false"]
             if shared::world::WorldRules::NAMES.contains(&name) =>
         {
@@ -650,8 +664,16 @@ pub fn run_command(
             }
         }
         Command::SetGameMode(mode) => {
-            // The simulation lands a player that may no longer fly
-            player.game_mode = mode;
+            set_game_mode(player, mode);
+            format!("Game mode set to {}", mode.name())
+        }
+        Command::ToggleSpectator => {
+            let mode = if player.game_mode.is_spectator() {
+                player.mode_before_spectator.unwrap_or(GameMode::Creative)
+            } else {
+                GameMode::Spectator
+            };
+            set_game_mode(player, mode);
             format!("Game mode set to {}", mode.name())
         }
         Command::SetWeather { kind, seconds } => {
@@ -1318,7 +1340,7 @@ mod tests {
             parse_command("gamemode adventure"),
             Ok(Command::SetGameMode(GameMode::Adventure))
         );
-        for wrong in ["gamemode", "gamemode spectator", "gamemode creative now"] {
+        for wrong in ["gamemode", "gamemode watcher", "gamemode creative now"] {
             assert_eq!(parse_command(wrong), Err(usage("gamemode")), "{wrong}");
         }
     }
@@ -1339,6 +1361,46 @@ mod tests {
         );
         assert_eq!(player.game_mode, GameMode::Creative);
         assert_eq!(answer, "Game mode set to creative");
+    }
+
+    #[test]
+    fn spectator_switches_its_author_in_and_back_to_the_mode_it_had() {
+        assert_eq!(parse_command("spectator"), Ok(Command::ToggleSpectator));
+        assert_eq!(parse_command("spectator now"), Err(usage("spectator")));
+        assert_eq!(
+            parse_command("gamemode spectator"),
+            Ok(Command::SetGameMode(GameMode::Spectator))
+        );
+        let run = |player: &mut Player| {
+            run_command(
+                Command::ToggleSpectator,
+                (
+                    &mut ServerTime(0),
+                    &mut ServerWeather::new(&mut rand::thread_rng()),
+                    &mut Difficulty::Normal,
+                ),
+                player,
+                |_, _| unreachable!(),
+                &mut Vec::new(),
+            )
+        };
+        for mode in GameMode::WORLD_DEFAULTS {
+            let mut player = Player {
+                game_mode: mode,
+                ..Player::default()
+            };
+            run(&mut player);
+            assert_eq!(player.game_mode, GameMode::Spectator);
+            run(&mut player);
+            assert_eq!(player.game_mode, mode, "back from spectator");
+        }
+        // a spectator that came back from a save goes to the mode that builds
+        let mut loaded = Player {
+            game_mode: GameMode::Spectator,
+            ..Player::default()
+        };
+        run(&mut loaded);
+        assert!(loaded.game_mode.may_build() && loaded.game_mode.can_fly());
     }
 
     #[test]

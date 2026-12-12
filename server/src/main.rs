@@ -35,7 +35,7 @@ fn world_types() -> PossibleValuesParser {
 }
 
 fn game_modes() -> impl clap::builder::TypedValueParser<Value = GameMode> {
-    PossibleValuesParser::new(GameMode::ALL.map(GameMode::name))
+    PossibleValuesParser::new(GameMode::WORLD_DEFAULTS.map(GameMode::name))
         .map(|name| GameMode::from_name(&name).expect("a name of the game"))
 }
 
@@ -653,7 +653,7 @@ mod tests {
 
     #[test]
     fn every_game_mode_and_difficulty_of_the_game_is_taken() {
-        for mode in GameMode::ALL {
+        for mode in GameMode::WORLD_DEFAULTS {
             let settings = new_world(&["--game-mode", mode.name()]).unwrap();
             assert_eq!(settings.game_mode, Some(mode));
         }
@@ -681,7 +681,7 @@ mod tests {
         // not adventure, the mode of the maps of the network, which their mods set
         assert_eq!(
             agent_allowlist::GAME_MODES.as_slice(),
-            &GameMode::ALL.map(GameMode::name)[..2]
+            &GameMode::WORLD_DEFAULTS.map(GameMode::name)[..2]
         );
         assert_eq!(
             agent_allowlist::DIFFICULTIES,

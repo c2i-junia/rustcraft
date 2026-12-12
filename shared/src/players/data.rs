@@ -338,6 +338,10 @@ pub struct Player {
     pub weight: f32,
     #[serde(default)]
     pub game_mode: GameMode,
+    /// The mode `/spectator` took the player out of, which it gives back. Not saved: a
+    /// spectator loaded back goes back to creative.
+    #[serde(skip)]
+    pub mode_before_spectator: Option<GameMode>,
     /// From 0, dead, to `MAX_HEALTH`. Only the server changes it.
     #[serde(default = "full_health")]
     pub health: u32,
@@ -1106,6 +1110,7 @@ impl Player {
             gravity: Gravity::Down,
             weight: full_weight(),
             game_mode: GameMode::default(),
+            mode_before_spectator: None,
             health: MAX_HEALTH,
             armour_carry: 0,
             death_cause: None,

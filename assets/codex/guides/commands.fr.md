@@ -12,7 +12,8 @@ Les commandes se tapent dans le chat : appuie sur **T**, ou sur **/** pour ouvr
 
 - */time set <dawn|day|noon|dusk|night|midnight|heures>* : saute à la prochaine fois que l’horloge l’indique ; */time add <heures>* laisse passer des heures.
 - */give <objet> <quantité> [joueur]* : te donne des objets, ou en donne au joueur nommé.
-- */gamemode <survival|creative|adventure>* : change ton propre mode de jeu.
+- */gamemode <survival|creative|adventure|spectator>* : change ton propre mode de jeu.
+- */spectator* : te passe en spectateur, ou te rend le mode que tu avais.
 - */gamerule <règle> [true|false]* : active ou coupe une règle du monde, ou la donne.
 - */weather <clear|rain|thunder> [secondes]* : fixe la météo.
 - */difficulty <peaceful|easy|normal|hard>* : fixe la difficulté du monde.
@@ -64,7 +65,7 @@ Tous les objets figurent sur la [[page:items|page des objets]].
 
 ## /gamemode
 
-*/gamemode creative*, */gamemode survival* ou */gamemode adventure* change seulement ton propre mode de jeu. La casse n’a pas d’importance. Quitter le créatif en volant te fait atterrir. Voir [[guide:game-modes|les modes de jeu]].
+*/gamemode creative*, */gamemode survival* ou */gamemode adventure* change seulement ton propre mode de jeu. La casse n’a pas d’importance. Quitter le créatif en volant te fait atterrir. */spectator* te passe en spectateur : tu voles à travers les blocs sans être vu et ne touches à rien ; tapée à nouveau, elle te rend le mode que tu avais. Voir [[guide:game-modes|les modes de jeu]].
 
 ## /gamerule
 

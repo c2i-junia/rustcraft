@@ -326,7 +326,8 @@ pub(super) fn stand_pinned(mob: &mut ServerMob, players: &HashMap<PlayerId, Play
     mob.velocity = Vec3::ZERO;
     let nearest = players
         .values()
-        .filter(|player| !player.is_dead() && player.position.is_finite())
+        .filter(|player| !player.is_dead() && !player.game_mode.is_spectator())
+        .filter(|player| player.position.is_finite())
         .map(|player| player.position)
         .filter(|at| at.distance_squared(mob.position) <= PINNED_LOOK_RANGE * PINNED_LOOK_RANGE)
         .min_by(|a, b| {
@@ -744,7 +745,8 @@ fn target_position(target: MobTarget, players: &HashMap<PlayerId, Player>) -> Op
     }
 }
 
-/// The living player nearest to `position`, if one is within `distance`.
+/// The living player nearest to `position`, if one is within `distance`: a spectator is not
+/// seen.
 fn nearest_player(
     players: &HashMap<PlayerId, Player>,
     position: Vec3,
@@ -752,7 +754,7 @@ fn nearest_player(
 ) -> Option<PlayerId> {
     players
         .values()
-        .filter(|player| !player.is_dead())
+        .filter(|player| !player.is_dead() && !player.game_mode.is_spectator())
         .map(|player| (player.id, player.position.distance(position)))
         .filter(|&(_, d)| d < distance)
         .min_by(|a, b| a.1.total_cmp(&b.1))

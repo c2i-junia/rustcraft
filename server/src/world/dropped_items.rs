@@ -503,7 +503,8 @@ impl DroppedItems {
         let mut near = Vec::new();
         for &player_id in &player_ids {
             let player = &players[&player_id];
-            if player.is_dead() {
+            // a spectator picks nothing up
+            if player.is_dead() || player.game_mode.is_spectator() {
                 continue;
             }
             let reach = pickup_reach(player);

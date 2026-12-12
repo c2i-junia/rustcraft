@@ -12,7 +12,8 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 
 - */time set <dawn|day|noon|dusk|night|midnight|hours>*: jumps forward to the next time the clock shows it; */time add <hours>* lets hours go by.
 - */give <item> <count> [player]*: gives items to you, or to the player named.
-- */gamemode <survival|creative|adventure>*: changes your own game mode.
+- */gamemode <survival|creative|adventure|spectator>*: changes your own game mode.
+- */spectator*: switches you to spectator, or back to the mode you had.
 - */gamerule <rule> [true|false]*: turns a rule of the world on or off, or tells it.
 - */weather <clear|rain|thunder> [seconds]*: sets the weather.
 - */difficulty <peaceful|easy|normal|hard>*: sets the difficulty of the world.
@@ -64,7 +65,7 @@ Every item is on the [[page:items|items page]].
 
 ## /gamemode
 
-*/gamemode creative*, */gamemode survival* or */gamemode adventure* changes your own game mode only. Case does not matter. Leaving creative while flying lands you. See [[guide:game-modes|game modes]].
+*/gamemode creative*, */gamemode survival* or */gamemode adventure* changes your own game mode only. Case does not matter. Leaving creative while flying lands you. */spectator* switches you to spectator, where you fly through blocks unseen and touch nothing; typed again, it gives back the mode you had. See [[guide:game-modes|game modes]].
 
 ## /gamerule
 

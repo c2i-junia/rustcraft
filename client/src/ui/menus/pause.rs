@@ -302,6 +302,7 @@ pub fn pause_subtitle(
                     GameMode::Survival => "worlds.mode.survival",
                     GameMode::Creative => "worlds.mode.creative",
                     GameMode::Adventure => "pause.mode.adventure",
+                    GameMode::Spectator => "pause.mode.spectator",
                 })
                 .to_string()
             }),

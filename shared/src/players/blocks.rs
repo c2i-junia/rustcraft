@@ -272,8 +272,8 @@ pub fn simulate_player_block_interactions(
     if let (Some(cell), CallerType::Server) = (action.predicted_block, caller_type) {
         world_map.touch_block(cell);
     }
-    // A sleeper touches nothing
-    if player.sleeping.is_some() {
+    // A sleeper and a spectator touch nothing
+    if player.sleeping.is_some() || player.game_mode.is_spectator() {
         return BlockInteractions::default();
     }
     let shots = portal_shots(player, action);

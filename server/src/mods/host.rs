@@ -1458,6 +1458,8 @@ impl players::Host for HostState {
                 GameMode::Survival => types::GameMode::Survival,
                 GameMode::Creative => types::GameMode::Creative,
                 GameMode::Adventure => types::GameMode::Adventure,
+                // the mods' API knows no spectator: the mode that flies and is not hurt
+                GameMode::Spectator => types::GameMode::Creative,
             })
     }
 

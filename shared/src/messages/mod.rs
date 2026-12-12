@@ -1642,6 +1642,7 @@ mod tests {
             (GameMode::Survival, 0),
             (GameMode::Creative, 1),
             (GameMode::Adventure, 2),
+            (GameMode::Spectator, 3),
         ] {
             assert_eq!(variant_index(&mode), expected, "{ENCODING_WARNING}");
         }

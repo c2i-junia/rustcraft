@@ -461,7 +461,9 @@ pub fn player_labels_system(
             ..seen
         };
         look.set_if_neq(seen);
-        if seen.tier == Tier::Hidden {
+        // a spectator is seen by no one, nor its name
+        let spectator = player.is_some_and(|player| player.game_mode.is_spectator());
+        if seen.tier == Tier::Hidden || spectator {
             vis.set_if_neq(Visibility::Hidden);
             continue;
         }

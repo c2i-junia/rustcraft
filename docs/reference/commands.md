@@ -25,7 +25,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/explode` | `/explode <x> <y> <z> [power]` | operators |
 | `/fill` | `/fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [solid\|hollow\|walls\|outline] [cuboid\|cylinder\|sphere] [all\|empty\|blocks]` | operators |
 | `/find` | `/find <block> [radius]` | operators |
-| `/gamemode` | `/gamemode <survival\|creative\|adventure>` | operators |
+| `/gamemode` | `/gamemode <survival\|creative\|adventure\|spectator>` | operators |
 | `/gamerule` | `/gamerule <pvp\|hunger\|mob_spawning\|natural_regen\|fall_damage\|item_drops\|keep_inventory\|daylight_cycle\|weather\|sliding\|mantling\|wall_kicking\|gliding\|flapping\|grappling\|ziplining\|bouncing\|blinking\|climbing\|blast_breaking\|giant_breaking\|drilling\|rift_pearls\|air_jumping\|rocketing\|slow_falling\|charged_jumping\|slamming\|gusting\|dashing\|photography\|jetpacking\|magnetising\|vacuum\|combat> <true\|false\|classic\|crossed>` | operators |
 | `/giant` | `/giant <titan\|wyrm\|behemoth\|kill> [size]` | operators |
 | `/give` | `/give <item> <count> [player]` | operators |
@@ -54,6 +54,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/soiree` | `/soiree <vote\|stop> <number>` | every player |
 | `/sound` | `/sound <name> [volume]` | operators |
 | `/spawnpoint` | `/spawnpoint [x] [y] [z]` | operators |
+| `/spectator` | `/spectator` | operators |
 | `/stack` | `/stack <x1> <y1> <z1> <x2> <y2> <z2> <north\|south\|east\|west\|up\|down> <count>` | operators |
 | `/summon` | `/summon <mob> [count] [x] [y] [z] [baby\|tame\|still] [baby\|tame\|still]` | operators |
 | `/time` | `/time <set\|add> <dawn\|day\|noon\|dusk\|night\|midnight\|hours>` | operators |

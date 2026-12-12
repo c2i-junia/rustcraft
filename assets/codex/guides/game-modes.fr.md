@@ -11,7 +11,7 @@ Il y a deux modes de jeu. La survie est le mode par défaut.
 | Dégâts | Les chutes, les créatures, le feu, la lave, la noyade et la faim te blessent | Rien ne te blesse |
 | Faim et air | La nourriture baisse, l’air manque sous l’eau | Jamais |
 | Santé | Ne revient que tant que la nourriture est à 18 ou plus | Revient d’elle-même, 1 point toutes les 4 s |
-| Vol | Non | Oui, F ou sauter deux fois l’active ; tu voles à travers les blocs |
+| Vol | Non | Oui, F ou sauter deux fois l’active ; les blocs t’arrêtent comme à pied |
 | Objets | Minés, fabriqués, trouvés | Pris dans le navigateur d’objets à côté de l’inventaire |
 | Enchantement et enclume | Coûtent des niveaux d’expérience | Gratuits |
 | Arcs et arbalètes | Utilisent une flèche ou un carreau par tir | N’ont besoin d’aucune munition |
@@ -25,9 +25,13 @@ En créatif, le catalogue du navigateur d’objets donne des objets : un clic m
 
 Un troisième mode, Aventure, est la Survie où l’on ne casse ni ne pose de blocs : ni seaux, ni feu, ni labour, ni plantation. Portes, leviers, boutons et chaises fonctionnent. C’est le mode des cartes du serveur officiel.
 
+### Spectateur
+
+Un quatrième mode, Spectateur, permet de regarder sans être vu : tu voles toujours, à travers les blocs, personne ne te voit, et tu ne touches à rien. Tu ne casses, ne poses ni n’utilises de blocs, ne frappes ni n’es frappé, et ne ramasses rien ; les créatures t’ignorent. **/spectator** l’active, et une seconde fois te rend le mode que tu avais avant.
+
 ### Changer de mode
 
-Tape **/gamemode creative**, **/gamemode survival** ou **/gamemode adventure** dans le tchat (T). Cela ne change que ton propre mode. Dans un monde solo, tu peux toujours l’utiliser ; sur un serveur, il faut les droits d’opérateur. Voir [[guide:commands]].
+Tape **/gamemode creative**, **/gamemode survival** ou **/gamemode adventure** (ou **/gamemode spectator**) dans le tchat (T). Cela ne change que ton propre mode. Dans un monde solo, tu peux toujours l’utiliser ; sur un serveur, il faut les droits d’opérateur. Voir [[guide:commands]].
 
 Le mode de chaque joueur est enregistré avec lui. Le mode choisi pour le monde est celui dans lequel démarrent les nouveaux joueurs.
 

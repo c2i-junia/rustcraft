@@ -2996,6 +2996,7 @@
     "pause.back": "Retour au jeu",
     "pause.disconnect": "Se déconnecter",
     "pause.mode.adventure": "Aventure",
+    "pause.mode.spectator": "Spectateur",
     "pause.not_saved": "Pas encore sauvegardé",
     "pause.perf_report": "Écrire le rapport perf",
     "pause.ping": "{ms} ms",

@@ -148,7 +148,9 @@ pub fn foes<'a>(
     }
     players
         .into_iter()
-        .filter(|player| player.id != striker && !player.is_dead())
+        .filter(|player| {
+            player.id != striker && !player.is_dead() && !player.game_mode.is_spectator()
+        })
         .map(|player| Foe {
             id: player.id,
             hitbox: history.seen_box(player, input.remote_tick, cap_ticks),
@@ -577,6 +579,10 @@ fn swing_of(
     stepped: Option<Swing>,
     recharges: &mut Recharges,
 ) -> Option<Swung> {
+    // a spectator strikes nothing
+    if player.game_mode.is_spectator() {
+        return None;
+    }
     if player.combat == CombatStyle::Crossed {
         return stepped.map(|swing| Swung {
             charge: 1.0,

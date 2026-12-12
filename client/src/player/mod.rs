@@ -344,6 +344,7 @@ pub fn player_plugin(app: &mut App) {
             (
                 model::hide_bodies,
                 (burst::burst_slain_players, burst::fly_bursts).chain(),
+                model::hide_the_spectators,
                 eating::throw_crumbs,
                 dust::kick_up_dust,
                 embers::throw_wing_embers,

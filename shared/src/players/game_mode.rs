@@ -18,11 +18,25 @@ pub enum GameMode {
     /// As survival, but the player neither breaks nor places blocks: the maps of the official
     /// network. It still uses doors, levers, buttons and the blocks of the mods.
     Adventure,
+    /// The player flies through the blocks, unseen by the others, and touches nothing: it
+    /// neither breaks, places nor uses blocks, strikes, is struck or picks items up
+    /// (`/spectator`).
+    Spectator,
 }
 
 impl GameMode {
     /// Every mode, in the order of the enum.
-    pub const ALL: [GameMode; 3] = [GameMode::Survival, GameMode::Creative, GameMode::Adventure];
+    pub const ALL: [GameMode; 4] = [
+        GameMode::Survival,
+        GameMode::Creative,
+        GameMode::Adventure,
+        GameMode::Spectator,
+    ];
+
+    /// The modes a world may give its players by default (`--game-mode`): not the spectator's,
+    /// which a player takes for itself.
+    pub const WORLD_DEFAULTS: [GameMode; 3] =
+        [GameMode::Survival, GameMode::Creative, GameMode::Adventure];
 
     /// The names `/gamemode` takes, in the order of `ALL`: its usage lists them.
     pub const NAMES: [&'static str; GameMode::ALL.len()] = {
@@ -41,6 +55,7 @@ impl GameMode {
             GameMode::Survival => "survival",
             GameMode::Creative => "creative",
             GameMode::Adventure => "adventure",
+            GameMode::Spectator => "spectator",
         }
     }
 
@@ -51,18 +66,24 @@ impl GameMode {
     }
 
     pub fn can_fly(self) -> bool {
-        self == GameMode::Creative
+        matches!(self, GameMode::Creative | GameMode::Spectator)
     }
 
     pub fn takes_damage(self) -> bool {
-        self != GameMode::Creative
+        matches!(self, GameMode::Survival | GameMode::Adventure)
+    }
+
+    /// Whether the player always flies, through the blocks, and touches nothing of the world:
+    /// the spectator.
+    pub fn is_spectator(self) -> bool {
+        self == GameMode::Spectator
     }
 
     /// Whether the player changes the world: breaks and places blocks, pours and fills buckets,
     /// lights fires, shoots portals, tills, plants. The client's prediction and the server
     /// read it alike.
     pub fn may_build(self) -> bool {
-        self != GameMode::Adventure
+        matches!(self, GameMode::Survival | GameMode::Creative)
     }
 
     /// Whether items come out of the item browser's catalog.
@@ -320,8 +341,10 @@ mod tests {
         }
         assert_eq!(GameMode::from_name("CREATIVE"), Some(GameMode::Creative));
         assert_eq!(GameMode::from_name("Adventure"), Some(GameMode::Adventure));
-        assert_eq!(GameMode::from_name("spectator"), None);
+        assert_eq!(GameMode::from_name("foo"), None);
         assert!(GameMode::Creative.can_fly() && !GameMode::Survival.can_fly());
+        assert!(GameMode::Spectator.can_fly() && !GameMode::Spectator.takes_damage());
+        assert!(!GameMode::Spectator.may_build() && !GameMode::Spectator.is_creative());
         assert!(!GameMode::Adventure.can_fly() && GameMode::Adventure.takes_damage());
         assert!(!GameMode::Adventure.may_build() && GameMode::Survival.may_build());
     }

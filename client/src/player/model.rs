@@ -1238,6 +1238,17 @@ pub fn apply_pose(
     }
 }
 
+/// Hides the other players who are spectators: no one sees them (`GameMode::Spectator`).
+pub fn hide_the_spectators(mut players: Query<(&Player, &mut Visibility), With<RemoteMotion>>) {
+    for (player, mut visibility) in &mut players {
+        visibility.set_if_neq(if player.game_mode.is_spectator() {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
+}
+
 /// Hides the model of a player who is dead: it burst where it died (`burst`), and lies nowhere
 /// until it comes back. Hides the local player's model in first person, too, while its camera is
 /// drawn from the other side of a portal (`EyeThroughPortal`): the eye is then out of the head,

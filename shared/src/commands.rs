@@ -743,6 +743,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
         ],
     },
     CommandSyntax {
+        name: "spectator",
+        args: &[],
+    },
+    CommandSyntax {
         name: "stack",
         args: box_then![Arg::Word(&WAYS), Arg::Count],
     },
@@ -1249,7 +1253,11 @@ mod tests {
             ..ModNames::default()
         };
         assert!(texts(&complete("/", &mods).unwrap()).contains(&"tower"));
-        assert_eq!(texts(&complete("/to", &mods).unwrap()), ["tower"]);
+        // first, as its name starts with the word
+        assert_eq!(
+            texts(&complete("/to", &mods).unwrap()).first(),
+            Some(&"tower")
+        );
         let completion = complete("/tower", &mods).unwrap();
         assert_eq!(completion.error, None);
         assert_eq!(completion.usage, ["/tower"]);

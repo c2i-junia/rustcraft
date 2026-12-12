@@ -146,9 +146,11 @@ pub fn broadcast_player_states_system(
             (player.id, view, hash)
         })
         .collect();
+    // a spectator is seen by no one: its moves are not sent
     let motions: Vec<(PlayerId, Vec3, PlayerMotion)> = world_map
         .players
         .values()
+        .filter(|player| !player.game_mode.is_spectator())
         .map(|player| (player.id, player.position, motion(player)))
         .collect();
     for player in world_map.players.values() {

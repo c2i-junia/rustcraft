@@ -584,6 +584,8 @@ pub(super) fn move_in_frame(
         player.is_flying = !player.is_flying;
     }
     player.is_flying &= player.game_mode.can_fly();
+    // a spectator never lands
+    player.is_flying |= player.game_mode.is_spectator();
     player.camera_transform = action.camera;
     // A press of sneak, which dashes on the Storm Wings: sneaking is off while gliding
     let sneak_held = action.is_pressed(NetworkAction::SneakOrFlyDown);
@@ -2137,7 +2139,7 @@ pub(super) fn move_vertically(player: &mut Player, world_map: &Turned, delta: f3
 
     if player.is_flying {
         player.velocity.y = 0.0;
-        player.position.y += distance;
+        fly_vertically(player, world_map, distance);
         player.on_ground = false;
         return None;
     }
@@ -2307,7 +2309,8 @@ pub(super) fn speed(player: &Player, in_liquid: bool, in_lava: bool) -> f32 {
 /// an axis is moved until a block stops it, and its velocity dropped, so the player slides
 /// along walls, and a player sneaking on the ground does not step off it; a step into an open
 /// portal that lets the player through is made whatever lies behind its wall cells, and ends
-/// the move (`goes_into_portal`). A flying player goes through blocks.
+/// the move (`goes_into_portal`). A flying player is stopped by the blocks as a walking one,
+/// without stepping up; a spectator goes through them (`passes_through_blocks`).
 pub(super) fn apply_wished_direction(
     player: &mut Player,
     world_map: &Turned,
@@ -2336,7 +2339,7 @@ pub(super) fn apply_wished_direction(
 
     for axis in [Vec3::X, Vec3::Z] {
         let along = step.dot(axis);
-        if player.is_flying {
+        if passes_through_blocks(player) {
             player.position += axis * along;
             continue;
         }
@@ -2377,7 +2380,36 @@ pub(super) fn apply_wished_direction(
     }
 
     if player.is_flying {
-        player.position.y += step.y;
+        fly_vertically(player, world_map, step.y);
+    }
+}
+
+/// Whether `player` moves through the blocks: a spectator, who always flies.
+fn passes_through_blocks(player: &Player) -> bool {
+    player.is_flying && player.game_mode.is_spectator()
+}
+
+/// Moves a flying `player` up or down by `distance`, by steps of `MAX_VERTICAL_STEP` at most,
+/// against the block in the way, but through the blocks when it passes through them
+/// (`passes_through_blocks`). A flyer does not land: it stays up against the floor.
+fn fly_vertically(player: &mut Player, world_map: &Turned, distance: f32) {
+    if distance == 0.0 {
+        return;
+    }
+    if passes_through_blocks(player) {
+        player.position.y += distance;
+        return;
+    }
+    let steps = (distance.abs() / MAX_VERTICAL_STEP).ceil();
+    let step = distance / steps;
+    for _ in 0..steps as u32 {
+        let moved = player.position + Vec3::Y * step;
+        if world_map.collides(&moved, player) {
+            approach(player, world_map, Vec3::Y * step);
+            player.velocity.y = 0.0;
+            return;
+        }
+        player.position = moved;
     }
 }
 
@@ -2484,6 +2516,13 @@ mod tests {
         player.is_flying = true;
         player.on_ground = false;
         player.position.y = 100.0;
+        player
+    }
+
+    /// A spectator, flying through the blocks at y = 100.
+    fn spectator() -> Player {
+        let mut player = flyer();
+        player.game_mode = GameMode::Spectator;
         player
     }
 
@@ -2993,6 +3032,57 @@ mod tests {
             (moved - expected).abs() < 1e-2,
             "{moved} instead of {expected}"
         );
+    }
+
+    /// The flat world with a room of stone walls round the origin, from the floor up to y = 70:
+    /// x and z of -3 to 3 inside, open above.
+    fn walled_room() -> ChunkMap {
+        let mut world = flat_world();
+        for (from, to) in [
+            (IVec3::new(-4, 64, -4), IVec3::new(4, 70, -4)),
+            (IVec3::new(-4, 64, 4), IVec3::new(4, 70, 4)),
+            (IVec3::new(-4, 64, -4), IVec3::new(-4, 70, 4)),
+            (IVec3::new(4, 64, -4), IVec3::new(4, 70, 4)),
+        ] {
+            world.fill_box(from, to, BlockId::Stone);
+        }
+        world
+    }
+
+    #[test]
+    fn a_flyer_is_stopped_by_walls_and_floors_and_a_spectator_goes_through_them() {
+        let world = walled_room();
+        for (mode, through) in [(GameMode::Creative, false), (GameMode::Spectator, true)] {
+            for keys in [
+                &[NetworkAction::MoveForward][..],
+                &[NetworkAction::MoveBackward],
+                &[NetworkAction::MoveLeft],
+                &[NetworkAction::MoveRight],
+            ] {
+                let mut player = flyer();
+                player.game_mode = mode;
+                player.position = Vec3::new(0.5, 67.0, 0.5);
+                simulate(&mut player, &world, keys, 120);
+                let inside = player.position.xz().abs().max_element() < 4.0;
+                assert_eq!(inside, !through, "{mode:?} {keys:?}: {}", player.position);
+                assert!(player.is_flying, "{mode:?} still flies");
+            }
+            let mut player = flyer();
+            player.game_mode = mode;
+            player.position = Vec3::new(0.5, 67.0, 0.5);
+            simulate(&mut player, &world, &[NetworkAction::SneakOrFlyDown], 120);
+            let above = player.position.y - player.height / 2.0 >= FLOOR_TOP - 1e-3;
+            assert_eq!(above, !through, "{mode:?} down: {}", player.position);
+        }
+    }
+
+    #[test]
+    fn a_spectator_always_flies() {
+        let world = flat_world();
+        let mut player = standing_player();
+        player.game_mode = GameMode::Spectator;
+        simulate(&mut player, &world, &[NetworkAction::ToggleFlyMode], 1);
+        assert!(player.is_flying);
     }
 
     #[test]
@@ -4086,14 +4176,14 @@ mod tests {
     #[test]
     fn a_flyer_crossing_the_plane_outside_the_frame_stays_on_its_side() {
         let world = portal_world();
-        let mut player = flyer();
-        // Above the opening, through the wall: a flyer goes through blocks
+        let mut player = spectator();
+        // Above the opening, through the wall: a spectator goes through blocks
         player.position = Vec3::new(1.0, 68.0, 0.5);
         let turns = walk_forward(&mut player, &world, Vec3::NEG_Z, 120);
         assert!(turns.is_empty());
         assert!(player.position.z < -6.0, "{}", player.position);
         // In the opening, it goes through the portal
-        let mut player = flyer();
+        let mut player = spectator();
         player.position = Vec3::new(1.0, 65.5, 0.5);
         let turns = walk_forward(&mut player, &world, Vec3::NEG_Z, 120);
         assert_eq!(turns.len(), 1);
@@ -4113,8 +4203,8 @@ mod tests {
         let turns = walk_forward(&mut player, &world, Vec3::Z, 120);
         assert!(turns.is_empty());
         assert_stopped_at(&player, -4.0 - PLAYER_WIDTH / 2.0);
-        // A flyer goes through the wall from behind, and not through the portal
-        let mut player = flyer();
+        // A spectator goes through the wall from behind, and not through the portal
+        let mut player = spectator();
         player.position = Vec3::new(1.0, 65.5, -7.0);
         let turns = walk_forward(&mut player, &world, Vec3::Z, 60);
         assert!(turns.is_empty());
