@@ -1,0 +1,14 @@
+# Every 2 minutes, rustcraft-codebase.service counts the codebase again for rustcraft.dev/code/.
+# Installed by web/site/README.md, "The code page".
+[Unit]
+Description=Rustcraft: count the codebase for rustcraft.dev/code/, every 2 minutes
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/web/site/README.md
+
+[Timer]
+OnActiveSec=30s
+OnBootSec=2min
+OnUnitInactiveSec=2min
+RandomizedDelaySec=10s
+
+[Install]
+WantedBy=timers.target

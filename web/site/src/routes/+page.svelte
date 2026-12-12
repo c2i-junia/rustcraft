@@ -119,6 +119,7 @@
 			<nav id="main-nav" aria-label="Main" class:open={menuOpen}>
 				<a href="#download" onclick={() => (menuOpen = false)}>Download</a>
 				<a href={wiki}>Wiki</a>
+				<a href="/code/">Code</a>
 				<a href={repo}>GitHub</a>
 			</nav>
 			<span class="pill-slot" aria-live="polite"

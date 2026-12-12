@@ -1,0 +1,38 @@
+# Writes the state of the codebase that rustcraft.dev/code/ shows (see the script). Started by
+# rustcraft-codebase.timer; its settings are in /etc/default/rustcraft-update. Installed by
+# web/site/README.md, "The code page".
+#
+# It runs as root with no capability at all. It writes only to its mirror and cache
+# (/var/lib/rustcraft-codebase) and to the JSON that Caddy serves (/srv/rustcraft-codebase),
+# reads GitHub, and restarts nothing.
+[Unit]
+Description=Rustcraft: count the lines and commits of the codebase for rustcraft.dev/code/
+Documentation=https://github.com/rustcraft-dev/rustcraft/blob/main/web/site/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/rustcraft-update
+ExecStart=/usr/local/sbin/rustcraft-codebase.sh
+TimeoutStartSec=10min
+# It yields to the hub, Caddy and the worlds
+Nice=15
+IOSchedulingClass=idle
+StateDirectory=rustcraft-codebase
+
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/rustcraft-codebase
+# an empty home: git reads no configuration of root's
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
