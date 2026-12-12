@@ -8,9 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rand::{Rng, RngCore};
+use rand::{rngs::StdRng, Rng, RngCore, SeedableRng};
 use rustcraft_protocol::relay::{
-    Packet, PacketKind, RelayToken, CODE_ALPHABET, CODE_LENGTH, IDLE_TIMEOUT_SECS, TOKEN_BYTES,
+    decode_candidates, Candidates, Packet, PacketKind, PeerInfo, RelayToken, CODE_ALPHABET,
+    CODE_LENGTH, IDLE_TIMEOUT_SECS, TOKEN_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -35,6 +36,12 @@ pub const RATE_WINDOW: Duration = Duration::from_secs(10);
 /// history loses the newest ones rather than the hub its memory.
 pub const MAX_CLOSED_KEPT: usize = 10_000;
 
+/// The times the relay pairs a guest with its host for a punch (`relay::punch`): enough for a
+/// `Peer` lost on the way, few enough that a bridge cannot make the relay talk at will.
+pub const MAX_PAIRINGS: u8 = 3;
+/// The least time between two pairings of a guest.
+pub const PAIRING_EVERY: Duration = Duration::from_secs(1);
+
 /// A packet the relay sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outgoing {
@@ -45,6 +52,13 @@ pub enum Outgoing {
         to: SocketAddr,
         token: RelayToken,
         kind: PacketKind,
+    },
+    /// A `Peer` of the pair of the guest `token`, to one side of it: where the other side may
+    /// be reached.
+    Peer {
+        to: SocketAddr,
+        token: RelayToken,
+        peer: PeerInfo,
     },
 }
 
@@ -339,6 +353,12 @@ struct Guest {
     last_seen: Instant,
     joined: Instant,
     arrived: Option<Instant>,
+    /// Where it is on its own network, once its bridge said it can punch.
+    candidates: Option<Candidates>,
+    /// The punch id of its pair with the host, drawn at its first pairing.
+    punch: Option<RelayToken>,
+    pairings: u8,
+    last_pairing: Option<Instant>,
 }
 
 struct Session {
@@ -346,6 +366,8 @@ struct Session {
     host_token: RelayToken,
     /// Where the host is: the source of its last `Hello`.
     host: Option<SocketAddr>,
+    /// Where the host is on its own network, once its bridge said it can punch.
+    host_candidates: Option<Candidates>,
     last_hello: Instant,
     guests: HashMap<RelayToken, Guest>,
     bucket: TokenBucket,
@@ -359,6 +381,61 @@ struct Session {
 
 impl Session {
     /// The `Close` of every peer whose address is known: the host and each guest.
+    /// Tells the guest `token` and the host where to reach each other, when both said they
+    /// can punch and the guest was paired less than [`MAX_PAIRINGS`] times, the last one at
+    /// least [`PAIRING_EVERY`] ago. Their own networks' addresses only go to a peer behind the
+    /// same public address: nobody else could reach them, and they say who is on a LAN.
+    fn pair(
+        &mut self,
+        token: RelayToken,
+        rng: &mut impl RngCore,
+        now: Instant,
+        out: &mut Vec<Outgoing>,
+    ) {
+        let (Some(host), Some(host_locals)) = (self.host, self.host_candidates) else {
+            return;
+        };
+        let Some(guest) = self.guests.get_mut(&token) else {
+            return;
+        };
+        let (Some(guest_at), Some(guest_locals)) = (guest.addr, guest.candidates) else {
+            return;
+        };
+        let recent = guest
+            .last_pairing
+            .is_some_and(|last| now.saturating_duration_since(last) < PAIRING_EVERY);
+        if guest.pairings >= MAX_PAIRINGS || recent {
+            return;
+        }
+        guest.pairings += 1;
+        guest.last_pairing = Some(now);
+        let punch = *guest.punch.get_or_insert_with(|| {
+            let mut bytes = [0; TOKEN_BYTES];
+            rng.fill_bytes(&mut bytes);
+            RelayToken(bytes)
+        });
+        let same_network = host.ip() == guest_at.ip();
+        let reach = |public: SocketAddr, locals: Candidates| {
+            let mut candidates = Candidates::of([public]);
+            if same_network {
+                for local in locals.iter() {
+                    candidates.push(local);
+                }
+            }
+            PeerInfo { punch, candidates }
+        };
+        out.push(Outgoing::Peer {
+            to: guest_at,
+            token,
+            peer: reach(host, host_locals),
+        });
+        out.push(Outgoing::Peer {
+            to: host,
+            token,
+            peer: reach(guest_at, guest_locals),
+        });
+    }
+
     fn close_all(&self, out: &mut Vec<Outgoing>) {
         if let Some(to) = self.host {
             out.push(control(to, self.host_token, PacketKind::Close));
@@ -367,6 +444,18 @@ impl Session {
             if let Some(to) = guest.addr {
                 out.push(control(to, token, PacketKind::Close));
             }
+        }
+    }
+}
+
+/// The datagram of a packet the relay makes itself: a control or a `Peer`, not a forward.
+pub fn encode_outgoing(outgoing: &Outgoing) -> Option<Vec<u8>> {
+    match *outgoing {
+        Outgoing::Forward { .. } => None,
+        Outgoing::Control { token, kind, .. } => Packet::control(token, kind).encode(),
+        Outgoing::Peer { token, peer, .. } => {
+            let payload = rustcraft_protocol::relay::encode_peer(&peer);
+            Packet::with_payload(token, PacketKind::Peer, &payload).encode()
         }
     }
 }
@@ -388,6 +477,8 @@ pub struct Sessions {
     totals: Totals,
     /// The sessions ended since [`Sessions::take_closed`] last took them.
     closed: Vec<ClosedSession>,
+    /// Draws the punch ids.
+    rng: StdRng,
 }
 
 /// Seconds from `then` to `now`.
@@ -405,6 +496,7 @@ impl Sessions {
             tokens: HashMap::new(),
             totals: Totals::default(),
             closed: Vec::new(),
+            rng: StdRng::from_entropy(),
         }
     }
 
@@ -551,6 +643,7 @@ impl Sessions {
                 code: code.clone(),
                 host_token,
                 host: None,
+                host_candidates: None,
                 last_hello: now,
                 guests: HashMap::new(),
                 bucket: TokenBucket::with_rate(now, self.limits.rate(), self.limits.burst()),
@@ -662,6 +755,10 @@ impl Sessions {
             last_seen: now,
             joined: now,
             arrived: None,
+            candidates: None,
+            punch: None,
+            pairings: 0,
+            last_pairing: None,
         };
         self.sessions
             .get_mut(&account)
@@ -717,8 +814,18 @@ impl Sessions {
                 PacketKind::Close if session.host == Some(from) => {
                     self.close(account, now, &mut out);
                 }
-                // The host's data always names the guest it goes to.
-                PacketKind::Close | PacketKind::Data => {}
+                PacketKind::Candidates if session.host == Some(from) => {
+                    if let Some(candidates) = decode_candidates(packet.payload) {
+                        session.host_candidates = Some(candidates);
+                        let guests: Vec<RelayToken> = session.guests.keys().copied().collect();
+                        for guest in guests {
+                            session.pair(guest, &mut self.rng, now, &mut out);
+                        }
+                    }
+                }
+                // The host's data always names the guest it goes to; the rest is not for the
+                // relay.
+                _ => {}
             }
             return out;
         }
@@ -748,7 +855,7 @@ impl Sessions {
                     self.tokens.remove(&packet.token);
                     self.generation += 1;
                 }
-                PacketKind::Hello => {}
+                _ => {}
             }
             return out;
         }
@@ -778,6 +885,13 @@ impl Sessions {
                 }
             }
             PacketKind::Hello => out.push(control(from, packet.token, PacketKind::Hello)),
+            PacketKind::Candidates => {
+                if let Some(candidates) = decode_candidates(packet.payload) {
+                    guest.candidates = Some(candidates);
+                    session.pair(packet.token, &mut self.rng, now, &mut out);
+                }
+            }
+            PacketKind::Peer | PacketKind::Punch | PacketKind::PunchAck => {}
             PacketKind::Close => {
                 if let Some(to) = session.host {
                     out.push(Outgoing::Forward { to });
@@ -890,9 +1004,30 @@ mod tests {
         }
 
         fn send(&mut self, from: u16, packet: Packet, secs: u64) -> Vec<Outgoing> {
+            self.send_from(addr(from), packet, secs)
+        }
+
+        fn send_from(&mut self, from: SocketAddr, packet: Packet, secs: u64) -> Vec<Outgoing> {
             let now = self.at(secs);
-            self.sessions
-                .route(addr(from), &packet.encode().unwrap(), now)
+            self.sessions.route(from, &packet.encode().unwrap(), now)
+        }
+
+        /// The `Candidates` of `token` from `from`, where it is `local` on its own network.
+        fn candidates(
+            &mut self,
+            from: SocketAddr,
+            token: RelayToken,
+            local: &str,
+            secs: u64,
+        ) -> Vec<Outgoing> {
+            let payload = rustcraft_protocol::relay::encode_candidates(&Candidates::of([local
+                .parse()
+                .unwrap()]));
+            self.send_from(
+                from,
+                Packet::with_payload(token, PacketKind::Candidates, &payload),
+                secs,
+            )
         }
 
         /// A session whose host said hello from `HOST`, and one guest.
@@ -909,6 +1044,156 @@ mod tests {
 
     fn close(port: u16, token: RelayToken) -> Outgoing {
         control(addr(port), token, PacketKind::Close)
+    }
+
+    /// The `Peer`s of `out`: to whom, and the addresses they name.
+    fn peers(out: &[Outgoing]) -> Vec<(SocketAddr, RelayToken, PeerInfo)> {
+        out.iter()
+            .filter_map(|outgoing| match *outgoing {
+                Outgoing::Peer { to, token, peer } => Some((to, token, peer)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A guest behind another public address than the host's.
+    fn far_guest() -> SocketAddr {
+        "198.51.100.7:6000".parse().unwrap()
+    }
+
+    #[test]
+    fn a_host_and_a_guest_that_can_punch_are_told_where_to_reach_each_other() {
+        let mut world = World::new();
+        let (host, guest) = world.hosted();
+        assert!(peers(&world.candidates(addr(HOST), host, "192.168.1.10:5000", 0)).is_empty());
+        let out = world.candidates(far_guest(), guest, "10.0.0.4:6000", 0);
+        let peers = peers(&out);
+        assert_eq!(peers.len(), 2, "one to each side");
+        let to_guest = peers.iter().find(|(to, ..)| *to == far_guest()).unwrap();
+        let to_host = peers.iter().find(|(to, ..)| *to == addr(HOST)).unwrap();
+        assert_eq!(to_guest.1, guest, "both name the pair by the guest token");
+        assert_eq!(to_host.1, guest);
+        assert_eq!(
+            to_guest.2.punch, to_host.2.punch,
+            "one punch id for the pair"
+        );
+        assert_ne!(to_guest.2.punch, guest, "never the guest token");
+        // each learns where the relay sees the other, and not its own network's addresses
+        assert_eq!(
+            to_guest.2.candidates.iter().collect::<Vec<_>>(),
+            vec![addr(HOST)]
+        );
+        assert_eq!(
+            to_host.2.candidates.iter().collect::<Vec<_>>(),
+            vec![far_guest()]
+        );
+    }
+
+    #[test]
+    fn behind_the_same_public_address_the_local_ones_are_given_too() {
+        let mut world = World::new();
+        let (host, guest) = world.hosted();
+        world.candidates(addr(HOST), host, "192.168.1.10:5000", 0);
+        let out = world.candidates(addr(2000), guest, "192.168.1.11:6000", 0);
+        let to_guest = peers(&out)
+            .into_iter()
+            .find(|(to, ..)| *to == addr(2000))
+            .unwrap();
+        let named: Vec<_> = to_guest.2.candidates.iter().collect();
+        assert_eq!(named[0], addr(HOST), "the public one first");
+        assert!(named.contains(&"192.168.1.10:5000".parse().unwrap()));
+    }
+
+    #[test]
+    fn a_side_that_cannot_punch_is_never_paired() {
+        // a host of before: its guest that can punch stays on the relay
+        let mut world = World::new();
+        let (_, guest) = world.hosted();
+        assert!(peers(&world.candidates(far_guest(), guest, "10.0.0.4:6000", 0)).is_empty());
+        // a guest of before, which never says it can punch
+        let mut world = World::new();
+        let (host, guest) = world.hosted();
+        world.send_from(far_guest(), Packet::control(guest, PacketKind::Hello), 0);
+        assert!(peers(&world.candidates(addr(HOST), host, "192.168.1.10:5000", 0)).is_empty());
+    }
+
+    #[test]
+    fn a_guest_is_paired_a_few_times_at_most_and_never_in_a_burst() {
+        let mut world = World::new();
+        let (host, guest) = world.hosted();
+        world.candidates(addr(HOST), host, "192.168.1.10:5000", 0);
+        let mut ids = Vec::new();
+        let mut pairings = 0;
+        for secs in 0..20 {
+            for _ in 0..5 {
+                let out = world.candidates(far_guest(), guest, "10.0.0.4:6000", secs);
+                if let Some((_, _, peer)) = peers(&out).first() {
+                    pairings += 1;
+                    ids.push(peer.punch);
+                }
+            }
+        }
+        assert!(pairings > 1, "a lost Peer is sent again");
+        assert!(pairings <= usize::from(MAX_PAIRINGS));
+        ids.dedup();
+        assert_eq!(ids.len(), 1, "the pair keeps its punch id");
+    }
+
+    #[test]
+    fn candidates_from_anywhere_but_the_known_address_are_dropped() {
+        let mut world = World::new();
+        let (host, guest) = world.hosted();
+        world.send_from(far_guest(), Packet::control(guest, PacketKind::Hello), 0);
+        // someone who knows the tokens, elsewhere: nothing goes to it, nor pairs anybody
+        let elsewhere: SocketAddr = "192.0.2.66:7000".parse().unwrap();
+        assert!(world
+            .candidates(elsewhere, host, "10.0.0.1:1", 0)
+            .is_empty());
+        assert!(world
+            .candidates(elsewhere, guest, "10.0.0.1:1", 0)
+            .is_empty());
+        world.candidates(addr(HOST), host, "192.168.1.10:5000", 0);
+        let out = world.candidates(far_guest(), guest, "10.0.0.4:6000", 0);
+        assert!(peers(&out).iter().all(|(to, ..)| *to != elsewhere));
+    }
+
+    #[test]
+    fn candidates_of_another_version_are_ignored() {
+        let mut world = World::new();
+        let (host, guest) = world.hosted();
+        world.candidates(addr(HOST), host, "192.168.1.10:5000", 0);
+        let mut payload =
+            rustcraft_protocol::relay::encode_candidates(&Candidates::of(["10.0.0.4:6000"
+                .parse()
+                .unwrap()]));
+        payload[0] += 1;
+        let out = world.send_from(
+            far_guest(),
+            Packet::with_payload(guest, PacketKind::Candidates, &payload),
+            0,
+        );
+        assert!(peers(&out).is_empty());
+    }
+
+    #[test]
+    fn a_peer_reads_back_as_the_bridges_decode_it() {
+        let peer = PeerInfo {
+            punch: RelayToken([3; TOKEN_BYTES]),
+            candidates: Candidates::of([addr(HOST)]),
+        };
+        let token = RelayToken([4; TOKEN_BYTES]);
+        let bytes = encode_outgoing(&Outgoing::Peer {
+            to: addr(HOST),
+            token,
+            peer,
+        })
+        .unwrap();
+        let packet = Packet::decode(&bytes).unwrap();
+        assert_eq!((packet.token, packet.kind), (token, PacketKind::Peer));
+        assert_eq!(
+            rustcraft_protocol::relay::decode_peer(packet.payload),
+            Some(peer)
+        );
     }
 
     #[test]

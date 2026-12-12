@@ -4,12 +4,21 @@
 //! relay, which forwards the game's packets between them, checking the tokens and where they come
 //! from. Everything is in memory: a restart of the hub ends every session.
 //!
+//! The relay is also where a pair meets to go direct (`rustcraft_protocol::relay::punch`): a
+//! bridge that can punch says where it is on its own network, and once the host and a guest
+//! did, the relay tells each where the other may be reached and the id of their punches
+//! ([`Sessions::route`]). The game's packets then go straight between them where their NATs let
+//! them, and through the relay otherwise, as before. A bridge or a relay of before drops these
+//! packets, and the pair stays on the relay.
+//!
 //! The relay runs only when the hub knows its public address (`--relay-public`); the routes
 //! answer `relay_unavailable` otherwise. The routes hand out that address, so the relay may run
 //! elsewhere one day without the clients knowing.
 
 pub mod history;
 pub mod limits;
+#[cfg(test)]
+mod nat_tests;
 pub mod relay;
 mod routes;
 pub mod server;
@@ -126,12 +135,10 @@ impl Relay {
             return;
         };
         for outgoing in out {
-            if let Outgoing::Control { to, token, kind } = *outgoing {
-                let packet = rustcraft_protocol::relay::Packet::control(token, kind);
-                let mut bytes = [0; rustcraft_protocol::relay::HEADER_BYTES];
-                if packet.encode_into(&mut bytes).is_some() {
-                    let _ = socket.try_send_to(&bytes, to);
-                }
+            if let (Some(bytes), Outgoing::Control { to, .. } | Outgoing::Peer { to, .. }) =
+                (relay::encode_outgoing(outgoing), outgoing)
+            {
+                let _ = socket.try_send_to(&bytes, *to);
             }
         }
     }

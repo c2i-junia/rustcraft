@@ -8,6 +8,8 @@ use std::{
 };
 
 use rustcraft_protocol::relay::{Packet, HEADER_BYTES, MAX_PACKET_BYTES};
+
+use super::relay::encode_outgoing;
 use tokio::{net::UdpSocket, task::JoinHandle};
 
 use super::{Outgoing, Relay};
@@ -63,6 +65,10 @@ async fn send(socket: &UdpSocket, datagram: &[u8], out: &[Outgoing]) {
                 Packet::control(token, kind).encode_into(&mut bytes);
                 socket.send_to(&bytes, to).await
             }
+            Outgoing::Peer { to, .. } => match encode_outgoing(outgoing) {
+                Some(bytes) => socket.send_to(&bytes, to).await,
+                None => continue,
+            },
         };
         if let Err(error) = result {
             tracing::debug!(%error, "relay send");
@@ -135,5 +141,211 @@ mod tests {
             Packet::decode(&recv(&guest).await).unwrap(),
             Packet::control(guest_token, PacketKind::Close)
         );
+    }
+
+    /// A world opened to a friend, as the games run it: the host's integrated server behind its
+    /// bridge, the friend's client behind its own, both on 127.0.0.1 with the relay between them.
+    mod game {
+        use std::net::UdpSocket as StdSocket;
+
+        use renetcode::{
+            ClientAuthentication, NetcodeClient, NetcodeServer, ServerAuthentication, ServerConfig,
+            ServerResult,
+        };
+        use rustcraft_protocol::relay::{
+            bridge::{BridgeOptions, GuestBridge, HostBridge},
+            punch::Route,
+        };
+
+        use super::*;
+
+        const PROTOCOL: u64 = 7;
+        const WAIT: Duration = Duration::from_secs(10);
+
+        struct World {
+            relay: Arc<Relay>,
+            host: HostBridge,
+            guest: GuestBridge,
+            server: StdSocket,
+        }
+
+        /// A relay, a session, its host's bridge to a server socket and a friend's bridge.
+        async fn open(guest_options: BridgeOptions) -> World {
+            let relay = Arc::new(Relay::new(Some(RelayConfig {
+                public: "127.0.0.1:0".into(),
+                max_sessions: 1,
+            })));
+            spawn(relay.clone(), "127.0.0.1:0".parse().unwrap())
+                .await
+                .unwrap();
+            let at = relay
+                .socket
+                .get()
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .to_string();
+            let now = Instant::now();
+            let (code, host_token) = relay
+                .with_sessions(|s| {
+                    s.open(Uuid::from_u128(1), &mut rand::rngs::OsRng, now, &mut vec![])
+                })
+                .unwrap();
+            let guest_token = relay
+                .with_sessions(|s| s.join(&code, Uuid::from_u128(2), &mut rand::rngs::OsRng, now))
+                .unwrap();
+            let server = StdSocket::bind("127.0.0.1:0").unwrap();
+            server
+                .set_read_timeout(Some(Duration::from_millis(5)))
+                .unwrap();
+            let host = HostBridge::start(&at, host_token, server.local_addr().unwrap()).unwrap();
+            wait("the host reaches the relay", || host.reached()).await;
+            let guest = GuestBridge::start_with(&at, guest_token, guest_options).unwrap();
+            wait("the friend reaches the relay", || guest.reached()).await;
+            World {
+                relay,
+                host,
+                guest,
+                server,
+            }
+        }
+
+        async fn wait(what: &str, done: impl Fn() -> bool) {
+            let start = Instant::now();
+            while !done() {
+                assert!(start.elapsed() < WAIT, "never: {what}");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+
+        fn relayed_bytes(relay: &Relay) -> u64 {
+            relay.with_sessions(|s| s.totals().relayed.bytes)
+        }
+
+        /// Connects a netcode client to the bridge's address, as the game's client does, and
+        /// has a payload cross each way: whether it all worked within [`WAIT`].
+        fn play(server_socket: &StdSocket, bridge: SocketAddr) -> bool {
+            let client_socket = StdSocket::bind("127.0.0.1:0").unwrap();
+            client_socket
+                .set_read_timeout(Some(Duration::from_millis(5)))
+                .unwrap();
+            let mut server = NetcodeServer::new(ServerConfig {
+                current_time: Duration::ZERO,
+                max_clients: 4,
+                protocol_id: PROTOCOL,
+                public_addresses: vec![bridge],
+                authentication: ServerAuthentication::Unsecure,
+            });
+            let mut client = NetcodeClient::new(
+                Duration::ZERO,
+                ClientAuthentication::Unsecure {
+                    protocol_id: PROTOCOL,
+                    client_id: 42,
+                    server_addr: bridge,
+                    user_data: None,
+                },
+            )
+            .unwrap();
+            let (mut to_server, mut to_client) = (false, false);
+            let start = Instant::now();
+            let mut last = start;
+            let mut buffer = [0u8; 1500];
+            while start.elapsed() < WAIT {
+                let elapsed = last.elapsed();
+                last = Instant::now();
+                if let Some((packet, to)) = client.update(elapsed) {
+                    client_socket.send_to(packet, to).unwrap();
+                }
+                if client.is_connected() && !to_server {
+                    let (to, packet) = client.generate_payload_packet(b"hello host").unwrap();
+                    client_socket.send_to(packet, to).unwrap();
+                }
+                if let Ok((len, from)) = server_socket.recv_from(&mut buffer) {
+                    match server.process_packet(from, &mut buffer[..len]) {
+                        ServerResult::PacketToSend { addr, payload }
+                        | ServerResult::ClientConnected { addr, payload, .. } => {
+                            server_socket.send_to(payload, addr).unwrap();
+                        }
+                        ServerResult::Payload { client_id, payload } => {
+                            to_server |= payload == b"hello host";
+                            let (addr, packet) = server
+                                .generate_payload_packet(client_id, b"hello friend")
+                                .unwrap();
+                            server_socket.send_to(packet, addr).unwrap();
+                        }
+                        _ => {}
+                    }
+                }
+                server.update(elapsed);
+                for id in server.clients_id() {
+                    if let ServerResult::PacketToSend { addr, payload } = server.update_client(id) {
+                        server_socket.send_to(payload, addr).unwrap();
+                    }
+                }
+                if let Ok((len, _)) = client_socket.recv_from(&mut buffer) {
+                    if let Some(payload) = client.process_packet(&mut buffer[..len]) {
+                        to_client |= payload == b"hello friend";
+                    }
+                }
+                if to_server && to_client {
+                    return true;
+                }
+            }
+            false
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn a_friend_plays_straight_with_the_host_once_the_punch_works() {
+            let world = open(BridgeOptions::default()).await;
+            wait("the friend's path is direct", || {
+                world.guest.route() == Route::Direct
+            })
+            .await;
+            let before = relayed_bytes(&world.relay);
+            let bridge = world.guest.local_addr();
+            let World {
+                relay,
+                host,
+                guest,
+                server,
+            } = world;
+            let played = tokio::task::spawn_blocking(move || play(&server, bridge))
+                .await
+                .unwrap();
+            assert!(played, "the game connects and talks");
+            assert_eq!(host.direct_guests(), 1);
+            assert_eq!(
+                relayed_bytes(&relay),
+                before,
+                "no game packet went through the relay"
+            );
+            guest.join();
+            host.join();
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn a_friend_whose_bridge_cannot_punch_plays_through_the_relay() {
+            let world = open(BridgeOptions { punch: false }).await;
+            let bridge = world.guest.local_addr();
+            let World {
+                relay,
+                host,
+                guest,
+                server,
+            } = world;
+            let before = relayed_bytes(&relay);
+            let played = tokio::task::spawn_blocking(move || play(&server, bridge))
+                .await
+                .unwrap();
+            assert!(played, "the game connects and talks");
+            assert_eq!(guest.route(), Route::Relayed);
+            assert_eq!(host.direct_guests(), 0);
+            assert!(
+                relayed_bytes(&relay) > before,
+                "the game went through the relay"
+            );
+            guest.join();
+            host.join();
+        }
     }
 }
