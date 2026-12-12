@@ -481,10 +481,11 @@ mod tests {
         app
     }
 
-    /// Runs the app's systems, again until the mesh of the clouds being built is shown.
+    /// Runs the app's systems, again until the mesh of the clouds being built is shown: for
+    /// 10 s, as the other tests share the async pool of the process and may keep it busy.
     fn update(app: &mut App) {
         app.update();
-        for _ in 0..1000 {
+        for _ in 0..10_000 {
             let world = app.world_mut();
             let building = world
                 .query::<&Clouds>()

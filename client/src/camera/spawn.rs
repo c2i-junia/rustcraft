@@ -132,8 +132,9 @@ pub fn camera_plugin(app: &mut App) {
                 crate::player::killcam::aim_the_killcam,
                 play_the_shot,
                 // where the camera was just put: a crossing shows on the frame it is drawn
-                sight_system.run_if(resource_exists::<SolarSight>),
-                solar_sky_system,
+                (sight_system, solar_sky_system)
+                    .chain()
+                    .run_if(resource_exists::<SolarSight>),
                 underwater_fog_system,
             )
                 .chain()
