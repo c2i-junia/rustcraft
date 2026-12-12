@@ -9,6 +9,7 @@
 		HubError,
 		logIn,
 		logOut,
+		signUp,
 		type AccountPage,
 		type CloudWorld
 	} from '#lib/account.ts';
@@ -34,6 +35,9 @@
 	let error = $state('');
 	let username = $state('');
 	let password = $state('');
+	let confirmation = $state('');
+	let mode = $state<'login' | 'create'>('login');
+	let recoveryCode = $state('');
 	let busy = $state(false);
 	let canvas = $state<HTMLCanvasElement | null>(null);
 
@@ -54,13 +58,34 @@
 
 	onMount(load);
 
+	// The rules of the hub (`hub/src/password.rs`), said before it is asked: it checks them again.
+	function check(): string {
+		if (mode === 'login') return '';
+		if (!/^[A-Za-z0-9_]{3,20}$/.test(username.trim())) return 'username: 3 to 20 letters, digits or _';
+		if ([...password].length < 10) return 'password: at least 10 characters';
+		if (password !== confirmation) return 'the passwords differ';
+		return '';
+	}
+
+	function switchTo(next: 'login' | 'create') {
+		mode = next;
+		error = '';
+		confirmation = '';
+	}
+
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
+		error = check();
+		if (error) return;
 		busy = true;
-		error = '';
 		try {
-			await logIn(username.trim(), password);
+			if (mode === 'create') {
+				recoveryCode = await signUp(username.trim(), password);
+			} else {
+				await logIn(username.trim(), password);
+			}
 			password = '';
+			confirmation = '';
 			await load();
 		} catch (e) {
 			error = e instanceof HubError ? e.message : String(e);
@@ -138,8 +163,11 @@
 		<p class="muted">loading…</p>
 	{:else if !account}
 		<section class="card login">
-			<h1>login</h1>
-			<p class="muted">the same username and password as in the game.</p>
+			<h1>{mode === 'login' ? 'login' : 'create an account'}</h1>
+			<p class="muted">
+				{#if mode === 'login'}the same username and password as in the game.{:else}the same
+					account as in the game: online play, friends, skin. solo needs none.{/if}
+			</p>
 			<form onsubmit={submit}>
 				<label>
 					username
@@ -150,15 +178,52 @@
 					<input
 						type="password"
 						bind:value={password}
-						autocomplete="current-password"
+						autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
 						required
+						maxlength="128"
 					/>
 				</label>
-				<button type="submit" disabled={busy}>log in</button>
+				{#if mode === 'create'}
+					<label>
+						confirm password
+						<input
+							type="password"
+							bind:value={confirmation}
+							autocomplete="new-password"
+							required
+							maxlength="128"
+						/>
+					</label>
+				{/if}
+				<button type="submit" disabled={busy}>
+					{mode === 'login' ? 'log in' : 'create account'}
+				</button>
 			</form>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
+			<p class="muted small switch">
+				{#if mode === 'login'}
+					no account? <button type="button" class="link" onclick={() => switchTo('create')}
+						>create one</button
+					>
+				{:else}
+					already have one? <button type="button" class="link" onclick={() => switchTo('login')}
+						>log in</button
+					>
+				{/if}
+			</p>
 		</section>
 	{:else}
+		{#if recoveryCode}
+			<section class="card">
+				<h2>your recovery code</h2>
+				<p class="muted">
+					the only way back into your account if you forget your password. shown once: write it
+					down.
+				</p>
+				<p class="code">{recoveryCode}</p>
+				<button type="button" onclick={() => (recoveryCode = '')}>i wrote it down</button>
+			</section>
+		{/if}
 		<section class="card profile">
 			<canvas bind:this={canvas} width="16" height="32" aria-label="skin: {skin}"></canvas>
 			<div>
@@ -305,6 +370,22 @@
 	}
 	.danger {
 		color: #e86a5a;
+	}
+	.link {
+		border: none;
+		background: none;
+		padding: 0;
+		color: var(--fg);
+		text-decoration: underline;
+	}
+	.switch {
+		margin-top: 12px;
+	}
+	.code {
+		font-family: var(--mono, monospace);
+		font-size: 1.2rem;
+		letter-spacing: 0.05em;
+		user-select: all;
 	}
 	.profile {
 		display: flex;

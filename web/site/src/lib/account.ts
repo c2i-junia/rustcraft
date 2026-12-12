@@ -90,6 +90,16 @@ export async function logIn(username: string, password: string): Promise<void> {
 	await call('POST', '/v1/account/session', { username, password });
 }
 
+/**
+ * Makes an account, by the rules and limits of the game's sign-up, and logs it in. Returns the
+ * recovery code, shown once.
+ */
+export async function signUp(username: string, password: string): Promise<string> {
+	const created = await (await call('POST', '/v1/account/signup', { username, password })).json();
+	return created.recovery_code;
+}
+
+/** Ends the session on the hub and clears its cookie. */
 export async function logOut(): Promise<void> {
 	await call('DELETE', '/v1/account/session');
 }
