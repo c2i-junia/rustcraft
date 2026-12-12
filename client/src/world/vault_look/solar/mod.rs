@@ -1,6 +1,7 @@
 //! How the solar system is drawn (`docs/rfcs/solar-system.md`), from the ground, from the open
 //! space and from the planets: the balls of the Earth and of the planets (`ball`), their grounds
-//! baked into maps (`bake`), and the sky they are in (`sky`). All of it is placed by `SolarSight`; a world without a system has none of it.
+//! baked into maps (`bake`), the ring of asteroids from afar (`belt`), and the sky they are in
+//! (`sky`). All of it is placed by `SolarSight`; a world without a system has none of it.
 
 use bevy::asset::load_embedded_asset;
 use bevy::prelude::*;
@@ -10,6 +11,7 @@ use crate::state::{GameSet, GameState};
 
 pub mod bake;
 pub mod ball;
+pub mod belt;
 pub mod sky;
 pub mod survey;
 #[cfg(test)]
@@ -21,16 +23,23 @@ pub fn solar_look_plugin(app: &mut App) {
     std::mem::forget::<Handle<Shader>>(load_embedded_asset!(&*app, "surface.wgsl"));
     embed_shader!(app, "ball.wgsl");
     embed_shader!(app, "halo.wgsl");
+    embed_shader!(app, "belt.wgsl");
     app.add_plugins((
         MaterialPlugin::<ball::BallMaterial>::default(),
         MaterialPlugin::<ball::HaloMaterial>::default(),
+        MaterialPlugin::<belt::BeltMaterial>::default(),
     ))
     .init_resource::<sky::SolarSky>()
     .init_resource::<ball::BallBakes>()
     .init_resource::<survey::Survey>()
     .add_systems(
         Update,
-        (survey::survey_system, ball::bake_system, ball::balls_system)
+        (
+            survey::survey_system,
+            ball::bake_system,
+            ball::balls_system,
+            belt::belt_system,
+        )
             .chain()
             .after(GameSet::Camera)
             .after(super::globe::globe_system)
