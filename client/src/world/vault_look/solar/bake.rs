@@ -290,9 +290,17 @@ pub struct Clouds;
 
 impl GroundOf for Clouds {
     fn at(&self, way: Vec3) -> Ground {
-        // streaks and swirls: the noise read where another bends it
-        let bend = |seed| fbm(seed, way, 2.3, 3);
-        let bent = way + 0.42 * Vec3::new(bend(71), bend(72), bend(73));
+        // streaks and swirls: the noise read where others bend it, wide then fine, each by too
+        // little to fold it, which would draw it out in straight bands
+        let bend = |seed, at: Vec3, size| {
+            Vec3::new(
+                fbm(seed, at, size, 2),
+                fbm(seed + 1, at, size, 2),
+                fbm(seed + 2, at, size, 2),
+            )
+        };
+        let bent = way + 0.2 * bend(71, way, 2.3);
+        let bent = bent + 0.07 * bend(74, bent, 6.);
         let wide = fbm(81, bent, 2.6, 6);
         let fine = fbm(91, bent * Vec3::new(1., 1.6, 1.), 9., 4);
         let cover = smoothstep(0.02, 0.42, wide + 0.35 * fine);
