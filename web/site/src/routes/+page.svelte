@@ -6,7 +6,8 @@
 	// The launcher's binaries, written by each nightly (tools/dev/nightly_release.py)
 	const launcher = `${repo}/releases/download/nightly-builds/rustcraft-launcher`;
 	const wiki = 'https://wiki.rustcraft.dev';
-	const admin = 'https://hub.rustcraft.dev/admin/';
+	// The account page of this site: logging in with the game's account, then its admin for staff.
+	const account = '/account/';
 	// The browser game, which Caddy serves beside this site, not SvelteKit: a link to it is
 	// external, so that the browser loads it and the prerendering does not look for a route.
 	const play = '/play/';
@@ -127,7 +128,7 @@
 						></span
 					>{/if}</span
 			>
-			<a class="admin" href={admin}>
+			<a class="login" href={account}>
 				<svg
 					viewBox="0 0 16 16"
 					width="16"
@@ -141,7 +142,7 @@
 						fill-rule="evenodd"
 					/>
 				</svg>
-				Admin
+				login
 			</a>
 		</div>
 	</div>
@@ -249,7 +250,7 @@
 		When few people are online, players controlled by AI may fill the games of the official server.
 		They earn no reward and appear in no ranking.
 	</p>
-	<p>Not affiliated with Mojang or Microsoft. <a href="https://hub.rustcraft.dev/admin/">Admin</a></p>
+	<p>Not affiliated with Mojang or Microsoft. <a href={account}>login</a></p>
 </footer>
 
 <style>
@@ -330,7 +331,7 @@
 		background: #e8c14a;
 	}
 
-	.admin {
+	.login {
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
@@ -345,18 +346,18 @@
 		box-shadow: 3px 3px 0 rgb(0 0 0 / 0.5);
 		transition: transform 80ms;
 	}
-	.admin svg {
+	.login svg {
 		color: var(--rust);
 	}
-	.admin:hover {
+	.login:hover {
 		transform: translate(-2px, -2px);
 	}
-	.admin:active {
+	.login:active {
 		transform: translate(2px, 2px);
 		box-shadow: 1px 1px 0 rgb(0 0 0 / 0.5);
 	}
 
-	/* On narrower screens the pill gets a row of its own under the bar, so the Admin button
+	/* On narrower screens the pill gets a row of its own under the bar, so the login button
 	   always fits; on phones the links go into a menu. */
 	@media (max-width: 900px) {
 		.bar .inner {
@@ -393,7 +394,7 @@
 			cursor: pointer;
 			order: 1;
 		}
-		.admin {
+		.login {
 			order: 2;
 			margin-left: 10px;
 			padding: 5px 10px;
@@ -619,7 +620,7 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.button,
-		.admin {
+		.login {
 			transition: none;
 		}
 		.pill,
