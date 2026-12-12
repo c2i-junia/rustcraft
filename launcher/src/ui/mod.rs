@@ -9,6 +9,7 @@ mod news;
 mod play;
 mod settings;
 mod shell;
+mod signin;
 mod snapshots;
 pub mod theme;
 mod widgets;
@@ -162,6 +163,10 @@ pub struct App {
     pub friends: friends::FriendsFeed,
     /// The friend "Join" chose, until its game starts.
     pub join_friend: Option<JoinFriend>,
+    /// The sign-in screen, over the main area while it is open.
+    pub sign_in: Option<signin::SignIn>,
+    /// Opens the account's menu at the next frame: the review snapshots.
+    pub open_account_menu: bool,
     snapshots: Option<snapshots::Snapshots>,
 }
 
@@ -208,10 +213,18 @@ impl App {
             copied: None,
             friends: friends::FriendsFeed::new(),
             join_friend: None,
+            sign_in: None,
+            open_account_menu: false,
             snapshots: snapshots::Snapshots::from_env(),
         };
+        // The game's default folder too: an account made in the game before the launcher
+        let mut folders = crate::account::folders(&app.config, &app.layout);
+        folders.push(paths::default_game_folder());
         if app.snapshots.is_some() {
             snapshots::sample_account(&mut app);
+        } else if first_run && friends::read_account(&folders).is_none() {
+            // The first start offers the account; "Play without an account" closes it
+            signin::open(&mut app, crate::account::Form::LogIn);
         }
         app.refresh_index(&cc.egui_ctx);
         app.refresh_official(&cc.egui_ctx);
@@ -771,6 +784,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        signin::poll(self);
         let id = self.selected();
         if let Some(installation) = self.config.get(&id).cloned() {
             let version = self.version_of(&id);

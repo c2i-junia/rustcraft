@@ -266,7 +266,10 @@ impl std::fmt::Debug for Session {
         f.debug_struct("Session")
             .field("account", &self.account)
             .field("session", &"<redacted>")
-            .field("recovery_code", &self.recovery_code.as_ref().map(|_| "<redacted>"))
+            .field(
+                "recovery_code",
+                &self.recovery_code.as_ref().map(|_| "<redacted>"),
+            )
             .finish()
     }
 }
@@ -482,11 +485,20 @@ mod tests {
         certificate: Some(\"AQID\"),\n    signature: Some(\"BAUG\"),\n    \
         expires_at: Some(1800000000),\n)";
 
+    /// A request as the fake hub saw it: base URL, method, path, bearer token, body.
+    type Sent = (
+        String,
+        &'static str,
+        &'static str,
+        Option<String>,
+        Option<String>,
+    );
+
     /// A hub that answers from a list, and keeps what it was sent.
     #[derive(Default)]
     struct Fake {
         answers: RefCell<VecDeque<Result<Response, String>>>,
-        sent: RefCell<Vec<(String, &'static str, &'static str, Option<String>, Option<String>)>>,
+        sent: RefCell<Vec<Sent>>,
     }
 
     impl Fake {
@@ -527,10 +539,16 @@ mod tests {
         assert_eq!(session.recovery_code, None);
         let sent = hub.sent.borrow();
         let (base, method, path, bearer, body) = &sent[0];
-        assert_eq!((base.as_str(), *method, *path), ("https://h", "POST", "/v1/sessions"));
+        assert_eq!(
+            (base.as_str(), *method, *path),
+            ("https://h", "POST", "/v1/sessions")
+        );
         assert_eq!(bearer, &None);
         let body: serde_json::Value = serde_json::from_str(body.as_deref().unwrap()).unwrap();
-        assert_eq!(body, serde_json::json!({"username": "Alex", "password": "pw word"}));
+        assert_eq!(
+            body,
+            serde_json::json!({"username": "Alex", "password": "pw word"})
+        );
     }
 
     #[test]
@@ -600,7 +618,10 @@ mod tests {
         let problems = |form, u: &str, p: &str, c: &str| -> Vec<Problem> {
             check(form, u, p, c).into_iter().map(|(_, p)| p).collect()
         };
-        assert_eq!(problems(Form::LogIn, " ", "", ""), [EnterUsername, EnterPassword]);
+        assert_eq!(
+            problems(Form::LogIn, " ", "", ""),
+            [EnterUsername, EnterPassword]
+        );
         // logging in asks nothing of the length: an old password is the hub's to judge
         assert!(problems(Form::LogIn, "Alex", "short", "").is_empty());
 
@@ -608,11 +629,23 @@ mod tests {
         assert!(problems(Form::SignUp, "Alex_2", &long, &long).is_empty());
         let too_long_name = "a".repeat(*USERNAME_LENGTHS.end() + 1);
         let too_short_name = "a".repeat(*USERNAME_LENGTHS.start() - 1);
-        for name in ["Al ex", "Alé", too_long_name.as_str(), too_short_name.as_str()] {
-            assert_eq!(problems(Form::SignUp, name, &long, &long), [UsernameRules], "{name}");
+        for name in [
+            "Al ex",
+            "Alé",
+            too_long_name.as_str(),
+            too_short_name.as_str(),
+        ] {
+            assert_eq!(
+                problems(Form::SignUp, name, &long, &long),
+                [UsernameRules],
+                "{name}"
+            );
         }
         let short = "a".repeat(MIN_PASSWORD - 1);
-        assert_eq!(problems(Form::SignUp, "Alex", &short, &short), [PasswordShort]);
+        assert_eq!(
+            problems(Form::SignUp, "Alex", &short, &short),
+            [PasswordShort]
+        );
         let huge = "a".repeat(MAX_PASSWORD + 1);
         assert_eq!(problems(Form::SignUp, "Alex", &huge, &huge), [PasswordLong]);
         assert_eq!(
@@ -659,6 +692,19 @@ mod tests {
     }
 
     #[test]
+    fn the_friends_list_reads_the_account_the_launcher_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().join("home"));
+        let folder = dir.path().join("game");
+        let file = AccountFile::new("https://hub.example", &session()).unwrap();
+        save_everywhere(&file, std::slice::from_ref(&folder), &layout).unwrap();
+        let read = crate::friends::read_account(&[folder]).unwrap();
+        assert_eq!(read.username, "Alex");
+        assert_eq!(read.session, "tok");
+        assert_eq!(read.hub, "https://hub.example");
+    }
+
+    #[test]
     fn every_sign_in_gets_its_own_device_key() {
         let one = AccountFile::new("h", &session()).unwrap();
         let two = AccountFile::new("h", &session()).unwrap();
@@ -693,7 +739,11 @@ mod tests {
     #[test]
     fn logging_out_removes_every_copy_so_none_comes_back() {
         let dir = tempfile::tempdir().unwrap();
-        let (a, b, none) = (dir.path().join("a"), dir.path().join("b"), dir.path().join("c"));
+        let (a, b, none) = (
+            dir.path().join("a"),
+            dir.path().join("b"),
+            dir.path().join("c"),
+        );
         let layout = Layout::new(dir.path().join("home"));
         let file = AccountFile::new("https://h", &session()).unwrap();
         save_everywhere(&file, &[a.clone(), b.clone()], &layout).unwrap();

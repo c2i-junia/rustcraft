@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{dialogs, installations, App, Dialog, Download, Job, Page, Tab};
+use super::{dialogs, installations, signin, App, Dialog, Download, Job, Page, Tab};
 use crate::install::{Progress, Stage};
 
 pub const VARIABLE: &str = "RUSTCRAFT_LAUNCHER_SNAPSHOTS";
@@ -30,6 +30,13 @@ const STEPS: &[&str] = &[
     "signed-out",
     "worlds",
     "crash",
+    "sign-in",
+    "sign-up",
+    "signing-in",
+    "sign-in-error",
+    "sign-in-offline",
+    "recovery",
+    "account-menu",
 ];
 
 pub struct Snapshots {
@@ -160,6 +167,7 @@ fn enter(app: &mut App, ctx: &egui::Context, step: &str) {
         .map(|b| b.version.clone())
         .unwrap_or_default();
     app.form = None;
+    app.sign_in = None;
     app.page = Page::Game;
     match step {
         "play" => app.tab = Tab::Play,
@@ -243,6 +251,66 @@ fn enter(app: &mut App, ctx: &egui::Context, step: &str) {
                 previous: Some("0.27.0-nightly.20261210".into()),
             }));
         }
+        "sign-in" | "sign-up" | "signing-in" | "sign-in-error" | "sign-in-offline" | "recovery" => {
+            app.tab = Tab::Play;
+            app.friends.show(crate::friends::Friends::NoAccount, None);
+            sign_in_step(app, ctx, step);
+        }
+        "account-menu" => {
+            app.tab = Tab::Play;
+            sample_account(app);
+            app.open_account_menu = true;
+        }
         _ => {}
     }
+}
+
+/// The sign-in screen in each of its states, with sample values.
+fn sign_in_step(app: &mut App, ctx: &egui::Context, step: &str) {
+    use crate::account::{Failure, Field, Form};
+    let mut screen = signin::SignIn::new(if step == "sign-up" {
+        Form::SignUp
+    } else {
+        Form::LogIn
+    });
+    screen.username = "Emberline".into();
+    screen.password = "hunter2hunter2".into();
+    match step {
+        // What the form says before asking the hub
+        "sign-up" => {
+            screen.username = "Ember line".into();
+            screen.password = "short".into();
+            screen.confirm = "shorter".into();
+            screen.touched = [true; 3];
+        }
+        // A request on its way that never ends
+        "signing-in" => {
+            screen.job = Some(Job::spawn(ctx, || loop {
+                std::thread::sleep(Duration::from_secs(3600));
+            }));
+        }
+        "sign-in-error" => {
+            let wrong = Failure::Refused {
+                code: "bad_credentials".into(),
+                message: String::new(),
+            };
+            screen.refused = Some((
+                Some(Field::Password),
+                signin::failure_text(app.t, &wrong, &screen.hub),
+            ));
+            app.sign_in = Some(screen);
+            return;
+        }
+        "sign-in-offline" => {
+            let text = signin::failure_text(app.t, &Failure::Unreachable, &screen.hub);
+            screen.refused = Some((None, text));
+        }
+        "recovery" => {
+            app.friends
+                .show(crate::friends::Friends::Loading, Some("Emberline".into()));
+            screen.recovery = Some("RCV-7K2QF-M9XWA-4HTPE".into());
+        }
+        _ => {}
+    }
+    app.sign_in = Some(screen);
 }

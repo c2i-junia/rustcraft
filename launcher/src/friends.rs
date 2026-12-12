@@ -1,12 +1,12 @@
 //! The friends of the account the game is logged in to, and where each one is, for the side
 //! bar's list: the hub's `GET /v1/friends`, with the session the game keeps in
-//! `account.ron` of its folder. The launcher only reads: it never logs in, never writes the
-//! file, and never tells the hub where its player is (`POST /v1/friends/sync` is the game's),
-//! so it shows nobody online who is not.
+//! `account.ron` of its folder (written by the game, or by the launcher's sign-in screen:
+//! `crate::account`). It never tells the hub where its player is (`POST /v1/friends/sync` is
+//! the game's), so it shows nobody online who is not.
 //!
 //! [`FriendsFeed`] asks on a thread when the launcher opens, then every [`REFRESH`] while it
 //! stays open. Without an `account.ron`, or with a session the hub no longer knows (401), it is
-//! [`Friends::NoAccount`]: the game asks for the account, the launcher never does.
+//! [`Friends::NoAccount`].
 //!
 //! Joining a friend from the launcher needs the game to take a friend on its command line,
 //! which it does not yet (`--join <ip:port>` reaches no game of the official network, no
@@ -187,6 +187,23 @@ impl FriendsFeed {
     pub fn refresh_soon(&mut self) {
         self.read = None;
     }
+
+    /// The launcher logged in as `name`: shown at once, and the friends asked again. An answer
+    /// still on its way read the file of before, and is dropped.
+    pub fn signed_in(&mut self, name: &str) {
+        self.player = Some(name.to_string());
+        self.state = Friends::Loading;
+        self.job = None;
+        self.read = None;
+    }
+
+    /// The launcher logged out: no account from now on, whatever an answer on its way says.
+    pub fn signed_out(&mut self) {
+        self.player = None;
+        self.state = Friends::NoAccount;
+        self.job = None;
+        self.read = Some(Instant::now());
+    }
 }
 
 /// What the panel shows after `answer`: a list already shown stays when the hub cannot be
@@ -220,12 +237,12 @@ fn fetch(source: &Source) -> Friends {
 /// The account the game is logged in to: what the launcher needs of `account.ron`.
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename = "AccountFile")]
-struct Account {
+pub(crate) struct Account {
     /// The base URL of the hub the account is on.
-    hub: String,
-    username: String,
+    pub hub: String,
+    pub username: String,
     /// The bearer token of the session.
-    session: String,
+    pub session: String,
 }
 
 /// Prints no secret: the session must not reach a log.
@@ -240,7 +257,7 @@ impl std::fmt::Debug for Account {
 }
 
 /// The newest `account.ron` of `folders` that reads and names a hub over HTTP.
-fn read_account(folders: &[PathBuf]) -> Option<Account> {
+pub(crate) fn read_account(folders: &[PathBuf]) -> Option<Account> {
     folders
         .iter()
         .map(|folder| folder.join(ACCOUNT_FILE))

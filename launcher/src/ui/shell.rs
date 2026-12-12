@@ -5,7 +5,7 @@
 use egui::{pos2, vec2, Align2, Rect, RichText, Sense, Ui, UiBuilder};
 
 use super::{
-    assets, installations, news, play, settings,
+    assets, installations, news, play, settings, signin,
     theme::{self, c},
     widgets::{self, Button},
     App, Page, Tab,
@@ -35,6 +35,10 @@ pub fn window(app: &mut App, ui: &mut Ui) {
             sidebar(app, ui, side);
             ui.scope_builder(UiBuilder::new().max_rect(main), |ui| {
                 ui.set_clip_rect(main);
+                if app.sign_in.is_some() {
+                    signin::page(app, ui, main);
+                    return;
+                }
                 match app.page {
                     Page::Game => game(app, ui, main),
                     Page::News => padded(ui, main, |ui| news::page(app, ui)),
@@ -207,6 +211,7 @@ fn sidebar(app: &mut App, ui: &mut Ui, rect: Rect) {
         );
         if game.clicked() {
             app.page = Page::Game;
+            close_sign_in(app);
         }
         friends(app, ui);
     });
@@ -228,6 +233,7 @@ fn sidebar(app: &mut App, ui: &mut Ui, rect: Rect) {
             );
             if row.clicked() {
                 app.page = page;
+                close_sign_in(app);
             }
         }
         ui.add_space(9.0);
@@ -235,18 +241,39 @@ fn sidebar(app: &mut App, ui: &mut Ui, rect: Rect) {
     });
 }
 
-/// The player: the account the game is logged in to, or none.
-fn account(app: &App, ui: &mut Ui) {
+/// A page of the side bar closes the sign-in screen, unless its request is on its way.
+fn close_sign_in(app: &mut App) {
+    if app.sign_in.as_ref().is_some_and(|s| !s.busy()) {
+        app.sign_in = None;
+    }
+}
+
+/// The player: the account the game is logged in to, or a way to log in. Signed in, a click
+/// opens its menu (manage, log out); signed out, the sign-in screen.
+fn account(app: &mut App, ui: &mut Ui) {
     let t = app.t;
     let player = app.friends.player().map(str::to_string);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+    let open = app.sign_in.is_some();
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+    let label = player.clone().unwrap_or_else(|| t.log_in_hint.to_string());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     let painter = ui.painter();
-    let head = Rect::from_min_size(pos2(rect.left() + 4.0, rect.top() + 2.0), vec2(40.0, 40.0));
+    if response.hovered() || open {
+        painter.rect_filled(rect, 0.0, c::SURFACE_2);
+    }
+    let head = Rect::from_min_size(pos2(rect.left() + 4.0, rect.top() + 4.0), vec2(40.0, 40.0));
     painter.rect_filled(head, 0.0, c::INSET);
     painter.rect_stroke(
         head,
         0.0,
-        egui::Stroke::new(2.0, c::LINE),
+        egui::Stroke::new(
+            2.0,
+            if player.is_none() && (response.hovered() || open) {
+                c::ACCENT_EDGE
+            } else {
+                c::LINE
+            },
+        ),
         egui::StrokeKind::Inside,
     );
     let initial = player
@@ -266,23 +293,58 @@ fn account(app: &App, ui: &mut Ui) {
         },
     );
     let left = head.right() + 10.0;
-    let width = rect.right() - left;
-    let clip = Rect::from_min_max(pos2(left, rect.top()), rect.max);
-    let (name, name_color, line) = match &player {
-        Some(name) => (name.clone(), c::FG_STRONG, t.account_signed_in),
-        None => (t.not_signed_in.to_string(), c::FG_2, t.sign_in_from_game),
+    let width = rect.right() - left - 18.0;
+    let clip = Rect::from_min_max(
+        pos2(left, rect.top()),
+        pos2(rect.right() - 18.0, rect.bottom()),
+    );
+    let (name, name_color, line, line_color) = match &player {
+        Some(name) => (name.clone(), c::FG_STRONG, t.account_signed_in, c::FAINT),
+        None => (t.not_signed_in.to_string(), c::FG_2, t.log_in, c::ACCENT_HI),
     };
     let galley = painter.layout(name, theme::medium_font(14.0), name_color, width);
     painter
         .with_clip_rect(clip)
-        .galley(pos2(left, rect.top() + 4.0), galley, name_color);
+        .galley(pos2(left, rect.top() + 6.0), galley, name_color);
     painter.with_clip_rect(clip).text(
-        pos2(left, rect.top() + 24.0),
+        pos2(left, rect.top() + 26.0),
         Align2::LEFT_TOP,
         line,
         theme::body_font(12.0),
-        c::FAINT,
+        line_color,
     );
+    // A chevron: the block opens something
+    painter.text(
+        pos2(rect.right() - 8.0, rect.center().y),
+        Align2::CENTER_CENTER,
+        if player.is_some() { "▾" } else { "›" },
+        theme::body_font(14.0),
+        c::MUTED,
+    );
+    if player.is_none() {
+        if response.clicked() {
+            signin::open(app, crate::account::Form::LogIn);
+        }
+        return;
+    }
+    if std::mem::take(&mut app.open_account_menu) {
+        egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
+    }
+    let mut log_out = false;
+    egui::Popup::menu(&response)
+        .frame(widgets::menu_frame())
+        .width(rect.width())
+        .show(|ui| {
+            if widgets::menu_item(ui, t.manage_account, false).clicked() {
+                let _ = open::that(crate::account::MANAGE_URL);
+            }
+            if widgets::menu_item(ui, t.log_out, true).clicked() {
+                log_out = true;
+            }
+        });
+    if log_out {
+        signin::log_out(app, ui.ctx());
+    }
 }
 
 /// The friends online, under the game: a Join button each, which plays the version of the

@@ -30,7 +30,6 @@ texts! {
     tab_patch_notes: "Patch notes", "Notes de version";
     account_signed_in: "Rustcraft account", "Compte Rustcraft";
     not_signed_in: "Not signed in", "Non connecté";
-    sign_in_from_game: "Sign in from the game", "Connexion depuis le jeu";
     player: "Player", "Joueur";
     friends_online: "Friends online · {}", "Amis en ligne · {}";
     join: "Join", "Rejoindre";
@@ -168,6 +167,46 @@ texts! {
     minutes_ago: "{} min ago", "il y a {} min";
     hours_ago: "{} h ago", "il y a {} h";
     days_ago: "{} days ago", "il y a {} jours";
+    // The Rustcraft account: the sign-in screen and the menu of the side bar
+    log_in_hint: "Log in or create an account", "Se connecter ou créer un compte";
+    sign_in_title: "Log in", "Connexion";
+    sign_up_title: "Create an account", "Créer un compte";
+    sign_in_intro: "Your account keeps your name and your friends on every server.", "Votre compte garde votre nom et vos amis sur tous les serveurs.";
+    account_service: "Account service · {}", "Service de comptes · {}";
+    username: "Username", "Nom d'utilisateur";
+    password: "Password", "Mot de passe";
+    confirm_password: "Confirm the password", "Confirmer le mot de passe";
+    log_in: "Log in", "Se connecter";
+    create_account: "Create the account", "Créer le compte";
+    logging_in: "Logging in…", "Connexion…";
+    creating_account: "Creating the account…", "Création du compte…";
+    no_account_yet: "No account yet?", "Pas encore de compte ?";
+    create_one: "Create an account", "Créer un compte";
+    have_account: "Already have an account?", "Déjà un compte ?";
+    log_in_instead: "Log in", "Se connecter";
+    play_without_account: "Play without an account", "Jouer sans compte";
+    offline_still_works: "Solo worlds never need an account.", "Les mondes solo n'ont jamais besoin de compte.";
+    username_rules: "3 to 20 letters, digits or _", "3 à 20 lettres, chiffres ou _";
+    password_rules: "At least {} characters", "Au moins {} caractères";
+    password_too_long: "At most {} characters", "Au plus {} caractères";
+    enter_username: "Enter your username", "Entrez votre nom d'utilisateur";
+    enter_password: "Enter your password", "Entrez votre mot de passe";
+    passwords_differ: "The passwords differ", "Les mots de passe diffèrent";
+    bad_credentials: "Wrong username or password", "Nom d'utilisateur ou mot de passe incorrect";
+    username_taken: "This name is taken", "Ce nom est déjà pris";
+    rate_limited: "Too many attempts: try again in a moment", "Trop d'essais : réessayez dans un moment";
+    signups_closed: "Account creation is closed for now", "La création de comptes est fermée pour le moment";
+    account_unreachable: "Cannot reach the account service at {}", "Impossible de joindre le service de comptes {}";
+    hub_malformed: "The account service sent an unexpected answer", "Le service de comptes a envoyé une réponse inattendue";
+    account_save_failed: "The account could not be saved", "Impossible d'enregistrer le compte";
+    logged_in_as: "Logged in as {}", "Connecté en tant que {}";
+    logged_out: "Logged out", "Déconnecté";
+    log_out: "Log out", "Se déconnecter";
+    manage_account: "Manage the account", "Gérer le compte";
+    recovery_title: "Your recovery code", "Votre code de récupération";
+    recovery_explain: "It is the only way back into the account if you forget the password. It is shown once: write it down somewhere safe.", "C'est le seul moyen de retrouver le compte si vous oubliez le mot de passe. Il n'est affiché qu'une fois : notez-le en lieu sûr.";
+    copy_code: "Copy the code", "Copier le code";
+    wrote_it_down: "I wrote it down", "Je l'ai noté";
 }
 
 /// The texts of `language`, or of the system's when `None`: French for a French system,
