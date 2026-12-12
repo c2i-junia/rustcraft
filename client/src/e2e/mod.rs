@@ -81,6 +81,7 @@ mod settings;
 mod shaders;
 mod shield;
 mod skins;
+mod solar_look;
 mod solo;
 mod space_flight;
 mod space_living;
