@@ -27,6 +27,7 @@ pub mod badges;
 pub mod builders;
 pub mod button;
 pub mod crew;
+pub mod marks;
 pub mod panel;
 pub mod picture;
 pub mod scene;

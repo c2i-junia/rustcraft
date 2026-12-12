@@ -1,6 +1,8 @@
 //! The work of Claude, shown in the world (`crew`): Claude's spark, a little amber diamond that
 //! floats over the shoulder of the player, beats while Claude works, lights up at each of its
-//! texts and turns toward what it looks at; and the builders of its agents (`builders`).
+//! texts and turns toward what it looks at; the builders of its agents (`builders`), with a soft
+//! sound at each layer they lay; and the marks of their sites on the minimap (`marks`). Settings →
+//! Interface → "Claude in the world" hides all of it.
 //!
 //! All of it is on `CLAUDE_LAYER`, which the player's camera alone draws: the pictures Claude asks
 //! for never show it. It adds no light, and casts no shadow.
@@ -9,20 +11,24 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use shared::claude::{ThreadLine, MAIN_THREAD};
+use shared::claude::{ThreadId, ThreadLine, MAIN_THREAD};
 use shared::players::constants::EYE_HEIGHT;
 use shared::players::ViewMode;
 use web_time::Instant;
 
-use super::builders;
+use super::builders::{self, BuilderBeam, ClaudeBuilder};
 use super::crew::Crew;
+use super::marks::{self, SiteMark};
 use super::threads::ClaudeThreads;
 use super::ClaudeActivity;
+use crate::audio::PlayNamedSound;
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
 use crate::render_layers::CLAUDE_LAYER;
 use crate::state::{GameSet, GameState};
+use crate::ui::settings::{claude_in_world, ClaudeInWorldChoice, InterfaceSettings};
 use crate::ui::theme;
 
 /// Where the spark rests from the eye of the player, in the frame of where it looks (x to the
@@ -44,6 +50,14 @@ const FLASH_SECONDS: f32 = 0.6;
 /// The side of the diamond, and of its halo.
 const SPARK_SIZE: f32 = 0.14;
 const HALO_SIZE: f32 = 0.42;
+
+/// The sound of a layer laid: the placing of a wooden block (`place/wood1` to `wood6`), low and
+/// a little higher than a block placed, at most once in `LAYER_SOUND_GAP` seconds a builder.
+const LAYER_SOUND: &str = "place/wood";
+const LAYER_SOUND_VARIANTS: u32 = 6;
+const LAYER_SOUND_VOLUME: f32 = 0.3;
+const LAYER_SOUND_PITCH: f32 = 1.15;
+const LAYER_SOUND_GAP: f32 = 0.25;
 
 /// Claude's spark.
 #[derive(Component, Debug)]
@@ -118,14 +132,19 @@ pub(super) fn plugin(app: &mut App) {
             Update,
             (
                 follow_the_crew,
-                (show_spark, move_spark).chain(),
                 (
-                    builders::show_builders,
-                    builders::fly_builders,
-                    builders::show_beams,
-                    builders::draw_sites,
+                    (show_spark, move_spark).chain(),
+                    (
+                        builders::show_builders,
+                        builders::fly_builders,
+                        builders::show_beams,
+                        builders::draw_sites,
+                    )
+                        .chain(),
+                    marks::place_site_marks,
                 )
-                    .chain(),
+                    .run_if(claude_in_world),
+                hide_all.run_if(not(claude_in_world)),
             )
                 .chain()
                 .after(super::receive_news)
@@ -134,19 +153,61 @@ pub(super) fn plugin(app: &mut App) {
         );
 }
 
-/// Follows the threads and what they do.
+/// Follows the threads and what they do, whether it shows or not; a soft sound at the builder
+/// at each layer laid, when it shows.
+#[allow(clippy::too_many_arguments)]
 fn follow_the_crew(
     threads: Res<ClaudeThreads>,
     mut activities: MessageReader<ClaudeActivity>,
     mut crew: ResMut<Crew>,
     time: Res<Time>,
+    settings: Res<InterfaceSettings>,
+    builders: Query<(&ClaudeBuilder, &Transform)>,
+    mut sounds: MessageWriter<PlayNamedSound>,
+    mut last_sound: Local<HashMap<ThreadId, f32>>,
 ) {
     crew.follow(&threads);
+    let now = time.elapsed_secs();
+    let heard = settings.claude_in_world == ClaudeInWorldChoice::On;
     for ClaudeActivity(activity) in activities.read() {
         let state = threads.get(activity.thread).map(|thread| thread.head.state);
-        crew.take(activity, state);
+        let laid = crew.take(activity, state);
+        let last = last_sound.get(&activity.thread).copied();
+        if !laid || !heard || last.is_some_and(|last| now - last < LAYER_SOUND_GAP) {
+            continue;
+        }
+        last_sound.insert(activity.thread, now);
+        let builder = builders.iter().find(|(b, _)| b.thread == activity.thread);
+        let at = builder.map_or(Vec3::from(activity.at), |(_, at)| at.translation);
+        let variant = (now * 7.0) as u32 % LAYER_SOUND_VARIANTS + 1;
+        sounds.write(PlayNamedSound {
+            name: format!("{LAYER_SOUND}{variant}"),
+            at: Some(at),
+            volume: LAYER_SOUND_VOLUME,
+            pitch: Some(LAYER_SOUND_PITCH),
+        });
     }
+    last_sound.retain(|thread, _| crew.builder(*thread).is_some());
     crew.tick(time.delta_secs());
+}
+
+/// Takes the spark, the builders, the beams and the marks away while the player hides them.
+#[allow(clippy::type_complexity)]
+fn hide_all(
+    shown: Query<
+        Entity,
+        Or<(
+            With<ClaudeSpark>,
+            With<ClaudeBuilder>,
+            With<BuilderBeam>,
+            With<SiteMark>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
+    for entity in &shown {
+        commands.entity(entity).despawn();
+    }
 }
 
 /// The eye of the local player, and the way it looks about the vertical.

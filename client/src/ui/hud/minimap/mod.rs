@@ -34,7 +34,7 @@ pub mod colors;
 pub mod compose;
 #[cfg(test)]
 mod goldens;
-mod markers;
+pub(crate) mod markers;
 pub mod surface;
 pub mod world_map;
 

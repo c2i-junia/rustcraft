@@ -28,13 +28,15 @@ const HOVER: f32 = 1.4;
 const HOVER_BUILD: f32 = 2.2;
 /// How far from the spark the builders wait for their first work.
 const WAITING_RING: f32 = 0.45;
+/// How near where it goes a builder hovers there, in blocks.
+const ARRIVED: f32 = 1.5;
 /// How quickly a builder turns toward where it looks.
 const TURN_EASE: f32 = 6.0;
 /// The width of a beam, and how high it rises over its site, in blocks.
 const BEAM_WIDTH: f32 = 0.8;
 const BEAM_HEIGHT: f32 = 96.0;
 /// How strong the light of a beam is, and how quickly it comes and goes, in seconds.
-const BEAM_STRENGTH: f32 = 0.22;
+const BEAM_STRENGTH: f32 = 0.35;
 const BEAM_FADE_SECONDS: f32 = 1.0;
 
 /// The builder of the agent `thread`.
@@ -255,10 +257,10 @@ pub(super) fn fly_builders(
         let to = destination(builder, index, from, t);
         let was = transform.translation;
         transform.translation = fly(was, to, dt);
-        // it faces where its agent works, else the way it flies
-        let toward = match builder.task {
-            Some(task) if builder.at_work() => task.at - transform.translation,
-            _ => transform.translation - was,
+        // it faces the player once it hovers where it goes, else the way it flies
+        let toward = match transform.translation.distance(to) < ARRIVED {
+            true => from - transform.translation,
+            false => transform.translation - was,
         };
         if let Some(way) = toward.xz().try_normalize() {
             let facing = Quat::from_rotation_y(f32::atan2(-way.x, -way.y));

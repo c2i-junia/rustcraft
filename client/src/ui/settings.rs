@@ -143,6 +143,26 @@ impl GrapplePreviewChoice {
     }
 }
 
+/// Whether the work of Claude shows in the world: its spark, the builders of its agents, their
+/// beams and sites, their marks on the minimap and their sounds (`hud::claude::scene`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClaudeInWorldChoice {
+    Off,
+    #[default]
+    On,
+}
+
+impl ClaudeInWorldChoice {
+    pub const ALL: [ClaudeInWorldChoice; 2] = [ClaudeInWorldChoice::Off, ClaudeInWorldChoice::On];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ClaudeInWorldChoice::Off => tr("common.off"),
+            ClaudeInWorldChoice::On => tr("common.on"),
+        }
+    }
+}
+
 /// The choices of the developer mode control (`InterfaceSettings::developer_mode`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DeveloperModeChoice {
@@ -383,6 +403,8 @@ pub struct InterfaceSettings {
     pub inventory_tweaks: InventoryTweaksChoice,
     /// Whether the way a jump would let go along shows on the grapple's chain.
     pub grapple_preview: GrapplePreviewChoice,
+    /// Whether the work of Claude shows in the world.
+    pub claude_in_world: ClaudeInWorldChoice,
     /// The language of the game; that of the system until the player chooses one.
     pub language: Option<Language>,
     /// Whether a friend coming online goes without a toast; chosen in the settings of the
@@ -393,6 +415,11 @@ pub struct InterfaceSettings {
     /// Whether the tools of those who build the game show (the mini-game bench, the performance
     /// reports); chosen on the Interface tab. Read it with `developer_mode`.
     pub developer_mode: bool,
+}
+
+/// Whether the work of Claude shows in the world: a run condition.
+pub fn claude_in_world(settings: Res<InterfaceSettings>) -> bool {
+    settings.claude_in_world == ClaudeInWorldChoice::On
 }
 
 /// Whether the developer mode is on: a run condition, for what only shows or works in it.
@@ -460,6 +487,7 @@ mod tests {
             hints: HintsChoice::Off,
             inventory_tweaks: InventoryTweaksChoice::Off,
             grapple_preview: GrapplePreviewChoice::Off,
+            claude_in_world: ClaudeInWorldChoice::Off,
             language: Some(Language::French),
             mute_friends_online: true,
             hud: HudGaugeSettings::compact(),

@@ -1809,6 +1809,7 @@
     "hud.vehicle.no_ergol": "Plus d’ergol",
     "hud.vehicle.weight": "Poids {g} g",
     "hud.vehicle.unanchored": "Ancre levée : le véhicule est libre",
+    "interface.claude_in_world": "Claude dans le monde",
     "interface.developer_mode": "Mode développeur",
     "interface.developer_mode.note": "Affiche le banc d'essai, les rapports de performance et d'autres outils de développement.",
     "interface.fps.graph": "Graphique",

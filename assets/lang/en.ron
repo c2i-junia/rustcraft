@@ -1809,6 +1809,7 @@
     "hud.vehicle.no_ergol": "Out of ergol",
     "hud.vehicle.weight": "Weight {g} g",
     "hud.vehicle.unanchored": "Anchor lifted: the vehicle is free",
+    "interface.claude_in_world": "Claude in the world",
     "interface.developer_mode": "Developer mode",
     "interface.developer_mode.note": "Shows the mini-game bench, performance reports and other tools for people who build the game.",
     "interface.fps.graph": "Graph",

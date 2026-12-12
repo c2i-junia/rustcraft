@@ -111,6 +111,32 @@ hears nothing.
 - **A field** at the foot of the drawer, which writes to the thread shown, and to Claude from the
   list.
 
+Their work shows in the world too (`scene`, `builders`, `marks`, from the state of `crew`), as the
+server tells it with `ClaudeNews::Activity { thread, kind, at, area }` at each tool that names a
+place (Look, Read, Build, Furnish, Hands) and at each layer of a build:
+
+- **Claude's spark**: a small amber diamond with a faint halo, over the right shoulder of the
+  player once it talked to Claude in this world, behind the eye in first person. It follows the
+  turns of the player eased, bobs, beats while Claude works, lights up at each of its texts, and
+  turns and slides a little toward the `at` of its last Look while at work.
+- **A builder** for each agent at work: a small cyan block with two eyes that leaves the spark,
+  flies (eased, its speed bounded) to the `at` of the last Activity of its agent and hovers over
+  it facing the player, over the layer it lays for a Build with a ray down to it. Once its agent
+  ended (Done, Failed or Stopped) it flies back to the spark and fades. The Activity of a thread
+  unknown or ended is ignored.
+- **A beam** over the `area` of the last Build of each agent at work, pale, cyan and seen from
+  afar, and the outline of that `area`; both go as the agent ends.
+- **A mark** on the minimap for each of these sites, held at its edge toward one beyond it. The
+  compass has none: its needle is a picture of the item, with no room for a mark.
+- **A soft sound** at the builder at each layer: the placing of a wooden block, low, on the bus of
+  the effects.
+
+All of it is on a render layer of its own (`CLAUDE_LAYER`) that the player's camera alone draws:
+the pictures of `look` and the portals never show it. Its materials are unlit, cast no shadow,
+and no light is added. Settings → Interface → "Claude in the world" (on by default) hides the
+spark, the builders, the beams, the outlines, the marks and the sounds. With a server that sends
+no Activity, the spark still beats and lights up, and the builders wait beside it.
+
 The server tells them through the feature message `rustcraft:claude` (`shared::claude`):
 `ClaudeNews::Thread(ThreadHead)` as a thread starts or changes state, `Line { thread, line }`,
 and `Show`; the game sends `ClaudeOrder::Stop(thread)` and `Tell { thread, message }`, which the

@@ -9,8 +9,8 @@ use shared::GameFolderPaths;
 use super::{spawn_settings_on, SettingsRoot, SettingsTab};
 use crate::i18n::{set_language, Language};
 use crate::ui::settings::{
-    write_interface_settings, DeveloperModeChoice, FpsCounterChoice, GrapplePreviewChoice,
-    HintsChoice, InterfaceSettings, MinimapChoice, UiScaleChoice,
+    write_interface_settings, ClaudeInWorldChoice, DeveloperModeChoice, FpsCounterChoice,
+    GrapplePreviewChoice, HintsChoice, InterfaceSettings, MinimapChoice, UiScaleChoice,
 };
 use crate::ui::theme;
 use crate::ui::widgets::scale::ui_scale_for;
@@ -207,6 +207,23 @@ pub fn spawn_interface_tab(
         .insert(ChildOf(row))
         .observe(choose_grapple_preview);
 
+    let row = spawn_row(commands, panel, tr(CLAUDE_IN_WORLD), &font);
+    let labels = ClaudeInWorldChoice::ALL.map(ClaudeInWorldChoice::label);
+    let selected = ClaudeInWorldChoice::ALL
+        .iter()
+        .position(|&choice| choice == settings.claude_in_world)
+        .unwrap_or_default();
+    let segmented = Segmented {
+        label: tr(CLAUDE_IN_WORLD),
+        options: &labels,
+        selected,
+    };
+    let group = spawn_segmented(commands, &segmented, font.clone());
+    commands
+        .entity(group)
+        .insert(ChildOf(row))
+        .observe(choose_claude_in_world);
+
     // apart from the settings of the game: a line, then the control and what it is for beside it
     commands.spawn((
         Node {
@@ -326,6 +343,19 @@ fn choose_grapple_preview(
     paths: Res<GameFolderPaths>,
 ) {
     settings.grapple_preview = GrapplePreviewChoice::ALL[change.index];
+    write_interface_settings(&settings, &paths);
+}
+
+/// The label of the control of the work of Claude in the world.
+pub const CLAUDE_IN_WORLD: &str = "interface.claude_in_world";
+
+/// Applies and saves whether the work of Claude shows in the world.
+fn choose_claude_in_world(
+    change: On<SegmentChange>,
+    mut settings: ResMut<InterfaceSettings>,
+    paths: Res<GameFolderPaths>,
+) {
+    settings.claude_in_world = ClaudeInWorldChoice::ALL[change.index];
     write_interface_settings(&settings, &paths);
 }
 

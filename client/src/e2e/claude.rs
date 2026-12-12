@@ -23,11 +23,13 @@ use crate::player::CurrentPlayerMarker;
 use crate::ui::hud::claude::badges::ClaudeBadge;
 use crate::ui::hud::claude::builders::{BuilderBeam, ClaudeBuilder};
 use crate::ui::hud::claude::button::ClaudeButton;
+use crate::ui::hud::claude::marks::SiteMark;
 use crate::ui::hud::claude::panel::{ClaudePanel, MessageField, StopThread, ThreadCard};
 use crate::ui::hud::claude::scene::ClaudeSpark;
 use crate::ui::hud::claude::threads::View;
 use crate::ui::hud::claude::transcript::Transcript;
 use crate::ui::menus::pause::PauseMenu;
+use crate::ui::settings::{ClaudeInWorldChoice, InterfaceSettings};
 use crate::ui::widgets::drawer::Drawer;
 use crate::ui::widgets::friends_button::FriendsButton;
 
@@ -249,11 +251,12 @@ fn how_many<C: Component>(w: &World) -> usize {
 }
 
 /// The work of the threads in the world (`ui::hud::claude::scene`): Claude's spark once it was
-/// spoken to, a builder and a beam for an agent that builds, gone once it ended. Saved with
-/// `UI_SNAPSHOTS=1` as `claude_world`.
+/// spoken to, a builder, a beam and a mark on the minimap for an agent that builds, gone once it
+/// ended, and none of it while the player hides it. Saved with `UI_SNAPSHOTS=1` as
+/// `claude_world` and `claude_world_behind`.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_work_of_claude_shows_in_the_world_until_it_ends() {
+fn the_work_of_claude_shows_in_the_world_until_it_ends_or_is_hidden() {
     let mut h = enter_world(GameFolder::new().with_world("Claude"), "Claude");
     h.frames(10);
     assert_eq!(
@@ -269,7 +272,7 @@ fn the_work_of_claude_shows_in_the_world_until_it_ends() {
         .single(h.world())
         .unwrap()
         .translation;
-    let site = player.floor().as_ivec3() + IVec3::new(0, 0, -8);
+    let site = player.floor().as_ivec3() + IVec3::new(0, 0, -16);
     let layer = Activity {
         thread: 1,
         kind: ActivityKind::Build,
@@ -283,17 +286,27 @@ fn the_work_of_claude_shows_in_the_world_until_it_ends() {
             head(1, "A tower", ThreadState::Working),
             ClaudeNews::Activity(layer.clone()),
             // the work of a thread never told of is left alone
-            ClaudeNews::Activity(Activity { thread: 9, ..layer }),
+            ClaudeNews::Activity(Activity {
+                thread: 9,
+                ..layer.clone()
+            }),
         ],
     );
-    h.wait_until("the spark, a builder and its beam", SCREEN, |w| {
+    h.wait_until("the spark, a builder, its beam and its mark", SCREEN, |w| {
         how_many::<ClaudeSpark>(w) == 1
             && how_many::<ClaudeBuilder>(w) == 1
             && how_many::<BuilderBeam>(w) == 1
+            && how_many::<SiteMark>(w) == 1
     });
     // the builder flies there
     h.frames(90);
     h.snapshot("claude_world");
+    // from behind the player, its spark over its shoulder
+    h.key_down(KeyCode::F5);
+    h.frames(1);
+    h.key_up(KeyCode::F5);
+    h.frames(20);
+    h.snapshot("claude_world_behind");
     let builder = h
         .world_mut()
         .query::<(&ClaudeBuilder, &Transform)>()
@@ -310,7 +323,38 @@ fn the_work_of_claude_shows_in_the_world_until_it_ends() {
     // once the agent ended, the builder and the beam go, and the spark stays
     tell(&mut h, [head(1, "A tower", ThreadState::Done)]);
     h.wait_until("the builder and its beam gone", SCREEN, |w| {
-        how_many::<ClaudeBuilder>(w) == 0 && how_many::<BuilderBeam>(w) == 0
+        how_many::<ClaudeBuilder>(w) == 0
+            && how_many::<BuilderBeam>(w) == 0
+            && how_many::<SiteMark>(w) == 0
     });
     assert_eq!(how_many::<ClaudeSpark>(h.world()), 1);
+
+    // the setting hides all of it, and shows it again
+    let again = Activity { thread: 2, ..layer };
+    tell(
+        &mut h,
+        [
+            head(2, "A wall", ThreadState::Working),
+            ClaudeNews::Activity(again),
+        ],
+    );
+    h.wait_until("the builder of another agent", SCREEN, |w| {
+        how_many::<ClaudeBuilder>(w) == 1
+    });
+    let mut settings = h.world_mut().resource_mut::<InterfaceSettings>();
+    settings.claude_in_world = ClaudeInWorldChoice::Off;
+    h.wait_until("nothing of Claude in the world", SCREEN, |w| {
+        how_many::<ClaudeSpark>(w)
+            + how_many::<ClaudeBuilder>(w)
+            + how_many::<BuilderBeam>(w)
+            + how_many::<SiteMark>(w)
+            == 0
+    });
+    h.frames(10);
+    assert_eq!(how_many::<ClaudeBuilder>(h.world()), 0, "it stays hidden");
+    let mut settings = h.world_mut().resource_mut::<InterfaceSettings>();
+    settings.claude_in_world = ClaudeInWorldChoice::On;
+    h.wait_until("the spark and the builder back", SCREEN, |w| {
+        how_many::<ClaudeSpark>(w) == 1 && how_many::<ClaudeBuilder>(w) == 1
+    });
 }
