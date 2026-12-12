@@ -23,6 +23,7 @@ use crate::network::{IncomingFeatureMessage, SendGameMessageExtension};
 use crate::state::GameState;
 use crate::ui::widgets::shortened::Shortened;
 
+pub mod ask;
 pub mod badges;
 pub mod builders;
 pub mod button;
@@ -52,6 +53,7 @@ pub fn claude_threads_plugin(app: &mut App) {
             commands.insert_resource(ClaudeThreads::default());
         })
         .add_systems(Update, receive_news);
+    ask::plugin(app);
     badges::plugin(app);
     button::plugin(app);
     gallery::plugin(app);

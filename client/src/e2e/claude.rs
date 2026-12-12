@@ -21,6 +21,7 @@ use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::network::IncomingFeatureMessage;
 use crate::player::CurrentPlayerMarker;
+use crate::ui::hud::claude::ask::{AskBar, AskField};
 use crate::ui::hud::claude::badges::ClaudeBadge;
 use crate::ui::hud::claude::builders::{BuilderBeam, ClaudeBuilder};
 use crate::ui::hud::claude::button::ClaudeButton;
@@ -473,4 +474,35 @@ fn the_work_of_claude_shows_in_the_world_until_it_ends_or_is_hidden() {
     h.wait_until("the spark and the builder back", SCREEN, |w| {
         how_many::<ClaudeSpark>(w) == 1 && how_many::<ClaudeBuilder>(w) == 1
     });
+}
+
+/// The key that talks to Claude (`ui::hud::claude::ask`): a field over the hotbar, under what the
+/// player aims at, that takes the keys, and that Escape closes without pausing the game. Saved
+/// with `UI_SNAPSHOTS=1` as `claude_ask`.
+///
+/// Nothing is sent: the integrated server would hand it to the Claude Code of the computer.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_key_of_claude_opens_a_field_over_the_game_that_escape_closes() {
+    let mut h = enter_world(GameFolder::new().with_world("Claude"), "Claude");
+    h.frames(10);
+    h.press(KeyCode::Period);
+    h.wait_for(&L::marker::<AskField>(), SCREEN);
+    h.frames(4);
+    assert_eq!(h.focused(), h.get(&L::marker::<AskField>()));
+    h.type_text("a well by the oak");
+    h.frames(2);
+    h.assert_layout_sane();
+    h.snapshot("claude_ask");
+    // it is not the drawer, and the game is not paused behind it
+    assert_eq!(h.count::<ClaudePanel>(), 0);
+    assert_eq!(h.count::<PauseMenu>(), 0);
+
+    h.press(KeyCode::Escape);
+    h.frames(3);
+    assert_eq!(h.count::<AskBar>(), 0);
+    assert_eq!(h.count::<PauseMenu>(), 0, "Escape closed the field only");
+    // and it opens again
+    h.press(KeyCode::Period);
+    h.wait_for(&L::marker::<AskField>(), SCREEN);
 }

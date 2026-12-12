@@ -113,6 +113,9 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::OpenFriends, vec![KeyCode::F2]);
     // The last of the function keys, clear of F11, the full screen of most systems
     map.insert(GameAction::OpenThreads, vec![KeyCode::F12]);
+    // The letters and the function keys are taken: under the right hand, as the chat is under the
+    // left
+    map.insert(GameAction::TalkToClaude, vec![KeyCode::Period]);
     // Free of every other action: the world edit of the operators, in Creative
     map.insert(GameAction::ArchitectMode, vec![KeyCode::Tab]);
     KeyMap { map }

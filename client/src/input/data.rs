@@ -54,6 +54,9 @@ pub enum GameAction {
     OpenFriends,
     /// Opens the threads of Claude, in a world of the player's own (`ui::hud::claude`).
     OpenThreads,
+    /// Opens a field at the foot of the screen that writes to Claude, the game going on behind
+    /// (`ui::hud::claude::ask`).
+    TalkToClaude,
     /// Goes back to the lobby from the waiting room or the results of a mini-game (`/lobby`).
     BackToLobby,
     /// The first to the fifth option of the rules of the waiting room of a mini-game take their
@@ -139,7 +142,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 49] = [
+    pub const LISTED: [GameAction; 50] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -176,6 +179,7 @@ impl GameAction {
         GameAction::OpenProfile,
         GameAction::OpenFriends,
         GameAction::OpenThreads,
+        GameAction::TalkToClaude,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
         GameAction::ArchitectMode,
@@ -235,6 +239,7 @@ impl GameAction {
             GameAction::OpenProfile => tr("action.profile"),
             GameAction::OpenFriends => tr("action.friends"),
             GameAction::OpenThreads => tr("action.claude_threads"),
+            GameAction::TalkToClaude => tr("action.talk_to_claude"),
             GameAction::UseAccessory => tr("action.use_accessory"),
             GameAction::SlideOrRoll => tr("action.slide_or_roll"),
             GameAction::SpellWheel => tr("action.spell_wheel"),
@@ -289,7 +294,8 @@ impl GameAction {
             | GameAction::SpectatePrevious
             | GameAction::OpenProfile
             | GameAction::OpenFriends
-            | GameAction::OpenThreads => ActionCategory::Context,
+            | GameAction::OpenThreads
+            | GameAction::TalkToClaude => ActionCategory::Context,
             GameAction::ToggleViewMode
             | GameAction::Zoom
             | GameAction::RenderDistanceMinus
@@ -355,6 +361,7 @@ impl GameAction {
             | GameAction::OpenProfile
             | GameAction::OpenFriends
             | GameAction::OpenThreads
+            | GameAction::TalkToClaude
             | GameAction::UseAccessory
             | GameAction::ToggleDampeners
             | GameAction::SlideOrRoll
