@@ -24,6 +24,7 @@ use crate::state::GameState;
 use crate::ui::widgets::shortened::Shortened;
 
 pub mod badges;
+pub mod builders;
 pub mod button;
 pub mod crew;
 pub mod panel;

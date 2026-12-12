@@ -9,7 +9,9 @@
 
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
-use shared::claude::{ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD};
+use shared::claude::{
+    Activity, ActivityKind, ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD,
+};
 use shared::features::FeatureCodec;
 
 use super::game::enter_world;
@@ -17,9 +19,12 @@ use super::harness::{Harness, SCREEN, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::network::IncomingFeatureMessage;
+use crate::player::CurrentPlayerMarker;
 use crate::ui::hud::claude::badges::ClaudeBadge;
+use crate::ui::hud::claude::builders::{BuilderBeam, ClaudeBuilder};
 use crate::ui::hud::claude::button::ClaudeButton;
 use crate::ui::hud::claude::panel::{ClaudePanel, MessageField, StopThread, ThreadCard};
+use crate::ui::hud::claude::scene::ClaudeSpark;
 use crate::ui::hud::claude::threads::View;
 use crate::ui::hud::claude::transcript::Transcript;
 use crate::ui::menus::pause::PauseMenu;
@@ -235,4 +240,77 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
     wait_for_no_drawer(&mut h);
     assert_eq!(h.count::<PauseMenu>(), 1);
     assert_eq!(h.focused(), h.get(&claude));
+}
+
+/// How many entities have the component `C`.
+fn how_many<C: Component>(w: &World) -> usize {
+    w.try_query::<&C>()
+        .map_or(0, |mut found| found.iter(w).count())
+}
+
+/// The work of the threads in the world (`ui::hud::claude::scene`): Claude's spark once it was
+/// spoken to, a builder and a beam for an agent that builds, gone once it ended. Saved with
+/// `UI_SNAPSHOTS=1` as `claude_world`.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_work_of_claude_shows_in_the_world_until_it_ends() {
+    let mut h = enter_world(GameFolder::new().with_world("Claude"), "Claude");
+    h.frames(10);
+    assert_eq!(
+        how_many::<ClaudeSpark>(h.world()),
+        0,
+        "no spark before a talk"
+    );
+
+    // a site a few blocks ahead of the player, where its agent lays a layer
+    let player = h
+        .world_mut()
+        .query_filtered::<&Transform, With<CurrentPlayerMarker>>()
+        .single(h.world())
+        .unwrap()
+        .translation;
+    let site = player.floor().as_ivec3() + IVec3::new(0, 0, -8);
+    let layer = Activity {
+        thread: 1,
+        kind: ActivityKind::Build,
+        at: (site.as_vec3() + Vec3::new(2.5, 0.5, 2.5)).to_array(),
+        area: Some((site.to_array(), (site + IVec3::new(4, 5, 4)).to_array())),
+    };
+    tell(
+        &mut h,
+        [
+            head(MAIN_THREAD, "Claude", ThreadState::Working),
+            head(1, "A tower", ThreadState::Working),
+            ClaudeNews::Activity(layer.clone()),
+            // the work of a thread never told of is left alone
+            ClaudeNews::Activity(Activity { thread: 9, ..layer }),
+        ],
+    );
+    h.wait_until("the spark, a builder and its beam", SCREEN, |w| {
+        how_many::<ClaudeSpark>(w) == 1
+            && how_many::<ClaudeBuilder>(w) == 1
+            && how_many::<BuilderBeam>(w) == 1
+    });
+    // the builder flies there
+    h.frames(90);
+    h.snapshot("claude_world");
+    let builder = h
+        .world_mut()
+        .query::<(&ClaudeBuilder, &Transform)>()
+        .single(h.world())
+        .map(|(builder, at)| (builder.thread, at.translation))
+        .unwrap();
+    assert_eq!(builder.0, 1);
+    let site_middle = site.as_vec3() + Vec3::splat(2.5);
+    assert!(
+        builder.1.distance(site_middle) < player.distance(site_middle),
+        "it left the player for the site"
+    );
+
+    // once the agent ended, the builder and the beam go, and the spark stays
+    tell(&mut h, [head(1, "A tower", ThreadState::Done)]);
+    h.wait_until("the builder and its beam gone", SCREEN, |w| {
+        how_many::<ClaudeBuilder>(w) == 0 && how_many::<BuilderBeam>(w) == 0
+    });
+    assert_eq!(how_many::<ClaudeSpark>(h.world()), 1);
 }

@@ -1,9 +1,9 @@
 //! The work of Claude, shown in the world (`crew`): Claude's spark, a little amber diamond that
 //! floats over the shoulder of the player, beats while Claude works, lights up at each of its
-//! texts and turns toward what it looks at.
+//! texts and turns toward what it looks at; and the builders of its agents (`builders`).
 //!
 //! All of it is on `CLAUDE_LAYER`, which the player's camera alone draws: the pictures Claude asks
-//! for never show it. No light of its own: its materials are unlit, and cast no shadow.
+//! for never show it. It adds no light, and casts no shadow.
 
 use std::f32::consts::{PI, TAU};
 
@@ -15,6 +15,7 @@ use shared::players::constants::EYE_HEIGHT;
 use shared::players::ViewMode;
 use web_time::Instant;
 
+use super::builders;
 use super::crew::Crew;
 use super::threads::ClaudeThreads;
 use super::ClaudeActivity;
@@ -95,7 +96,7 @@ impl FromWorld for SceneLooks {
 }
 
 /// A material that adds its light to what is behind it, `strength` strong.
-fn glow(color: Color, strength: f32) -> StandardMaterial {
+pub(super) fn glow(color: Color, strength: f32) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::from(LinearRgba::from(color) * strength),
         unlit: true,
@@ -108,13 +109,24 @@ fn glow(color: Color, strength: f32) -> StandardMaterial {
 }
 
 pub(super) fn plugin(app: &mut App) {
+    builders::plugin(app);
     app.init_resource::<Crew>()
         .add_systems(OnExit(GameState::Game), |mut commands: Commands| {
             commands.insert_resource(Crew::default())
         })
         .add_systems(
             Update,
-            (follow_the_crew, (show_spark, move_spark).chain())
+            (
+                follow_the_crew,
+                (show_spark, move_spark).chain(),
+                (
+                    builders::show_builders,
+                    builders::fly_builders,
+                    builders::show_beams,
+                    builders::draw_sites,
+                )
+                    .chain(),
+            )
                 .chain()
                 .after(super::receive_news)
                 .after(GameSet::Camera)
