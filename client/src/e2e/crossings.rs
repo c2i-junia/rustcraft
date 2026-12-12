@@ -99,9 +99,10 @@ fn seen(w: &World) -> Seen {
 impl Seen {
     /// Checks that nothing in the sky moved from `last` more than one going at `speed` sees it
     /// move, the moon going on its way too: how far it all is does not tell of the eyes' turn.
-    /// It went on for `seconds`.
+    /// It went on for `seconds`, and for a second more at most where the server of a busy machine
+    /// was late: `vehicles::track` checks to the tick that a crossing is smooth.
     fn follows(&self, last: &Seen, speed: f32, seconds: f32) {
-        let flew = 4.0 + 2.0 * seconds * (speed + 30.0);
+        let flew = 4.0 + (2.0 * seconds + 1.0) * (speed + 30.0);
         let far = |[earth, moon]: [Vec3; 2]| [earth.length(), moon.length(), earth.distance(moon)];
         let (was, is) = (far(last.places), far(self.places));
         println!(
