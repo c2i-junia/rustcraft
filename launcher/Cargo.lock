@@ -2822,6 +2822,7 @@ dependencies = [
  "egui",
  "egui_extras",
  "flate2",
+ "getrandom 0.4.4",
  "hex",
  "image",
  "open",

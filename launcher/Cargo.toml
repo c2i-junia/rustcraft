@@ -24,6 +24,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The account.ron the game writes in its folder, and the game's lang files
 ron = "0.12"
+# The seed of the device key of an account.ron the launcher writes
+getrandom = "0.4"
 ureq = "3"
 sha2 = "0.10"
 hex = "0.4"

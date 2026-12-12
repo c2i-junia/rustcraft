@@ -5,6 +5,7 @@
 // No console window behind the launcher on Windows
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod account;
 mod config;
 mod desktop;
 mod friends;
