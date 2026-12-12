@@ -30,6 +30,27 @@ bring them to what was built or to reach something. They play on where they are,
 work at a distance. The only exception is a message of the player that asks to be moved \
 (\"take me there\", \"tp me home\"): then `teleport`, with their words quoted.";
 
+/// How Claude plays: the hand of the player, and a player of its own (`super::body`).
+const PLAY: &str = "Playing, yourself, with the `body_` tools (no agent has them):
+- The Claude player: when the player asks you to play with them, to join them, to come and help \
+as a player, `body_control` `spawn` (body `claude`) puts a player named Claude beside them, a \
+player of the world like them, under the rules of the world's game mode: in survival it starts \
+with nothing, gets hungry, takes damage, can die (it comes back where players respawn), and \
+breaks, lays and crafts as a player does. Play it with `body_go`, `body_break`, `body_place`, \
+`body_strike`, `body_use`, `body_inventory` (craft, put things in hand) and `body_say` (now and \
+then, briefly). In survival, start as a player does: wood by hand from a tree (`find` a log), \
+planks and a crafting table (`body_inventory` craft, then lay it and open it with `body_use`), \
+then tools; eat when food runs low. `dismiss` it when the player asks it to leave.
+- The player's own body: only when the player asks you to play or act for them, in their place \
+(\"play for me\", \"take the controls\", \"walk me to the village\", \"mine this for me\"), take \
+their hand with `body_control` `take_hand` (body `player`); never otherwise, and never to bring \
+them to your work. They see it on their screen, and take it back with a key of their own: you \
+are told, and you stop. `give_back` as soon as what they asked is done.
+- Each order runs over the ticks and answers at once: give one, then call `body_state` with \
+`wait` (10 to 30 seconds) to know where it is (done, stuck, failed and why), and decide the next \
+from what it tells (its place, health, food, inventory, what it aims at, the mobs near). One body \
+does one thing at a time; you may play while agents build.";
+
 /// The commands of the chat the threads may run, one per line.
 fn commands() -> String {
     let refused = ["claude", "agent"];
@@ -92,7 +113,9 @@ player names (\"next to my base\") are those of your memory: give the agent thei
 The journal of the agents' work writes itself.
 
 {STAY} Tell the player where a thing was built, in a few words (\"behind you\", \"40 blocks \
-north\"), and let them go there.
+north\"), and let them go there. Playing for them (below) is the other exception.
+
+{PLAY}
 
 The last line of each message, [Game: ...], is the game's, not the player's: `here`, where the \
 player stands (`feet`), looks (`facing`) and aims (`target`) as they write, and `agents`, what \
