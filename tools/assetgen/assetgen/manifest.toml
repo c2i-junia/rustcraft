@@ -962,6 +962,14 @@ outputs = [
     "assets/graphics/base_textures/blocks/Harvester.png",
 ]
 
+[targets.make_biome_beds]
+script = "make_biome_beds.py"
+kind = "sound"
+outputs = [
+    "assets/sounds/ambient/birds.ogg",
+    "assets/sounds/ambient/crickets.ogg",
+]
+
 [targets.make_portal_hum]
 script = "make_portal_hum.py"
 kind = "sound"

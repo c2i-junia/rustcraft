@@ -54,6 +54,9 @@ const RAY_STEP: f32 = 0.25;
 const ROOF_LOUD: f32 = 4.;
 const ROOF_SILENT: f32 = 24.;
 
+/// How much of the world outside is heard from right under a roof, closed in.
+const OUTDOORS_UNDER_ROOF: f32 = 0.35;
+
 /// How far apart the columns around the player are on which what falls is looked at.
 const CLIMATE_SPREAD: i32 = 8;
 
@@ -115,6 +118,15 @@ impl Shelter {
         open: 1.,
         roof: None,
     };
+
+    /// How much of the world outside is heard, from 0, deep in a cave, to 1, out in the open;
+    /// muffled under a roof, more the higher it is over the eye.
+    pub fn outdoors(&self) -> f32 {
+        let under_roof = self.roof.map_or(0., |height| {
+            1. - crate::world::celestial::smoothstep(ROOF_LOUD, ROOF_SILENT, height)
+        });
+        self.open.max(OUTDOORS_UNDER_ROOF * under_roof)
+    }
 }
 
 /// How the place of the eye at `eye` lets the weather be heard, where `stop` gives the height at
@@ -340,7 +352,11 @@ fn hear_strikes(
 }
 
 /// What the player hears the weather through: where it stands, and whether under water.
-fn place_of_ears(ears: Vec3, world_map: &ChunkMap, occlusion: Option<&Image>) -> (Shelter, bool) {
+pub(super) fn place_of_ears(
+    ears: Vec3,
+    world_map: &ChunkMap,
+    occlusion: Option<&Image>,
+) -> (Shelter, bool) {
     let under_water = eye_under_water(world_map, ears);
     let shelter = match occlusion {
         Some(occlusion) => shelter(
@@ -509,17 +525,21 @@ fn play_weather_loops(
         let Some(mut sink) = sink else {
             continue;
         };
-        let volume = sink_gain(playing.volume, channel);
-        if volume <= 0. {
-            if !sink.is_paused() {
-                sink.pause();
-            }
-            continue;
+        set_gain(&mut sink, sink_gain(playing.volume, channel));
+    }
+}
+
+/// Plays the loop of `sink` at `gain`, paused while it is not heard.
+pub(super) fn set_gain(sink: &mut VoiceSink, gain: f32) {
+    if gain <= 0. {
+        if !sink.is_paused() {
+            sink.pause();
         }
-        sink.set_volume(Volume::Linear(volume));
-        if sink.is_paused() {
-            sink.play();
-        }
+        return;
+    }
+    sink.set_volume(Volume::Linear(gain));
+    if sink.is_paused() {
+        sink.play();
     }
 }
 

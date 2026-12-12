@@ -433,7 +433,8 @@ pub struct BiomeLook {
     pub sky: Option<Tint>,
     #[serde(default)]
     pub particles: AmbientParticles,
-    /// The name of the loop heard in it, a sound of the client as the ambience of the blocks.
+    /// The name of the loop heard in it, a sound of the client as the ambience of the blocks, or
+    /// two, `"day|night"`, either side left empty for silence.
     #[serde(default)]
     pub ambience: Option<String>,
 }

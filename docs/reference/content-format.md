@@ -512,8 +512,10 @@ highest ground (183) or sink it below the lowest (16, with the roughness of the 
 within 0 and 1), mixed into the water of its columns, the fog and the sky around the camera;
 `fog_density: Some(1.5)` brings the fog nearer (above 1) or pushes it back (below 1, never past
 today's); `particles` is `None`, `Fireflies`, `Pollen`, `FallingLeaves`, `Petals`, `Sand`,
-`SnowDust`, `Spores` or `Ash`; `ambience: Some("…")` names a loop of the block ambiences. The
-client blends them across the borders of the biomes.
+`SnowDust`, `Spores` or `Ash`; `ambience: Some("ambient/wind")` is the loop heard all around in it,
+`assets/sounds/<name>.ogg`, or two, by day and by night, `Some("ambient/birds|ambient/crickets")`
+(`"|ambient/crickets"` is silent by day). The client blends them across the borders of the biomes.
+The fireflies come out at night, the pollen by day, and both hide from the rain.
 
 A biome is defined once in the files of a folder. A pack that defines a biome of the base game
 (or of a pack read before it) replaces its whole definition, in its place: write it out from

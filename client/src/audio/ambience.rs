@@ -6,27 +6,35 @@
 //! that plays follows its source to the next one of its sound rather than starting again, so
 //! that nothing clicks.
 //!
-//! The ambience of the biomes around the camera (`BiomeLook::ambience`, `biome_look`) is one
-//! source more, at the ears, as loud as a source of `FULL_COUNT` blocks times the share of the
-//! columns around that have it.
-//!
 //! As the thunder, a loop is no softer for its distance through the attenuation of the mix: its
 //! emitter is kept two blocks from the ears, toward its source (`emitter_position`), and only
 //! its balance between the ears follows the source; its volume is ours.
+//!
+//! The ambience of the biomes around the camera (`BiomeLook::ambience`, `biome_look`) comes from
+//! nowhere: a bed, a loop without a place, on the Weather channel as the wind, as loud as the
+//! share of the columns around that have it, fading into the next one as the biome or the hour
+//! changes (`play_biome_beds`). It is heard as the weather is: muffled under a roof, and not at
+//! all deep in a cave nor under water.
 
 use bevy::audio::Volume;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use shared::world::ChunkMap;
 
 use super::mix::Bus;
 use super::settings::{AudioSettings, Channel};
 use super::sounds::NamedSounds;
 use super::voices::{Voice, VoiceSink};
-use super::weather::{ease, emitter_position, sink_gain};
+use super::weather::{ease, emitter_position, place_of_ears, set_gain, sink_gain};
 use crate::portal::PortalCamera;
 use crate::state::GameState;
 use crate::world::biome_look::BiomeAir;
+use crate::world::celestial::sun_height;
 use crate::world::meshing::AmbientBlocks;
+use crate::world::precipitation::occlusion::{height_at, stops_under_leaves, OcclusionMap};
+use crate::world::time::ClientTime;
+use crate::world::under_veil::{sky_tick, UnderVeil};
+use crate::world::weather::ClientWeather;
 use crate::world::ClientWorldMap;
 
 /// The most loops that play at once.
@@ -44,15 +52,35 @@ const FULL_COUNT: f32 = 64.;
 /// The loudest a loop plays, before the volume of the Effects channel.
 const LOUDEST: f32 = 0.8;
 
-/// The source of the ambience of the biomes around ears at `ears`, heard by `share` of the
-/// columns around (`BiomeAir`).
-fn biome_source(sound: &str, share: f32, ears: Vec3) -> AmbienceSource {
-    AmbienceSource {
-        chunk: (ears / shared::CHUNK_SIZE as f32).floor().as_ivec3(),
-        sound: sound.to_string(),
-        count: (share.clamp(0., 1.) * FULL_COUNT).round() as u32,
-        centre: ears,
-    }
+/// The loudest a bed plays, before the volume of the Weather channel.
+const LOUDEST_BED: f32 = 0.6;
+
+/// How many times slower than the other loops a bed fades in and out.
+const BED_SLOWNESS: f32 = 6.;
+
+/// The loop the ambience `ambience` of a biome is heard as by day, or by `night`: itself at any
+/// hour, or the one of its side for two names, `"day|night"`; none for a side left empty.
+fn bed_at(ambience: &str, night: bool) -> Option<&str> {
+    let sound = match ambience.split_once('|') {
+        Some((_, by_night)) if night => by_night,
+        Some((by_day, _)) => by_day,
+        None => ambience,
+    };
+    (!sound.is_empty()).then_some(sound)
+}
+
+/// How far over the ears a roof is looked for, in blocks.
+const ROOF_REACH: f32 = 64.;
+
+/// Whether a roof is over `ears`, under `top`, the top of their column: the crowns of the trees are
+/// none, the birds sing in them.
+fn under_a_roof(world_map: &ChunkMap, ears: Vec3, top: f32) -> bool {
+    let cell = ears.floor().as_ivec3();
+    (cell.y + 1..top.min(ears.y + ROOF_REACH).ceil() as i32).any(|y| {
+        world_map
+            .get_block(cell.with_y(y))
+            .is_some_and(|block| stops_under_leaves(block.id))
+    })
 }
 
 /// Seconds for a loop's emitter to go most of the way to a new source.
@@ -215,13 +243,23 @@ pub(crate) struct AmbienceLoop {
     target: f32,
 }
 
+/// The bed of a biome: its volume is eased toward its target, before the channel.
+#[derive(Component, Debug)]
+struct BiomeBed {
+    sound: String,
+    volume: f32,
+}
+
 pub fn ambience_plugin(app: &mut App) {
     app.init_resource::<AmbienceSources>()
         .add_systems(
             OnExit(GameState::Game),
             |mut sources: ResMut<AmbienceSources>| sources.0.clear(),
         )
-        .add_systems(Update, play_ambience.run_if(in_state(GameState::Game)));
+        .add_systems(
+            Update,
+            (play_ambience, play_biome_beds).run_if(in_state(GameState::Game)),
+        );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -233,7 +271,6 @@ fn play_ambience(
     mut sources: ResMut<AmbienceSources>,
     mut named: ResMut<NamedSounds>,
     asset_server: Res<AssetServer>,
-    air: Option<Res<BiomeAir>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     mut loops: Query<(
         Entity,
@@ -244,14 +281,7 @@ fn play_ambience(
 ) {
     sources.keep(|chunk| world_map.blocks.is_chunk_loaded(chunk));
     let ears = cameras.iter().next().map(GlobalTransform::translation);
-    let biome = air
-        .as_deref()
-        .and_then(|air| air.target.ambience.as_ref())
-        .zip(ears)
-        .map(|((sound, share), ears)| biome_source(sound, *share, ears));
-    let picks = ears.map_or_else(Vec::new, |ears| {
-        loops_to_play(sources.iter().chain(biome.as_ref()), ears)
-    });
+    let picks = ears.map_or_else(Vec::new, |ears| loops_to_play(sources.iter(), ears));
     let mut playing: Vec<_> = loops.iter_mut().collect();
     let places: Vec<(&str, Vec3)> = playing
         .iter()
@@ -310,26 +340,103 @@ fn play_ambience(
         if let Some(ears) = ears {
             transform.translation = emitter_position(ears, playing.at);
         }
-        let Some(sink) = sink else {
-            continue;
-        };
-        let gain = sink_gain(playing.volume, channel);
-        if gain <= 0. {
-            if !sink.is_paused() {
-                sink.pause();
-            }
-            continue;
-        }
-        sink.set_volume(Volume::Linear(gain));
-        if sink.is_paused() {
-            sink.play();
+        if let Some(sink) = sink {
+            set_gain(sink, sink_gain(playing.volume, channel));
         }
     }
+}
+
+/// Plays the bed of the biomes around the camera: the one of now fades in, as loud as the share
+/// of the columns that have it, while those before it fade out, then go.
+#[allow(clippy::too_many_arguments)]
+fn play_biome_beds(
+    mut commands: Commands,
+    time: Res<Time>,
+    settings: Res<AudioSettings>,
+    world_map: Res<ClientWorldMap>,
+    occlusion: Option<Res<OcclusionMap>>,
+    images: Option<Res<Assets<Image>>>,
+    mut named: ResMut<NamedSounds>,
+    asset_server: Res<AssetServer>,
+    air: Option<Res<BiomeAir>>,
+    (clock, under_veil, weather): (
+        Option<Res<ClientTime>>,
+        Option<Res<UnderVeil>>,
+        Option<Res<ClientWeather>>,
+    ),
+    cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
+    mut beds: Query<(Entity, &mut BiomeBed, Option<&mut VoiceSink>)>,
+) {
+    let ambience = air.as_deref().and_then(|air| air.target.ambience.as_ref());
+    if ambience.is_none() && beds.is_empty() {
+        return;
+    }
+    let tick = sky_tick(clock.map_or(0, |clock| clock.0), under_veil.as_deref());
+    let night = sun_height(tick) < 0.;
+    let ears = cameras.iter().next().map(GlobalTransform::translation);
+    let wanted = ambience
+        .zip(ears)
+        .and_then(|((ambience, share), ears)| {
+            let image = occlusion.zip(images.as_deref());
+            let image = image.and_then(|(map, images)| images.get(&map.image));
+            let (shelter, under_water) = place_of_ears(ears, &world_map.blocks, image);
+            if under_water {
+                return None;
+            }
+            let top = image.map_or(ears.y, |image| {
+                let column = ears.floor().as_ivec3();
+                height_at(image, column.x, column.z)
+            });
+            let outdoors = if under_a_roof(&world_map.blocks, ears, top) {
+                shelter.outdoors()
+            } else {
+                1.
+            };
+            // under a veil, the biome of the surface is not heard
+            let open = weather.map_or(1., |weather| weather.open());
+            let volume = LOUDEST_BED * share.clamp(0., 1.) * outdoors * open;
+            Some((bed_at(ambience, night)?, volume))
+        })
+        .filter(|(_, volume)| *volume > 0.);
+    let mut playing = false;
+    let channel = settings.volume_of(Channel::Weather);
+    for (entity, mut bed, sink) in &mut beds {
+        let target = match wanted {
+            Some((sound, volume)) if sound == bed.sound => {
+                playing = true;
+                volume
+            }
+            _ => 0.,
+        };
+        bed.volume = ease(bed.volume, target, time.delta_secs() / BED_SLOWNESS);
+        if bed.volume <= 0. && target <= 0. {
+            commands.entity(entity).despawn();
+        } else if let Some(mut sink) = sink {
+            set_gain(&mut sink, sink_gain(bed.volume, channel));
+        }
+    }
+    let Some((sound, _)) = wanted.filter(|_| !playing) else {
+        return;
+    };
+    let Some(source) = named.get(sound, &asset_server) else {
+        return;
+    };
+    commands.spawn((
+        Name::new("Biome bed"),
+        Voice::new(source, Bus::Ambience),
+        PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
+        BiomeBed {
+            sound: sound.to_string(),
+            volume: 0.,
+        },
+        DespawnOnExit(GameState::Game),
+    ));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::world::BlockId;
 
     fn source(x: f32, count: u32) -> AmbienceSource {
         AmbienceSource {
@@ -340,12 +447,122 @@ mod tests {
         }
     }
 
+    /// A client among biomes of the ambience `ambience` on `share` of the columns, at noon.
+    fn app(ambience: &str, share: f32) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<AudioSource>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(50),
+            ))
+            .insert_resource(ClientTime(shared::NOON_IN_DAY))
+            .init_resource::<AudioSettings>()
+            .init_resource::<ClientWorldMap>()
+            .init_resource::<NamedSounds>()
+            .init_resource::<BiomeAir>()
+            .add_systems(Update, play_biome_beds);
+        app.world_mut()
+            .spawn((Camera3d::default(), GlobalTransform::IDENTITY));
+        surround(&mut app, ambience, share);
+        app
+    }
+
+    fn surround(app: &mut App, ambience: &str, share: f32) {
+        let mut air = app.world_mut().resource_mut::<BiomeAir>();
+        air.target.ambience = Some((ambience.to_string(), share));
+    }
+
+    /// The beds that play after `frames` frames more, and their volumes.
+    fn beds_after(app: &mut App, frames: usize) -> HashMap<String, f32> {
+        for _ in 0..frames {
+            app.update();
+        }
+        let world = app.world_mut();
+        let mut beds = world.query::<&BiomeBed>();
+        beds.iter(world)
+            .map(|bed| (bed.sound.clone(), bed.volume))
+            .collect()
+    }
+
+    const LONG: usize = 1_000;
+
     #[test]
-    fn the_ambience_of_the_biomes_around_is_louder_the_more_columns_have_it() {
-        let ears = Vec3::new(5., 70., -3.);
-        let volume = |share| loops_to_play([&biome_source("forest", share, ears)], ears)[0].volume;
-        assert!(volume(1.) > volume(0.25));
-        assert!(volume(0.25) > 0.);
+    fn the_bed_of_a_biome_is_louder_the_more_columns_have_it() {
+        let mut app = app("wind", 0.25);
+        let quarter = beds_after(&mut app, LONG)["wind"];
+        surround(&mut app, "wind", 1.);
+        let whole = beds_after(&mut app, LONG)["wind"];
+        assert!(whole > quarter && quarter > 0., "{quarter} then {whole}");
+    }
+
+    #[test]
+    fn a_bed_fades_into_that_of_the_next_biome_then_goes() {
+        let mut app = app("wind", 1.);
+        let alone = beds_after(&mut app, LONG)["wind"];
+        surround(&mut app, "birds", 1.);
+        let both = beds_after(&mut app, 10);
+        assert!(both["wind"] > 0. && both["wind"] < alone, "{both:?}");
+        assert!(both["birds"] > 0. && both["birds"] < alone, "{both:?}");
+        let after = beds_after(&mut app, LONG);
+        assert!(after.contains_key("birds") && after.len() == 1, "{after:?}");
+    }
+
+    #[test]
+    fn a_biome_of_two_loops_is_heard_by_one_by_day_and_by_the_other_at_night() {
+        let mut app = app("birds|crickets", 1.);
+        assert!(beds_after(&mut app, LONG).contains_key("birds"));
+        app.insert_resource(ClientTime(shared::MIDNIGHT_IN_DAY));
+        let night = beds_after(&mut app, LONG);
+        assert!(
+            night.contains_key("crickets") && night.len() == 1,
+            "{night:?}"
+        );
+        // heard at night only
+        surround(&mut app, "|crickets", 1.);
+        app.insert_resource(ClientTime(shared::NOON_IN_DAY));
+        assert!(beds_after(&mut app, LONG).is_empty());
+    }
+
+    #[test]
+    fn a_crown_over_the_ears_is_no_roof_and_planks_over_it_are() {
+        let mut map = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(31));
+        let ears = Vec3::new(5.5, 2.6, 5.5);
+        map.fill_box(IVec3::new(0, 8, 0), IVec3::new(9, 8, 9), BlockId::OakLeaves);
+        assert!(!under_a_roof(&map, ears, 9.));
+        map.fill_box(
+            IVec3::new(0, 12, 0),
+            IVec3::new(9, 12, 9),
+            BlockId::OakPlanks,
+        );
+        assert!(under_a_roof(&map, ears, 13.));
+        // over it, out in the open
+        assert!(!under_a_roof(&map, ears.with_y(14.), 13.));
+    }
+
+    #[test]
+    fn every_loop_the_content_names_is_a_sound_of_the_assets() {
+        let assets = shared::paths::source_assets();
+        let base = shared::content::folder(&assets);
+        let (content, ..) = shared::content::Content::load_packs(&base, None).unwrap();
+        let of_blocks = content.blocks.iter().filter_map(|block| {
+            let sound = block.ambience.as_deref()?;
+            Some((sound, sound))
+        });
+        let of_biomes = content.biomes.iter().flat_map(|biome| {
+            let ambience = biome.look.ambience.as_deref();
+            ambience.into_iter().flat_map(|ambience| {
+                [false, true]
+                    .into_iter()
+                    .filter_map(move |night| Some((ambience, bed_at(ambience, night)?)))
+            })
+        });
+        for (named, sound) in of_blocks.chain(of_biomes) {
+            let file = assets.join(format!("sounds/{sound}.ogg"));
+            assert!(
+                crate::audio::playback::is_sound_name(sound) && file.is_file(),
+                "{named:?}: no sound {sound:?}"
+            );
+        }
     }
 
     #[test]

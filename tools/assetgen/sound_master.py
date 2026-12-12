@@ -94,6 +94,8 @@ LOOPS = {
     "weather/rain",
     "weather/rain_indoor",
     "ambient/wind",
+    "ambient/birds",
+    "ambient/crickets",
     "waterfall",
     "portal/hum",
     "gravity/hum",
