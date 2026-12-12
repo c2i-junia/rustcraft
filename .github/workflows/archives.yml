@@ -32,8 +32,10 @@ jobs:
     strategy:
       matrix:
         include:
+        # Not ubuntu-latest: a binary asks for the glibc of the system that links it, or a newer one.
+        # 24.04 has glibc 2.39; 26.04 has 2.43, with which 0.26 and 0.27 started on few distributions
         - system: linux
-          runner: ubuntu-latest
+          runner: ubuntu-24.04
           extension: tar.gz
           exe: ''
         - system: windows
