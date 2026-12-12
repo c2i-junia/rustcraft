@@ -23,8 +23,11 @@ use super::waiting_room::{
 use crate::camera::shot::{Shot, ShotSent};
 use crate::camera::staging::{CameraAway, Spectating, SpectatorCamera, WatchMode, FOLLOW_DISTANCE};
 use crate::camera::CameraController;
+use crate::input::data::GameAction;
 use crate::player::CurrentPlayerMarker;
-use crate::state::GameState;
+use crate::replay::tape::DOUBLE;
+use crate::replay::Replays;
+use crate::state::{GameState, KeyMap};
 use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::UIMode;
 use crate::ui::menus::round_results::{RoundResults, RoundResultsRoot};
@@ -230,22 +233,28 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     assert!(eyes < 1.0, "the camera is {eyes} from the body");
     assert!(!h.is_visible(&L::text("Space: skip")));
 
-    // the friend leaves: the end plays again, the winner drawn as itself, not as a ghost
+    // a second of the round, a moment for the replay to play again (a round over at its first
+    // tick has none)
+    let left = std::cell::Cell::new(shared::REALTIME_TICKS_PER_SECOND);
+    step_until(&mut h, &clock, "a second of the round", |_| {
+        left.set(left.get().saturating_sub(1));
+        left.get() == 0
+    });
+    // the friend leaves: the end plays again on this client, from what it received, the player
+    // drawn as itself
     friend.leave();
     step_until(&mut h, &clock, "the replay", |w| {
-        w.resource::<Shot>()
-            .view
-            .as_ref()
-            .is_some_and(|view| matches!(view.subject, CameraSubjectView::Ghosts(_)))
+        w.resource::<Replays>().plays()
     });
-    step_until(&mut h, &clock, "the replay's body", |w| {
-        let mut ghosts = w.try_query::<&crate::player::ghost::Ghost>().unwrap();
-        ghosts
-            .iter(w)
-            .any(|ghost| ghost.seen() && ghost.style == shared::messages::GhostStyle::Replay)
+    h.wait_until("the player's double", SERVER, |w| {
+        let mut players = w.try_query::<&Player>().unwrap();
+        players.iter(w).any(|player| player.id == DOUBLE)
     });
     h.frames(30);
     h.snapshot("shot_replay");
+    // the player saw enough: the rest of the replay is skipped
+    let seen = h.world().resource::<KeyMap>().map[&GameAction::ToggleReady][0];
+    h.press(seen);
     // then the camera turns about the winner, the results wait for it
     step_until(&mut h, &clock, "the turn about the winner", |w| {
         w.resource::<Shot>()
