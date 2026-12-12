@@ -687,8 +687,8 @@ impl MovementState {
     /// velocity, the fall, the ether, the posture, the push of the jetpack, the length of the
     /// chain of a grapple) within
     /// `STATE_EPSILON` of each other, and every other field (the flags, the timers, the states of
-    /// the moves, `teleport_epoch`) equal. The reconciliation compares the prediction with the
-    /// server's state by it.
+    /// the moves, `teleport_epoch`) equal, but `sky_anchor`, which the server tells. The
+    /// reconciliation compares the prediction with the server's state by it.
     pub fn approx_eq(&self, other: &Self) -> bool {
         let near = |a: f32, b: f32| (a - b).abs() <= STATE_EPSILON;
         // Aboard the same vehicle, the place on its deck is compared, not the world's, which
@@ -730,6 +730,7 @@ impl MovementState {
                 theirs.velocity = mine.velocity;
             }
         }
+        aligned.sky_anchor = self.sky_anchor;
         aligned.fall_distance = self.fall_distance;
         aligned.spellbook.ether = self.spellbook.ether;
         aligned.fencing.posture = self.fencing.posture;

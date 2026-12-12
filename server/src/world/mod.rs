@@ -26,6 +26,7 @@ pub mod locate;
 pub mod logistics;
 pub mod movers;
 pub mod orders;
+pub mod planets;
 pub mod player_states;
 pub(crate) mod pool;
 pub mod portals;

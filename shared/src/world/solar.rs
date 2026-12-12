@@ -24,7 +24,7 @@ use bevy::math::{IVec2, IVec3, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::world::{BlockId, Body, SEA_LEVEL};
-use crate::{CHUNK_SIZE, TICKS_PER_SECOND};
+use crate::{CHUNK_SIZE, TICKS_PER_SECOND, WORLD_TICK_RATIO};
 
 /// How far past the field of a planet its domain goes: one comes into its frame that far from
 /// its ground, where none of its chunks shows yet.
@@ -42,6 +42,60 @@ pub const RELIEF: f32 = 32.0;
 /// The fastest a vehicle goes in the open space, in blocks per second; among the asteroids and
 /// in the air, `MAX_VEHICLE_SPEED`.
 pub const SPACE_SPEED: f32 = 120.0;
+/// How hard one who goes too fast for where it is is braked, in blocks per second squared
+/// (`Solar::eased`).
+const EASING: f32 = 60.0;
+/// How far over the Earth's frame the open space slows one down for it.
+const EARTH_APPROACH: f32 = 240.0;
+/// The push back inward past the edge of the open space (`Solar::push_back`): what it gains per
+/// block, its most, in blocks per second squared, and the speed inward from which it stops.
+pub const EDGE_PUSH: f32 = 0.2;
+const EDGE_MOST: f32 = 80.0;
+const EDGE_SPEED: f32 = 20.0;
+/// How far over the floor of the open space its edge starts: a traveller at `SPACE_SPEED` is
+/// stopped before the heights of the planets' homes, which are another place.
+const FLOOR_MARGIN: f32 = 400.0;
+/// How far from the place a traveller was last seen at `crossing_between` takes it to have
+/// crossed.
+const CROSSED_NEAR: f32 = 200.0;
+
+/// The time of the planets at a real-time tick: that of the server's world, and parts of a tick
+/// of it. Kept by the map (`ChunkMap::planet_clock`) and sent when it changes, so that the
+/// client finds the planets where the server does, at the tick it simulates or draws.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanetClock {
+    /// The day stands still at this tick of the world.
+    Still(u64),
+    /// The day goes: the time is `(tick + shift) / WORLD_TICK_RATIO`.
+    Running { shift: i64 },
+}
+
+impl Default for PlanetClock {
+    fn default() -> Self {
+        Self::Running { shift: 0 }
+    }
+}
+
+impl PlanetClock {
+    /// The clock of a world whose world tick `world` runs at the real-time tick `tick`.
+    pub fn running(world: u64, tick: u64) -> Self {
+        Self::Running {
+            shift: world as i64 * WORLD_TICK_RATIO as i64 - tick as i64,
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        matches!(self, Self::Running { .. })
+    }
+
+    /// The time at the real-time tick `tick`, or at a part of one.
+    pub fn at(&self, tick: f64) -> f64 {
+        match *self {
+            Self::Still(world) => world as f64,
+            Self::Running { shift } => (tick + shift as f64) / WORLD_TICK_RATIO as f64,
+        }
+    }
+}
 
 /// A circle around the Earth: its `radius` in blocks, the `axis` it turns around (a unit, the
 /// right-hand way), the ticks of a turn, and the share of a turn it has made at tick 0.
@@ -203,6 +257,17 @@ impl Crossing {
     pub fn velocity(&self, velocity: Vec3) -> Vec3 {
         self.turn * velocity + self.boost
     }
+
+    /// The way back.
+    pub fn inverse(&self) -> Self {
+        let turn = self.turn.inverse();
+        Self {
+            from: self.to,
+            to: self.from,
+            turn,
+            boost: turn * -self.boost,
+        }
+    }
 }
 
 impl Solar {
@@ -353,8 +418,9 @@ impl Solar {
     }
 
     /// The jump to another frame that a traveller at `at` makes at `time`, if it left its own.
-    /// `anchor` is its Earth, which leaving the Earth changes. `running` is whether the clock
-    /// goes: in a world whose day stands still, so do the planets.
+    /// `running` is whether the clock goes: in a world whose day stands still, so do the
+    /// planets. `anchor` is its Earth, the one of the land under it while it is under the
+    /// heights where the sky turns: changed any higher, the sky would jump.
     pub fn crossing(
         &self,
         at: Vec3,
@@ -371,13 +437,18 @@ impl Solar {
         };
         match self.frame_of(at) {
             Frame::Earth => {
+                let column = Vec2::new(at.x, at.z);
+                // or teleported up there from afar
+                let far = || column.distance((*anchor * ANCHOR).as_vec2()) > PI * self.earth;
+                if at.y <= self.sky as f32 || far() {
+                    *anchor = Self::anchor_of(at.x, at.z);
+                }
                 if at.y < self.ceiling as f32 + HYSTERESIS {
                     return None;
                 }
-                *anchor = Self::anchor_of(at.x, at.z);
                 // whoever was higher (the old asteroids) leaves from the ceiling too
                 let height = self.shell() + HYSTERESIS;
-                let turn = self.wrapped(Vec2::new(at.x, at.z), *anchor, 1.0);
+                let turn = self.wrapped(column, *anchor, 1.0);
                 Some(Crossing {
                     from: at,
                     to: self.centre + turn * (Vec3::Y * height),
@@ -426,6 +497,91 @@ impl Solar {
         }
     }
 
+    /// The crossing by which a traveller seen about to be at `before` is at `after`, in another
+    /// frame, at `time`, as one who was told only of the two places finds it: none where no
+    /// crossing leads there, but a teleport.
+    pub fn crossing_between(
+        &self,
+        before: Vec3,
+        after: Vec3,
+        time: f64,
+        running: bool,
+    ) -> Option<Crossing> {
+        let speed = |planet: &Planet| {
+            if running {
+                planet.orbit.velocity(time)
+            } else {
+                Vec3::ZERO
+            }
+        };
+        // the turn of the land under the way `out` from the middle of the Earth
+        let turned = |out: Vec3| Quat::from_rotation_arc(Vec3::Y, out.normalize_or(Vec3::Y));
+        let (from, turn, boost) = match (self.frame_of(before), self.frame_of(after)) {
+            (Frame::Planet(rank), Frame::Space) => {
+                let planet = &self.planets[rank];
+                let from = planet.body.middle() + (after - self.place(planet, time));
+                (from, Quat::IDENTITY, speed(planet))
+            }
+            (Frame::Space, Frame::Planet(rank)) => {
+                let planet = &self.planets[rank];
+                let from = self.place(planet, time) + (after - planet.body.middle());
+                (from, Quat::IDENTITY, -speed(planet))
+            }
+            (Frame::Earth, Frame::Space) => {
+                let out = after - self.centre;
+                let y = SEA_LEVEL as f32 + out.length() - self.earth;
+                (before.with_y(y), turned(out), Vec3::ZERO)
+            }
+            (Frame::Space, Frame::Earth) => {
+                let out = before - self.centre;
+                let high = self.earth + after.y - SEA_LEVEL as f32;
+                let from = self.centre + out.normalize_or(Vec3::Y) * high;
+                (from, turned(out).inverse(), Vec3::ZERO)
+            }
+            _ => return None,
+        };
+        // one leaves the Earth, and comes to it, at its ceiling
+        let earth = [(from, before), (after, after)]
+            .into_iter()
+            .find(|(_, at)| self.frame_of(*at) == Frame::Earth);
+        let near = from.distance(before) < CROSSED_NEAR
+            && earth.is_none_or(|(at, _)| (at.y - self.ceiling as f32).abs() < CROSSED_NEAR);
+        near.then_some(Crossing {
+            from,
+            to: after,
+            turn,
+            boost,
+        })
+    }
+
+    /// The push back inward, in blocks per second squared, on what goes at `velocity` at `at`
+    /// past the edge of the open space: the sphere around the Earth, and the floor under it.
+    pub fn push_back(&self, at: Vec3, velocity: Vec3) -> Vec3 {
+        if self.frame_of(at) != Frame::Space {
+            return Vec3::ZERO;
+        }
+        let out = at - self.centre;
+        let push = |way: Vec3, past: f32| {
+            if past <= 0.0 || velocity.dot(way) <= -EDGE_SPEED {
+                return Vec3::ZERO;
+            }
+            -way * (past * EDGE_PUSH).min(EDGE_MOST)
+        };
+        push(out.normalize_or(Vec3::Y), out.length() - self.edge)
+            + push(Vec3::NEG_Y, self.floor as f32 + FLOOR_MARGIN - at.y)
+    }
+
+    /// `velocity` at `at` after `delta` seconds, brought down toward `speed_limit` where it is
+    /// over it.
+    pub fn eased(&self, at: Vec3, velocity: Vec3, slow: f32, delta: f32) -> Vec3 {
+        let speed = velocity.length();
+        let limit = self.speed_limit(at, slow);
+        if speed <= limit {
+            return velocity;
+        }
+        velocity * ((speed - EASING * delta).max(limit) / speed)
+    }
+
     /// The density of the air at `at`, where a planet has some; none out of the planets' homes.
     pub fn planet_air(&self, at: Vec3) -> Option<f32> {
         let planet = self.planet(self.frame_of(at))?;
@@ -456,11 +612,15 @@ impl Solar {
     pub fn speed_limit(&self, at: Vec3, slow: f32) -> f32 {
         let room = match self.frame_of(at) {
             Frame::Earth => 0.0,
-            Frame::Space => match &self.belt {
-                Some(belt) if belt.near(at - self.centre, 64.0) => 0.0,
-                Some(belt) if belt.near(at - self.centre, 192.0) => 0.5,
-                _ => 1.0,
-            },
+            Frame::Space => {
+                let out = at - self.centre;
+                let earth = ((out.length() - self.shell()) / EARTH_APPROACH).clamp(0.0, 1.0);
+                match &self.belt {
+                    Some(belt) if belt.near(out, 64.0) => 0.0,
+                    Some(belt) if belt.near(out, 192.0) => earth * 0.5,
+                    _ => earth,
+                }
+            }
             Frame::Planet(rank) => {
                 let planet = &self.planets[rank];
                 let high = planet.body.middle().distance(at) - planet.body.reach();
@@ -493,64 +653,68 @@ pub fn sky_axis() -> Vec3 {
     Quat::from_rotation_z(SKY_TILT_DEGREES * PI / 180.0) * Vec3::X
 }
 
+/// A solar system for the tests of what lives in it: the Earth, a moon going by and another
+/// planet afar, with a ring between them.
+#[doc(hidden)]
+pub fn test_system() -> Solar {
+    let planet = |id: &str, centre: IVec3, half: f32, orbit: Orbit| Planet {
+        id: id.into(),
+        body: Body {
+            centre,
+            half,
+            strength: 0.4,
+            round: true,
+        },
+        orbit,
+        air: 0.0,
+        ground: BlockId::Stone,
+        patches: BlockId::Stone,
+        poles: BlockId::Ice,
+        terrain: Terrain::Craters,
+    };
+    Solar {
+        earth: 1600.0,
+        ceiling: 1600,
+        sky: 400,
+        centre: Vec3::new(0.0, 10_450.0, 0.0),
+        edge: 12_800.0,
+        floor: 4800,
+        planets: vec![
+            planet(
+                "moon",
+                IVec3::new(258, 4200, -757),
+                192.0,
+                moon_orbit(5200.0, 8),
+            ),
+            planet(
+                "far",
+                IVec3::new(-4000, 4100, 3000),
+                240.0,
+                Orbit {
+                    radius: 7600.0,
+                    axis: Vec3::Y,
+                    period: 48_000,
+                    phase: 0.2,
+                },
+            ),
+        ],
+        belt: Some(Belt {
+            inner: 3700.0,
+            outer: 4500.0,
+            half_width: 250.0,
+            axis: Vec3::Z,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const ONE_DAY: f64 = crate::DAY_DURATION_IN_TICKS as f64;
 
-    fn planet(id: &str, centre: IVec3, half: f32, orbit: Orbit) -> Planet {
-        Planet {
-            id: id.into(),
-            body: Body {
-                centre,
-                half,
-                strength: 0.4,
-                round: true,
-            },
-            orbit,
-            air: 0.0,
-            ground: BlockId::Stone,
-            patches: BlockId::Stone,
-            poles: BlockId::Ice,
-            terrain: Terrain::Craters,
-        }
-    }
-
     fn solar() -> Solar {
-        Solar {
-            earth: 1600.0,
-            ceiling: 1600,
-            sky: 400,
-            centre: Vec3::new(0.0, 10_450.0, 0.0),
-            edge: 12_800.0,
-            floor: 4800,
-            planets: vec![
-                planet(
-                    "moon",
-                    IVec3::new(258, 4200, -757),
-                    192.0,
-                    moon_orbit(5200.0, 8),
-                ),
-                planet(
-                    "far",
-                    IVec3::new(-4000, 4100, 3000),
-                    240.0,
-                    Orbit {
-                        radius: 7600.0,
-                        axis: Vec3::Y,
-                        period: 48_000,
-                        phase: 0.2,
-                    },
-                ),
-            ],
-            belt: Some(Belt {
-                inner: 3700.0,
-                outer: 4500.0,
-                half_width: 250.0,
-                axis: Vec3::Z,
-            }),
-        }
+        test_system()
     }
 
     /// Where `at` is in space, exactly.
@@ -646,6 +810,92 @@ mod tests {
             let back = Vec2::new(back.x, back.z);
             assert!(back.distance(column) < 1.0, "{column} then {back}");
         }
+    }
+
+    /// The bug caught: the sky jumping as one leaves the Earth far from where it took off, its
+    /// Earth wrapped anew from the land under it there.
+    #[test]
+    fn the_sky_goes_on_turning_smoothly_from_the_ground_to_the_open_space() {
+        let solar = solar();
+        let star = Vec3::new(0.4, 0.2, 0.7).normalize();
+        let mut anchor = IVec2::ZERO;
+        let mut at = Vec3::new(900.0, 70.0, 300.0);
+        let mut seen = solar.view(at, 0.0, anchor).direction(star);
+        loop {
+            // it goes 3000 blocks aside as it climbs
+            at += Vec3::new(2.0, 1.0, 0.0);
+            let crossing = solar.crossing(at, 0.0, true, &mut anchor);
+            let now = solar.view(at, 0.0, anchor).direction(star);
+            assert!(now.distance(seen) < 0.02, "the sky jumps at {at}");
+            seen = now;
+            let Some(crossing) = crossing else { continue };
+            let after = solar.view(crossing.point(at), 0.0, anchor).direction(star);
+            assert!((crossing.turn * now).distance(after) < 0.01);
+            break;
+        }
+    }
+
+    #[test]
+    fn a_crossing_is_found_again_from_where_it_led() {
+        let solar = solar();
+        let time = 7_300.25;
+        let moon = solar.planets[0].clone();
+        let out = Vec3::new(0.48, -0.6, 0.64);
+        for at in [
+            Vec3::new(700.0, 1620.0, -900.0),
+            moon.body.middle() + out * (moon.domain() + 20.0),
+            solar.place(&moon, time) + out * (moon.domain() - 2.0),
+            solar.centre + out * (solar.shell() - 2.0),
+        ] {
+            let mut anchor = IVec2::ZERO;
+            let made = solar.crossing(at, time, true, &mut anchor).unwrap();
+            let after = made.point(at);
+            let found = solar.crossing_between(at, after, time, true);
+            let found = found.unwrap_or_else(|| panic!("{at} not found"));
+            let beside = at + Vec3::new(3.0, -2.0, 4.0);
+            assert!(found.point(beside).distance(made.point(beside)) < 5.0);
+            assert!(found.turn.angle_between(made.turn) < 0.01, "{at}");
+            assert!(found.boost.distance(made.boost) < 0.01, "{at}");
+            let back = found.inverse();
+            assert!(back.point(found.point(beside)).distance(beside) < 0.01);
+            let going = Vec3::new(30.0, -8.0, 12.0);
+            assert!(back.velocity(found.velocity(going)).distance(going) < 0.01);
+            // a teleport is none
+            let middle = match solar.frame_of(after) {
+                Frame::Space => solar.centre,
+                _ => after + Vec3::Y,
+            };
+            let away = after + (after - middle).normalize() * 500.0;
+            assert_eq!(solar.crossing_between(away, at, time, true), None);
+        }
+    }
+
+    #[test]
+    fn past_the_edge_one_is_brought_back_without_being_thrown() {
+        let solar = solar();
+        let mut at = solar.centre + Vec3::X * (solar.edge - 10.0);
+        let mut velocity = Vec3::X * SPACE_SPEED;
+        let delta = 1.0 / 60.0;
+        let mut farthest: f32 = 0.0;
+        for _ in 0..60 * 120 {
+            velocity += solar.push_back(at, velocity) * delta;
+            at += velocity * delta;
+            farthest = farthest.max(at.distance(solar.centre));
+        }
+        assert!(farthest < solar.edge + 600.0, "as far as {farthest}");
+        assert!(at.distance(solar.centre) < solar.edge);
+        assert!(velocity.length() < 30.0, "thrown back at {velocity}");
+    }
+
+    #[test]
+    fn the_clock_of_the_planets_is_the_worlds_and_goes_between_its_ticks() {
+        // the world tick 500 ran at the real-time tick 3000
+        let clock = PlanetClock::running(500, 3000);
+        assert_eq!(clock.at(3000.0), 500.0);
+        assert_eq!(clock.at(3003.0), 501.0);
+        assert!((clock.at(3001.5) - 500.5).abs() < 1e-9);
+        assert_eq!(clock, PlanetClock::running(501, 3003), "it does not change");
+        assert_eq!(PlanetClock::Still(77).at(9.0), 77.0);
     }
 
     #[test]

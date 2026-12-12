@@ -17,7 +17,10 @@ use super::{parts::PartKind, Vehicle, VehicleId, VehiclePose};
 use crate::{
     gravity::Gravity,
     messages::PlayerFrameInput,
-    players::{movement::MovementOutcome, Player},
+    players::{
+        movement::{let_go_of_places, MovementOutcome},
+        Player,
+    },
     world::ChunkMap,
 };
 
@@ -30,7 +33,7 @@ const BOARD_LIFT: f32 = 0.6;
 const LIFT_STEP: f32 = 0.05;
 /// How far out of the box of its grid's blocks a player aboard leaves it, in blocks.
 const LEAVE_MARGIN: f32 = 2.0;
-/// The steepest a deck leans from the world's up for a player to board it, in radians (45°).
+/// The steepest a deck leans from the up there for a player to board it, in radians (45°).
 const MAX_BOARD_TILT: f32 = std::f32::consts::FRAC_PI_4;
 /// Past this lean of its deck from the gravity there, in radians (70°), a player standing aboard
 /// is thrown off; one seated stays on its seat (the driver of a plane diving or climbing).
@@ -41,6 +44,9 @@ const LEAST_THROWING: f32 = 0.25;
 /// How far, in blocks, from the vehicle's pose on the server the pose a client saw may be for the
 /// server to take it: the client draws the vehicles a little in the past.
 pub const FRAME_TOLERANCE: f32 = 16.0;
+/// How long before, in seconds, a client may have seen a fast vehicle: it may then be that much
+/// of its way from the server's.
+const FRAME_LAG: f32 = 0.35;
 /// How far, in radians, the rotation a client saw may be from the server's, and its spin in
 /// radians per second from the server's by four times as much.
 const FRAME_TURN_TOLERANCE: f32 = 0.6;
@@ -137,7 +143,8 @@ pub fn checked_frame(
                 && frame.velocity.is_finite()
                 && frame.spin.is_finite();
             let near = finite
-                && frame.pose.translation.distance(own.pose.translation) <= FRAME_TOLERANCE
+                && frame.pose.translation.distance(own.pose.translation)
+                    <= FRAME_TOLERANCE.max(own.velocity.length() * FRAME_LAG)
                 && frame.pose.rotation.angle_between(own.pose.rotation) <= FRAME_TURN_TOLERANCE
                 && frame.velocity.distance(own.velocity) <= FRAME_SPEED_TOLERANCE
                 && frame.spin.distance(own.spin) <= FRAME_TURN_TOLERANCE * 4.0;
@@ -147,6 +154,33 @@ pub fn checked_frame(
             let deck = player.deck?;
             Some(DeckFrame::of(deck.vehicle, vehicles.get(deck.vehicle)?))
         }
+    }
+}
+
+/// Brings an input sent before its client saw the vehicle it names cross into another frame of
+/// the solar system into the frame the vehicle is in (`Vehicle::crossed`): the vehicle as the
+/// client saw it, the look, and the attitude a pilot asks of it.
+pub fn cross_input(input: &mut PlayerFrameInput, world: &ChunkMap) {
+    let Some((frame, solar)) = input.deck_frame.as_mut().zip(world.solar()) else {
+        return;
+    };
+    let Some(vehicle) = world.vehicles().get(frame.vehicle) else {
+        return;
+    };
+    let Some(crossing) = vehicle.crossed else {
+        return;
+    };
+    let seen = frame.pose.translation;
+    if !seen.is_finite() || solar.frame_of(seen) == solar.frame_of(vehicle.pose.translation) {
+        return;
+    }
+    frame.pose = frame.pose.crossed(&crossing);
+    frame.velocity = crossing.velocity(frame.velocity);
+    frame.spin = crossing.turn * frame.spin;
+    input.camera.translation = crossing.point(input.camera.translation);
+    input.camera.rotation = crossing.turn * input.camera.rotation;
+    if let Some(flight) = &mut input.flight {
+        flight.attitude = crossing.turn * flight.attitude;
     }
 }
 
@@ -179,7 +213,7 @@ pub(crate) fn move_on_decks(
             let outcome = move_player(player, world_map, action);
             if let Some(frame) = frame {
                 let vehicle = world_map.vehicles().get(frame.vehicle).expect("named");
-                if !board(player, vehicle, frame, start) {
+                if !board(player, world_map, vehicle, frame, start) {
                     bump(player, vehicle, frame, start);
                 }
             }
@@ -201,6 +235,8 @@ fn move_aboard(
     frame: DeckFrame,
     move_player: impl FnOnce(&mut Player, &ChunkMap, &PlayerFrameInput) -> MovementOutcome,
 ) -> MovementOutcome {
+    // The deck is down, whatever pulls in the world
+    let gravity = std::mem::replace(&mut player.gravity, Gravity::Down);
     player.position = deck.position;
     player.velocity = deck.velocity;
     let mut local = action.clone();
@@ -215,6 +251,8 @@ fn move_aboard(
     };
     player.deck = Some(deck);
     set_world_motion(player, &deck, &frame);
+    player.gravity = world_map.way_down(player.position, gravity);
+    outcome.regravitated = (player.gravity != gravity).then_some(gravity);
     // What the move tells of the world is turned back into it, and no column of ether rises
     // in the world from a cell of the grid
     outcome.gusted = outcome.gusted.map(|look| frame.pose.dir_to_world(look));
@@ -274,6 +312,13 @@ fn is_too_steep(world: &ChunkMap, pose: &VehiclePose, at: Vec3) -> bool {
         && pose.dir_to_world(Vec3::NEG_Y).angle_between(gravity) > MAX_ABOARD_TILT
 }
 
+/// Whether one at `at` in the world may step onto a deck posed at `pose`: where something pulls,
+/// it leans little from its up.
+fn may_board(world: &ChunkMap, pose: &VehiclePose, at: Vec3) -> bool {
+    let gravity = super::gravity_at(world, at);
+    gravity == Vec3::ZERO || pose.dir_to_world(Vec3::NEG_Y).angle_between(gravity) <= MAX_BOARD_TILT
+}
+
 /// Takes `player` off its deck, where it is in the world, with the velocity it has there. What
 /// holds it to places of the grid (a chain, a cable, a wall, a ledge, a seat) lets go.
 fn go_ashore(player: &mut Player) {
@@ -282,30 +327,28 @@ fn go_ashore(player: &mut Player) {
     }
 }
 
-/// Lets go of what holds `player` to places of the frame it leaves.
-fn let_go_of_places(player: &mut Player) {
-    player.footwork.rope = None;
-    player.footwork.zip = None;
-    player.footwork.cling = None;
-    player.footwork.mantle = None;
-    player.sitting = None;
-}
-
-/// Boards `player`, moved in the world from `start`, onto the deck of `vehicle` posed as
+/// Boards `player`, moved in `world` from `start`, onto the deck of `vehicle` posed as
 /// `frame` says: when its feet stand on a block of the grid, or its move crossed one, or the
 /// deck rose into its feet by no more than `BOARD_LIFT`. Returns whether it boarded.
-fn board(player: &mut Player, vehicle: &Vehicle, frame: DeckFrame, start: Vec3) -> bool {
-    let free = player.gravity == Gravity::Down
+fn board(
+    player: &mut Player,
+    world: &ChunkMap,
+    vehicle: &Vehicle,
+    frame: DeckFrame,
+    start: Vec3,
+) -> bool {
+    let free = player.gravity == world.way_down(player.position, player.gravity)
         && player.riding.is_none()
         && player.sitting.is_none()
         && player.sleeping.is_none()
         && !player.is_dead()
-        && frame.pose.tilt() <= MAX_BOARD_TILT;
+        && may_board(world, &frame.pose, player.position);
     if !free {
         return false;
     }
     let grid = &vehicle.grid;
-    let half = player.half_size();
+    // upright on the deck, whatever way is down in the world
+    let half = Gravity::Down.half_size(player.width, player.height);
     let collides = |centre: Vec3| grid.check_collision_box(&Aabb3d::new(centre, half));
     let (from, to) = (
         frame.pose.to_local(start),
@@ -360,7 +403,8 @@ fn board(player: &mut Player, vehicle: &Vehicle, frame: DeckFrame, start: Vec3) 
 /// it was across, as against a wall, its velocity across stopped. A vehicle is an obstacle.
 fn bump(player: &mut Player, vehicle: &Vehicle, frame: DeckFrame, start: Vec3) {
     let grid = &vehicle.grid;
-    let half = player.half_size();
+    // upright on the deck, whatever way is down in the world
+    let half = Gravity::Down.half_size(player.width, player.height);
     let collides =
         |world: Vec3| grid.check_collision_box(&Aabb3d::new(frame.pose.to_local(world), half));
     if !collides(player.position) || collides(start) {
@@ -617,6 +661,100 @@ mod tests {
             }
             assert_eq!(player.deck.is_some(), weightless);
         }
+    }
+
+    /// The world of `world_with_deck`, its deck landed on the side of a moon facing +X, and a
+    /// place over the middle of it.
+    fn world_with_a_ship_on_a_moons_side() -> (ChunkMap, Vec3) {
+        use crate::world::{solar::test_system, Bodies};
+        let solar = test_system();
+        let moon = solar.planets[0].body;
+        let rotation = Quat::from_rotation_arc(Vec3::Y, Vec3::X);
+        let middle = moon.middle() + Vec3::X * (moon.half + 1.0);
+        let pose = VehiclePose {
+            translation: middle - rotation * Vec3::new(4.5, 0.0, 4.5),
+            rotation,
+        };
+        let mut world = world_with_deck(pose, Vec3::ZERO);
+        world.set_bodies(Bodies::default().with_solar(Some(solar)));
+        for chunk in (0..27).map(|i| IVec3::new(i % 3, i / 3 % 3, i / 9) - 1) {
+            let at = crate::world::global_block_to_chunk_pos(&middle.floor().as_ivec3());
+            world.insert_chunk(at + chunk, Chunk::new());
+        }
+        (world, middle + Vec3::X * 2.5)
+    }
+
+    /// The bug caught: nobody could stand on the deck of a ship landed on the side of a planet,
+    /// which leans from the world's up by a right angle there.
+    #[test]
+    fn a_player_boards_a_ship_on_the_side_of_a_moon_and_stands_on_its_deck() {
+        let (world, above) = world_with_a_ship_on_a_moons_side();
+        let mut player = player_at(above);
+        player.gravity = Gravity::West;
+        for _ in 0..240 {
+            let action = input(&world, &player, &[]);
+            simulate_player_movement(&mut player, &world, &action);
+        }
+        let deck = player.deck.expect("aboard");
+        assert!(player.on_ground);
+        let feet = deck.position.y - player.height / 2.0;
+        assert!((feet - 1.0).abs() < 0.01, "feet at {feet}");
+        assert_eq!(player.gravity, Gravity::West, "still upright on the moon");
+    }
+
+    /// The bug caught: the inputs a pilot sent before it saw its ship cross to another frame of
+    /// the solar system were taken with the ship's new pose and the old look, turned from it.
+    #[test]
+    fn an_input_sent_before_its_ship_crossed_is_brought_across_with_it() {
+        use crate::world::{solar::test_system, Bodies};
+        let solar = test_system();
+        let pose = VehiclePose::at(Vec3::new(1200.0, 1617.0, 900.0));
+        let mut world = world_with_deck(pose, Vec3::new(3.0, 50.0, 0.0));
+        world.set_bodies(Bodies::default().with_solar(Some(solar.clone())));
+        let mut player = player_at(pose.to_world(Vec3::new(4.5, 2.0, 4.5)));
+        player.deck = Some(Deck {
+            vehicle: BOAT,
+            position: Vec3::new(4.5, 1.9, 4.5),
+            velocity: Vec3::ZERO,
+        });
+        let mut action = input(&world, &player, &[]);
+        action.camera =
+            Transform::from_translation(player.position).with_rotation(Quat::from_rotation_y(0.7));
+        // the pilot asks the attitude the ship has
+        action.flight = Some(crate::vehicles::flight::Flight {
+            attitude: pose.rotation,
+            dampeners: true,
+            lock: None,
+        });
+        let seen = action.deck_frame.unwrap();
+        let vehicle = world.vehicles_mut().get_mut(BOAT).unwrap();
+        let at = vehicle.centre_of_mass();
+        let crossing = solar
+            .crossing(at, 0.0, true, &mut vehicle.sky_anchor)
+            .expect("over the ceiling");
+        vehicle.cross(&crossing);
+        let own = DeckFrame::of(BOAT, vehicle);
+        assert!(own.pose.translation.distance(pose.translation) > 1000.0);
+        let before = seen.camera_to_local(&action.camera);
+        cross_input(&mut action, &world);
+        let frame = action.deck_frame.unwrap();
+        assert!(frame.pose.translation.distance(own.pose.translation) < 0.1);
+        let after = frame.camera_to_local(&action.camera);
+        assert!(after.rotation.angle_between(before.rotation) < 0.01);
+        let asked = action.flight.unwrap().attitude;
+        assert!(
+            asked.angle_between(own.pose.rotation) < 0.01,
+            "the ship is asked to turn"
+        );
+        assert_eq!(
+            checked_frame(&player, &action, &world),
+            Some(frame),
+            "taken as the client saw it"
+        );
+        // and one sent after is left as it is
+        let sent = action.clone();
+        cross_input(&mut action, &world);
+        assert_eq!(action.deck_frame, sent.deck_frame);
     }
 
     #[test]

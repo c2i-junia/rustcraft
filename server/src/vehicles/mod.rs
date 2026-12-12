@@ -4,6 +4,8 @@
 
 pub mod broadcast;
 pub mod command;
+#[cfg(test)]
+mod crossing_tests;
 pub mod damage;
 #[cfg(test)]
 mod flight_tests;

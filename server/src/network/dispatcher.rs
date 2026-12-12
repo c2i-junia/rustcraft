@@ -291,6 +291,8 @@ pub fn register_systems(app: &mut App) {
                 // The clicks on the `Scripted` blocks go to the mods at once
                 // but those on the order boards, which the game answers
                 (
+                    // the planets stand where the inputs of the tick find them
+                    world::planets::planet_clock_system.run_if(world_runs),
                     handle_player_inputs_system,
                     (
                         world::orders::order_board_system.in_set(FeatureSet::Orders),

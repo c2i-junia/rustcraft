@@ -14,6 +14,7 @@ use bevy::math::{
 
 use super::aboard::{Deck, DeckFrame};
 use crate::{
+    gravity::Gravity,
     messages::{NetworkAction, PlayerFrameInput},
     players::{
         blocks::{held_item, holds_what_places, BlockInteractions},
@@ -81,6 +82,7 @@ pub fn interact_on_grid(
     local.predicted_block = None;
     let (world_position, world_velocity) = (player.position, player.velocity);
     let seated = player.sitting.is_some();
+    let gravity = player.gravity;
     player.position = frame.pose.to_local(world_position);
     let aimed = raycast::raycast(
         &vehicle.grid,
@@ -147,7 +149,10 @@ pub fn interact_on_grid(
         player.position = world_position;
         return Some(BlockInteractions::default());
     }
+    // The grid's down is its own, whatever pulls in the world
+    player.gravity = Gravity::Down;
     let mut interactions = interact(player, &mut vehicle.grid, &local);
+    player.gravity = gravity;
     if player.sitting.is_some() && !seated {
         // Seated on the grid: aboard, still on the seat
         let deck = Deck {

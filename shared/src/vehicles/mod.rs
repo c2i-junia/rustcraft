@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use bevy::math::{IVec3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::world::solar::Crossing;
 use crate::world::{global_block_to_chunk_pos, BlockData, BlockHitbox, Chunk, ChunkMap};
 use crate::CHUNK_SIZE;
 
@@ -108,6 +109,14 @@ impl VehiclePose {
     /// A direction of the world, in the grid's frame.
     pub fn dir_to_local(&self, world: Vec3) -> Vec3 {
         self.rotation.inverse() * world
+    }
+
+    /// The pose on the other side of `crossing`.
+    pub fn crossed(&self, crossing: &Crossing) -> Self {
+        Self {
+            translation: crossing.point(self.translation),
+            rotation: (crossing.turn * self.rotation).normalize(),
+        }
     }
 
     /// How far the grid's up leans from the world's up, in radians.
@@ -230,6 +239,10 @@ pub struct Vehicle {
     /// The square of the land its Earth is wrapped from (`Player::sky_anchor`). Only the server
     /// knows it; saved.
     pub sky_anchor: bevy::math::IVec2,
+    /// The last crossing it made from a frame of the solar system to another: the inputs its
+    /// clients sent before they saw it are brought across (`aboard::cross_input`). Only the
+    /// server knows it.
+    pub crossed: Option<Crossing>,
     /// The ergol in its tanks (`ergol`), which weighs: `set_ergol`.
     ergol: f32,
     mass: MassReport,
@@ -269,6 +282,7 @@ impl Vehicle {
             power_asked: Vec::new(),
             power_fed: Vec::new(),
             sky_anchor: Default::default(),
+            crossed: None,
             ergol: 0.0,
             mass: MassReport::default(),
             mass_revision: 0,
@@ -435,6 +449,8 @@ impl Vehicle {
                     off.grid.insert_power_cell(cell, *state);
                 }
             }
+            off.sky_anchor = self.sky_anchor;
+            off.crossed = self.crossed;
             for cell in part {
                 self.grid.remove_block(cell);
                 self.changed.insert(cell.to_array());
@@ -561,10 +577,27 @@ impl Vehicle {
         }
     }
 
+    /// Goes over to the other frame of `crossing`, its motion with it. An anchored one stays at
+    /// rest there.
+    pub fn cross(&mut self, crossing: &Crossing) {
+        self.pose = self.pose.crossed(crossing);
+        if !self.anchored {
+            self.velocity = crossing.velocity(self.velocity);
+            self.spin = crossing.turn * self.spin;
+        }
+        // what its pilot asks of it is asked in the map too
+        self.reference = crossing.velocity(self.reference);
+        if let Some(flight) = &mut self.controls.flight {
+            flight.attitude = crossing.turn * flight.attitude;
+        }
+        self.crossed = Some(*crossing);
+    }
+
     /// Whether its hull rests on the ground of `world`: a corner of a block of its collider (a
     /// wheel or a propeller is none, `PartKind::is_out_of_collider`) within `HULL_CLEARANCE` of a
     /// block under it. Its wheels do not carry a vehicle so: its hull drags.
     pub fn hull_on_ground(&self, world: &ChunkMap) -> bool {
+        let down = gravity_at(world, self.centre_of_mass()).normalize_or(Vec3::NEG_Y);
         self.blocks()
             .filter(|(_, block)| {
                 !parts::PartKind::of(block.id).is_some_and(parts::PartKind::is_out_of_collider)
@@ -577,7 +610,7 @@ impl Vehicle {
                         .pose
                         .to_world(cell.as_vec3() + Vec3::new(inset(1), inset(2), inset(4)));
                     world
-                        .get_block((at - Vec3::Y * HULL_CLEARANCE).floor().as_ivec3())
+                        .get_block((at + down * HULL_CLEARANCE).floor().as_ivec3())
                         .is_some_and(|block| block.get_hitbox() != BlockHitbox::None)
                 })
             })

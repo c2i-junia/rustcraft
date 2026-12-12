@@ -121,7 +121,7 @@ pub fn select_pull(map: &ChunkMap, point: Vec3, current: Gravity) -> Pull {
     }
     map.zones()
         .pull(point, current)
-        .unwrap_or_else(|| map.world_pull(point.y))
+        .unwrap_or_else(|| map.world_pull_at(point, current))
 }
 
 /// The gravity of `select_pull`: that of the crystals, else of the bodies, else of the zones,

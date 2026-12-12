@@ -89,7 +89,7 @@ pub fn terrain_held_by(player: &Player) -> [IVec3; 2] {
 pub fn is_player_terrain_loaded(player: &Player, world_map: &ChunkMap) -> bool {
     terrain_held_by(player)
         .iter()
-        .all(|chunk| world_map.is_chunk_loaded(*chunk))
+        .all(|chunk| world_map.is_chunk_known(*chunk))
 }
 
 /// How far under the floor of its world (`ChunkMap::floor`) a player has fallen out of it.
@@ -123,6 +123,9 @@ pub struct MovementOutcome {
     /// Where the camera looks after going through a portal in this input, set upright: for the
     /// client to turn its camera to, which the next inputs bring.
     pub turned: Option<Look>,
+    /// The crossing of the player into another frame of the solar system in this input
+    /// (`crossing::cross_frames`): for the client to turn its view by it.
+    pub crossed: Option<crate::world::solar::Crossing>,
     /// How much the move tired the player (`Player::exhaust`): for the server to apply, the
     /// client's prediction drops it.
     pub exhaustion: f32,
@@ -429,11 +432,24 @@ pub fn finish_move(
     action: &PlayerFrameInput,
     start: MoveStart,
 ) -> MovementOutcome {
+    let outcome = crate::vehicles::aboard::move_on_decks(player, world_map, action, move_player);
+    let delta = action.delta_ms.min(MAX_FRAME_DELTA_MS) as f32 / 1000.0;
     MovementOutcome {
         spell: start.spell,
         swing: start.swing,
-        ..crate::vehicles::aboard::move_on_decks(player, world_map, action, move_player)
+        crossed: super::crossing::cross_frames(player, world_map, action, delta),
+        ..outcome
     }
+}
+
+/// Lets go of what holds `player` to places of the frame it leaves (a chain, a cable, a wall, a
+/// ledge, a seat).
+pub(crate) fn let_go_of_places(player: &mut Player) {
+    player.footwork.rope = None;
+    player.footwork.zip = None;
+    player.footwork.cling = None;
+    player.footwork.mantle = None;
+    player.sitting = None;
 }
 
 /// `simulate_player_movement` but the spells.
@@ -862,7 +878,13 @@ pub(super) fn move_in_frame(
     let pull = reel(player, world_map, action, delta, delta_ms as u32);
     hold_rope(player, delta, pull);
     if drifting {
-        player.velocity = player.velocity.clamp_length_max(DRIFT_TOP_SPEED);
+        player.velocity = match world_map.map.solar() {
+            Some(solar) => {
+                let at = player.gravity.to_world(player.position);
+                solar.eased(at, player.velocity, DRIFT_TOP_SPEED, delta)
+            }
+            None => player.velocity.clamp_length_max(DRIFT_TOP_SPEED),
+        };
     }
     let impact = player.velocity.y;
     let mut landed = move_vertically(player, world_map, delta);
@@ -1051,6 +1073,7 @@ pub(super) fn move_in_frame(
     MovementOutcome {
         fallen: landed,
         turned,
+        crossed: None,
         exhaustion,
         crashed,
         regravitated: None,

@@ -48,6 +48,8 @@ pub struct ChunkMap {
     /// and those the worldgen mods declare, read by `crystals::select_pull`. None until the
     /// server or the client sets them.
     bodies: crate::world::Bodies,
+    /// What time it is for the planets of the solar system.
+    planet_clock: crate::world::solar::PlanetClock,
     /// Where the world's own weight fades with height (`world_pull`), as a worldgen mod
     /// declares it: none until the server or the client sets it, and in most worlds.
     vault: Option<crate::world::Vault>,
@@ -355,9 +357,52 @@ impl ChunkMap {
         }
     }
 
+    /// The way down at `point` for one whose gravity is `current`, crystals and zones aside: that
+    /// of the body whose field holds it, else the world's; `current` still in the open space,
+    /// where nothing pulls.
+    pub fn way_down(
+        &self,
+        point: Vec3,
+        current: crate::gravity::Gravity,
+    ) -> crate::gravity::Gravity {
+        self.bodies()
+            .pull(point, current)
+            .unwrap_or_else(|| self.world_pull_at(point, current))
+            .gravity
+    }
+
+    /// `world_pull` at `point` for one whose gravity is `current`, which it keeps where a solar
+    /// system leaves it weightless: there is no down there to turn to.
+    pub fn world_pull_at(
+        &self,
+        point: Vec3,
+        current: crate::gravity::Gravity,
+    ) -> crate::gravity::Pull {
+        let mut pull = self.world_pull(point.y);
+        if pull.weight == 0.0 && self.solar().is_some() {
+            pull.gravity = current;
+        }
+        pull
+    }
+
     /// The solar system over the world, if a pack declares one (`world::solar`).
     pub fn solar(&self) -> Option<&std::sync::Arc<crate::world::Solar>> {
         self.bodies.solar()
+    }
+
+    pub fn planet_clock(&self) -> crate::world::solar::PlanetClock {
+        self.planet_clock
+    }
+
+    pub fn set_planet_clock(&mut self, clock: crate::world::solar::PlanetClock) {
+        self.planet_clock = clock;
+    }
+
+    /// Whether the chunk at `chunk_pos` is in this map, or in the open space, where there is
+    /// nothing to wait for (`Solar::is_open`).
+    pub fn is_chunk_known(&self, chunk_pos: IVec3) -> bool {
+        self.is_chunk_loaded(chunk_pos)
+            || self.solar().is_some_and(|solar| solar.is_open(chunk_pos))
     }
 
     /// The density of the open air at `at`: a planet's near its home (`Planet::air_at`), else 1

@@ -767,6 +767,9 @@ pub fn update_world_from_network(
                 observe(&mut clock, motions.tick);
                 commands.write_message(crate::vehicles::VehicleMotionsSeen(motions));
             }
+            ServerToClientMessage::PlanetClock(clock) => {
+                world.blocks.set_planet_clock(clock);
+            }
             ServerToClientMessage::SpellCast(seen) => {
                 commands.write_message(crate::spells::SeenCast(seen));
             }

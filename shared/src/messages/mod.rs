@@ -411,6 +411,9 @@ pub enum ServerToClientMessage {
     /// (`client.set-replay`): the client plays again what it received over that window
     /// (`client::replay`), and the view is sent again when its votes change. `None` ends it.
     Replay(Option<ReplayView>),
+    /// What time it is for the planets (`world::solar`): to a player who joins a world with a
+    /// solar system, and to everyone when it changes.
+    PlanetClock(crate::world::solar::PlanetClock),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.

@@ -2,7 +2,7 @@
 //! seated at a vehicle's helm steers it with its movement keys, and a Core placed in the world
 //! makes a vehicle of itself.
 
-use bevy::math::{IVec3, Vec3};
+use bevy::math::{IVec2, IVec3, Vec3};
 use shared::vehicles::flight::{in_space, is_ship, reference_velocity, Flight, Lock};
 use shared::world::solar::Frame;
 use shared::{
@@ -105,7 +105,7 @@ pub fn idle_unmanned<'a>(
 /// Makes a vehicle of each Core placed in the world at `placed_at`: the block leaves the world
 /// for the cell `(0, 0, 0)` of a new vehicle there, anchored, so that it does not fall while it
 /// is built on. Past `MAX_VEHICLES`, the Core stays a block of the world.
-pub fn found_on_cores(chunks: &mut ChunkMap, placed_at: &[IVec3]) {
+pub fn found_on_cores(chunks: &mut ChunkMap, placed_at: &[IVec3], sky_anchor: IVec2) {
     for &cell in placed_at {
         let Some(block) = chunks.get_block(cell).copied() else {
             continue;
@@ -118,6 +118,7 @@ pub fn found_on_cores(chunks: &mut ChunkMap, placed_at: &[IVec3]) {
             Vehicle::from_blocks([(IVec3::ZERO, block)], VehiclePose::at(cell.as_vec3()));
         vehicle.anchored = true;
         vehicle.velocity = Vec3::ZERO;
+        vehicle.sky_anchor = sky_anchor;
         let id = super::command::new_id(chunks);
         chunks.vehicles_mut().insert(id, vehicle);
     }

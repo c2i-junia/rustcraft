@@ -8,6 +8,7 @@ pub mod bow;
 pub mod collision;
 pub mod constants;
 pub mod consumption;
+mod crossing;
 mod data;
 pub mod effects;
 pub mod enchanting;

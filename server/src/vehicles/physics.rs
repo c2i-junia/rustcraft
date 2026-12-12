@@ -50,6 +50,8 @@ struct Body {
     mass_revision: u64,
     anchored: bool,
     frozen: bool,
+    /// How it went when it froze (`freeze_over_unloaded`), which it goes on with after.
+    held: (r::Vector, r::Vector),
 }
 
 /// The solid blocks of a chunk of the world, for the vehicles near it.
@@ -159,6 +161,12 @@ pub fn vehicle_physics_system(
     // The players aboard go where their decks went, and those in the way are hit
     for player in world_map.players.values_mut() {
         shared::vehicles::aboard::carry(player, &world_map.chunks);
+        let vehicle = player
+            .deck
+            .and_then(|deck| world_map.chunks.vehicles().get(deck.vehicle));
+        if let Some(vehicle) = vehicle {
+            player.sky_anchor = vehicle.sky_anchor;
+        }
     }
     super::ram::run_over(&world_map.chunks, world_map.players.values_mut());
     // What is torn off drops as a broken block's items, but in a Creative world
@@ -195,8 +203,9 @@ pub fn step(physics: &mut VehiclePhysics, chunks: &mut ChunkMap, tick: u64) -> V
     ask_power(chunks, &burnt);
     let VehiclePhysics { world, impacts, .. } = physics;
     world.step_with_events(&(), impacts);
-    cap_speed(physics);
+    cap_speed(physics, chunks);
     read_back(physics, chunks);
+    cross_frames(physics, chunks, tick);
     lose_the_fallen(chunks);
     tear_off(physics, chunks)
 }
@@ -562,6 +571,7 @@ fn make_body(world: &mut r::PhysicsWorld, id: VehicleId, vehicle: &Vehicle) -> B
         mass_revision: vehicle.mass_revision(),
         anchored: vehicle.anchored,
         frozen: false,
+        held: (r::Vector::ZERO, r::Vector::ZERO),
     }
 }
 
@@ -705,15 +715,15 @@ fn terrain_collider(chunks: &ChunkMap, chunk_pos: IVec3) -> Option<r::Collider> 
     })
 }
 
-/// Freezes the vehicles whose terrain is not all loaded, as the mobs over unloaded chunks, and
-/// frees them once it is.
+/// Freezes the vehicles whose terrain is not all known (`ChunkMap::is_chunk_known`), as the mobs
+/// over unloaded chunks, and frees them once it is, going on as they went.
 fn freeze_over_unloaded(
     physics: &mut VehiclePhysics,
     chunks: &ChunkMap,
     needed: &HashMap<VehicleId, Vec<IVec3>>,
 ) {
     for (id, list) in needed {
-        let frozen = list.iter().any(|pos| !chunks.is_chunk_loaded(*pos));
+        let frozen = list.iter().any(|pos| !chunks.is_chunk_known(*pos));
         let Some(body) = physics.bodies.get_mut(id) else {
             continue;
         };
@@ -722,6 +732,9 @@ fn freeze_over_unloaded(
         }
         body.frozen = frozen;
         if let Some(rb) = physics.world.bodies.get_mut(body.handle) {
+            if frozen {
+                body.held = (rb.linvel(), rb.angvel());
+            }
             rb.set_body_type(
                 if frozen {
                     r::RigidBodyType::KinematicPositionBased
@@ -730,6 +743,10 @@ fn freeze_over_unloaded(
                 },
                 true,
             );
+            if !frozen {
+                rb.set_linvel(body.held.0, true);
+                rb.set_angvel(body.held.1, true);
+            }
         }
     }
 }
@@ -811,15 +828,24 @@ fn apply_forces(physics: &mut VehiclePhysics, chunks: &ChunkMap) -> Vec<(Vehicle
 }
 
 /// Clamps the velocity of every body to `MAX_VEHICLE_SPEED` (`docs/rfcs/space-living.md`, 5.1),
-/// so that the terrain loads in time ahead of a vehicle and f32 holds its position.
-fn cap_speed(physics: &mut VehiclePhysics) {
+/// so that the terrain loads in time ahead of a vehicle and f32 holds its position; in a solar
+/// system, brings it down toward the limit of where it is (`Solar::eased`), and pushes it back
+/// from the edge of the open space.
+fn cap_speed(physics: &mut VehiclePhysics, chunks: &ChunkMap) {
     let max = shared::vehicles::MAX_VEHICLE_SPEED;
     for body in physics.bodies.values() {
         let Some(rb) = physics.world.bodies.get_mut(body.handle) else {
             continue;
         };
         let velocity = from_r(rb.linvel());
-        if velocity.length() > max {
+        if let Some(solar) = chunks.solar() {
+            let at = from_r(rb.center_of_mass());
+            let pushed = velocity + solar.push_back(at, velocity) * STEP;
+            let eased = solar.eased(at, pushed, max, STEP);
+            if eased != velocity {
+                rb.set_linvel(to_r(eased), false);
+            }
+        } else if velocity.length() > max {
             rb.set_linvel(to_r(velocity.clamp_length_max(max)), false);
         }
     }
@@ -842,6 +868,43 @@ fn read_back(physics: &VehiclePhysics, chunks: &mut ChunkMap) {
         } else {
             vehicle.velocity = from_r(rb.linvel());
             vehicle.spin = from_r(rb.angvel());
+        }
+    }
+}
+
+/// Takes each vehicle that left its frame of the solar system to the one it went into, its
+/// motion kept, seen from there; an anchored one only where a planet comes upon it. The players
+/// aboard follow (`aboard::carry`).
+fn cross_frames(physics: &mut VehiclePhysics, chunks: &mut ChunkMap, tick: u64) {
+    let Some(solar) = chunks.solar().cloned() else {
+        return;
+    };
+    let clock = chunks.planet_clock();
+    let time = clock.at(tick as f64);
+    for (id, vehicle) in chunks.vehicles_mut().iter_mut() {
+        let at = vehicle.centre_of_mass();
+        let crossing = solar.crossing(at, time, clock.is_running(), &mut vehicle.sky_anchor);
+        let Some(crossing) = crossing else {
+            continue;
+        };
+        vehicle.cross(&crossing);
+        let Some(body) = physics.bodies.get_mut(&id) else {
+            continue;
+        };
+        body.held = (
+            to_r(crossing.velocity(from_r(body.held.0))),
+            to_r(crossing.turn * from_r(body.held.1)),
+        );
+        if let Some(rb) = physics.world.bodies.get_mut(body.handle) {
+            let pose = r::Pose::from_parts(
+                to_r(vehicle.pose.translation),
+                quat_to_r(vehicle.pose.rotation),
+            );
+            rb.set_position(pose, true);
+            if !body.anchored && !body.frozen {
+                rb.set_linvel(to_r(vehicle.velocity), true);
+                rb.set_angvel(to_r(vehicle.spin), true);
+            }
         }
     }
 }
