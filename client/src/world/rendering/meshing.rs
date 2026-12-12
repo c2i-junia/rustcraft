@@ -1118,7 +1118,7 @@ struct FaceLayers {
     used: [bool; CUBE_FACES * CHUNK_SIZE as usize],
     looks: Vec<FaceLook>,
     /// The index in `looks` of each look, by what it comes from.
-    ids: bevy::platform::collections::HashMap<(BlockId, usize, u32, [u8; 4]), u32>,
+    ids: bevy::platform::collections::HashMap<(BlockId, u32, usize, u32, [u8; 4]), u32>,
 }
 
 impl FaceLayers {
@@ -1141,7 +1141,8 @@ impl FaceLayers {
     }
 
     /// Lays the face `face_index` of `CUBE` of the block at `local`, which looks like `look` as
-    /// all the faces of `block_id` that are at that index, that `height` and that light do.
+    /// all the faces of `block_id` that are at that index, of that tile (a block's state may
+    /// change it: the bars of a battery), that `height` and that light do.
     fn add(
         &mut self,
         face_index: usize,
@@ -1157,10 +1158,10 @@ impl FaceLayers {
         }
         let next_id = self.looks.len() as u32 + 1;
         // The census's variants merge across what they ignore
-        let block_id = match merge {
-            Merge::IgnoreLook | Merge::GeometryOnly if look.liquid => BlockId::Water,
-            Merge::IgnoreLook | Merge::GeometryOnly => BlockId::Stone,
-            _ => block_id,
+        let (block_id, tile) = match merge {
+            Merge::IgnoreLook | Merge::GeometryOnly if look.liquid => (BlockId::Water, 0),
+            Merge::IgnoreLook | Merge::GeometryOnly => (BlockId::Stone, 0),
+            _ => (block_id, look.tile),
         };
         let light = match merge {
             Merge::IgnoreLight | Merge::GeometryOnly => [0; 4],
@@ -1169,7 +1170,7 @@ impl FaceLayers {
         };
         let id = *self
             .ids
-            .entry((block_id, face_index, look.height.to_bits(), light))
+            .entry((block_id, tile, face_index, look.height.to_bits(), light))
             .or_insert_with(|| {
                 self.looks.push(look);
                 next_id
@@ -3998,6 +3999,29 @@ mod tests {
         let pool = [IVec3::new(1, 1, 1), IVec3::new(2, 1, 1)].map(|pos| (pos, BlockId::Water));
         assert_eq!(top_vertices(&mesh_of(&walled(&pool)).liquid_mesh).len(), 4);
         assert_eq!(top_vertices(&mesh_of(&pool).liquid_mesh).len(), 2 * 4);
+    }
+
+    /// The bug caught: every battery of a chunk that faces north drawn with the bars of the first.
+    #[test]
+    fn blocks_of_one_id_in_two_states_keep_their_own_faces() {
+        use shared::world::power::state;
+        let tiles: HashMap<String, u32> = (0..=4)
+            .map(|bars| (format!("BatteryFront{bars}"), 10 + bars))
+            .chain([("_Default".to_string(), 0)])
+            .collect();
+        let mut world = ChunkMap::default();
+        world.insert_chunk(IVec3::ZERO, Chunk::new());
+        for (x, bars) in [(4, 1), (5, 3)] {
+            let battery = BlockData {
+                level: bars & state::BARS,
+                ..BlockData::new(BlockId::Battery, BlockDirection::Front)
+            };
+            world.set_block(IVec3::new(x, 4, 4), battery);
+        }
+        let chunk = world.chunk(IVec3::ZERO).unwrap();
+        let mesh = generate_chunk_mesh(&world, chunk, &IVec3::ZERO, &BlockLooks::new(&tiles));
+        let drawn = tiles_of(&mesh.solid_mesh.unwrap());
+        assert!(drawn.contains(&11) && drawn.contains(&13), "{drawn:?}");
     }
 
     #[test]
