@@ -1770,6 +1770,7 @@
     "hud.sleep.leave": "Sautez ou accroupissez-vous pour quitter le lit",
     "hud.flight": "Instruments de vol",
     "hud.flight.altitude": "Altitude",
+    "hud.flight.battery": "Batterie",
     "hud.flight.beside": "Référence",
     "hud.flight.blocks": "{blocks} blocs",
     "hud.flight.climb": "Montée",

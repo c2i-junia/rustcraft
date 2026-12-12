@@ -1770,6 +1770,7 @@
     "hud.sleep.leave": "Jump or sneak to leave the bed",
     "hud.flight": "Flight instruments",
     "hud.flight.altitude": "Altitude",
+    "hud.flight.battery": "Battery",
     "hud.flight.beside": "Reference",
     "hud.flight.blocks": "{blocks} blocks",
     "hud.flight.climb": "Climb",

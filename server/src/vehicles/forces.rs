@@ -945,10 +945,12 @@ fn balanced_jets(
         spread += Mat2::IDENTITY * (1e-3 * (spread.x_axis.x + spread.y_axis.y) + 1e-3);
         let k = spread.inverse() * sum;
         let share = |lever: Vec2| 1.0 - k.dot(lever);
+        // of those that push: a thruster without air or fuel is no measure of the others
         let most = group
             .iter()
+            .filter(|(_, _, thrust)| *thrust > 0.0)
             .map(|(_, lever, _)| share(*lever))
-            .fold(1e-3, f32::max);
+            .fold(1e-6, f32::max);
         for (i, lever, _) in group {
             shares[i] = (share(lever) / most).clamp(LEAST_BALANCED, 1.0);
         }

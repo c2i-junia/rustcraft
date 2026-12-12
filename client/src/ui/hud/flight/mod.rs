@@ -1,7 +1,8 @@
 //! The instruments of a ship with thrusters, for the player at its helm
 //! (`docs/rfcs/solar-system.md`): a panel at the bottom right with the ship and how hard its jets
 //! push each way now (`schematic`), its speed beside the body its dampeners match, how fast it
-//! nears it, its height, its weight, its ergol and its dampeners; and in space the marks over the
+//! nears it, its height, its weight, its ergol, its batteries and its
+//! dampeners; and in space the marks over the
 //! world (`marks`). They take the place of the line of the other vehicles (`mount`).
 
 pub mod marks;
@@ -21,7 +22,7 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::hotbar::Hotbar;
-use crate::ui::hud::mount::{clear_of_the_bars, decimal};
+use crate::ui::hud::mount::{clear_of_the_bars, decimal, lacks_power};
 use crate::ui::hud::InventoryRoot;
 use crate::ui::theme;
 use crate::vehicles::pilot::{targets, Pilot, Target};
@@ -50,12 +51,13 @@ pub enum Line {
     Weight,
     Ergol,
     Fuel,
+    Battery,
     Dampeners,
     FreeLook,
 }
 
 impl Line {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Reference,
         Self::Speed,
         Self::Approach,
@@ -63,12 +65,13 @@ impl Line {
         Self::Weight,
         Self::Ergol,
         Self::Fuel,
+        Self::Battery,
         Self::Dampeners,
         Self::FreeLook,
     ];
 
     fn has_a_gauge(self) -> bool {
-        matches!(self, Self::Ergol | Self::Fuel)
+        matches!(self, Self::Ergol | Self::Fuel | Self::Battery)
     }
 }
 
@@ -80,13 +83,18 @@ pub struct LineValue(Line);
 #[derive(Component)]
 pub struct LineGauge(Line);
 
-/// Whether the instruments show for `vehicle`: it has a thruster, a nozzle or a maneuvering
-/// thruster.
+/// Whether the instruments show for `vehicle`: it has a thruster, a nozzle, a maneuvering
+/// thruster or an ion thruster.
 pub fn has_jets(vehicle: &Vehicle) -> bool {
     vehicle.blocks().any(|(_, block)| {
         matches!(
             PartKind::of(block.id),
-            Some(PartKind::Thruster | PartKind::Nozzle | PartKind::Maneuvering)
+            Some(
+                PartKind::Thruster
+                    | PartKind::Nozzle
+                    | PartKind::Maneuvering
+                    | PartKind::IonThruster
+            )
         )
     })
 }
@@ -258,6 +266,20 @@ impl Reading<'_> {
                     return None;
                 }
                 tank("hud.flight.fuel", self.vehicle.fuel / fuel::MAX_FUEL)
+            }
+            // Creative's batteries run out as any
+            Line::Battery => {
+                let charge = self.vehicle.charge;
+                let short = lacks_power(self.vehicle);
+                if charge.is_none() && !short {
+                    return None;
+                }
+                let mut shown = tank("hud.flight.battery", f32::from(charge.unwrap_or(0)) / 100.0);
+                if short {
+                    shown.value = tr("hud.vehicle.no_power").to_string();
+                    shown.colour = theme::danger();
+                }
+                shown
             }
             Line::Dampeners => {
                 let (on, _) = self.space?;

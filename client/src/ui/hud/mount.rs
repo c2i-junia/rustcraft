@@ -170,8 +170,7 @@ pub fn vehicle_text(
             tr("hud.vehicle.no_charge").to_string()
         });
     }
-    // they got less than half of what they asked at the last world tick (`Vehicle::powered`)
-    if !vehicle.powered && runs_on_power(vehicle) {
+    if lacks_power(vehicle) {
         parts.push(tr("hud.vehicle.no_power").to_string());
     }
     let capacity = ergol::capacity(vehicle);
@@ -195,14 +194,16 @@ pub fn vehicle_text(
     parts.join("  ·  ")
 }
 
-/// Whether `vehicle` has an electric motor or an ion thruster.
-fn runs_on_power(vehicle: &Vehicle) -> bool {
-    vehicle.blocks().any(|(_, block)| {
-        matches!(
-            PartKind::of(block.id),
-            Some(PartKind::Motor | PartKind::IonThruster)
-        )
-    })
+/// Whether `vehicle` has an electric motor or an ion thruster short of power: they got less than
+/// half of what they asked at the last world tick (`Vehicle::powered`).
+pub fn lacks_power(vehicle: &Vehicle) -> bool {
+    !vehicle.powered
+        && vehicle.blocks().any(|(_, block)| {
+            matches!(
+                PartKind::of(block.id),
+                Some(PartKind::Motor | PartKind::IonThruster)
+            )
+        })
 }
 
 /// The keys a ship flies with in space, as `key_map` has them.
