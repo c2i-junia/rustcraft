@@ -8,12 +8,13 @@
 //! it. Its key, `/claude` alone, a click on a badge and the Claude button of the pause menu
 //! (`button`) open it.
 //!
-//! The game also draws the pictures of the world they ask for (`picture`).
+//! The game also draws the pictures of the world they ask for (`picture`), and shows their work in
+//! the world (`scene`, after `crew`).
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_renet::RenetClient;
-use shared::claude::{ClaudeNews, ClaudeOrder, CLAUDE_FEATURE};
+use shared::claude::{Activity, ClaudeNews, ClaudeOrder, CLAUDE_FEATURE};
 use shared::features::FeatureCodec;
 use shared::messages::ClientToServerMessage;
 use web_time::Instant;
@@ -24,16 +25,23 @@ use crate::ui::widgets::shortened::Shortened;
 
 pub mod badges;
 pub mod button;
+pub mod crew;
 pub mod panel;
 pub mod picture;
+pub mod scene;
 pub mod threads;
 pub mod transcript;
 
 use picture::{Look, Pictures};
 use threads::ClaudeThreads;
 
+/// What a thread does at a place of the world, as the server told it (`ClaudeNews::Activity`).
+#[derive(Message, Clone, Debug)]
+pub struct ClaudeActivity(pub Activity);
+
 pub fn claude_threads_plugin(app: &mut App) {
     app.init_resource::<ClaudeThreads>()
+        .add_message::<ClaudeActivity>()
         .add_systems(OnExit(GameState::Game), |mut commands: Commands| {
             commands.insert_resource(ClaudeThreads::default());
         })
@@ -42,6 +50,7 @@ pub fn claude_threads_plugin(app: &mut App) {
     button::plugin(app);
     panel::plugin(app);
     picture::plugin(app);
+    scene::plugin(app);
     transcript::plugin(app);
 }
 
@@ -50,6 +59,7 @@ fn receive_news(
     mut incoming: MessageReader<IncomingFeatureMessage>,
     mut threads: ResMut<ClaudeThreads>,
     mut pictures: ResMut<Pictures>,
+    mut activities: MessageWriter<ClaudeActivity>,
 ) {
     for IncomingFeatureMessage(msg) in incoming.read() {
         if msg.feature != CLAUDE_FEATURE {
@@ -58,6 +68,9 @@ fn receive_news(
         match ClaudeNews::decode(msg) {
             Ok(ClaudeNews::Look { ticket, from, at }) => {
                 pictures.asked.push_back(Look { ticket, from, at });
+            }
+            Ok(ClaudeNews::Activity(activity)) => {
+                activities.write(ClaudeActivity(activity));
             }
             Ok(news) => threads.receive(news, Instant::now()),
             Err(err) => debug!("{err}"),

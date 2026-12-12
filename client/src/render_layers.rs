@@ -18,3 +18,8 @@ pub const VIEW_MODEL_LAYER: usize = 4;
 /// (`world::rendering::SolidView`): every camera but the player's draws them, and the sky light
 /// shadows them.
 pub const TURNED_AWAY_LAYER: usize = 5;
+/// The layer of what shows the work of Claude in the world (`ui::hud::claude::scene`): the
+/// player's camera's only, so that the pictures Claude asks for (`ui::hud::claude::picture`)
+/// never show its own spark and builders, nor do the portals. Far above the layers of the portals
+/// (from 6, three a portal).
+pub const CLAUDE_LAYER: usize = 60;

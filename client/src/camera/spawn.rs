@@ -19,6 +19,7 @@ use super::staging::{
     DuelFraming, Spectating, SpectatorCamera, StagedEye,
 };
 use crate::portal::{SURFACE_LAYER, VIEW_MODEL_LAYER};
+use crate::render_layers::CLAUDE_LAYER;
 use crate::state::{GameSet, GameState};
 use crate::world::clouds::veil_render::VeilView;
 use crate::world::precipitation::render::PrecipitationView;
@@ -202,8 +203,8 @@ pub fn world_camera(settings: &ViewSettings, order: isize) -> impl Bundle {
             near_clip_plane: Vec4::new(0.0, 0.0, -1.0, -NEAR),
             ..default()
         }),
-        // The world, the view through the portals and what the player holds
-        RenderLayers::from_layers(&[0, SURFACE_LAYER, VIEW_MODEL_LAYER]),
+        // The world, the view through the portals, what the player holds and the work of Claude
+        RenderLayers::from_layers(&[0, SURFACE_LAYER, VIEW_MODEL_LAYER, CLAUDE_LAYER]),
     )
 }
 
