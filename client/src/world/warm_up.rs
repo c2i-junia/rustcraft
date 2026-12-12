@@ -22,6 +22,7 @@ use crate::world::celestial::{CelestialMaterial, SkyLight};
 use crate::world::clouds::material::CloudMaterial;
 use crate::world::clouds::mesh::{quads_mesh, Quad};
 use crate::world::meshing::{liquid_mesh, packed_square, LiquidFaces};
+use crate::world::overcast::SkyTintMaterial;
 use crate::world::render_scale::view_image;
 use crate::world::{
     GlobalMaterial, GraphicsSettings, MaterialResource, Multisampling, ShaderQuality,
@@ -101,6 +102,7 @@ struct WarmUpAssets<'w> {
     images: ResMut<'w, Assets<Image>>,
     celestial: ResMut<'w, Assets<CelestialMaterial>>,
     clouds: ResMut<'w, Assets<CloudMaterial>>,
+    sky_tints: ResMut<'w, Assets<SkyTintMaterial>>,
 }
 
 /// Draws the warm-up once the materials of the world are made, until the renderer made every
@@ -146,9 +148,9 @@ fn warm_up_pipelines(
 
 /// Spawns the camera of the world, under the menus, the light of the sky and, in front of the
 /// camera, a face of each material the world is drawn with on entering it: the terrain, the
-/// liquids, the sun, the moon and the stars, and the clouds; the sky, the horizon, the haze, the
-/// rain and the veils come with the camera. `false` while the materials of the terrain are not
-/// made yet.
+/// liquids, the sun, the moon and the stars, the tint of the sky of the biomes, and the clouds;
+/// the sky, the horizon, the haze, the rain and the veils come with the camera. `false` while the
+/// materials of the terrain are not made yet.
 fn spawn_warm_up(
     graphics: &GraphicsSettings,
     view: &ViewSettings,
@@ -217,7 +219,7 @@ fn spawn_warm_up(
     let quad = assets.meshes.add(Rectangle::new(1.0, 1.0));
     commands.spawn((
         warm_up(),
-        Mesh3d(quad),
+        Mesh3d(quad.clone()),
         MeshMaterial3d(
             assets
                 .celestial
@@ -227,6 +229,19 @@ fn spawn_warm_up(
         NotShadowReceiver,
         NoFrustumCulling,
         Transform::from_xyz(0.0, 1.0, -4.0),
+    ));
+    // Drawn the first time a biome tints the sky, its dome has the attributes of any mesh of
+    // Bevy's, as this face
+    commands.spawn((
+        warm_up(),
+        Mesh3d(quad),
+        MeshMaterial3d(assets.sky_tints.add(SkyTintMaterial {
+            weather: assets.materials.weather.clone(),
+        })),
+        NotShadowCaster,
+        NotShadowReceiver,
+        NoFrustumCulling,
+        Transform::from_xyz(1.0, 1.0, -4.0),
     ));
     let cloud = assets.meshes.add(quads_mesh(&[Quad {
         min: Vec3::ZERO,
@@ -267,6 +282,7 @@ mod tests {
             .init_asset::<Image>()
             .init_asset::<CelestialMaterial>()
             .init_asset::<CloudMaterial>()
+            .init_asset::<SkyTintMaterial>()
             .insert_state(GameState::Menu)
             .init_resource::<GraphicsSettings>()
             .init_resource::<ViewSettings>()
