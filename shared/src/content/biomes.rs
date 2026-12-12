@@ -806,19 +806,56 @@ mod tests {
                 assert!(herd.fewest >= 1 && herd.fewest <= herd.most, "{}", def.key);
             }
         }
-        // every land climate finds a biome that is not under the sea
-        for temperature in [-0.9, -0.3, 0.1, 0.6, 0.95] {
-            for humidity in [-0.9, -0.3, 0.1, 0.6, 0.95] {
-                let point = ClimatePoint {
-                    temperature,
-                    humidity,
-                    continentalness: 0.5,
-                    ..ClimatePoint::default()
-                };
-                let found = biomes.get(biomes.pick(&point, 0.5).biome);
-                assert!(!found.has_tag(tags::OCEAN), "{point:?}: {}", found.key);
+    }
+
+    /// The climates of the land, on a grid.
+    fn land_climates() -> impl Iterator<Item = ClimatePoint> {
+        let axis = || (0..=40).map(|step| -0.99 + 0.0495 * f64::from(step));
+        axis().flat_map(move |temperature| {
+            axis().flat_map(move |humidity| {
+                [-0.3, 0.6].into_iter().flat_map(move |continentalness| {
+                    [-0.9, -0.2, 0.2, 0.9].map(|weirdness| ClimatePoint {
+                        temperature,
+                        humidity,
+                        continentalness,
+                        weirdness,
+                        ..ClimatePoint::default()
+                    })
+                })
+            })
+        })
+    }
+
+    /// A climate between the boxes falls to the nearest of them, the sea's perhaps.
+    #[test]
+    fn no_climate_of_the_land_is_left_between_the_boxes_of_the_biomes() {
+        let content = Content::load(&game_folder()).unwrap();
+        for point in land_climates() {
+            let held = content
+                .biomes
+                .iter()
+                .filter(|def| !def.has_tag(tags::OCEAN))
+                .any(|def| def.climate.iter().any(|b| b.distance(&point) == 0.0));
+            assert!(held, "{point:?}");
+        }
+    }
+
+    #[test]
+    fn it_snows_in_the_coldest_lands_only_and_their_water_freezes() {
+        let content = Content::load(&game_folder()).unwrap();
+        let biomes = crate::world::Biomes::from_defs(content.biomes).unwrap();
+        let (mut warmest_snow, mut coldest_rain) = (-1.0f64, 1.0f64);
+        for point in land_climates() {
+            let def = biomes.get(biomes.pick(&point, 0.5).biome);
+            let snows = def.look.precipitation == Precipitation::Snow;
+            assert_eq!(snows, def.ground.frozen, "{}", def.key);
+            if snows {
+                warmest_snow = warmest_snow.max(point.temperature);
+            } else {
+                coldest_rain = coldest_rain.min(point.temperature);
             }
         }
+        assert!(warmest_snow < coldest_rain, "{warmest_snow} {coldest_rain}");
     }
 
     /// A biome of trees on a ground where nothing roots is a bare land.
@@ -827,8 +864,9 @@ mod tests {
         for def in &crate::content::content().biomes {
             let grows = !def.flora.trees.is_empty();
             let patches = def.ground.patches.iter().map(|patch| patch.surface);
+            // snow roots them over the earth
             let roots = patches
-                .chain([def.ground.surface])
+                .chain([def.ground.surface, def.ground.sub_surface])
                 .any(|block| block.roots_plants());
             assert!(!grows || roots, "{}", def.key);
         }

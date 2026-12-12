@@ -582,14 +582,14 @@ mod tests {
             great_structures: Some(vec![region.to_array()]),
             ..Default::default()
         };
-        let kept = WorldGenerator::with(42, &settings, shared::world::Biomes::classic());
+        let kept = WorldGenerator::with(42, &settings, shared::world::Biomes::atlas());
         assert!(kept.dungeon(DungeonKind::Temple, region).is_none());
         // a world not measured yet has none
         let settings = shared::world::WorldGenSettings {
             great_structures: None,
             ..Default::default()
         };
-        let unmeasured = WorldGenerator::with(42, &settings, shared::world::Biomes::classic());
+        let unmeasured = WorldGenerator::with(42, &settings, shared::world::Biomes::atlas());
         for kind in DungeonKind::GREAT {
             assert!(great_plan(&unmeasured, kind, 8).is_none(), "{kind:?}");
         }

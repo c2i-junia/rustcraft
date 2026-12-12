@@ -6,16 +6,24 @@
 //
 // Where a biome stands is a list of `climate` boxes, each a range `(min, max)` of the climate
 // parameters (temperature, humidity, continentalness, erosion, weirdness, depth), all in
-// [-1, 1], the whole range when left out. The coast lies at continentalness -0.4; the land is
-// cold below a temperature of -0.45 and hot above 0.2. The biomes of the base game keep the order
-// of this file: their ids, which break the ties of the picking.
+// [-1, 1], the whole range when left out. The coast lies at continentalness -0.4. The land is cut
+// by temperature, then by humidity from dry to wet, then by weirdness:
+//
+//   below -0.6, the far north     tundra, snowy plains (ice_plain), snowy taiga
+//   -0.6 to -0.25, the north      moor, plains, taiga, old taiga
+//   -0.25 to 0.2, temperate       prairie, plains or flower plains, birch forest or forest, dark
+//                                 forest or autumn forest
+//   above 0.2, hot                desert, savanna, forest, jungle (far inland, forest)
+//
+// It snows in the far north and rains south of it. The biomes of the base game keep the order of
+// this file: their ids, which break the ties of the picking.
 (
     biomes: {
         "plains": (
             name: "Plains",
             climate: [
-                (temperature: (-1.0, -0.45), humidity: (-1.0, -0.3), continentalness: (-0.4, 1.0)),
-                (temperature: (-0.45, 0.2), humidity: (-1.0, -0.1), continentalness: (-0.4, 1.0)),
+                (temperature: (-0.6, -0.25), humidity: (-0.45, -0.05), continentalness: (-0.4, 1.0)),
+                (temperature: (-0.25, 0.2), humidity: (-0.5, -0.1), continentalness: (-0.4, 1.0), weirdness: (-1.0, 0.35)),
             ],
             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
             sub_biomes: [("grove", 0.12)],
@@ -35,7 +43,7 @@
         "forest": (
             name: "Forest",
             climate: [
-                (temperature: (-0.45, 0.2), humidity: (-0.1, 1.0), continentalness: (-0.4, 1.0)),
+                (temperature: (-0.25, 0.2), humidity: (-0.1, 0.25), continentalness: (-0.4, 1.0), weirdness: (-0.1, 1.0)),
                 (temperature: (0.2, 1.0), humidity: (-0.1, 0.2), continentalness: (-0.4, 1.0)),
                 (temperature: (0.2, 1.0), humidity: (0.2, 1.0), continentalness: (0.3, 1.0)),
             ],
@@ -80,34 +88,51 @@
             name: "Desert",
             climate: [(temperature: (0.2, 1.0), humidity: (-1.0, -0.5), continentalness: (-0.4, 1.0))],
             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
-            tags: ["hot", "dry"],
+            tags: ["hot", "dry", "harsh"],
             ground: (surface: "sand", sub_surface: "sand"),
             flora: (cacti: 0.01),
             look: (colormap: (1.0, 0.0), precipitation: None, map_colour: (230, 210, 140)),
             village: Desert,
         ),
+        // Snow over the earth, pools of ice, and a lone spruce here and there
         "ice_plain": (
-            name: "IcePlain",
-            climate: [(temperature: (-1.0, -0.45), humidity: (-0.3, 1.0), continentalness: (-0.4, 1.0))],
+            name: "SnowyPlains",
+            climate: [(temperature: (-1.0, -0.6), humidity: (-0.3, 0.3), continentalness: (-0.4, 1.0))],
             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            sub_biomes: [("snowy_taiga", 0.08)],
             tags: ["snowy"],
-            ground: (surface: "snow", sub_surface: "ice", frozen: true),
-            flora: (tall_grass: 0.1),
+            ground: (
+                surface: "snow",
+                sub_surface: "dirt",
+                frozen: true,
+                patches: [
+                    (surface: "packed_ice", sub_surface: "packed_ice", share: 0.04),
+                    (surface: "snow", sub_surface: "packed_ice", share: 0.2),
+                ],
+            ),
+            flora: (
+                tall_grass: 0.05,
+                trees: [(Shape("spruce"), 0.0006), (Shape("young_spruce"), 0.0008)],
+            ),
             herds: [
                 (mob: "fox", chance: 0.04, size: (1, 2)),
                 (mob: "wolf", chance: 0.03, size: (2, 4)),
                 (mob: "rabbit", chance: 0.04, size: (1, 3)),
             ],
-            look: (colormap: (0.0, 0.5), precipitation: Snow, map_colour: (200, 230, 250)),
+            look: (colormap: (0.0, 0.5), precipitation: Snow, map_colour: (225, 238, 250)),
             village: Snowy,
         ),
         "flower_plains": (
             name: "FlowerPlains",
-            // Shares the temperate plains, in patches
-            climate: [(temperature: (-0.45, 0.2), humidity: (-1.0, -0.1), continentalness: (-0.4, 1.0))],
-            weight: 0.35,
+            // The plains of the temperate lands at one end of the weirdness
+            climate: [(temperature: (-0.25, 0.2), humidity: (-0.5, -0.1), continentalness: (-0.4, 1.0), weirdness: (0.35, 1.0))],
             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
-            flora: (flowers: 0.1, tall_grass: 0.1, trees: [(Oak, 0.02)]),
+            flora: (
+                flowers: 0.1,
+                tall_grass: 0.1,
+                trees: [(Oak, 0.02)],
+                plants: [(plant: "lavender", chance: 0.4, share: 0.15)],
+            ),
             herds: [
                 (mob: "sheep", chance: 0.06, size: (2, 4)),
                 (mob: "cow", chance: 0.05, size: (2, 4)),
@@ -191,8 +216,8 @@
         // A rare variant: it shares the temperate forest, with a small weight
         "flower_forest": (
             name: "FlowerForest",
-            climate: [(temperature: (-0.45, 0.2), humidity: (-0.1, 1.0), continentalness: (-0.4, 1.0))],
-            weight: 0.08,
+            climate: [(temperature: (-0.25, 0.2), humidity: (-0.1, 0.25), continentalness: (-0.4, 1.0))],
+            weight: 0.1,
             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
             tags: ["forest"],
             flora: (flowers: 0.15, tall_grass: 0.08, trees: [(BigOak, 0.005), (Oak, 0.03)]),
@@ -241,11 +266,11 @@
             village: Plains,
         ),
         // A rare cold biome where spikes of ice rise from the snow: at the far end of the
-        // weirdness, in the cold, it wins over the ice plains
+        // weirdness, in the cold, it wins over the snowy plains and the snowy taiga
         "ice_spikes": (
             name: "IceSpikes",
             climate: [(
-                temperature: (-1.0, -0.55),
+                temperature: (-1.0, -0.6),
                 humidity: (-0.2, 1.0),
                 continentalness: (-0.4, 1.0),
                 weirdness: (0.82, 1.0),
@@ -263,6 +288,283 @@
             dither: false,
             tags: ["river"],
             look: (colormap: (0.5, 0.5), map_colour: (60, 120, 230)),
+        ),
+        // The far north where it is dry: lichen, stones and the last snow
+        "tundra": (
+            name: "Tundra",
+            climate: [(temperature: (-1.0, -0.6), humidity: (-1.0, -0.3), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["snowy"],
+            ground: (
+                frozen: true,
+                patches: [
+                    (surface: "snow", share: 0.22),
+                    (surface: "moss", share: 0.14),
+                    (surface: "coarse_dirt", share: 0.18),
+                    (surface: "gravel", share: 0.07),
+                    (surface: "stone", sub_surface: "stone", share: 0.05),
+                ],
+            ),
+            flora: (
+                tall_grass: 0.1,
+                trees: [(Shape("young_spruce"), 0.0005)],
+                plants: [
+                    (plant: "dead_bush", chance: 0.08),
+                    (plant: "heather", chance: 0.2, share: 0.2),
+                    (plant: "ripe_berry_bush", chance: 0.1, share: 0.06),
+                ],
+            ),
+            herds: [
+                (mob: "rabbit", chance: 0.05, size: (1, 3)),
+                (mob: "fox", chance: 0.03, size: (1, 2)),
+                (mob: "wolf", chance: 0.03, size: (2, 4)),
+                (mob: "goat", chance: 0.03, size: (2, 4)),
+            ],
+            look: (colormap: (0.85, 0.1), precipitation: Snow, map_colour: (170, 175, 150)),
+            village: Snowy,
+        ),
+        // Spruces and larches standing in the snow
+        "snowy_taiga": (
+            name: "SnowyTaiga",
+            climate: [(temperature: (-1.0, -0.6), humidity: (0.3, 1.0), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["snowy", "forest"],
+            ground: (
+                surface: "snow",
+                sub_surface: "dirt",
+                frozen: true,
+                patches: [(surface: "podzol", share: 0.06)],
+            ),
+            flora: (
+                tall_grass: 0.03,
+                ferns: 0.04,
+                trees: [
+                    (Shape("spruce"), 0.016),
+                    (Shape("tall_spruce"), 0.006),
+                    (Shape("young_spruce"), 0.006),
+                    (Shape("larch"), 0.002),
+                ],
+            ),
+            herds: [
+                (mob: "wolf", chance: 0.04, size: (2, 4)),
+                (mob: "fox", chance: 0.05, size: (1, 2)),
+                (mob: "rabbit", chance: 0.04, size: (1, 3)),
+            ],
+            look: (colormap: (0.0, 0.5), precipitation: Snow, map_colour: (150, 190, 190)),
+            village: Snowy,
+        ),
+        // Heather as far as the eye sees, over peat and bare earth
+        "moor": (
+            name: "Moor",
+            climate: [(temperature: (-0.6, -0.25), humidity: (-1.0, -0.45), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            ground: (
+                patches: [(surface: "peat", share: 0.14), (surface: "coarse_dirt", share: 0.1)],
+            ),
+            flora: (
+                tall_grass: 0.15,
+                ferns: 0.03,
+                trees: [(Shape("birch"), 0.0004), (Shape("young_spruce"), 0.0004)],
+                plants: [
+                    (plant: "heather", chance: 0.3, share: 0.55),
+                    (plant: "heather", chance: 0.05),
+                    (plant: "dead_bush", chance: 0.04),
+                ],
+            ),
+            herds: [
+                (mob: "sheep", chance: 0.07, size: (3, 5)),
+                (mob: "goat", chance: 0.03, size: (2, 3)),
+                (mob: "horse", chance: 0.02, size: (2, 3)),
+                (mob: "rabbit", chance: 0.03, size: (1, 3)),
+            ],
+            look: (colormap: (0.85, 0.1), map_colour: (150, 110, 150)),
+            village: Plains,
+        ),
+        "taiga": (
+            name: "Taiga",
+            climate: [(temperature: (-0.6, -0.25), humidity: (-0.05, 0.5), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["forest"],
+            ground: (
+                patches: [(surface: "podzol", share: 0.3), (surface: "coarse_dirt", share: 0.05)],
+            ),
+            flora: (
+                flowers: 0.005,
+                tall_grass: 0.08,
+                ferns: 0.12,
+                trees: [
+                    (Shape("spruce"), 0.022),
+                    (Shape("tall_spruce"), 0.01),
+                    (Shape("young_spruce"), 0.006),
+                    (Shape("larch"), 0.002),
+                ],
+                plants: [
+                    (plant: "large_fern", chance: 0.2, share: 0.3),
+                    (plant: "ripe_berry_bush", chance: 0.08, share: 0.1),
+                ],
+            ),
+            herds: [
+                (mob: "wolf", chance: 0.05, size: (2, 4)),
+                (mob: "fox", chance: 0.05, size: (1, 2)),
+                (mob: "rabbit", chance: 0.04, size: (1, 3)),
+                (mob: "sheep", chance: 0.02, size: (2, 3)),
+            ],
+            look: (colormap: (0.25, 0.8), map_colour: (40, 105, 80)),
+            village: Snowy,
+        ),
+        // The wet taiga no one ever cut: giant spruces over podzol, moss and ferns
+        "old_taiga": (
+            name: "OldTaiga",
+            climate: [(temperature: (-0.6, -0.25), humidity: (0.5, 1.0), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["forest"],
+            ground: (
+                surface: "podzol",
+                patches: [
+                    (surface: "moss", share: 0.16),
+                    (surface: "grass", share: 0.18),
+                    (surface: "coarse_dirt", share: 0.06),
+                ],
+            ),
+            flora: (
+                tall_grass: 0.04,
+                ferns: 0.15,
+                trees: [
+                    (Shape("big_spruce"), 0.01),
+                    (Shape("tall_spruce"), 0.01),
+                    (Shape("spruce"), 0.006),
+                    (Shape("young_spruce"), 0.006),
+                ],
+                plants: [
+                    (plant: "large_fern", chance: 0.3, share: 0.5),
+                    (plant: "mushroom", chance: 0.08, share: 0.3),
+                    (plant: "ripe_berry_bush", chance: 0.06, share: 0.1),
+                ],
+            ),
+            herds: [
+                (mob: "wolf", chance: 0.05, size: (2, 4)),
+                (mob: "fox", chance: 0.04, size: (1, 2)),
+                (mob: "pig", chance: 0.04, size: (2, 4)),
+                (mob: "rabbit", chance: 0.03, size: (1, 3)),
+            ],
+            look: (colormap: (0.3, 0.8), map_colour: (70, 80, 50)),
+        ),
+        // A sea of tall golden grass
+        "prairie": (
+            name: "Prairie",
+            climate: [(temperature: (-0.25, 0.2), humidity: (-1.0, -0.5), continentalness: (-0.4, 1.0))],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            ground: (patches: [(surface: "coarse_dirt", share: 0.03)]),
+            flora: (
+                flowers: 0.01,
+                tall_grass: 0.5,
+                trees: [(Oak, 0.0002), (BigOak, 0.0002)],
+            ),
+            herds: [
+                (mob: "horse", chance: 0.08, size: (3, 5)),
+                (mob: "cow", chance: 0.06, size: (3, 5)),
+                (mob: "donkey", chance: 0.02, size: (1, 3)),
+                (mob: "rabbit", chance: 0.03, size: (1, 3)),
+            ],
+            look: (colormap: (1.0, 0.0), map_colour: (215, 195, 95)),
+            village: Plains,
+        ),
+        // A bright wood: white trunks over flowers
+        "birch_forest": (
+            name: "BirchForest",
+            climate: [(
+                temperature: (-0.25, 0.2),
+                humidity: (-0.1, 0.25),
+                continentalness: (-0.4, 1.0),
+                weirdness: (-1.0, -0.1),
+            )],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            sub_biomes: [("forest_clearing", 0.12)],
+            tags: ["forest"],
+            flora: (
+                flowers: 0.07,
+                tall_grass: 0.1,
+                trees: [(Shape("birch"), 0.016), (Shape("tall_birch"), 0.008)],
+                plants: [(plant: "lavender", chance: 0.3, share: 0.06)],
+            ),
+            herds: [
+                (mob: "sheep", chance: 0.03, size: (2, 3)),
+                (mob: "pig", chance: 0.03, size: (2, 3)),
+                (mob: "rabbit", chance: 0.04, size: (1, 3)),
+                (mob: "fox", chance: 0.03, size: (1, 2)),
+                (mob: "chicken", chance: 0.02, size: (2, 3)),
+            ],
+            look: (colormap: (0.8, 0.2), map_colour: (130, 185, 110)),
+            village: Plains,
+        ),
+        // Red maples, and their leaves on the ground
+        "autumn_forest": (
+            name: "AutumnForest",
+            climate: [(
+                temperature: (-0.25, 0.2),
+                humidity: (0.25, 1.0),
+                continentalness: (-0.4, 1.0),
+                weirdness: (0.0, 1.0),
+            )],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            tags: ["forest"],
+            ground: (
+                patches: [(surface: "podzol", share: 0.12), (surface: "coarse_dirt", share: 0.05)],
+            ),
+            flora: (
+                flowers: 0.005,
+                tall_grass: 0.08,
+                trees: [
+                    (Shape("maple"), 0.016),
+                    (Shape("young_maple"), 0.01),
+                    (Shape("birch"), 0.006),
+                    (BigOak, 0.002),
+                ],
+                plants: [
+                    (plant: "leaf_litter", chance: 0.5, share: 0.55),
+                    (plant: "leaf_litter", chance: 0.1),
+                    (plant: "mushroom", chance: 0.06, share: 0.15),
+                ],
+            ),
+            herds: [
+                (mob: "fox", chance: 0.05, size: (1, 2)),
+                (mob: "pig", chance: 0.05, size: (2, 4)),
+                (mob: "rabbit", chance: 0.03, size: (1, 3)),
+                (mob: "wolf", chance: 0.02, size: (2, 3)),
+                (mob: "sheep", chance: 0.02, size: (2, 3)),
+            ],
+            look: (colormap: (0.85, 0.1), map_colour: (200, 90, 40)),
+            village: Plains,
+        ),
+        // A roof of leaves that lets little light through
+        "dark_forest": (
+            name: "DarkForest",
+            climate: [(
+                temperature: (-0.25, 0.2),
+                humidity: (0.25, 1.0),
+                continentalness: (-0.4, 1.0),
+                weirdness: (-1.0, 0.0),
+            )],
+            altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],
+            sub_biomes: [("forest_clearing", 0.05)],
+            tags: ["forest"],
+            ground: (patches: [(surface: "podzol", share: 0.35), (surface: "mycelium", share: 0.04)]),
+            flora: (
+                tall_grass: 0.03,
+                ferns: 0.05,
+                trees: [(Shape("dark_oak"), 0.024), (Shape("young_dark_oak"), 0.014)],
+                plants: [
+                    (plant: "mushroom", chance: 0.12, share: 0.35),
+                    (plant: "leaf_litter", chance: 0.15, share: 0.5),
+                ],
+            ),
+            herds: [
+                (mob: "wolf", chance: 0.05, size: (2, 4)),
+                (mob: "pig", chance: 0.03, size: (2, 3)),
+                (mob: "fox", chance: 0.03, size: (1, 2)),
+                (mob: "cat", chance: 0.02, size: (1, 2)),
+            ],
+            look: (colormap: (0.7, 0.8), map_colour: (25, 65, 35)),
         ),
     },
 )

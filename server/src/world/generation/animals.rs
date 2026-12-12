@@ -146,11 +146,12 @@ mod tests {
     }
 
     #[test]
-    fn herds_of_both_kinds_appear_on_land_standing_on_an_open_block() {
+    fn the_herds_of_the_biomes_appear_on_land_standing_on_an_open_block() {
         let seed = 42;
         let generator = WorldGenerator::new(seed);
         // the land west of the origin
-        let animals = animals_around(seed, IVec2::new(-16, 40), 24);
+        let (centre, radius) = (IVec2::new(-16, 40), 24);
+        let animals = animals_around(seed, centre, radius);
         let mut by_kind: HashMap<MobKind, usize> = HashMap::new();
         // the fish of the seas swim, and the Mossbacks live in the deep caves
         let animals: Vec<_> = animals
@@ -168,18 +169,26 @@ mod tests {
             assert_eq!(feet, column.height as f32 + 1.0, "{animal:?}");
             assert!(column.height > SEA_LEVEL, "{animal:?}");
         }
-        // 49 x 49 columns of chunks: a few herds of each kind, but no crowd
-        for kind in MobKind::ALL
-            .into_iter()
-            // The mule is only bred, of a horse and a donkey
-            .filter(|kind| {
-                kind.is_animal()
-                    && !kind.is_aquatic()
-                    && !matches!(kind, MobKind::Mossback | MobKind::Mule)
-            })
-        {
-            let count = by_kind.get(&kind).copied().unwrap_or(0);
-            assert!((3..1000).contains(&count), "{kind:?}: {count}");
+        // how many of each kind the biomes there would have with room for every herd
+        let mut wanted: HashMap<MobKind, f32> = HashMap::new();
+        for x in centre.x - radius..=centre.x + radius {
+            for z in centre.y - radius..=centre.y + radius {
+                let middle = IVec2::new(x, z) * CHUNK_SIZE + CHUNK_SIZE / 2;
+                for herd in &generator.column(middle.x, middle.y).def().herds {
+                    *wanted.entry(herd.kind).or_default() +=
+                        herd.chance * (herd.fewest + herd.most) as f32 / 2.0;
+                }
+            }
+        }
+        // the kinds of a few herds or more: some of each, but no crowd
+        wanted.retain(|kind, count| !kind.is_aquatic() && *count >= 30.0);
+        assert!(!wanted.is_empty());
+        for (kind, wanted) in wanted {
+            let count = by_kind.get(&kind).copied().unwrap_or(0) as f32;
+            assert!(
+                0.0 < count && count < 2.0 * wanted,
+                "{kind:?}: {count} for {wanted}"
+            );
         }
     }
 

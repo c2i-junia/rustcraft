@@ -4073,6 +4073,47 @@ mod tests {
         }
     }
 
+    /// A tree or a plant whose biome has no ground for it, or that the others leave no chance, is
+    /// written in the files and never seen.
+    #[test]
+    fn every_tree_and_plant_of_an_atlas_biome_grows_in_it() {
+        for def in Biomes::atlas().defs() {
+            let flora = &def.flora;
+            let biomes = Arc::new(
+                Biomes::from_defs(vec![BiomeDef {
+                    climate: vec![ClimateBox::default()],
+                    altitude_variants: Vec::new(),
+                    sub_biomes: Vec::new(),
+                    border: None,
+                    ..def.clone()
+                }])
+                .unwrap(),
+            );
+            let mut trees: HashSet<u8> = (0..flora.trees.len() as u8)
+                .filter(|&tree| matches!(flora.trees[usize::from(tree)].0, Tree::Shape(_)))
+                .collect();
+            let mut plants: HashSet<BlockId> = flora.plants.iter().map(|p| p.block).collect();
+            for i in 0..160_000 {
+                if trees.is_empty() && plants.is_empty() {
+                    break;
+                }
+                let column = column_of(&biomes, i % 400, i / 400, SEA_LEVEL + 10, 0);
+                for decoration in column_decorations(&column, &random_of(7, &column)) {
+                    match decoration {
+                        Decoration::Shape { tree, .. } => _ = trees.remove(&tree),
+                        Decoration::Flower(plant) => _ = plants.remove(&plant),
+                        _ => {}
+                    }
+                }
+            }
+            assert!(
+                trees.is_empty() && plants.is_empty(),
+                "{}: trees {trees:?}, {plants:?}",
+                def.key
+            );
+        }
+    }
+
     /// The blocks of the column `column` from `from` to its surface, from the top down.
     fn ground_down(column: &Column, from: i32) -> Vec<BlockId> {
         (from..=column.height)

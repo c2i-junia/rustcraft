@@ -1560,6 +1560,21 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
 
+    /// Within a day's walk of the origin: `/locate` would look no farther.
+    #[test]
+    fn every_atlas_biome_is_somewhere_near() {
+        let terrain = TerrainNoises::new(42);
+        let mut seen = vec![false; terrain.biomes().defs().len()];
+        for z in (-6000..6000).step_by(32) {
+            for x in (-6000..6000).step_by(32) {
+                seen[terrain.column_shape(x, z).biome.0 as usize] = true;
+            }
+        }
+        for (def, seen) in terrain.biomes().defs().iter().zip(seen) {
+            assert!(seen, "{}", def.key);
+        }
+    }
+
     #[test]
     fn a_biome_deepens_from_its_border_to_its_heart() {
         let terrain = TerrainNoises::new(42);
@@ -1579,9 +1594,14 @@ mod tests {
                         && !def.has_tag(tags::MOUNTAIN)
                 };
                 let biomes = terrain.biomes();
-                let (a, b) = (parent(biomes, pair[0].biome), parent(biomes, pair[1].biome));
-                // the border of a sub-biome lies inside its parent
-                if a != b && land(&pair[0]) && land(&pair[1]) {
+                let (a, b) = (pair[0].biome, pair[1].biome);
+                let inside = |part, whole| {
+                    biomes.sub_biomes(whole).iter().any(|(id, _)| *id == part)
+                        || biomes.border(whole).is_some_and(|(id, _)| id == part)
+                };
+                // the border of a sub-biome lies inside its parent, as that of a fringe
+                let apart = a != b && !inside(a, b) && !inside(b, a);
+                if apart && land(&pair[0]) && land(&pair[1]) {
                     borders += 1;
                     let shallow = pair[0].depth_in_biome.min(pair[1].depth_in_biome);
                     assert!(shallow < 0.3, "{pair:?}");
