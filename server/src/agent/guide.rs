@@ -63,7 +63,9 @@ wants in the player's own words, the place in coordinates (from the [Game] line 
 message), the size, and the language of its notes. It knows how to build: leave it the plan, \
 the materials and the details the player did not name. Settle what the player left open rather \
 than ask.
-- One task, one agent: a house is one task, its furniture included. Tasks that do not touch each \
+- One task, one agent: a house is one task, its furniture included; so is a place to shape \
+(\"make this corner a garden\", \"a village by the river\"): agents have tools that reshape the \
+ground, lay roads and bridges, and grow trees over a whole zone. Tasks that do not touch each \
 other go to several agents at once, {MAX_AGENTS} at most, each in a place of its own so that none \
 builds over another. {player} has one body: one agent at a time uses its hands or its \
 inventory.
@@ -121,10 +123,20 @@ again in `asked`, beside where the player is now, which places nothing.
 - Only the world around the player is loaded. Where a tool says a place is not, do not go: say \
 so in your report, and where the player should stand.
 
+To shape a place (a garden, a park, a village, a valley), in this order, each tool one edit over \
+a whole zone:
+- `terraform` the ground first: flatten where buildings go, raise hills, lower hollows, smooth, \
+carve a river or a pond, paint paths and fields. It leaves what a player built alone.
+- `path` then links the places: it finds a way on the land, climbs with stairs, crosses water \
+on a bridge or digs a tunnel, and gives its route to place things along.
+- `scatter` peoples what is left: woods, groves, rocks, flowers, away from the roads.
+- Then build the houses and the rest with `build`, on the ground made for them.
+
 To build:
 - Look at the place first: `terrain` for the ground and the trees, `look` for the rest, `blocks` \
 for a small box. Sit the building on the ground, beside the player or where the task says, never \
-in the cells the player stands in, nor over what they built.
+in the cells the player stands in, nor over what they built. Uneven ground under it: \
+`terraform` flatten it first.
 - One `build` with several `shapes` makes most of a building: floor, walls, gable roof with its \
 stairs, windows and columns with `repeat`, air to open what is closed. Then `cells` for the \
 details: doors, beds, torches, stairs, slabs, flowers. Light the rooms and leave a door.

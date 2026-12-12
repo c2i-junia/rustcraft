@@ -637,6 +637,15 @@ mod claude {
         assert!(lines.len() > 3);
     }
 
+    /// The bug caught: a tool of the work the agents were never told of, so never used.
+    #[test]
+    fn the_guide_of_the_agents_names_every_tool_of_their_work() {
+        let guide = guide::agent("player", "world");
+        for tool in super::super::mcp::WORK {
+            assert!(guide.contains(&format!("`{tool}`")), "{tool}");
+        }
+    }
+
     #[test]
     fn every_block_the_guide_names_can_be_built() {
         let guide = guide::agent("player", "world");

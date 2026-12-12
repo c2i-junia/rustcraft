@@ -117,7 +117,7 @@ fn no_arguments() -> Value {
 
 /// The tools that change the world or the player piece by piece: the work of the agents, which
 /// Claude hands them.
-const WORK: [&str; 6] = ["build", "terraform", "path", "scatter", "furnish", "act"];
+pub const WORK: [&str; 6] = ["build", "terraform", "path", "scatter", "furnish", "act"];
 
 /// The tools of the thread `thread` of `/claude`: those that act in the world, but for Claude,
 /// who directs, the tools of the agents instead of their work. Without a thread, for an agent
