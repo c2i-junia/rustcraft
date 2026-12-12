@@ -5,6 +5,7 @@
 One page per version, the newest first. The last ones are also in
 [`CHANGELOG.md`](../../CHANGELOG.md).
 
+- [Rustcraft 0.27.1](0.27.1.md)
 - [Rustcraft 0.27](0.27.md)
 - [Rustcraft 0.26](archive/0.26.md)
 - [Rustcraft 0.25](archive/0.25.md)
