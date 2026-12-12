@@ -13,6 +13,12 @@ bun run preview    # serves build/ locally
 
 To publish it, copy `build/` to the server and serve it as the root of `rustcraft.dev`.
 
+`dev` and `build` first run `scripts/pictures.ts`, which copies the game's pictures the pages show
+(the menu's panoramas, the creatures' portraits, the launcher's screenshots) into `static/game/`,
+ignored by git. The pages read the rest of the repository when they are built: the release notes
+(`docs/releases/`), the games of the network (`games/*/pack.toml`, `hub/network.example.toml`) and
+the wiki's export of the game (`web/wiki/src/lib/data/game.json`).
+
 ## The code page
 
 `/code/` shows the state of the codebase: lines by language and by folder, commits, lines added

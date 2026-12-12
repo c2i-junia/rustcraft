@@ -1,575 +1,455 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { count, fetchStatus, type Status } from '$ui/status.ts';
+	import title from '$ui/assets/title.png';
+	import Icon from '$ui/Icon.svelte';
+	import { DISCORD, REPO, SITE, WIKI } from '$ui/links.ts';
+	import Panorama from '#lib/components/Panorama.svelte';
+	import ServerLine from '#lib/components/ServerLine.svelte';
+	import { colourOf } from '#lib/network.ts';
+	import type { PageProps } from './$types';
 
-	const repo = 'https://github.com/rustcraft-dev/rustcraft';
-	// The launcher's binaries, written by each nightly (tools/dev/nightly_release.py)
-	const launcher = `${repo}/releases/download/nightly-builds/rustcraft-launcher`;
-	const wiki = 'https://wiki.rustcraft.dev';
-	// The account page of this site: logging in with the game's account, then its admin for staff.
-	const account = '/account/';
-	// The browser game, which Caddy serves beside this site, not SvelteKit: a link to it is
-	// external, so that the browser loads it and the prerendering does not look for a route.
-	const play = '/play/';
-	// The hub caches its status for 30 s; reading it again each minute is plenty.
-	const REFRESH_MS = 60_000;
+	let { data }: PageProps = $props();
 
-	let menuOpen = $state(false);
-	let status = $state<Status | null>(null);
-
-	onMount(() => {
-		let alive = true;
-		const refresh = async () => {
-			const fresh = await fetchStatus();
-			// A later failure keeps what was shown rather than removing it under the reader.
-			if (alive && (fresh || !status)) status = fresh;
-		};
-		refresh();
-		const timer = setInterval(() => {
-			if (document.visibilityState === 'visible') refresh();
-		}, REFRESH_MS);
-		return () => {
-			alive = false;
-			clearInterval(timer);
-		};
-	});
-
-	const lobby = $derived(status?.network.lobby);
-	const pillState = $derived(
-		!status
-			? ''
-			: status.network.lobby === 'open'
-				? `${status.network.players} playing`
-				: status.network.lobby
-	);
-	const serverLine = $derived(
-		!status
-			? ''
-			: status.network.lobby === 'open'
-				? `Lobby open · ${count(status.network.players, 'player', 'players')} · ${count(status.network.games, 'game', 'games')} running`
-				: status.network.lobby === 'asleep'
-					? 'Asleep, wakes up when you join'
-					: 'Starting up, open in a moment'
-	);
-	// Link previews (Discord, Mastodon…) need absolute URLs.
-	const site = 'https://rustcraft.dev';
 	const description =
-		'Rustcraft is an open-source block sandbox game written in Rust with Bevy. Generated worlds, survival, crafting and multiplayer.';
+		'Rustcraft is an open-source block sandbox written in Rust with Bevy: generated worlds, survival, the Abyss, and the mini-games of its official network.';
 
-	const features = [
-		{
-			title: 'Generated worlds',
-			text: 'Plains, forests, deserts, jungles, ice spikes and a dozen more biomes, with rivers, oceans, caves and villages. Four world types, from large biomes to archipelagos.'
-		},
-		{
-			title: 'Survival and creative',
-			text: 'Ten hearts, hunger, falls, fire and lava, and seven hostile creatures that come out in the dark. Or fly around in creative and build.'
-		},
-		{
-			title: 'Crafting',
-			text: 'Tools from wood to diamond, a furnace that keeps smelting while you are away, and a recipe book that fills the crafting grid for you.'
-		},
-		{
-			title: 'Multiplayer',
-			text: 'Run a dedicated server and play with friends. The server list shows who is online and how far away each server is.'
-		},
-		{
-			title: 'Weather and time',
-			text: 'Days and nights, rain and thunderstorms, the same for every player and kept in the save.'
-		},
-		{
-			title: 'Open source',
-			text: 'Written in Rust with the Bevy engine. Read the code, build it yourself, write server mods in Rust compiled to WebAssembly, or send a pull request.'
-		}
+	// The portraits of the world's band, rendered from the game's models
+	const creatures = [
+		{ id: 'Fox', name: 'Fox' },
+		{ id: 'Wolf', name: 'Wolf' },
+		{ id: 'GustOwl', name: 'Gust Owl' },
+		{ id: 'Cinderling', name: 'Cinderling' },
+		{ id: 'EmberMother', name: 'Ember Mother' },
+		{ id: 'Titan', name: 'Cairn Titan' }
 	];
+	const shown = $derived(data.games.slice(0, 6));
 </script>
 
 <svelte:head>
 	<title>Rustcraft</title>
 	<meta name="description" content={description} />
-	<link rel="canonical" href="{site}/" />
-
+	<link rel="canonical" href="{SITE}/" />
 	<meta property="og:type" content="website" />
 	<meta property="og:site_name" content="Rustcraft" />
 	<meta property="og:title" content="Rustcraft" />
 	<meta property="og:description" content={description} />
-	<meta property="og:url" content="{site}/" />
-	<meta property="og:image" content="{site}/og.jpg" />
+	<meta property="og:url" content="{SITE}/" />
+	<meta property="og:image" content="{SITE}/og.jpg" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />
 	<meta property="og:image:alt" content="A forest and a desert in Rustcraft" />
 	<meta name="twitter:card" content="summary_large_image" />
 </svelte:head>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && (menuOpen = false)} />
-
-
 <main>
-	<section class="hero">
-		<img
-			src="/images/world.webp"
-			alt="A forest and a desert in Rustcraft, with a small wooden house in the foreground"
-			width="1600"
-			height="621"
-		/>
-		<div class="hero-text inner">
-			<h1>Rustcraft</h1>
-			<p>
-				An open-source sandbox made of blocks. Explore generated worlds, get through the night, and
-				build alone or with friends.
+	<section class="hero" aria-labelledby="hero-title">
+		<Panorama place="lobby" />
+		<div class="shade" aria-hidden="true"></div>
+		<div class="hero-inner">
+			<h1 id="hero-title">
+				<img class="pixel logo" src={title} alt="Rustcraft" width="190" height="31" />
+			</h1>
+			<p class="tagline">
+				A sandbox of blocks: generated worlds to survive in, an Abyss to go down into, and the
+				mini-games of an official network. Open source, written in Rust.
 			</p>
 			<div class="actions">
-				<a class="button primary" href={play} rel="external">Play in your browser</a>
-				<a class="button" href="{repo}/releases">Download for Windows and Linux</a>
-				<a class="button" href={wiki}>Read the wiki</a>
-				<a class="button" href={repo}>View the source</a>
+				<a class="btn primary big" href="/download/">Play now</a>
+				<a class="btn big" href="/play/" rel="external">Play in the browser</a>
 			</div>
-			<p class="needs">
-				In the browser: multiplayer, in a browser with WebGPU (Chrome or Edge on a computer,
-				Firefox on Windows, Safari 26 on a Mac).
-			</p>
+			<p class="platforms">Windows · Linux · Android · Browser</p>
+			<ServerLine />
+		</div>
+
+		{#if data.release}
+			<a class="release panel" href="/changelog/#{data.release.version}">
+				<span class="kicker">Latest version</span>
+				<strong>Rustcraft {data.release.version}</strong>
+				{#if data.release.when}<span class="date">{data.release.when}</span>{/if}
+				<span class="summary">{data.release.summary}</span>
+				<span class="more">What changed →</span>
+			</a>
+		{/if}
+	</section>
+
+	<section class="band pictured world" style:--picture="url(/game/shots/terrain.jpg)">
+		<div class="wrap split">
+			<div class="copy">
+				<p class="kicker">The world</p>
+				<h2>From the surface down to the Abyss, and up into space</h2>
+				<p class="lead">
+					Eighteen biomes with rivers, villages and dungeons. Caves that get harder with depth, down
+					to the lair of the Ember Mother. A shaft 400 blocks across down to the Lagoon, and above
+					the clouds the Voûte, the Void and a moon to land on.
+				</p>
+				<div class="row">
+					<a class="btn primary" href="/world/">Explore the world</a>
+					<a class="btn" href={WIKI}>Open the wiki</a>
+				</div>
+			</div>
+			<ul class="slots" aria-label="Some of the creatures">
+				{#each creatures as c (c.id)}
+					<li class="slot" title={c.name}>
+						<img src="/game/creatures/{c.id}.png" alt={c.name} width="256" height="256" loading="lazy" />
+					</li>
+				{/each}
+			</ul>
 		</div>
 	</section>
 
-	{#if status}
-		<section class="inner server" aria-label="The official server">
-			<div>
-				<h2 class="kicker"><span class="dot {lobby}" aria-hidden="true"></span>Official server</h2>
-				<p>{serverLine}</p>
-			</div>
-			{#if status.season}
+	<section class="band network" aria-labelledby="network-title">
+		<div class="wrap">
+			<div class="head">
 				<div>
-					<h2 class="kicker">
-						Season {status.season.number} · week {status.season.week} of {status.season.weeks}
-					</h2>
-					<p>{status.season.featured.name} is the game of the week, for double experience.</p>
+					<p class="kicker">The official network</p>
+					<h2 id="network-title">{data.games.length} games from one lobby</h2>
+					<p class="lead">
+						Log in and you land in Le Brasier, an archipelago over the clouds with a portal for each
+						game. Rounds fill with AI players when people are few, and a season puts one game forward each
+						week.
+					</p>
 				</div>
-			{/if}
-		</section>
-	{/if}
-
-	<section class="inner features" aria-labelledby="features-title">
-		<h2 id="features-title">What's in the game</h2>
-		<ul>
-			{#each features as feature (feature.title)}
-				<li>
-					<h3>{feature.title}</h3>
-					<p>{feature.text}</p>
-				</li>
-			{/each}
-		</ul>
+				<a class="btn" href="/network/">All the games</a>
+			</div>
+			<ul class="games">
+				{#each shown as game, i (game.id)}
+					<li style:--colour={colourOf(game.id, i)}>
+						<a href="/network/{game.id}/">
+							<h3>{game.name}</h3>
+							<p>{game.summary}</p>
+							{#if game.players}<span class="tag">{game.players}</span>{/if}
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</div>
 	</section>
 
-	<section class="inner download" id="download" aria-labelledby="download-title">
-		<h2 id="download-title">Download</h2>
-		<div class="ways">
-			<div>
-				<h3>In your browser</h3>
-				<p>
-					Nothing to install: <a href={play} rel="external">play at rustcraft.dev/play</a>, in
-					multiplayer, with your Rustcraft account.
-				</p>
-				<p>
-					It needs WebGPU: Chrome or Edge on a computer, Firefox on Windows, or Safari 26 on a Mac.
-				</p>
+	<section class="band pictured community" style:--picture="url(/game/shots/abyss.jpg)">
+		<div class="wrap">
+			<p class="kicker">Community</p>
+			<h2>Play together, and make it with us</h2>
+			<div class="cards">
+				<a class="card panel" href={DISCORD}>
+					<Icon name="discord" size={32} />
+					<h3>Discord</h3>
+					<p>Find people to play with, ask for help, and follow the work on the game.</p>
+					<span class="more">Join the server →</span>
+				</a>
+				<a class="card panel" href={REPO}>
+					<Icon name="github" size={32} />
+					<h3>GitHub</h3>
+					<p>Report a bug, suggest a change, or send a pull request.</p>
+					<span class="more">Open the repository →</span>
+				</a>
 			</div>
-			<div>
-				<h3>Windows and Linux</h3>
-				<p>
-					Take the launcher, for <a href="{launcher}-windows-x86_64.exe">Windows</a> or
-					<a href="{launcher}-linux-x86_64">Linux</a>: it installs the releases and the nightlies,
-					keeps them up to date and side by side, and plays them in one click.
+		</div>
+	</section>
+
+	<section class="band alt source" aria-labelledby="source-title">
+		<div class="wrap split">
+			<div class="copy">
+				<p class="kicker">Open source</p>
+				<h2 id="source-title">Every line of it is public</h2>
+				<p class="lead">
+					Rustcraft is written in Rust with the Bevy engine, under the MIT licence. Its mods are Rust
+					compiled to WebAssembly, which the server loads and swaps while it runs. Build it yourself,
+					read how it works, or write a mod.
 				</p>
-				<p>
-					Or get the archive for your system from the <a href="{repo}/releases">releases page</a>,
-					extract it, and run the game from its <code>bin</code> folder.
-				</p>
+				<div class="row">
+					<a class="btn primary" href="/code/">The code, live</a>
+					<a class="btn" href={REPO}>GitHub</a>
+				</div>
 			</div>
-			<div>
-				<h3>From source</h3>
-				<p>
-					You need Rust, <code>just</code> and a few system libraries. The
-					<a href="{repo}#how-to-build">build guide</a> lists them for Windows, Arch, Debian and Fedora.
-				</p>
-			</div>
+			<dl class="facts">
+				<div><dt>Language</dt><dd>Rust</dd></div>
+				<div><dt>Engine</dt><dd>Bevy</dd></div>
+				<div><dt>Mods</dt><dd>WebAssembly</dd></div>
+				<div><dt>Licence</dt><dd>MIT</dd></div>
+			</dl>
 		</div>
 	</section>
 </main>
 
-
 <style>
-	.inner {
-		max-width: 1080px;
-		margin: 0 auto;
-		padding-left: max(20px, env(safe-area-inset-left, 0px));
-		padding-right: max(20px, env(safe-area-inset-right, 0px));
-		box-sizing: border-box;
-	}
-
-	.bar {
-		position: absolute;
-		inset: 0 0 auto;
-		z-index: 1;
-	}
-	.bar .inner {
-		position: relative;
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		padding-block: 18px;
-	}
-	.brand {
-		font-family: var(--display);
-		font-weight: 700;
-		font-size: 1.3rem;
-		color: var(--fg);
-		text-decoration: none;
-	}
-	nav {
-		display: flex;
-		gap: 22px;
-	}
-	nav a {
-		color: var(--fg);
-		text-decoration: none;
-		font-weight: 500;
-	}
-	nav a:hover {
-		color: var(--rust);
-	}
-	.end {
-		position: relative;
-		display: flex;
-		align-items: center;
-		gap: 22px;
-	}
-	.menu-toggle {
-		display: none;
-	}
-
-	.pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 0.9rem;
-		white-space: nowrap;
-		padding: 4px 12px;
-		background: rgb(22 19 15 / 0.6);
-		border: 1px solid var(--line);
-		animation: appear 300ms ease-out;
-	}
-	.pill-slot:empty {
-		display: none;
-	}
-	.dot {
-		flex: none;
-		width: 8px;
-		height: 8px;
-		background: var(--muted);
-		box-shadow: 0 0 0 2px rgb(0 0 0 / 0.35);
-	}
-	.dot.open {
-		background: #7ccf5a;
-	}
-	.dot.starting {
-		background: #e8c14a;
-	}
-
-	.login {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		font-family: var(--display);
-		font-weight: 500;
-		font-size: 1rem;
-		color: var(--fg);
-		text-decoration: none;
-		padding: 6px 14px;
-		border: 2px solid var(--rust);
-		background: rgb(22 19 15 / 0.6);
-		box-shadow: 3px 3px 0 rgb(0 0 0 / 0.5);
-		transition: transform 80ms;
-	}
-	.login svg {
-		color: var(--rust);
-	}
-	.login:hover {
-		transform: translate(-2px, -2px);
-	}
-	.login:active {
-		transform: translate(2px, 2px);
-		box-shadow: 1px 1px 0 rgb(0 0 0 / 0.5);
-	}
-
-	/* On narrower screens the pill gets a row of its own under the bar, so the login button
-	   always fits; on phones the links go into a menu. */
-	@media (max-width: 900px) {
-		.bar .inner {
-			flex-wrap: wrap;
-			row-gap: 10px;
-		}
-		.brand {
-			margin-right: auto;
-		}
-		.end {
-			display: contents;
-		}
-		nav {
-			margin-right: 22px;
-		}
-		.pill-slot {
-			order: 3;
-			flex-basis: 100%;
-			display: flex;
-			justify-content: flex-end;
-		}
-	}
-	@media (max-width: 640px) {
-		.brand {
-			font-size: 1.15rem;
-		}
-		.menu-toggle {
-			display: block;
-			font: 500 0.95rem var(--body);
-			color: var(--fg);
-			background: rgb(22 19 15 / 0.6);
-			border: 1px solid var(--line);
-			padding: 5px 10px;
-			cursor: pointer;
-			order: 1;
-		}
-		.login {
-			order: 2;
-			margin-left: 10px;
-			padding: 5px 10px;
-		}
-		nav {
-			display: none;
-			position: absolute;
-			top: 62px;
-			right: max(20px, env(safe-area-inset-right, 0px));
-			flex-direction: column;
-			gap: 0;
-			margin-right: 0;
-			min-width: 10rem;
-			background: var(--surface);
-			border: 1px solid var(--line);
-			box-shadow: 4px 4px 0 rgb(0 0 0 / 0.5);
-		}
-		nav.open {
-			display: flex;
-		}
-		nav a {
-			padding: 10px 16px;
-		}
-		.pill {
-			padding: 3px 8px;
-			font-size: 0.85rem;
-		}
-		/* Only the dot and the name stay; the state is still read out. */
-		.pill .state {
-			position: absolute;
-			width: 1px;
-			height: 1px;
-			overflow: hidden;
-			clip-path: inset(50%);
-			white-space: nowrap;
-		}
-	}
-	@keyframes appear {
-		from {
-			opacity: 0;
-		}
-	}
-
+	/* The first screen: the lobby's panorama, the game's title, one action */
 	.hero {
 		position: relative;
 		display: grid;
-		min-height: min(78vh, 720px);
-		align-items: end;
+		align-content: center;
+		min-height: min(100svh, 920px);
+		padding: calc(var(--header-h) + 40px) var(--gutter) 48px;
 		overflow: hidden;
+		isolation: isolate;
 	}
-	.hero img {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-		image-rendering: pixelated;
-	}
-	.hero::after {
-		content: '';
+	.shade {
 		position: absolute;
 		inset: 0;
 		background:
-			linear-gradient(to bottom, rgb(22 19 15 / 0.55), transparent 22%),
-			linear-gradient(to top, var(--bg) 4%, rgb(22 19 15 / 0.75) 38%, transparent 72%);
+			radial-gradient(ellipse at 50% 45%, rgb(11 12 16 / 0.25), rgb(11 12 16 / 0.7) 75%),
+			linear-gradient(180deg, rgb(11 12 16 / 0.1) 55%, var(--bg));
 	}
-	.hero-text {
+	.hero-inner {
 		position: relative;
-		z-index: 1;
-		width: 100%;
-		padding-block: 120px 56px;
-		display: flex;
-		flex-direction: column;
-		gap: 18px;
+		display: grid;
+		justify-items: center;
+		gap: 20px;
+		text-align: center;
 	}
 	h1 {
-		font-family: var(--display);
-		font-weight: 700;
-		font-size: clamp(3.2rem, 11vw, 6.5rem);
-		line-height: 0.95;
 		margin: 0;
-		letter-spacing: 0.01em;
-		text-shadow: 0 4px 0 var(--rust-deep);
+		line-height: 0;
 	}
-	.hero p {
+	.logo {
+		width: min(760px, 88vw);
+		height: auto;
+		filter: drop-shadow(0 6px 0 rgb(0 0 0 / 0.45)) drop-shadow(0 18px 40px rgb(0 0 0 / 0.5));
+	}
+	.tagline {
+		max-width: 46ch;
 		margin: 0;
-		max-width: 34rem;
-		font-size: 1.2rem;
-		text-wrap: balance;
-	}
-	.hero p.needs {
-		max-width: 40rem;
-		font-size: 0.92rem;
-		color: var(--muted);
+		color: #f4efe3;
+		font-size: clamp(1.05rem, 1.6vw, 1.3rem);
+		text-shadow: 0 2px 12px rgb(0 0 0 / 0.7);
 	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
+		justify-content: center;
 		gap: 12px;
 		margin-top: 6px;
 	}
-	.button {
+	.actions .btn:not(.primary) {
+		background: rgb(37 42 51 / 0.88);
+	}
+	.platforms {
+		margin: 0;
+		color: #e2dccd;
 		font-family: var(--display);
-		font-weight: 500;
 		font-size: 1.05rem;
+		letter-spacing: 0.04em;
+		text-shadow: 0 2px 8px rgb(0 0 0 / 0.8);
+	}
+	.hero :global(.server-line) {
+		color: #e2dccd;
+		text-shadow: 0 2px 8px rgb(0 0 0 / 0.8);
+	}
+
+	.release {
+		position: relative;
+		justify-self: center;
+		display: grid;
+		gap: 4px;
+		width: min(560px, 100%);
+		margin-top: 40px;
+		background: rgb(17 19 24 / 0.9);
+		color: var(--text);
 		text-decoration: none;
-		color: var(--fg);
-		padding: 12px 20px;
-		border: 2px solid var(--fg);
-		background: rgb(22 19 15 / 0.6);
-		box-shadow: 4px 4px 0 rgb(0 0 0 / 0.5);
-		transition: transform 80ms;
+		box-shadow: inset 0 2px 0 var(--gold);
 	}
-	.button.primary {
-		background: var(--rust);
-		border-color: var(--rust);
-		color: #1a0e06;
+	.release:hover {
+		border-color: var(--bevel-hi);
 	}
-	.button:hover {
-		transform: translate(-2px, -2px);
-	}
-	.button:active {
-		transform: translate(2px, 2px);
-		box-shadow: 1px 1px 0 rgb(0 0 0 / 0.5);
-	}
-
-	h2 {
-		font-family: var(--display);
-		font-weight: 700;
-		font-size: 2rem;
-		margin: 0 0 24px;
-	}
-	h3 {
-		font-family: var(--display);
-		font-weight: 500;
-		font-size: 1.25rem;
-		margin: 0 0 6px;
-		color: var(--rust);
-	}
-
-	.server {
-		display: grid;
-		grid-auto-flow: column;
-		grid-auto-columns: minmax(0, 1fr);
-		gap: 16px;
-		padding-block: 8px 0;
-		animation: appear 300ms ease-out;
-	}
-	.server > div {
-		background: var(--surface);
-		border: 1px solid var(--line);
-		border-top: 3px solid var(--rust);
-		padding: 14px 18px;
-		min-width: 0;
-	}
-	.server .kicker {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-weight: 500;
-		font-size: 1.1rem;
-		margin: 0 0 4px;
-		color: var(--fg);
-	}
-	.server p {
+	.release .kicker {
 		margin: 0;
+	}
+	.release strong {
+		font: 700 1.5rem/1.1 var(--display);
+	}
+	.date {
 		color: var(--muted);
+		font-size: 0.9rem;
 	}
-	@media (max-width: 640px) {
-		.server {
-			grid-auto-flow: row;
-		}
+	.summary {
+		display: -webkit-box;
+		margin-top: 6px;
+		overflow: hidden;
+		color: #d4cec0;
+		font-size: 0.95rem;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		-webkit-box-orient: vertical;
 	}
-
-	.features {
-		padding-block: 48px;
-	}
-	.features ul {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 32px 40px;
-	}
-	.features p,
-	.download p {
-		margin: 0;
-		color: var(--muted);
-	}
-
-	.download {
-		padding-block: 48px 64px;
-	}
-	.ways {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-		gap: 16px;
-	}
-	.ways > div {
-		background: var(--surface);
-		border: 1px solid var(--line);
-		padding: 20px 22px;
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		min-width: 0;
-	}
-	code {
-		font-family: var(--mono);
-		font-size: 0.92em;
-	}
-
-	footer {
-		border-top: 1px solid var(--line);
-		padding-block: 28px 40px;
-		color: var(--muted);
+	.more {
+		margin-top: 6px;
+		color: var(--gold);
+		font-weight: 600;
 		font-size: 0.92rem;
 	}
-	footer p {
-		margin: 0 0 4px;
+
+	/* The bands */
+	h2 {
+		margin: 0 0 14px;
+		font-size: clamp(2rem, 4.4vw, 3.2rem);
+	}
+	.pictured {
+		position: relative;
+		background:
+			linear-gradient(90deg, rgb(11 12 16 / 0.94) 0%, rgb(11 12 16 / 0.78) 45%, rgb(11 12 16 / 0.3)),
+			var(--picture) center / cover;
+		padding-block: clamp(72px, 10vw, 140px);
+	}
+	.pictured .lead {
+		color: #ddd6c6;
+	}
+	.split {
+		display: grid;
+		grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+		align-items: center;
+		gap: clamp(28px, 5vw, 72px);
+	}
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin-top: 24px;
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.button,
-		.login {
-			transition: none;
+	.slots {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 10px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.slots .slot {
+		aspect-ratio: 1;
+		padding: 8%;
+		background: rgb(12 14 18 / 0.82);
+	}
+	.slots img {
+		width: 100%;
+		height: 100%;
+		object-fit: contain;
+	}
+
+	.network .head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		justify-content: space-between;
+		gap: 20px;
+		margin-bottom: 32px;
+	}
+	.network .head .lead {
+		margin: 0;
+	}
+	.games {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 14px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.games a {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		height: 100%;
+		padding: 22px 22px 20px;
+		background:
+			linear-gradient(160deg, color-mix(in srgb, var(--colour) 22%, transparent), transparent 60%),
+			var(--panel);
+		border: 1px solid var(--line);
+		box-shadow: inset 0 4px 0 var(--colour);
+		color: var(--text);
+		text-decoration: none;
+	}
+	.games a:hover {
+		border-color: var(--colour);
+	}
+	.games h3 {
+		margin: 0;
+		color: var(--colour);
+		font-size: 1.55rem;
+	}
+	.games p {
+		flex: 1;
+		margin: 0;
+		color: #cfc9bb;
+		font-size: 0.97rem;
+	}
+	.games .tag {
+		align-self: start;
+	}
+
+	.community {
+		background:
+			linear-gradient(180deg, rgb(11 12 16 / 0.82), rgb(11 12 16 / 0.92)),
+			var(--picture) center / cover;
+	}
+	.cards {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 16px;
+		margin-top: 28px;
+		max-width: 900px;
+	}
+	.card {
+		display: grid;
+		gap: 6px;
+		color: var(--text);
+		text-decoration: none;
+		background: rgb(17 19 24 / 0.9);
+	}
+	.card:hover {
+		border-color: var(--gold);
+	}
+	.card h3 {
+		margin: 8px 0 0;
+		font-size: 1.6rem;
+	}
+	.card p {
+		margin: 0;
+		color: #cfc9bb;
+	}
+
+	.facts {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+		margin: 0;
+	}
+	.facts div {
+		padding: 20px;
+		background: var(--slot);
+		box-shadow:
+			inset 2px 2px 0 var(--bevel-lo),
+			inset -2px -2px 0 var(--bevel-hi);
+	}
+	.facts dt {
+		color: var(--muted);
+		font-size: 0.85rem;
+	}
+	.facts dd {
+		margin: 4px 0 0;
+		color: var(--gold);
+		font: 700 clamp(1.4rem, 2.4vw, 1.9rem) / 1.1 var(--display);
+	}
+
+	@media (max-width: 860px) {
+		.split {
+			grid-template-columns: 1fr;
 		}
-		.pill,
-		.server {
-			animation: none;
+		.games {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.pictured {
+			background:
+				linear-gradient(180deg, rgb(11 12 16 / 0.88), rgb(11 12 16 / 0.8)),
+				var(--picture) center / cover;
+		}
+	}
+	@media (max-width: 560px) {
+		.games,
+		.cards {
+			grid-template-columns: 1fr;
+		}
+		.actions {
+			flex-direction: column;
+			align-self: stretch;
+			width: 100%;
 		}
 	}
 </style>
