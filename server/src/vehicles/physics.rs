@@ -263,8 +263,15 @@ fn ask_power(chunks: &mut ChunkMap, pushes: &[(VehicleId, forces::Push)]) {
 const GEAR_HOLD_STEPS: u32 = shared::REALTIME_TICKS_PER_SECOND as u32 / 2;
 /// The most a landing gear may move as it touches for it to hold, in blocks a second.
 const GEAR_TOUCH_SPEED: f32 = 4.0;
-/// How far ahead of its centre a landing gear feels for a block, in blocks.
+/// How far ahead of its centre a landing gear feels for a block, in blocks, and how far aside
+/// the corners of its foot do: one of them on the steps of a slope holds.
 const GEAR_REACH: f32 = 0.6;
+const GEAR_FOOT: f32 = 0.45;
+/// How far it feels under a vehicle that rests upright on it, slower than `GEAR_REST_SPEED`: on
+/// the steps of a slope the hull may lie on one while the gear hangs over the next, less than a
+/// block lower.
+const GEAR_REST_REACH: f32 = 1.4;
+const GEAR_REST_SPEED: f32 = 0.2;
 /// How fast a vehicle falls before its parachutes open, in blocks a second, how thick the air
 /// must be for them, and how slowly it falls once they fold again.
 const CHUTE_OPEN_SPEED: f32 = 8.0;
@@ -291,12 +298,21 @@ fn land_on_gear(physics: &mut VehiclePhysics, chunks: &mut ChunkMap) {
             .filter(|part| part.kind == PartKind::Gear)
             .any(|gear| {
                 let at = vehicle.pose.to_world(gear.centre());
-                let feel = at + vehicle.pose.dir_to_world(gear.facing.as_vec3()) * GEAR_REACH;
-                let speed = vehicle.velocity + vehicle.spin.cross(at - com);
-                speed.length() < GEAR_TOUCH_SPEED
-                    && chunks
+                let ahead = gear.facing.as_vec3();
+                let (a, b) = ahead.any_orthonormal_pair();
+                let touches = |reach: f32, aside: Vec3| {
+                    let feel = at + vehicle.pose.dir_to_world(ahead * reach + aside);
+                    chunks
                         .get_block(feel.floor().as_ivec3())
                         .is_some_and(|block| block.get_hitbox() != BlockHitbox::None)
+                };
+                let speed = (vehicle.velocity + vehicle.spin.cross(at - com)).length();
+                let foot = [Vec3::ZERO, a + b, a - b, -a + b, -a - b].map(|way| way * GEAR_FOOT);
+                let touches = |reach| foot.into_iter().any(|aside| touches(reach, aside));
+                let down = shared::vehicles::gravity_at(chunks, at).normalize_or_zero();
+                let upright = vehicle.pose.dir_to_world(ahead).dot(down) > 0.7;
+                speed < GEAR_TOUCH_SPEED && touches(GEAR_REACH)
+                    || speed < GEAR_REST_SPEED && upright && touches(GEAR_REST_REACH)
             });
         if touches {
             touching.push(id);
