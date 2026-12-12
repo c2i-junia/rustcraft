@@ -946,7 +946,8 @@ mod tests {
 
     #[test]
     fn a_world_whose_water_is_not_tinted_writes_no_water_map() {
-        let noises = TerrainNoises::new(42);
+        let settings = shared::world::WorldGenSettings::legacy();
+        let noises = TerrainNoises::with(42, &settings, shared::world::Biomes::classic());
         assert!(!tints_water(&noises));
         let texels = column_texels(&noises, IVec2::new(45, 5), BiomeBlend::default(), false);
         assert!(texels.water.is_empty());
