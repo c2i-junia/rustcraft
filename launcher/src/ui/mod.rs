@@ -19,6 +19,7 @@ use std::{
 
 use crate::{
     config::{self, AfterLaunch, Config, Track, WorldPolicy},
+    friends,
     i18n::{self, Texts},
     index::{Build, Channel, Index},
     install::{self, Progress, Stage},
@@ -89,15 +90,15 @@ pub struct Game {
     running: Running,
 }
 
-/// A friend of the player, as the hub would tell it. Nothing fills `App::friends` yet: the home
-/// screen keeps the place of their panel (`home::friends_panel`) until the launcher reads them.
-#[allow(dead_code)]
-pub struct Friend {
+/// How long a friend chosen with "Join" waits for its installation to be ready (downloaded,
+/// worlds checked) before the launcher forgets it.
+const JOIN_WAIT: Duration = Duration::from_secs(15 * 60);
+
+/// The friend the next game of the official installation joins at start.
+pub struct JoinFriend {
+    pub account: String,
     pub name: String,
-    /// What they do: a game of the network, the menu.
-    pub activity: String,
-    /// Whether "Join" takes the player where they are.
-    pub joinable: bool,
+    asked: Instant,
 }
 
 pub enum Dialog {
@@ -145,8 +146,10 @@ pub struct App {
     pub news_version: Option<String>,
     pub news_kind: Option<String>,
     pub copied: Option<Instant>,
-    /// The friends online; `None` while the launcher cannot know them.
-    pub friends: Option<Vec<Friend>>,
+    /// The friends, read from the hub with the game's session.
+    pub friends: friends::FriendsFeed,
+    /// The friend "Join" chose, until its game starts.
+    pub join_friend: Option<JoinFriend>,
     snapshots: Option<snapshots::Snapshots>,
 }
 
@@ -188,7 +191,8 @@ impl App {
             news_version: None,
             news_kind: None,
             copied: None,
-            friends: None,
+            friends: friends::FriendsFeed::new(),
+            join_friend: None,
             snapshots: snapshots::Snapshots::from_env(),
         };
         app.refresh_index(&cc.egui_ctx);
@@ -343,6 +347,7 @@ impl App {
     pub fn cancel_download(&mut self, version: &str) {
         if let Some(download) = self.downloads.iter().find(|d| d.version == version) {
             download.progress.cancel.store(true, Ordering::Relaxed);
+            self.join_friend = None;
         }
     }
 
@@ -447,10 +452,30 @@ impl App {
         }
         let install = self.layout.version(version);
         let mut args = installation.args.clone();
-        if installation.track == Track::Official && install::takes_official_flag(&install) {
-            args.push_str(" --official");
+        let mut extra = Vec::new();
+        let join = self
+            .join_friend
+            .take()
+            .filter(|j| installation.track == Track::Official && j.asked.elapsed() < JOIN_WAIT);
+        match join {
+            Some(join) if install::takes_join_friend_flag(&install) => {
+                extra = vec![
+                    "--join-friend".to_string(),
+                    join.account,
+                    "--join-friend-name".to_string(),
+                    join.name,
+                ];
+            }
+            join => {
+                if join.is_some() {
+                    self.info(self.t.join_needs_newer);
+                }
+                if installation.track == Track::Official && install::takes_official_flag(&install) {
+                    args.push_str(" --official");
+                }
+            }
         }
-        match launch::launch(&self.layout, &install, &folder, id, &args) {
+        match launch::launch(&self.layout, &install, &folder, id, &args, &extra) {
             Ok(running) => {
                 self.games.push(Game {
                     installation: id.to_string(),
@@ -505,6 +530,33 @@ impl App {
         self.config.installations.push(official);
         self.save();
         Some(id)
+    }
+
+    /// The "Join" of a friend: plays the official installation (added if missing), whose game
+    /// joins the friend at start.
+    pub fn join(&mut self, ctx: &egui::Context, account: &str, name: &str) {
+        let id = match self
+            .config
+            .installations
+            .iter()
+            .find(|i| i.track == Track::Official)
+        {
+            Some(official) => official.id.clone(),
+            None => match self.add_official_installation() {
+                Some(id) => id,
+                None => return,
+            },
+        };
+        if self.game_of(&id).is_some() {
+            self.info(self.t.already_running);
+            return;
+        }
+        self.join_friend = Some(JoinFriend {
+            account: account.to_string(),
+            name: name.to_string(),
+            asked: Instant::now(),
+        });
+        self.play(ctx, &id);
     }
 
     pub fn unused_versions(&self) -> Vec<String> {
@@ -609,6 +661,10 @@ impl App {
                 ended.push((n, exit));
             }
         }
+        if !ended.is_empty() {
+            // The game may have logged in or out
+            self.friends.refresh_soon();
+        }
         for (n, exit) in ended.into_iter().rev() {
             let game = self.games.remove(n);
             if self.config.settings.share_settings {
@@ -695,6 +751,20 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        let id = self.selected();
+        if let Some(installation) = self.config.get(&id).cloned() {
+            let version = self.version_of(&id);
+            let (config, layout) = (&self.config, &self.layout);
+            self.friends.update(&ctx, || {
+                friends::Source::of(
+                    config,
+                    layout,
+                    &installation,
+                    version.as_deref(),
+                    config.settings.language,
+                )
+            });
+        }
         if !self.downloads.is_empty() || self.update.is_some() || !self.games.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(250));
         } else {

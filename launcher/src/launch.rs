@@ -41,13 +41,14 @@ pub struct Running {
 }
 
 /// Starts `bin/rustcraft -g <game folder>` of the build in `install`, its output in a log of
-/// `logs/`. `args` are added, separated by spaces.
+/// `logs/`. `args` are added, separated by spaces, then `extra`, each one a single argument.
 pub fn launch(
     layout: &Layout,
     install: &Path,
     game_folder: &Path,
     installation_id: &str,
     args: &str,
+    extra: &[String],
 ) -> io::Result<Running> {
     fs::create_dir_all(game_folder)?;
     fs::create_dir_all(layout.logs())?;
@@ -60,6 +61,7 @@ pub fn launch(
         .arg("--game-folder-path")
         .arg(game_folder)
         .args(args.split_whitespace())
+        .args(extra)
         .current_dir(install)
         .stdin(Stdio::null())
         .stdout(output.try_clone()?)
@@ -231,7 +233,7 @@ mod tests {
         let layout = Layout::new(dir.path());
         let folder = dir.path().join("game");
 
-        let running = launch(&layout, &install, &folder, "nightly", "--touch").unwrap();
+        let running = launch(&layout, &install, &folder, "nightly", "--touch", &[]).unwrap();
         let exit = running.finished.recv().unwrap();
         assert!(!exit.success);
         assert_eq!(exit.code, Some(3));

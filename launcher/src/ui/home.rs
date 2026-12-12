@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{
     config::{Installation, Track},
+    friends::{Friend, Friends},
     i18n::{self, fill},
     index::Build,
     install::Stage,
@@ -675,18 +676,19 @@ fn whats_new(
     }
 }
 
-/// The friends online, at the right of home. The launcher does not know them yet
-/// (`App::friends` stays `None`): the panel keeps its place and draws nothing.
+/// The friends online, at the right of home, read from the hub with the game's session. Nothing
+/// is drawn without an account or while none of them plays.
 pub fn friends_panel(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = app.t;
     let k = tokens();
-    let Some(friends) = app.friends.as_ref().filter(|f| !f.is_empty()) else {
-        return;
+    let friends: Vec<Friend> = match app.friends.state() {
+        Friends::Ready(list) => list.iter().filter(|f| f.online).cloned().collect(),
+        _ => return,
     };
-    if rect.height() < 80.0 {
+    if friends.is_empty() || rect.height() < 80.0 {
         return;
     }
-    let mut join = false;
+    let mut join = None;
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(rect);
         widgets::surface(ui, Surface::Glass, 12.0, |ui| {
@@ -695,35 +697,31 @@ pub fn friends_panel(app: &mut App, ui: &mut Ui, rect: Rect) {
                 theme::pixel_text(&fill(t.friends_online, &[&friends.len().to_string()]), 15.0)
                     .color(k.muted),
             );
-            for friend in friends {
+            for (n, friend) in friends.iter().enumerate() {
                 ui.horizontal(|ui| {
                     let (head, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-                    widgets::raised(ui.painter(), head, k.earth(0));
+                    widgets::raised(ui.painter(), head, k.earth(n % 2));
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(&friend.name);
-                        ui.label(theme::faint(&friend.activity));
+                        if let Some(activity) = &friend.activity {
+                            ui.label(theme::faint(activity));
+                        }
                     });
                     if friend.joinable {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            join |= ui.add(Button::new(t.join).small()).clicked();
+                            if ui.add(Button::new(t.join).small()).clicked() {
+                                join = Some(friend.clone());
+                            }
                         });
                     }
                 });
             }
         });
     });
-    // Friends play on the official network: joining them is playing its installation
-    if join {
-        let official = app
-            .config
-            .installations
-            .iter()
-            .find(|i| i.track == Track::Official)
-            .map(|i| i.id.clone());
-        if let Some(id) = official {
-            app.play(ui.ctx(), &id);
-        }
+    // Friends play on the official network: its installation's game joins them at start
+    if let Some(friend) = join {
+        app.join(ui.ctx(), &friend.account, &friend.name);
     }
 }
 

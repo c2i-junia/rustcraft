@@ -24,6 +24,8 @@ const COMPLETE: &str = ".complete";
 const BUILD: &str = "build.json";
 /// Whether the game takes `--official`, asked once to its `--help`.
 const OFFICIAL_FLAG: &str = ".official-flag";
+/// Whether the game takes `--join-friend`, asked once to its `--help`.
+const JOIN_FRIEND_FLAG: &str = ".join-friend-flag";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -153,7 +155,19 @@ pub fn build_of(layout: &Layout, version: &str) -> Option<Build> {
 /// Whether the game in `folder` takes `--official` (builds older than the launcher do not, and
 /// refuse an argument they do not know). Asked to its `--help` once, then remembered.
 pub fn takes_official_flag(folder: &Path) -> bool {
-    let remembered = folder.join(OFFICIAL_FLAG);
+    takes_flag(folder, "--official", OFFICIAL_FLAG)
+}
+
+/// Whether the game in `folder` takes `--join-friend` (builds older than 12 December 2026 do
+/// not). Asked to its `--help` once, then remembered.
+pub fn takes_join_friend_flag(folder: &Path) -> bool {
+    takes_flag(folder, "--join-friend", JOIN_FRIEND_FLAG)
+}
+
+/// Whether the `--help` of the game in `folder` names `flag`, remembered in the file
+/// `remembered` of the folder.
+fn takes_flag(folder: &Path, flag: &str, remembered: &str) -> bool {
+    let remembered = folder.join(remembered);
     if let Ok(text) = fs::read_to_string(&remembered) {
         return text.trim() == "yes";
     }
@@ -172,7 +186,9 @@ pub fn takes_official_flag(folder: &Path) -> bool {
         let _ = out.read_to_string(&mut help);
     }
     let _ = child.wait();
-    let takes = help.contains("--official");
+    let takes = help
+        .split(|c: char| c.is_whitespace() || c == ',' || c == '=')
+        .any(|word| word == flag);
     let _ = fs::write(remembered, if takes { "yes" } else { "no" });
     takes
 }
@@ -485,6 +501,31 @@ pub(crate) mod tests {
         // Remembered: the game is not asked again
         fs::write(&binary, "#!/bin/sh\necho old\n").unwrap();
         assert!(takes_official_flag(dir.path()));
+    }
+
+    #[test]
+    fn a_game_that_only_knows_the_official_server_is_not_asked_to_join_a_friend() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let binary = crate::paths::game_binary(dir.path());
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(
+            &binary,
+            "#!/bin/sh\necho '      --official  Joins the official server'\n",
+        )
+        .unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!takes_join_friend_flag(dir.path()));
+        let newer = tempfile::tempdir().unwrap();
+        let binary = crate::paths::game_binary(newer.path());
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(
+            &binary,
+            "#!/bin/sh\necho '      --join-friend <ACCOUNT>  Joins a friend'\n",
+        )
+        .unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(takes_join_friend_flag(newer.path()));
     }
 
     #[test]
