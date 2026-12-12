@@ -49,7 +49,7 @@ use bevy::shader::ShaderRef;
 use wgpu::DeviceType;
 
 use super::volumetric_fog::{drawn_in, one_camera_offset, HazePerCamera};
-use crate::camera::{is_liquid_fog, underwater_fog_system, CameraController};
+use crate::camera::{underwater_fog_system, CameraController, EyesInLiquid};
 use crate::portal::PortalCamera;
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::world::celestial::{celestial_light_system, smoothstep, CelestialRoot, SkyLight};
@@ -1351,17 +1351,17 @@ fn apply_water_features(
 fn sky_fog(
     graphics: Res<GraphicsSettings>,
     zone: Option<Res<crate::world::zone_look::ZoneAmbience>>,
-    air: Option<Res<crate::world::biome_look::BiomeAir>>,
+    in_liquid: Query<(), With<EyesInLiquid>>,
     mut cameras: Query<(&mut Camera, &mut DistanceFog)>,
 ) {
-    let air = air.as_deref().map(|air| air.shown);
-    if !features(&graphics).sky || zone.is_some_and(|zone| zone.shows_fog()) {
+    // in a liquid, the cameras of the portals copy its fog from the player's
+    if !features(&graphics).sky
+        || zone.is_some_and(|zone| zone.shows_fog())
+        || !in_liquid.is_empty()
+    {
         return;
     }
     for (mut camera, mut fog) in &mut cameras {
-        if is_liquid_fog(&fog, air.as_ref()) {
-            continue;
-        }
         if fog.color.alpha() != 0. {
             fog.color.set_alpha(0.);
         }

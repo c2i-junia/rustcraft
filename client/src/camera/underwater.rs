@@ -39,11 +39,10 @@ fn underwater_color(air: Option<&AirLook>) -> Color {
     air.map_or(UNDERWATER_COLOR, |air| air.under_water(UNDERWATER_COLOR))
 }
 
-/// Whether `fog` is that of the water or the lava the eyes are in (`underwater_fog_system`),
-/// which no sky shows through, with `air` the look of the biomes around them.
-pub fn is_liquid_fog(fog: &DistanceFog, air: Option<&AirLook>) -> bool {
-    fog.color == underwater_color(air) || fog.color == LAVA_FOG_COLOR
-}
+/// Marks the player's camera while its eyes are in water or lava (`underwater_fog_system`),
+/// whose fog no sky shows through.
+#[derive(Component)]
+pub struct EyesInLiquid;
 
 /// The colour of the sky at the world clock `tick`, after the height of the sun: dark at
 /// night, `SKY_COLOR` by day, warm while the sun is near the horizon.
@@ -120,7 +119,13 @@ pub fn underwater_fog_system(
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     mut cameras: Query<
-        (Entity, &Transform, &mut Camera, Option<&mut DistanceFog>),
+        (
+            Entity,
+            &Transform,
+            &mut Camera,
+            Option<&mut DistanceFog>,
+            Has<EyesInLiquid>,
+        ),
         With<CameraController>,
     >,
     mut bodies: Query<&mut Visibility, With<CelestialBody>>,
@@ -132,8 +137,13 @@ pub fn underwater_fog_system(
     let edge = (distance * CHUNK_SIZE as u32) as f32;
     let solar = solar.and_then(|solar| solar.0);
     let air = air.as_deref().map(|air| air.shown);
-    for (entity, transform, mut camera, fog) in &mut cameras {
+    for (entity, transform, mut camera, fog, marked) in &mut cameras {
         let liquid = eye_liquid(&world_map.blocks, transform.translation);
+        if liquid.is_some() && !marked {
+            commands.entity(entity).insert(EyesInLiquid);
+        } else if liquid.is_none() && marked {
+            commands.entity(entity).remove::<EyesInLiquid>();
+        }
         // in a zone of the worldgen mods (`zone_look`), its fog over the sky's
         let zone_fog = zone
             .as_deref()
