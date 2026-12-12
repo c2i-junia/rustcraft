@@ -7,6 +7,7 @@
 //! Tab takes the chosen suggestion, Up and Down choose another, a click takes one, and Escape
 //! puts the panel away until the text changes.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::{keyboard::KeyboardInput, ButtonState};
 use bevy::input_focus::FocusedInput;
 use bevy::prelude::*;
@@ -16,16 +17,24 @@ use bevy::text::{
 };
 use bevy::ui::widget::{scroll_editable_text, update_editable_text_layout, TextScroll};
 use bevy::ui::{UiGlobalTransform, UiSystems};
-use shared::commands::{complete, Completion, ModNames, Suggestion};
+use shared::commands::{complete_in, Completion, CompletionContext, ModNames, Suggestion};
 use shared::messages::WaitingRoomView;
+use shared::players::{Player, ViewMode};
+use shared::world::raycast;
+use shared::GameFolderPaths;
 
 use super::chat::ChatInput;
 use super::waiting_room::WaitingRoom;
+use crate::camera::CameraController;
+use crate::constants::SERVER_LIST_SAVE_NAME;
+use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::theme;
 use crate::ui::widgets::hints::key_cap;
 use crate::ui::widgets::text_field::TextFieldParts;
+use crate::world::rendering::climate::WorldBiomes;
+use crate::world::ClientWorldMap;
 
 /// The suggestions the panel lists at once; Up and Down scroll to the others.
 pub const MAX_ROWS: usize = 8;
@@ -80,9 +89,15 @@ pub struct ModCommands(pub ModNames);
 
 impl CommandCompletion {
     /// Follows the text of the field: `line` before the caret, `None` while text is selected or
-    /// composed. A new line starts from its first suggestion; a text other than the one the
-    /// panel was put away for brings it back.
-    fn update(&mut self, value: &str, line: Option<&str>, mod_names: &ModNames) {
+    /// composed, completed with what the client knows (`context`). A new line starts from its
+    /// first suggestion; a text other than the one the panel was put away for brings it back.
+    fn update(
+        &mut self,
+        value: &str,
+        line: Option<&str>,
+        mod_names: &ModNames,
+        context: &CompletionContext,
+    ) {
         if self
             .dismissed
             .as_deref()
@@ -93,7 +108,7 @@ impl CommandCompletion {
         self.at_end = line.is_some_and(|line| line.len() == value.len());
         if self.line.as_deref() != line {
             self.line = line.map(str::to_string);
-            self.completion = line.and_then(|line| complete(line, mod_names));
+            self.completion = line.and_then(|line| complete_in(line, mod_names, context));
             self.selected = 0;
             self.first = 0;
             self.chosen = false;
@@ -170,11 +185,15 @@ impl CommandCompletion {
         }
         let word = &line[completion.word_start..];
         if !completion.suggestions.is_empty() && (!word.is_empty() || self.chosen) {
+            // the word in any case, as the suggestions match it
             let chosen = &completion.suggestions[self.selected].text;
-            return chosen
-                .strip_prefix(&word.to_lowercase())
-                .unwrap_or_default()
-                .to_string();
+            let starts = chosen
+                .get(..word.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(word));
+            return match starts {
+                true => chosen[word.len()..].to_string(),
+                false => String::new(),
+            };
         }
         let Some(current) = completion.current else {
             return String::new();
@@ -415,11 +434,77 @@ pub fn spawn_command_completion(
         .observe(complete_on_keys);
 }
 
+/// What the client knows that the chat suggests for the arguments of the commands.
+#[derive(SystemParam)]
+struct KnownToTheChat<'w, 's> {
+    players: Query<
+        'w,
+        's,
+        (
+            &'static Player,
+            &'static Transform,
+            Has<CurrentPlayerMarker>,
+        ),
+    >,
+    cameras: Query<'w, 's, &'static Transform, (With<CameraController>, Without<Player>)>,
+    world_map: Option<Res<'w, ClientWorldMap>>,
+    view_mode: Option<Res<'w, ViewMode>>,
+    biomes: Option<Res<'w, WorldBiomes>>,
+    paths: Option<Res<'w, GameFolderPaths>>,
+}
+
+impl KnownToTheChat<'_, '_> {
+    /// The players connected, the block aimed at, the biomes of the world; the servers saved,
+    /// read from the disk only for `/transfer`.
+    fn context(&self, value: &str) -> CompletionContext {
+        let mut context = CompletionContext::default();
+        let mut feet = None;
+        for (player, transform, mine) in &self.players {
+            if mine {
+                context.me = Some(player.name.clone());
+                feet = Some(transform.translation);
+            }
+            context.players.push(player.name.clone());
+        }
+        context.players.sort_unstable();
+        let aimed = match (
+            &self.world_map,
+            &self.view_mode,
+            self.cameras.single(),
+            feet,
+        ) {
+            (Some(world_map), Some(view_mode), Ok(camera), Some(feet)) => raycast::raycast(
+                &world_map.blocks,
+                &view_mode.look(camera),
+                &feet,
+                **view_mode,
+            )
+            .map(|hit| hit.position),
+            _ => None,
+        };
+        context.cell = aimed
+            .or(feet.map(|feet| feet.floor().as_ivec3()))
+            .map(|cell| cell.to_array());
+        if let Some(biomes) = &self.biomes {
+            context.biomes = (biomes.0.biomes().defs().iter())
+                .map(|def| def.key.clone())
+                .collect();
+        }
+        if let (true, Some(paths)) = (value.starts_with("/transfer "), &self.paths) {
+            let path = paths.game_folder_path.join(SERVER_LIST_SAVE_NAME);
+            let servers = crate::ui::menus::servers::read_servers(&path).unwrap_or_default();
+            context.addresses = servers.into_iter().map(|server| server.ip).collect();
+        }
+        context
+    }
+}
+
 /// Follows the text of the chat field, once the edits of the frame are applied.
 fn follow_the_chat_field(
     mut fields: Query<(&EditableText, &mut CommandCompletion), Changed<EditableText>>,
     mod_commands: Option<Res<ModCommands>>,
     room: Option<Res<WaitingRoom>>,
+    known: KnownToTheChat,
 ) {
     let none = ModNames::default();
     let mod_names = mod_commands.as_ref().map_or(&none, |commands| &commands.0);
@@ -442,7 +527,8 @@ fn follow_the_chat_field(
             .as_deref()
             .is_some_and(|dismissed| dismissed != value);
         if completion.line.as_deref() != line || completion.at_end != at_end || undismissed {
-            completion.update(&value, line, mod_names);
+            let context = known.context(&value);
+            completion.update(&value, line, mod_names, &context);
         }
     }
 }
@@ -718,12 +804,18 @@ fn take_on_click(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::commands::complete;
 
     /// The completion of `line`, typed with the caret at its end.
     fn typed(line: &str) -> CommandCompletion {
         let mut completion = CommandCompletion::default();
-        completion.update(line, Some(line), &ModNames::default());
+        completion.update(line, Some(line), &ModNames::default(), &none());
         completion
+    }
+
+    /// A context that knows nothing.
+    fn none() -> CompletionContext {
+        CompletionContext::default()
     }
 
     #[test]
@@ -754,12 +846,25 @@ mod tests {
     }
 
     #[test]
+    fn the_ghost_completes_a_name_typed_in_another_case_and_tab_writes_it_as_it_is() {
+        let context = CompletionContext {
+            players: vec!["Alice".to_string()],
+            ..CompletionContext::default()
+        };
+        let mut completion = CommandCompletion::default();
+        completion.update("/kick al", Some("/kick al"), &ModNames::default(), &context);
+        assert_eq!(completion.ghost(), "ice");
+        let edits = completion.take(0).unwrap();
+        assert_eq!(edits.last(), Some(&TextEdit::Insert("Alice ".into())));
+    }
+
+    #[test]
     fn the_ghost_shows_only_with_the_caret_at_the_end() {
         let mut completion = CommandCompletion::default();
-        completion.update("/give dirt", Some("/give"), &ModNames::default());
+        completion.update("/give dirt", Some("/give"), &ModNames::default(), &none());
         assert_eq!(completion.ghost(), "");
         // text selected
-        completion.update("/give dirt", None, &ModNames::default());
+        completion.update("/give dirt", None, &ModNames::default(), &none());
         assert!(!completion.is_shown());
     }
 
@@ -828,9 +933,9 @@ mod tests {
         let mut completion = typed("/give ");
         completion.dismiss("/give ");
         assert!(!completion.is_shown());
-        completion.update("/give ", Some("/give "), &ModNames::default());
+        completion.update("/give ", Some("/give "), &ModNames::default(), &none());
         assert!(!completion.is_shown());
-        completion.update("/give d", Some("/give d"), &ModNames::default());
+        completion.update("/give d", Some("/give d"), &ModNames::default(), &none());
         assert!(completion.is_shown());
     }
 }

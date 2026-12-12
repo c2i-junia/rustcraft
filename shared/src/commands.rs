@@ -44,6 +44,82 @@ pub struct ModNames {
     pub used_items: Vec<crate::world::ItemId>,
 }
 
+/// What the client knows beside the commands, which the chat suggests for their arguments: the
+/// players connected, where the player is and aims, the biomes of the world, the servers saved.
+/// The default knows nothing: the arguments it would fill only show their place in the usage.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CompletionContext {
+    /// The names of the other players connected.
+    pub players: Vec<String>,
+    /// The name of the player typing, suggested only where the command takes it when no name is
+    /// given (`/give dirt 1 [player]`).
+    pub me: Option<String>,
+    /// The cell of the block the player aims at, else the one of its feet.
+    pub cell: Option<[i32; 3]>,
+    /// The keys of the biomes of the world joined; none for those of the content.
+    pub biomes: Vec<String>,
+    /// The addresses of the servers the player saved.
+    pub addresses: Vec<String>,
+}
+
+impl CompletionContext {
+    /// The names of the players as a command takes them, between quotes when they hold a space
+    /// or a quote, the player typing among them when `me`.
+    fn player_names(&self, me: bool) -> Vec<String> {
+        let mine = self.me.iter().filter(|_| me);
+        let mut names: Vec<String> = self
+            .players
+            .iter()
+            .filter(|name| Some(*name) != self.me.as_ref())
+            .chain(mine)
+            .map(|name| quoted_name(name))
+            .collect();
+        names.dedup();
+        names
+    }
+
+    /// The values of the coordinate `axis` (`x`, `y1`...): `~`, the player's own place, and the
+    /// coordinate of `cell` on that axis.
+    fn coordinates(&self, axis: &str) -> Vec<String> {
+        let mut values = vec!["~".to_string()];
+        if let Some(value) = axis_index(axis).zip(self.cell).map(|(at, cell)| cell[at]) {
+            values.push(value.to_string());
+        }
+        values
+    }
+
+    /// The coordinates `axes` all at once, as one suggestion: `~ ~ ~`, and the cell's.
+    fn coordinate_groups(&self, axes: &[&str]) -> Vec<String> {
+        let mut groups = vec![vec!["~"; axes.len()].join(" ")];
+        let cell = axes
+            .iter()
+            .map(|axis| Some(self.cell?[axis_index(axis)?].to_string()))
+            .collect::<Option<Vec<String>>>();
+        groups.extend(cell.map(|cell| cell.join(" ")));
+        groups
+    }
+}
+
+/// The index of the axis a coordinate is named after (`x1` is 0, `z` 2), if any.
+fn axis_index(axis: &str) -> Option<usize> {
+    match axis.chars().next()? {
+        'x' => Some(0),
+        'y' => Some(1),
+        'z' => Some(2),
+        _ => None,
+    }
+}
+
+/// `name` as a command reads it: between quotes when it holds a space or a quote, each quote
+/// written `\"` (`server::network::commands::player_name`).
+fn quoted_name(name: &str) -> String {
+    if name.contains(|c: char| c.is_whitespace() || c == '"') {
+        format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        name.to_string()
+    }
+}
+
 /// A coordinate of `/tp`, in blocks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Coordinate {
@@ -91,8 +167,8 @@ pub enum Arg {
     Number,
     /// A whole number above 0 that the usage names: the power of a `/disaster`.
     Amount(&'static str),
-    /// The key of a biome, such as `jungle` or `rustcraft:jungle`. The biomes of the base game
-    /// are suggested; those the mods of the server add are only known to it.
+    /// The key of a biome, such as `jungle` or `rustcraft:jungle`: those of the world joined are
+    /// suggested (`CompletionContext::biomes`), else those of the content.
     Biome,
     /// A coordinate of `/tp`, called so in the usage: a number, or `~` and an offset
     /// (`Coordinate`).
@@ -291,17 +367,9 @@ impl Arg {
         }
     }
 
-    /// Whether the argument is the name of a player, which may hold spaces between quotes.
-    fn names_player(&self) -> bool {
-        match self {
-            Arg::Player | Arg::Destination => true,
-            Arg::Optional(arg) => arg.names_player(),
-            _ => false,
-        }
-    }
-
-    /// The values to suggest, lowercase: none for a count, a player or a reason.
-    fn values(&self, mods: &ModNames) -> Vec<String> {
+    /// The values to suggest: none for a count or a reason, the players connected for a player
+    /// (`context`), `~` and the coordinate of the block aimed at for a coordinate.
+    fn values(&self, mods: &ModNames, context: &CompletionContext) -> Vec<String> {
         match self {
             Arg::Word(words) => words.iter().map(|word| word.to_string()).collect(),
             Arg::Place(words) => words
@@ -324,7 +392,9 @@ impl Arg {
                 .chain(EffectKind::ALL.map(effect_name))
                 .collect(),
             Arg::Enchantment => Enchantment::ALL.map(enchantment_name).to_vec(),
-            Arg::Optional(arg) => arg.values(mods),
+            // the player typing too, whom the command takes when the name is left out
+            Arg::Optional(Arg::Player) => context.player_names(true),
+            Arg::Optional(arg) => arg.values(mods, context),
             Arg::Block | Arg::Material => std::iter::once("air".to_string())
                 .chain(
                     BlockId::all()
@@ -332,16 +402,25 @@ impl Arg {
                         .map(str::to_string),
                 )
                 .collect(),
+            Arg::Player => context.player_names(false),
+            Arg::Destination => {
+                let mut values = context.player_names(false);
+                values.extend(context.coordinates("x"));
+                values
+            }
+            Arg::Coordinate(axis) => context.coordinates(axis),
+            Arg::Address => context
+                .addresses
+                .iter()
+                .filter(|address| rustcraft_protocol::normalize_address(address).is_some())
+                .cloned()
+                .collect(),
             Arg::Count
             | Arg::Number
             | Arg::Amount(_)
-            | Arg::Coordinate(_)
-            | Arg::Player
-            | Arg::Destination
             | Arg::Reason
             | Arg::Why
             | Arg::Message
-            | Arg::Address
             | Arg::Name
             | Arg::Text
             | Arg::Size => Vec::new(),
@@ -349,6 +428,11 @@ impl Arg {
                 .iter()
                 .map(|cosmetic| cosmetic.id.to_string())
                 .chain(CosmeticKind::ALL.map(|kind| kind.name().to_string()))
+                .collect(),
+            Arg::Biome if !context.biomes.is_empty() => context
+                .biomes
+                .iter()
+                .map(|key| key.strip_prefix(BASE_NAMESPACE).unwrap_or(key).to_string())
                 .collect(),
             Arg::Biome => Biomes::atlas()
                 .defs()
@@ -360,6 +444,14 @@ impl Arg {
                         .to_string()
                 })
                 .collect(),
+        }
+    }
+
+    /// Whether the argument is a coordinate, which may be left out.
+    fn axis(&self) -> Option<&'static str> {
+        match self {
+            Arg::Coordinate(axis) | Arg::Optional(Arg::Coordinate(axis)) => Some(axis),
+            _ => None,
         }
     }
 
@@ -446,6 +538,59 @@ impl CommandSyntax {
             .take_while(move |at| may_skip && optional(at))
             .filter(|at| matches!(self.args[*at], Arg::Optional(Arg::Word(_))));
         std::iter::once(index).chain(after)
+    }
+
+    /// The values of the argument `index` that come from the others: the coordinates that follow
+    /// it all at once (`~ ~ ~`), a full stack of the item `previous` for a count, the levels of
+    /// the enchantment `previous`.
+    fn values_at(
+        &self,
+        index: usize,
+        previous: Option<&str>,
+        context: &CompletionContext,
+    ) -> Vec<String> {
+        let arg = self.args[index];
+        let before = index.checked_sub(1).map(|at| self.args[at]);
+        let axes: Vec<&str> = match arg {
+            Arg::Destination => std::iter::once("x")
+                .chain(self.args[index + 1..].iter().map_while(Arg::axis))
+                .collect(),
+            _ if arg.axis().is_some_and(|axis| axis.starts_with('x')) => {
+                self.args[index..].iter().map_while(Arg::axis).collect()
+            }
+            _ => Vec::new(),
+        };
+        if axes.len() > 1 && arg == Arg::Destination {
+            // a teleport stands on the block, not in it
+            let mut on_top = context.clone();
+            if let Some(cell) = &mut on_top.cell {
+                cell[1] += 1;
+            }
+            return on_top.coordinate_groups(&axes);
+        }
+        if axes.len() > 1 {
+            return context.coordinate_groups(&axes);
+        }
+        match (before, arg, previous) {
+            (Some(Arg::Item), Arg::Count, Some(item)) => ItemId::from_name(item)
+                .map(|item| {
+                    let stack = item.get_max_stack().max(1);
+                    let mut counts = vec!["1".to_string(), stack.to_string()];
+                    counts.dedup();
+                    counts
+                })
+                .unwrap_or_default(),
+            (Some(Arg::Enchantment), Arg::Optional(Arg::Amount("level")), Some(enchantment)) => {
+                enchantment_named(enchantment)
+                    .map(|enchantment| {
+                        (1..=enchantment.max_level())
+                            .map(|level| level.to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The answer of the server to a wrong `word` for `arg`.
@@ -819,13 +964,8 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
 ];
 
-/// An argument of a command of a mod, read from its usage (`/play <floor|course>`): how the usage
-/// shows it, and the values to suggest for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModArg {
-    pub placeholder: String,
-    pub values: Vec<String>,
-}
+/// The most ways of writing the arguments of a usage that are read (`sequences`).
+const MAX_WAYS: usize = 16;
 
 /// The widest range of numbers of a usage (`<0-4|auto>`) whose numbers are suggested.
 const MAX_RANGE: u32 = 16;
@@ -876,24 +1016,103 @@ fn alternatives(inner: &str) -> Vec<&str> {
     parts
 }
 
-/// The values a word of a usage stands for: itself when it is a bare word (`buy`), the words of
-/// its choices between `<>` or `[]` (`<floor|course>`), each number of a short range (`0-4`),
-/// and none for a name of a value (`<offer>`, `[choice]`) or a choice that is one
-/// (`<course 0-80>`).
-fn usage_values(word: &str) -> Vec<String> {
-    let inner = word
+/// What is between the brackets of `word`, and whether they are those of a word that may be left
+/// out (`[...]`); `None` for a bare word.
+fn bracketed(word: &str) -> Option<(&str, bool)> {
+    let angle = word
         .strip_prefix('<')
-        .and_then(|rest| rest.strip_suffix('>'))
-        .or_else(|| {
-            word.strip_prefix('[')
-                .and_then(|rest| rest.strip_suffix(']'))
-        });
-    let Some(inner) = inner else {
+        .and_then(|rest| rest.strip_suffix('>'));
+    let square = word
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'));
+    angle
+        .map(|inner| (inner, false))
+        .or(square.map(|inner| (inner, true)))
+}
+
+/// The ways of writing the arguments `args` of a usage, word by word: one for each alternative
+/// that a `|` outside the brackets separates (`skip <seconds> | break <player>`), and for a group
+/// of several words between brackets (`[<slot> <ware> | reset]`) one with each of its own, and one
+/// without it when it may be left out. At most `MAX_WAYS`.
+fn sequences(args: &str) -> Vec<Vec<String>> {
+    let mut all: Vec<Vec<String>> = Vec::new();
+    for alternative in alternatives(args) {
+        let mut ways: Vec<Vec<String>> = vec![Vec::new()];
+        for word in usage_words(alternative) {
+            let group = bracketed(word).filter(|(inner, _)| usage_words(inner).len() > 1);
+            let options = match group {
+                Some((inner, optional)) => {
+                    let mut options = sequences(inner);
+                    if optional {
+                        options.push(Vec::new());
+                    }
+                    options
+                }
+                None => vec![vec![word.to_string()]],
+            };
+            ways = ways
+                .iter()
+                .flat_map(|way| {
+                    options
+                        .iter()
+                        .map(move |option| [way.clone(), option.clone()].concat())
+                })
+                .take(MAX_WAYS)
+                .collect();
+        }
+        for way in ways {
+            if !all.contains(&way) && all.len() < MAX_WAYS {
+                all.push(way);
+            }
+        }
+    }
+    all
+}
+
+/// Whether `typed` may be the word `word` of a usage: any word for a value in brackets, which the
+/// mod checks, but only itself for a bare word (`skip`).
+fn fits(word: &str, typed: &str) -> bool {
+    bracketed(word).is_some() || word.eq_ignore_ascii_case(typed)
+}
+
+/// The word of a usage that stands for the words `words` of its ways at one place: the word when
+/// they are one, else their choices joined by `|`, between `[]` when some way has no word there.
+fn merged(words: &[&str], everywhere: bool) -> String {
+    if let ([word], true) = (words, everywhere) {
+        return word.to_string();
+    }
+    let mut choices: Vec<&str> = Vec::new();
+    for word in words {
+        let inner = bracketed(word).map_or(*word, |(inner, _)| inner);
+        if !choices.contains(&inner) {
+            choices.push(inner);
+        }
+    }
+    match everywhere {
+        true => format!("<{}>", choices.join("|")),
+        false => format!("[{}]", choices.join("|")),
+    }
+}
+
+/// The values a word of a usage stands for: itself when it is a bare word (`buy`), the words of
+/// its choices between `<>` or `[]` (`<floor|course>`), each number of a short range (`0-4`), the
+/// players connected for a name of a player (`<player>`), `~` and the place aimed at for an axis
+/// (`<x>`), and none for another name of a value (`<offer>`, `[choice]`) or a choice that is one
+/// (`<course 0-80>`).
+fn usage_values(word: &str, context: &CompletionContext) -> Vec<String> {
+    let Some((inner, _)) = bracketed(word) else {
         return vec![word.to_string()];
     };
     let choices = alternatives(inner);
     if choices.len() < 2 {
         // a name, such as `<offer>`; but a range alone is its numbers
+        let name = inner.to_lowercase();
+        if name.contains("player") {
+            return context.player_names(false);
+        }
+        if matches!(name.as_str(), "x" | "y" | "z") {
+            return context.coordinates(&name);
+        }
         return range(inner).unwrap_or_default();
     }
     let mut values = Vec::new();
@@ -918,31 +1137,78 @@ fn range(word: &str) -> Option<Vec<String>> {
     (low <= high && high - low < MAX_RANGE).then(|| (low..=high).map(|n| n.to_string()).collect())
 }
 
-/// The arguments of a command of a mod, read from its usage: `/play <floor|course>` has one,
-/// whose values are `floor` and `course`. The first word, the command, is not one.
-pub fn mod_args(usage: &str) -> Vec<ModArg> {
-    usage_words(usage)
-        .into_iter()
-        .skip(1)
-        .map(|word| ModArg {
-            placeholder: word.to_string(),
-            values: usage_values(word),
-        })
-        .collect()
+/// What the usage of a command of a mod says once some of its arguments are typed.
+struct ModUsage {
+    /// The usage, word by word, the command first: of the ways of writing its arguments that the
+    /// words typed fit, merged (`/bedwars <skip|break> <seconds|player>`).
+    words: Vec<String>,
+    /// The values to suggest for the argument being typed, from every way that has one there.
+    values: Vec<String>,
+    /// Whether an argument is there to type.
+    current: bool,
+    /// Whether one follows it.
+    more: bool,
 }
 
 impl ModNames {
-    /// The usage of the command of a mod `name`, word by word, and its arguments; only its name
-    /// when it registered no usage.
-    fn mod_usage(&self, name: &str) -> (Vec<String>, Vec<ModArg>) {
-        let args = self
-            .usages
-            .get(name)
-            .map_or_else(Vec::new, |usage| mod_args(usage));
-        let words = std::iter::once(format!("/{name}"))
-            .chain(args.iter().map(|arg| arg.placeholder.clone()))
+    /// The usage of the command of a mod `name` once the arguments `typed` are, and what follows
+    /// them: only its name when it registered no usage.
+    fn mod_usage(&self, name: &str, typed: &[&str], context: &CompletionContext) -> ModUsage {
+        // the words after the command
+        let args = self.usages.get(name).map_or("", |usage| {
+            let usage = usage.trim_start();
+            usage
+                .split_once(char::is_whitespace)
+                .map_or("", |(_, args)| args)
+        });
+        let all = sequences(args);
+        let mut fitting: Vec<&Vec<String>> = all
+            .iter()
+            .filter(|way| {
+                way.len() >= typed.len()
+                    && way.iter().zip(typed).all(|(word, typed)| fits(word, typed))
+            })
             .collect();
-        (words, args)
+        // a word typed as a way writes it is that way's, not a value of another (`reset`)
+        let literals = |way: &Vec<String>| {
+            let typed = way.iter().zip(typed);
+            typed.filter(|(word, _)| bracketed(word).is_none()).count()
+        };
+        let most = fitting.iter().map(|way| literals(way)).max().unwrap_or(0);
+        fitting.retain(|way| literals(way) == most);
+        // words that fit no way are the mod's to refuse: the usage still shows
+        let ways = if fitting.is_empty() {
+            all.iter().collect()
+        } else {
+            fitting
+        };
+        let longest = ways.iter().map(|way| way.len()).max().unwrap_or(0);
+        let words = std::iter::once(format!("/{name}"))
+            .chain((0..longest).map(|at| {
+                let here: Vec<&str> = ways
+                    .iter()
+                    .filter_map(|way| way.get(at).map(String::as_str))
+                    .collect();
+                merged(&here, here.len() == ways.len())
+            }))
+            .collect();
+        let index = typed.len();
+        let mut values: Vec<String> = Vec::new();
+        for value in ways
+            .iter()
+            .filter_map(|way| way.get(index))
+            .flat_map(|word| usage_values(word, context))
+        {
+            if !values.contains(&value) {
+                values.push(value);
+            }
+        }
+        ModUsage {
+            words,
+            values,
+            current: index < longest,
+            more: ways.iter().any(|way| way.len() > index + 1),
+        }
     }
 }
 
@@ -979,15 +1245,48 @@ pub struct Completion {
 /// command. `mods` is what the mods of the server add: commands, whose arguments are suggested
 /// from their usage and never refused (the mod checks them), and places of `/locate`.
 pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
+    complete_in(line, mods, &CompletionContext::default())
+}
+
+/// The words of `typed`, split on the spaces outside quotes (a name of a player may hold spaces
+/// between quotes, a quote in it written `\"`), and where the word being typed starts: at the end
+/// after a space.
+fn split_words(typed: &str) -> (Vec<&str>, usize) {
+    let mut words = Vec::new();
+    let mut start = None;
+    let (mut quoted, mut escaped) = (false, false);
+    for (at, c) in typed.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' if quoted => escaped = true,
+            '"' if start.is_none() => {
+                start = Some(at);
+                quoted = true;
+            }
+            '"' if quoted => quoted = false,
+            c if c.is_whitespace() && !quoted => {
+                if let Some(from) = start.take() {
+                    words.push(&typed[from..at]);
+                }
+            }
+            _ => {
+                start.get_or_insert(at);
+            }
+        }
+    }
+    (words, start.unwrap_or(typed.len()))
+}
+
+/// `complete`, with what the client knows (`context`): the players connected, the place aimed
+/// at, the biomes of the world and the servers saved are suggested too.
+pub fn complete_in(line: &str, mods: &ModNames, context: &CompletionContext) -> Option<Completion> {
     let mod_commands = &mods.commands[..];
     let typed = line.strip_prefix('/')?;
-    let word_start = typed
-        .char_indices()
-        .rev()
-        .find(|(_, c)| c.is_whitespace())
-        .map_or(0, |(at, c)| at + c.len_utf8());
+    let (before, word_start) = split_words(typed);
     let word = &typed[word_start..];
-    let before: Vec<&str> = typed[..word_start].split_whitespace().collect();
     let mut completion = Completion {
         word_start: word_start + 1,
         ..Completion::default()
@@ -1001,8 +1300,8 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
                 (command.name.to_string(), detail)
             })
             .chain(mod_commands.iter().map(|name| {
-                let (words, _) = mods.mod_usage(name);
-                (name.clone(), words[1..].join(" "))
+                let usage = mods.mod_usage(name, &[], context);
+                (name.clone(), usage.words[1..].join(" "))
             }));
         completion.suggestions = suggest(word, names);
         // every command but one typed in full takes arguments
@@ -1011,10 +1310,10 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
             completion.usage = command.usage_words();
             completion.current = Some(0);
         } else if mod_commands.iter().any(|name| name == word) {
-            let (words, args) = mods.mod_usage(word);
-            completion.usage = words;
+            let usage = mods.mod_usage(word, &[], context);
+            completion.usage = usage.words;
             completion.current = Some(0);
-            completion.more = !args.is_empty();
+            completion.more = usage.current;
         } else if completion.suggestions.is_empty() && !word.is_empty() {
             completion.error = Some(format!("Unknown command: /{word}"));
         }
@@ -1022,18 +1321,13 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     };
     let Some(command) = find(name) else {
         if mod_commands.iter().any(|mod_command| mod_command == name) {
-            let (words, args) = mods.mod_usage(name);
-            completion.usage = words;
-            let index = typed_args.len();
-            if let Some(arg) = args.get(index) {
-                completion.current = Some(index + 1);
-                completion.more = index + 1 < args.len();
-                completion.suggestions = suggest(
-                    word,
-                    arg.values
-                        .iter()
-                        .map(|value| (value.clone(), String::new())),
-                );
+            let usage = mods.mod_usage(name, typed_args, context);
+            completion.usage = usage.words;
+            if usage.current {
+                completion.current = Some(typed_args.len() + 1);
+                completion.more = usage.more;
+                let values = usage.values.into_iter().map(|value| (value, String::new()));
+                completion.suggestions = suggest(word, values);
             }
         } else {
             completion.error = Some(format!("Unknown command: /{name}"));
@@ -1041,10 +1335,6 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
         return Some(completion);
     };
     completion.usage = command.usage_words();
-    // a name between quotes may hold spaces: its words are not arguments
-    if command.args.iter().any(Arg::names_player) && typed.contains('"') {
-        return Some(completion);
-    }
     // a reason takes every word left
     let takes_the_rest = matches!(
         command.args.last(),
@@ -1077,7 +1367,11 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     // the words of those left out are suggested with its own
     let choices: Vec<usize> = command.args_from(index).collect();
     let mut values: Vec<(String, String)> = Vec::new();
-    for value in choices.iter().flat_map(|at| command.args[*at].values(mods)) {
+    let suggested = choices
+        .iter()
+        .flat_map(|at| command.args[*at].values(mods, context))
+        .chain(command.values_at(index, typed_args.last().copied(), context));
+    for value in suggested {
         if !values.iter().any(|(known, _)| *known == value) || choices.len() == 1 {
             values.push((value, String::new()));
         }
@@ -1106,16 +1400,17 @@ fn find(name: &str) -> Option<&'static CommandSyntax> {
     COMMANDS.iter().find(|command| command.name == name)
 }
 
-/// The `(value, detail)` of `values`, lowercase, that contain `word` in any case: those that start
-/// with it first.
+/// The `(value, detail)` of `values` that contain `word`, both in any case: those that start with
+/// it first, each in alphabetical order. None when the only one is the word itself.
 fn suggest(word: &str, values: impl IntoIterator<Item = (String, String)>) -> Vec<Suggestion> {
-    let word = word.to_lowercase();
+    // in ASCII, which keeps the places of the bytes
+    let lower = word.to_ascii_lowercase();
     let (mut starting, mut containing): (Vec<Suggestion>, Vec<Suggestion>) = values
         .into_iter()
         .filter_map(|(text, detail)| {
-            let at = text.find(&word)?;
+            let at = text.to_ascii_lowercase().find(&lower)?;
             Some(Suggestion {
-                matched: at..at + word.len(),
+                matched: at..at + lower.len(),
                 text,
                 detail,
             })
@@ -1124,8 +1419,9 @@ fn suggest(word: &str, values: impl IntoIterator<Item = (String, String)>) -> Ve
     starting.sort_by(|a, b| a.text.cmp(&b.text));
     containing.sort_by(|a, b| a.text.cmp(&b.text));
     starting.append(&mut containing);
+    // a value typed in another case is suggested, to be written as it is
     if let [only] = &starting[..] {
-        if only.text == word {
+        if only.text == word || only.text == lower {
             starting.clear();
         }
     }
@@ -1458,9 +1754,11 @@ mod tests {
     }
 
     #[test]
-    fn a_count_is_not_suggested_but_its_place_is_shown() {
+    fn a_count_suggests_one_and_a_full_stack_of_its_item_and_shows_its_place() {
         let completion = complete("/give dirt ", &ModNames::default()).unwrap();
-        assert!(completion.suggestions.is_empty());
+        let stack = ItemId::from_name("dirt").unwrap().get_max_stack();
+        assert!(texts(&completion).contains(&"1"));
+        assert!(texts(&completion).contains(&stack.to_string().as_str()));
         assert_eq!(completion.usage, find("give").unwrap().usage_words());
         assert_eq!(completion.current, Some(2));
         assert_eq!(completion.error, None);
@@ -1470,6 +1768,174 @@ mod tests {
                 .error,
             None
         );
+        // any count is accepted, suggested or not
+        assert_eq!(
+            complete("/give dirt 7", &ModNames::default())
+                .unwrap()
+                .error,
+            None
+        );
+    }
+
+    #[test]
+    fn an_enchantment_suggests_each_of_its_levels() {
+        for enchantment in Enchantment::ALL {
+            let line = format!("/enchant {} ", enchantment_name(enchantment));
+            let completion = complete(&line, &ModNames::default()).unwrap();
+            let levels: Vec<String> = (1..=enchantment.max_level())
+                .map(|level| level.to_string())
+                .collect();
+            for level in &levels {
+                assert!(texts(&completion).contains(&level.as_str()), "{line}");
+            }
+            assert!(
+                !texts(&completion).contains(&(enchantment.max_level() + 1).to_string().as_str()),
+                "{line}"
+            );
+        }
+    }
+
+    /// A context with players, one of them the player typing, aiming at a block.
+    fn context() -> CompletionContext {
+        CompletionContext {
+            players: vec!["Ada".into(), "Bad Guy".into(), "me".into()],
+            me: Some("me".into()),
+            cell: Some([12, 64, -3]),
+            ..CompletionContext::default()
+        }
+    }
+
+    fn completed(line: &str) -> Completion {
+        complete_in(line, &ModNames::default(), &context()).unwrap()
+    }
+
+    #[test]
+    fn the_players_connected_are_suggested_for_a_name_the_player_typing_where_it_is_the_default() {
+        // another player: not the one typing
+        let kick = completed("/kick ");
+        assert!(texts(&kick).contains(&"Ada"));
+        assert!(!texts(&kick).contains(&"me"));
+        // a name with a space, between quotes, as the server reads it
+        assert!(texts(&kick).contains(&"\"Bad Guy\""));
+        // in any case
+        assert_eq!(texts(&completed("/kick a")).first(), Some(&"Ada"));
+        assert_eq!(texts(&completed("/kick ADA")), ["Ada"]);
+        assert_eq!(completed("/kick Ada").suggestions, []);
+        // the name a command takes when none is given may be the player's own
+        let give = completed("/give dirt 1 ");
+        assert!(texts(&give).contains(&"me"));
+        assert!(texts(&give).contains(&"Ada"));
+        // knowing nobody, nothing but the place of the name
+        let alone = complete("/kick ", &ModNames::default()).unwrap();
+        assert!(alone.suggestions.is_empty());
+        assert_eq!(alone.current, Some(1));
+    }
+
+    #[test]
+    fn a_name_between_quotes_is_one_word_and_the_arguments_after_it_are_completed() {
+        assert_eq!(texts(&completed("/kick \"Ba")), ["\"Bad Guy\""]);
+        let reason = completed("/kick \"Bad Guy\" ");
+        assert_eq!(reason.error, None);
+        assert_eq!(reason.current, Some(2));
+        let tp = completed("/tp \"Bad Guy\" ");
+        assert_eq!(tp.error, None);
+        assert_eq!(tp.current, Some(2));
+        // a quote of the name, written `\"`
+        let (words, start) = split_words(r#"kick "say \"hi\"" now"#);
+        assert_eq!(words, ["kick", r#""say \"hi\"""#]);
+        assert_eq!(start, r#"kick "say \"hi\"" "#.len());
+    }
+
+    #[test]
+    fn a_coordinate_suggests_here_and_the_block_aimed_at_and_the_first_one_all_three_at_once() {
+        let setblock = completed("/setblock ");
+        assert!(texts(&setblock).contains(&"~ ~ ~"));
+        assert!(texts(&setblock).contains(&"12 64 -3"));
+        assert!(texts(&setblock).contains(&"~"));
+        // each axis its own coordinate
+        assert!(texts(&completed("/setblock 1 ")).contains(&"64"));
+        assert!(texts(&completed("/setblock 1 2 ")).contains(&"-3"));
+        // the two corners of a box, each from its x
+        assert!(texts(&completed("/fill 0 0 0 ")).contains(&"12 64 -3"));
+        // two coordinates, two at once
+        assert!(texts(&completed("/lightning ")).contains(&"12 -3"));
+        // aiming at nothing: here
+        let nowhere = complete("/setblock ", &ModNames::default()).unwrap();
+        let mut here = texts(&nowhere);
+        here.sort_unstable();
+        assert_eq!(here, ["~", "~ ~ ~"]);
+        // every suggestion is a line the server takes
+        for suggestion in &setblock.suggestions {
+            let line = format!("/setblock {} stone", suggestion.text);
+            if suggestion.text.split(' ').count() == 3 {
+                assert_eq!(completed(&line).error, None, "{line}");
+            }
+        }
+    }
+
+    #[test]
+    fn tp_suggests_the_players_and_the_top_of_the_block_aimed_at() {
+        let tp = completed("/tp ");
+        assert!(texts(&tp).contains(&"Ada"));
+        assert!(!texts(&tp).contains(&"me"));
+        assert!(texts(&tp).contains(&"~ ~ ~"));
+        // standing on the block, one above it
+        assert!(texts(&tp).contains(&"12 65 -3"));
+    }
+
+    #[test]
+    fn the_biomes_of_the_world_joined_are_suggested_in_place_of_those_of_the_content() {
+        let context = CompletionContext {
+            biomes: vec![format!("{BASE_NAMESPACE}plains"), "mymod:mangrove".into()],
+            ..CompletionContext::default()
+        };
+        let biomes = complete_in("/locate biome ", &ModNames::default(), &context).unwrap();
+        let mut found = texts(&biomes);
+        found.sort_unstable();
+        assert_eq!(found, ["mymod:mangrove", "plains"]);
+    }
+
+    #[test]
+    fn transfer_suggests_the_addresses_of_the_servers_saved_that_it_takes() {
+        let context = CompletionContext {
+            addresses: vec!["play.example.org:8000".into(), "hub:official".into()],
+            ..CompletionContext::default()
+        };
+        let line = "/transfer Ada ";
+        let completion = complete_in(line, &ModNames::default(), &context).unwrap();
+        assert_eq!(texts(&completion), ["play.example.org:8000"]);
+    }
+
+    #[test]
+    fn every_argument_of_every_command_shows_suggestions_or_its_place() {
+        let context = context();
+        // a word each argument takes: a value it suggests, else one of its kind
+        let word_for = |arg: &Arg| -> String {
+            let values = arg.values(&ModNames::default(), &context);
+            match values.first() {
+                Some(value) if !value.contains(' ') => value.clone(),
+                _ => match arg {
+                    Arg::Coordinate(_) | Arg::Optional(Arg::Coordinate(_)) => "~".into(),
+                    _ => "1".into(),
+                },
+            }
+        };
+        for command in COMMANDS {
+            let mut line = format!("/{} ", command.name);
+            for (at, arg) in command.args.iter().enumerate() {
+                let completion = complete_in(&line, &ModNames::default(), &context).unwrap();
+                assert_eq!(completion.error, None, "{line}");
+                assert_eq!(completion.current, Some(at + 1), "{line}");
+                let shown = &completion.usage[at + 1];
+                assert_eq!(*shown, arg.placeholder(), "{line}");
+                // what the context knows is suggested
+                if !arg.values(&ModNames::default(), &context).is_empty() {
+                    assert!(!completion.suggestions.is_empty(), "{line}");
+                }
+                line.push_str(&word_for(arg));
+                line.push(' ');
+            }
+        }
     }
 
     #[test]
@@ -1548,5 +2014,53 @@ mod tests {
                 .error,
             None
         );
+    }
+
+    #[test]
+    fn the_alternatives_of_a_usage_of_a_mod_are_each_completed() {
+        let mods = ModNames {
+            commands: vec!["bedwars".into(), "qb".into(), "duel".into(), "mark".into()],
+            usages: BTreeMap::from([
+                (
+                    "bedwars".into(),
+                    "/bedwars skip <seconds> | break <player>".into(),
+                ),
+                ("qb".into(), "/qb [<slot> <ware> | reset]".into()),
+                ("duel".into(), "/duel <player>".into()),
+                ("mark".into(), "/mark <x> <y> <z>".into()),
+            ]),
+            ..ModNames::default()
+        };
+        let typed = |line: &str| complete_in(line, &mods, &context()).unwrap();
+        // the first words of each alternative, and the usage of them all
+        let bedwars = typed("/bedwars ");
+        let mut first = texts(&bedwars);
+        first.sort_unstable();
+        assert_eq!(first, ["break", "skip"]);
+        assert!(bedwars.usage[1].contains("skip") && bedwars.usage[1].contains("break"));
+        assert!(bedwars.more);
+        // once one is chosen, its own
+        let after_break = typed("/bedwars break ");
+        assert_eq!(after_break.usage, ["/bedwars", "break", "<player>"]);
+        assert!(texts(&after_break).contains(&"Ada"));
+        assert!(!after_break.more);
+        assert_eq!(
+            typed("/bedwars skip ").usage,
+            ["/bedwars", "skip", "<seconds>"]
+        );
+        // a group that may be left out
+        let qb = typed("/qb ");
+        assert_eq!(texts(&qb), ["reset"]);
+        assert_eq!(qb.usage.len(), 3, "{:?}", qb.usage);
+        assert!(qb.usage[1].starts_with('['));
+        assert_eq!(typed("/qb 3 ").usage, ["/qb", "<slot>", "<ware>"]);
+        assert_eq!(typed("/qb reset ").usage, ["/qb", "reset"]);
+        // a player and coordinates, named so
+        assert!(texts(&typed("/duel ")).contains(&"Ada"));
+        assert!(texts(&typed("/mark ")).contains(&"12"));
+        assert!(texts(&typed("/mark 1 ")).contains(&"~"));
+        // the name of the command shows the alternatives beside it
+        let names = typed("/bedw");
+        assert_eq!(names.suggestions[0].detail, bedwars.usage[1..].join(" "));
     }
 }
