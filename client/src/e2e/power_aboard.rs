@@ -231,15 +231,21 @@ fn helm_and_forward(w: &World, id: VehicleId) -> (Vec3, Vec3) {
 }
 
 /// Seats the player at the helm of the vehicle `id` as a player does: over the helm, looking down
-/// at it, a right click. Then looks ahead with the vehicle.
+/// at it, a right click. Then looks ahead with the vehicle. A flying player stays over the deck:
+/// on that of a ship in space, only the mouse turns the view.
 fn take_the_helm(h: &mut Harness, id: VehicleId) {
+    let over = if local_player(h.world()).is_flying {
+        0.7
+    } else {
+        0.1
+    };
     for attempt in 0..4 {
         let (helm, _) = helm_and_forward(h.world(), id);
         // a little off the centre of a block, which `/tp` reads as a whole number
         h.command(&format!(
             "/tp {:.3} {:.3} {:.3}",
             helm.x + 0.013,
-            helm.y + 0.1,
+            helm.y + over,
             helm.z + 0.013
         ));
         until(h, 20, |w| local_player(w).position.distance(helm) < 2.5);
@@ -445,7 +451,7 @@ fn a_ship_of_ion_thrusters_in_the_void() {
         |player| {
             player.position = Vec3::new(0.5, 1700.0, 0.5);
             player.game_mode = GameMode::Creative;
-            player.is_flying = false;
+            player.is_flying = true;
         },
     );
     settle(&mut h);
