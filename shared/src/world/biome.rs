@@ -59,6 +59,8 @@ pub mod tags {
     pub const SNOWY: &str = "snowy";
     pub const HOT: &str = "hot";
     pub const DRY: &str = "dry";
+    /// No new player spawns there.
+    pub const HARSH: &str = "harsh";
 }
 
 /// The climate of a column, every parameter in `[-1, 1]` and spread evenly over it, so that a
@@ -234,6 +236,31 @@ pub struct Flora {
     pub trees: Vec<(Tree, Chance)>,
     /// Whether giant jungle trees grow deep in the biome, before any other tree.
     pub giant_trees: bool,
+    /// Plants of one block, each after the previous one, where none grew: a column that takes
+    /// one grows no flower, fern nor grass.
+    pub plants: Vec<Plant>,
+}
+
+/// A plant a biome grows on the soil it is planted on (`BlockId::soil`; one that says none, on
+/// the grounds that root plants).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Plant {
+    pub block: BlockId,
+    /// Its chance on a column of its patches.
+    pub chance: f32,
+    /// The share of the columns its patches take, in patches as those of the ground: 1 for a
+    /// plant that grows everywhere.
+    pub share: f32,
+}
+
+impl Plant {
+    /// Whether it grows on `ground`.
+    pub fn grows_on(&self, ground: BlockId) -> bool {
+        match self.block.soil() {
+            Some(soil) => soil.contains(&ground),
+            None => ground.roots_plants(),
+        }
+    }
 }
 
 /// How many blocks of the sub-surface lie under the surface of a column before the rock, unless

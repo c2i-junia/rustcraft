@@ -408,7 +408,7 @@ fn ground_blocks(ground: &Ground, random: &ColumnRandom) -> GroundBlocks {
     } else {
         let mut blocks = (cover.surface, cover.sub_surface);
         if !cover.patches.is_empty() {
-            let roll = patch_roll(random);
+            let roll = patch_roll(random, SALT_PATCH_ROLL);
             let mut share = 0.0;
             for patch in &cover.patches {
                 share += patch.share;
@@ -442,11 +442,15 @@ const SALT_PATCH_RAGGED_Z: u64 = 17;
 const SALT_PATCH_POINT_X: u64 = 0x3610;
 const SALT_PATCH_POINT_Z: u64 = 0x3611;
 const SALT_PATCH_ROLL: u64 = 0x3612;
+/// The patches of the plants of a biome (`Flora::plants`) are those of the ground, each plant
+/// rolling them from its own salt, two apart from here, the other one rolling the columns.
+const SALT_PLANTS: u64 = 0x3620;
 
-/// The roll in `[0, 1)` of the patch of ground the column of `random` lies in: that of the
-/// nearest point to it, moved a little to rag the borders. Every column of a patch rolls the
-/// same, and the patches roll evenly, so that a ground in patches takes its share of them.
-fn patch_roll(random: &ColumnRandom) -> f32 {
+/// The roll in `[0, 1)`, from `salt`, of the patch of ground the column of `random` lies in:
+/// that of the nearest point to it, moved a little to rag the borders. Every column of a patch
+/// rolls the same, and the patches roll evenly, so that a ground in patches takes its share of
+/// them.
+fn patch_roll(random: &ColumnRandom, salt: u64) -> f32 {
     let [x, z] = random.coords;
     let ragged = |salt| random.below(salt, 2 * PATCH_RAGGED + 1) - PATCH_RAGGED as i32;
     let at = IVec2::new(
@@ -474,7 +478,7 @@ fn patch_roll(random: &ColumnRandom) -> f32 {
             }
         }
     }
-    point_of(nearest.1).unit(SALT_PATCH_ROLL)
+    point_of(nearest.1).unit(salt)
 }
 
 /// The ground under the water: sand in the shallows, giving way to gravel and stone as the
@@ -587,9 +591,9 @@ fn layered_block(y: i32, column: &Column) -> Option<BlockId> {
 /// block not listed) beats every decoration, a trunk or a cactus beats a pod of cocoa or a bounce
 /// mushroom, which beat leaves, leaves beat tall grass and tall grass beats flowers. Equal ranks keep the
 /// block placed first; columns are visited in world coordinate order, so that choice is the
-/// same in every chunk. The logs and the leaves the shapes of trees of the content name rank as
-/// those of oak (`the_woods_of_the_tree_shapes_rank_as_logs_and_leaves`): a new wood adds its
-/// blocks here, and so does a new plant.
+/// same in every chunk. The logs the shapes of trees of the content name rank as those of oak
+/// (`the_woods_of_the_tree_shapes_rank_as_logs_and_leaves`): a new wood adds its log here, and a
+/// new plant its block; the leaves are those that drop a sapling.
 fn precedence(block: BlockId) -> u8 {
     match block {
         BlockId::Dandelion
@@ -602,18 +606,18 @@ fn precedence(block: BlockId) -> u8 {
         | BlockId::LeafLitter
         | BlockId::RipeBerryBush => 1,
         BlockId::TallGrass | BlockId::Fern | BlockId::LargeFern | BlockId::Vine => 2,
-        BlockId::OakLeaves
-        | BlockId::JungleLeaves
-        | BlockId::WillowLeaves
-        | BlockId::AcaciaLeaves
-        | BlockId::SpruceLeaves => 3,
         BlockId::Cocoa | BlockId::BounceMushroomCap | BlockId::BounceMushroomStem => 4,
         BlockId::OakLog
         | BlockId::JungleLog
         | BlockId::WillowLog
         | BlockId::AcaciaLog
         | BlockId::SpruceLog
+        | BlockId::BirchLog
+        | BlockId::DarkOakLog
+        | BlockId::MapleLog
+        | BlockId::LarchLog
         | BlockId::Cactus => 5,
+        leaves if leaves.sapling().is_some() => 3,
         _ => 6,
     }
 }
@@ -688,6 +692,15 @@ fn column_decorations(column: &Column, random: &ColumnRandom) -> Vec<Decoration>
         return decorations;
     }
     let flora = &column.def().flora;
+    let plant = flora.plants.iter().zip(0..).find(|(plant, index)| {
+        let salt = SALT_PLANTS + 2 * index;
+        plant.grows_on(column.surface)
+            && random.unit(salt) < plant.chance
+            && (plant.share >= 1.0 || patch_roll(random, salt + 1) < plant.share)
+    });
+    if let Some((plant, _)) = plant {
+        decorations.push(Decoration::Flower(plant.block));
+    }
     match column.surface {
         BlockId::Sand | BlockId::RedSand => {
             if random.unit(SALT_CACTUS_ROLL) < flora.cacti {
@@ -700,43 +713,19 @@ fn column_decorations(column: &Column, random: &ColumnRandom) -> Vec<Decoration>
             }
             return decorations;
         }
-        BlockId::Snow => {
-            if random.unit(SALT_SPIKE_ROLL) < flora.ice_spikes {
-                decorations.push(Decoration::IceSpike);
-            }
+        BlockId::Snow if random.unit(SALT_SPIKE_ROLL) < flora.ice_spikes => {
+            decorations.push(Decoration::IceSpike);
             return decorations;
         }
-        // nothing else grows on stone or ice
+        // nothing else grows on stone or ice, nor on the snow over them
+        BlockId::Snow if column.sub_surface.roots_plants() => {}
         ground if ground.roots_plants() => {}
         _ => return decorations,
     }
 
-    let forest = column.def().has_tag(shared::world::biome::tags::FOREST);
-    let hot = column.def().has_tag(shared::world::biome::tags::HOT);
-    let plant_roll = random.unit(SALT_PLANT_ROLL);
-    if column.height >= HEATHER_LINE && plant_roll < HEATHER_CHANCE {
-        decorations.push(Decoration::Flower(BlockId::Heather));
-    } else if forest && !hot && plant_roll > 1.0 - BERRY_CHANCE {
-        decorations.push(Decoration::Flower(BlockId::RipeBerryBush));
-    } else if forest && !hot && plant_roll < MUSHROOM_CHANCE {
-        decorations.push(Decoration::Flower(BlockId::Mushroom));
-    }
-
-    if random.unit(SALT_FLOWER_ROLL) < flora.flowers {
-        let flower = if random.unit(SALT_FLOWER_KIND) < 0.5 {
-            BlockId::Dandelion
-        } else {
-            BlockId::Poppy
-        };
-        decorations.push(Decoration::Flower(flower));
-    }
-
-    // some biomes, such as the jungle, grow denser from their border to their heart
     let depth = column.depth_in_biome;
-    if random.unit(SALT_FERN_ROLL) < flora.ferns.at(depth) {
-        decorations.push(Decoration::Fern);
-    } else if random.unit(SALT_TALL_GRASS_ROLL) < flora.tall_grass.at(depth) {
-        decorations.push(Decoration::TallGrass);
+    if plant.is_none() {
+        undergrowth(column, random, &mut decorations);
     }
 
     // the giant first, then each tree after the previous one
@@ -779,8 +768,41 @@ fn column_decorations(column: &Column, random: &ColumnRandom) -> Vec<Decoration>
     decorations
 }
 
+/// The flowers, the ferns and the grass of `column`, whose surface roots them, added to
+/// `decorations`.
+fn undergrowth(column: &Column, random: &ColumnRandom, decorations: &mut Vec<Decoration>) {
+    let flora = &column.def().flora;
+    let forest = column.def().has_tag(shared::world::biome::tags::FOREST);
+    let hot = column.def().has_tag(shared::world::biome::tags::HOT);
+    let plant_roll = random.unit(SALT_PLANT_ROLL);
+    if column.height >= HEATHER_LINE && plant_roll < HEATHER_CHANCE {
+        decorations.push(Decoration::Flower(BlockId::Heather));
+    } else if forest && !hot && plant_roll > 1.0 - BERRY_CHANCE {
+        decorations.push(Decoration::Flower(BlockId::RipeBerryBush));
+    } else if forest && !hot && plant_roll < MUSHROOM_CHANCE {
+        decorations.push(Decoration::Flower(BlockId::Mushroom));
+    }
+
+    if random.unit(SALT_FLOWER_ROLL) < flora.flowers {
+        let flower = if random.unit(SALT_FLOWER_KIND) < 0.5 {
+            BlockId::Dandelion
+        } else {
+            BlockId::Poppy
+        };
+        decorations.push(Decoration::Flower(flower));
+    }
+
+    // some biomes, such as the jungle, grow denser from their border to their heart
+    let depth = column.depth_in_biome;
+    if random.unit(SALT_FERN_ROLL) < flora.ferns.at(depth) {
+        decorations.push(Decoration::Fern);
+    } else if random.unit(SALT_TALL_GRASS_ROLL) < flora.tall_grass.at(depth) {
+        decorations.push(Decoration::TallGrass);
+    }
+}
+
 /// Blocks of structures in world coordinates, each with its direction: the front but for vines.
-type Blocks = Vec<(IVec3, BlockId, BlockDirection)>;
+pub(super) type Blocks = Vec<(IVec3, BlockId, BlockDirection)>;
 
 /// A 5x5 crown of leaves, 3 layers high starting at `bottom`: a diamond with a few extra
 /// leaves jittered onto the edge of its two lower layers.
@@ -869,37 +891,63 @@ fn big_tree_blocks(root: IVec3, random: &ColumnRandom, blocks: &mut Blocks) {
     crown_blocks(IVec3::new(root.x, leaf_start_y + 2, root.z), random, blocks);
 }
 
-/// Every block of the tree a sapling grows into, rooted at `root`.
-pub(super) fn sapling_tree(
-    sapling: BlockId,
-    root: IVec3,
-    seed: u32,
-) -> Vec<(IVec3, BlockId, BlockDirection)> {
+/// The trees a sapling may grow into, rooted at `root`, each as its blocks, the first it has
+/// room for being the one it grows: those of the shapes of the content whose leaves drop it, in
+/// the order of the files, or the Classic tree of its wood when there is none.
+pub(super) fn sapling_trees(sapling: BlockId, root: IVec3, seed: u32) -> Vec<Blocks> {
     let random = PositionRandom {
         seed,
         coords: [root.x, root.z],
     };
-    let mut blocks = Blocks::new();
-    if sapling == BlockId::JungleSapling {
-        jungle::jungle_tree_blocks(root, &random, &mut blocks);
-        return blocks;
+    let drops_it = |leaves: BlockId| {
+        leaves
+            .sapling()
+            .is_some_and(|item| item.get_default_type() == ItemType::Block(sapling))
+    };
+    let shapes: Vec<Blocks> = shared::content::content()
+        .trees
+        .iter()
+        .filter(|shape| drops_it(shape.leaves))
+        .map(|shape| {
+            let mut blocks = Blocks::new();
+            trees::shape_blocks(shape, root, &random, &mut blocks);
+            blocks
+        })
+        .collect();
+    if !shapes.is_empty() {
+        return shapes;
     }
-    tree_blocks(root, &random, &mut blocks);
-    let (log, leaves) = match sapling {
-        BlockId::SpruceSapling => (BlockId::SpruceLog, BlockId::SpruceLeaves),
-        BlockId::WillowSapling => (BlockId::WillowLog, BlockId::WillowLeaves),
+    let mut blocks = Blocks::new();
+    let wood = match sapling {
+        BlockId::JungleSapling => {
+            jungle::jungle_tree_blocks(root, &random, &mut blocks);
+            return vec![blocks];
+        }
         BlockId::AcaciaSapling => (BlockId::AcaciaLog, BlockId::AcaciaLeaves),
         BlockId::AppleSapling => (BlockId::OakLog, BlockId::AppleLeaves),
         _ => (BlockId::OakLog, BlockId::OakLeaves),
     };
-    for (_, block, _) in &mut blocks {
-        *block = if *block == BlockId::OakLog {
+    tree_of_wood(root, wood, &random, &mut blocks);
+    vec![blocks]
+}
+
+/// An oak whose log and leaves are those of another wood.
+fn tree_of_wood(
+    root: IVec3,
+    (log, leaves): (BlockId, BlockId),
+    random: &ColumnRandom,
+    blocks: &mut Blocks,
+) {
+    let mut oak = Blocks::new();
+    tree_blocks(root, random, &mut oak);
+    blocks.extend(oak.into_iter().map(|(pos, block, direction)| {
+        let own = if block == BlockId::OakLog {
             log
         } else {
             leaves
         };
-    }
-    blocks
+        (pos, own, direction)
+    }));
 }
 
 /// The kinds of things `grown` grows, as the agents name them (`crate::agent`).
@@ -995,22 +1043,13 @@ fn decoration_blocks(
         Decoration::Flower(flower) => blocks.push((root, flower, BlockDirection::Front)),
         Decoration::TallGrass => blocks.push((root, BlockId::TallGrass, BlockDirection::Front)),
         Decoration::Tree => tree_blocks(root, random, blocks),
-        Decoration::Willow | Decoration::Acacia => {
-            let (log, leaves) = if decoration == Decoration::Willow {
-                (BlockId::WillowLog, BlockId::WillowLeaves)
-            } else {
-                (BlockId::AcaciaLog, BlockId::AcaciaLeaves)
-            };
-            let mut oak = Blocks::new();
-            tree_blocks(root, random, &mut oak);
-            blocks.extend(oak.into_iter().map(|(pos, block, direction)| {
-                let own = if block == BlockId::OakLog {
-                    log
-                } else {
-                    leaves
-                };
-                (pos, own, direction)
-            }));
+        Decoration::Willow => {
+            let wood = (BlockId::WillowLog, BlockId::WillowLeaves);
+            tree_of_wood(root, wood, random, blocks);
+        }
+        Decoration::Acacia => {
+            let wood = (BlockId::AcaciaLog, BlockId::AcaciaLeaves);
+            tree_of_wood(root, wood, random, blocks);
         }
         Decoration::Reed => blocks.push((root, BlockId::Reed, BlockDirection::Front)),
         Decoration::BigTree => big_tree_blocks(root, random, blocks),
@@ -2028,8 +2067,15 @@ const SPAWN_SEARCH_RADIUS: i32 = 1024;
 /// the cells of the climate, which cost the least to read.
 const SPAWN_SEARCH_STEP: i32 = 4;
 
-/// The tags of the biomes no player spawns in: the cold, the water, and the heights.
-const NO_SPAWN_TAGS: [&str; 4] = [tags::SNOWY, tags::OCEAN, tags::RIVER, tags::MOUNTAIN];
+/// The tags of the biomes no player spawns in: the cold, the water, the heights, and those that
+/// say so.
+const NO_SPAWN_TAGS: [&str; 5] = [
+    tags::SNOWY,
+    tags::OCEAN,
+    tags::RIVER,
+    tags::MOUNTAIN,
+    tags::HARSH,
+];
 
 /// How deep inside its biome a spawn is, at least (see `ColumnShape::depth_in_biome`): away from
 /// the border, where the columns of the next biome mingle.

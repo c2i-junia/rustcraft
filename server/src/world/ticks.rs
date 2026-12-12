@@ -20,14 +20,14 @@ use shared::{
         ticks::BlockChange,
         ticks::TickContext,
         ticks::RANDOM_TICKS_PER_SECTION,
-        world_position_to_chunk_position, BlockData, BlockDirection, BlockId, ChunkMap, ToolKind,
-        WeatherKind, WorldRules,
+        world_position_to_chunk_position, BlockData, BlockId, ChunkMap, ToolKind, WeatherKind,
+        WorldRules,
     },
     CHUNK_SIZE,
 };
 
 use super::data::ServerWorldMap;
-use super::generation::sapling_tree;
+use super::generation::{sapling_trees, Blocks};
 use super::rooms::Rooms;
 use super::weather::ServerWeather;
 use crate::mods::Mods;
@@ -182,44 +182,20 @@ fn grows(id: BlockId) -> bool {
     id == BlockId::BerryBush || is_sapling(id) || next_stage(id).is_some()
 }
 
-/// The wood of the saplings of the Great Atlas (`docs/rfcs/biome-atlas.md`, D5), whose trees are
-/// not shaped yet: `sapling_tree` grows them an oak, which takes their log and leaves.
-fn own_wood(sapling: BlockId) -> Option<(BlockId, BlockId)> {
-    Some(match sapling {
-        BlockId::BirchSapling => (BlockId::BirchLog, BlockId::BirchLeaves),
-        BlockId::DarkOakSapling => (BlockId::DarkOakLog, BlockId::DarkOakLeaves),
-        BlockId::MapleSapling => (BlockId::MapleLog, BlockId::MapleLeaves),
-        BlockId::LarchSapling => (BlockId::LarchLog, BlockId::LarchLeaves),
-        _ => return None,
-    })
-}
-
-/// Every block of the tree `sapling` grows into, rooted at `root`.
-fn tree_of(sapling: BlockId, root: IVec3, seed: u32) -> Vec<(IVec3, BlockId, BlockDirection)> {
-    let mut tree = sapling_tree(sapling, root, seed);
-    if let Some((log, leaves)) = own_wood(sapling) {
-        for (_, block, _) in &mut tree {
-            *block = match *block {
-                BlockId::OakLog => log,
-                BlockId::OakLeaves => leaves,
-                other => other,
-            };
-        }
-    }
-    tree
-}
-
-/// Grows the tree of the sapling at `pos`, unless its trunk has no room. It takes no block but
-/// the sapling.
+/// Grows the first of the trees of the sapling at `pos` (`sapling_trees`) whose trunk has room,
+/// if any. It takes no block but the sapling: a trunk that starts under the ground, so as to
+/// stand on a slope, grows there only where there is none.
 pub(crate) fn grow_tree(chunks: &mut ChunkMap, pos: IVec3, sapling: BlockId, seed: u32) {
-    let tree = tree_of(sapling, pos, seed);
     let is_log = |id: BlockId| id.is_mined_faster_by(ToolKind::Axe);
-    let blocked = tree
-        .iter()
-        .any(|(at, id, _)| is_log(*id) && *at != pos && chunks.get_block(*at).is_some());
-    if blocked {
+    let has_room = |tree: &Blocks| {
+        tree.iter().all(|(at, id, _)| {
+            !is_log(*id) || *at == pos || at.y < pos.y || chunks.get_block(*at).is_none()
+        })
+    };
+    let trees = sapling_trees(sapling, pos, seed);
+    let Some(tree) = trees.into_iter().find(has_room) else {
         return;
-    }
+    };
     chunks.remove_block(pos);
     for (at, id, direction) in tree {
         if chunks.get_block(at).is_none() {
@@ -670,19 +646,59 @@ mod tests {
         }
     }
 
+    /// In a garden: a sapling with a low wall of blocks all around it.
     #[test]
-    fn every_sapling_grows_the_leaves_that_drop_it() {
+    fn every_sapling_walled_in_grows_a_tree_whose_leaves_drop_it() {
         use shared::world::ItemType;
         for sapling in BlockId::ENGINE.into_iter().filter(|&id| is_sapling(id)) {
-            let tree = tree_of(sapling, IVec3::ZERO, 7);
             let drops_it = |leaves: BlockId| {
                 leaves
                     .sapling()
                     .is_some_and(|item| item.get_default_type() == ItemType::Block(sapling))
             };
-            assert!(
-                tree.iter().any(|&(_, block, _)| drops_it(block)),
-                "{sapling:?} grows no leaves that drop it"
+            for seed in 0..20 {
+                let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::new(31, 47, 31));
+                let pos = IVec3::new(16, 1, 16);
+                world.fill_box(
+                    pos - IVec3::new(1, 0, 1),
+                    pos + IVec3::new(1, 0, 1),
+                    BlockId::Dirt,
+                );
+                world.set_block(pos, BlockData::new(sapling, BlockDirection::Front));
+                grow_tree(&mut world, pos, sapling, seed);
+                let trunk = world.get_block(pos).map(|block| block.id);
+                assert!(
+                    trunk.is_some_and(|id| id.is_mined_faster_by(ToolKind::Axe)),
+                    "{sapling:?}, {seed}: {trunk:?}"
+                );
+                let reach = IVec3::new(4, 0, 4);
+                let around = (pos - reach).x..=(pos + reach).x;
+                let leaves = around
+                    .flat_map(|x| (12..=20).map(move |z| (x, z)))
+                    .flat_map(|(x, z)| (1..32).map(move |y| IVec3::new(x, y, z)))
+                    .filter_map(|at| world.get_block(at))
+                    .any(|block| drops_it(block.id));
+                assert!(leaves, "{sapling:?}, {seed}: no leaves that drop it");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sapling_of_a_wide_tree_grows_its_four_logs_where_they_have_room() {
+        let wide = shared::content::content()
+            .trees
+            .iter()
+            .find(|shape| shape.wide && shape.key.ends_with("dark_oak"));
+        let shape = wide.expect("a wide dark oak");
+        let mut world = floor();
+        let pos = IVec3::new(16, 1, 16);
+        grow_tree(&mut world, pos, BlockId::DarkOakSapling, 3);
+        for (x, z) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let at = pos + IVec3::new(x, 0, z);
+            assert_eq!(
+                world.get_block(at).map(|block| block.id),
+                Some(shape.log),
+                "{at}"
             );
         }
     }

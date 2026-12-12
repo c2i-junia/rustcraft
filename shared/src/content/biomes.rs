@@ -38,8 +38,8 @@ use super::trees::key_of;
 use super::ContentError;
 use crate::world::{
     relief_fits, AmbientParticles, Bands, BiomeDef, BiomeLook, Biomes, BorderRule, Canyons, Chance,
-    ClimateBox, Dunes, Flora, Ground, Herd, Patch, Plateau, Precipitation, Relief, Span, Spires,
-    Stratum, Terraces, Tint, Tree, TreeShape, VillageStyle, BASE_NAMESPACE, DEEPEST_GROUND,
+    ClimateBox, Dunes, Flora, Ground, Herd, Patch, Plant, Plateau, Precipitation, Relief, Span,
+    Spires, Stratum, Terraces, Tint, Tree, TreeShape, VillageStyle, BASE_NAMESPACE, DEEPEST_GROUND,
     LOWEST_SURFACE, SUB_SURFACE_DEPTH,
 };
 
@@ -399,6 +399,21 @@ pub(super) struct FloraDef {
     pub ice_spikes: f32,
     pub trees: Vec<(TreeDef, ChanceDef)>,
     pub giant_trees: bool,
+    pub plants: Vec<PlantDef>,
+}
+
+/// A `Plant`: its block by its name, everywhere in the biome by default.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PlantDef {
+    pub plant: String,
+    pub chance: f32,
+    #[serde(default = "everywhere")]
+    pub share: f32,
+}
+
+fn everywhere() -> f32 {
+    1.0
 }
 
 /// A `Tree`: a shape of the Classic set by its name, or one of the content by its key
@@ -591,6 +606,25 @@ impl BiomeFileDef {
                 })
                 .collect::<Result<Vec<_>, String>>()?,
             giant_trees: self.flora.giant_trees,
+            plants: self
+                .flora
+                .plants
+                .into_iter()
+                .map(
+                    |PlantDef {
+                         plant,
+                         chance: odds,
+                         share,
+                     }| {
+                        let field = format!("flora: plants: \"{plant}\"");
+                        Ok(Plant {
+                            block: names.block("flora: plants", &plant)?,
+                            chance: chance(&field, odds)?,
+                            share: chance(&field, share)?,
+                        })
+                    },
+                )
+                .collect::<Result<Vec<_>, String>>()?,
         };
         let herds = self
             .herds
@@ -748,7 +782,7 @@ pub(super) fn build(
 mod tests {
     use super::super::files::tests::{content_with_packs, game_folder, game_folder_with};
     use super::super::Content;
-    use crate::world::{tags, BiomeId, ClimatePoint};
+    use crate::world::{tags, BiomeId, ClimatePoint, Precipitation};
 
     /// A biome of a file, `fields` added to its name.
     fn biome(key: &str, fields: &str) -> String {

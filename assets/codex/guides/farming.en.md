@@ -57,7 +57,7 @@ Use [[Compost]] on a plant. One compost:
 
 ## Berry bushes
 
-Wild [[BerryBush|Berry Bushes]] grow in forests that are not hot. Break one to take it, and plant it on any earth (dirt, grass, podzol, mycelium, coarse dirt, peat) or on tilled soil. It ripens on its own in about 4.3 minutes on average (or at once with compost). Use a ripe bush to pick 2 [[Berries]]; it then starts over. Breaking a bush gives the bush, not its berries.
+Wild [[BerryBush|Berry Bushes]] grow in forests that are not hot, and in the tundra. Break one to take it, and plant it on any earth (dirt, grass, podzol, mycelium, coarse dirt, peat) or on tilled soil. It ripens on its own in about 4.3 minutes on average (or at once with compost). Use a ripe bush to pick 2 [[Berries]]; it then starts over. Breaking a bush gives the bush, not its berries.
 
 ## Saplings and trees
 
@@ -70,14 +70,14 @@ Plant a sapling on any earth (dirt, grass, podzol, mycelium, coarse dirt, peat) 
 | Sapling | Grows into |
 |---|---|
 | [[OakSapling]] | An oak, trunk 3 to 5 blocks |
-| [[SpruceSapling]] | The same shape, in spruce wood and leaves |
-| [[WillowSapling]] | The same shape, in willow |
-| [[AcaciaSapling]] | The same shape, in acacia |
-| [[BirchSapling]] | The same shape, in birch |
-| [[DarkOakSapling]] | The same shape, in dark oak |
-| [[MapleSapling]] | The same shape, in maple |
-| [[LarchSapling]] | The same shape, in larch |
-| [[AppleSapling]] | The same shape, oak logs with apple leaves |
+| [[SpruceSapling]] | A conifer, trunk 6 to 9 blocks |
+| [[WillowSapling]] | A willow whose leaves hang toward the ground |
+| [[AcaciaSapling]] | The shape of the oak, in acacia |
+| [[BirchSapling]] | A slender birch, trunk 6 to 8 blocks |
+| [[DarkOakSapling]] | A broad dark oak on a trunk of 2 x 2 logs; a smaller one on a single log where there is no room beside the sapling |
+| [[MapleSapling]] | A maple with a wide round crown |
+| [[LarchSapling]] | A tall, narrow larch, trunk 9 to 13 blocks |
+| [[AppleSapling]] | The shape of the oak, oak logs with apple leaves |
 | [[JungleSapling]] | A jungle tree |
 
 ## Reeds

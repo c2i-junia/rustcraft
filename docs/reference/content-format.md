@@ -432,12 +432,13 @@ its default:
             priority: 2,                     // 0; the boxes of the highest priority holding a climate win it
             weight: 1.0,                     // its share of a climate it shares at its priority, above 0
             dither: true,                    // its borders with other dithering biomes are scattered
-            tags: ["hot", "dry"],            // none; see `tags` in `shared/src/world/biome.rs`
+            tags: ["hot", "dry"],            // none; see `tags` in `shared/src/world/biome.rs` (no new player spawns in "harsh")
             altitude_variants: [(100, "high_mountain_grass"), (84, "medium_mountain")],  // (height, biome)
             sub_biomes: [("desert", 0.1)],   // (biome, share): patches deep inside it
             border: (biome: "savanna", width: 0.05),   // none; a biome along its border with another
             ground: (                        // grass over dirt, none of the options; trees and plants
-                // root on the blocks a sapling is planted on (its `soil`: grass, podzol, mycelium...)
+                // root on the blocks a sapling is planted on (its `soil`: grass, podzol, mycelium...),
+                // and on snow over one of them
                 surface: "sand",
                 sub_surface: "sand",
                 frozen: false,               // its water freezes, its shores stay as they are
@@ -466,6 +467,10 @@ its default:
                 ice_spikes: 0.0,
                 trees: [(Acacia, 0.004), (Shape("spruce"), 0.02)],   // Oak, BigOak, Jungle, Bush, Acacia, BounceMushroom, or Shape("key") of Trees; each after the previous on the same roll
                 giant_trees: false,          // giant jungle trees deep inside it
+                // plants of one block, each after the previous where none grew, a chance per column on its
+                // own `soil` (one without, where trees root); share (1.0): the part of the columns its
+                // patches take; a column that takes one grows no flower, fern nor grass
+                plants: [(plant: "heather", chance: 0.6, share: 0.5), (plant: "dead_bush", chance: 0.02)],
             ),
             herds: [(mob: "goat", chance: 0.02, size: (2, 3))],   // per column of chunks; size (fewest, most)
             look: (colormap: (1.0, 0.0), precipitation: None, map_colour: (200, 90, 40)),   // (0.5, 0.5), Rain, grey
@@ -557,7 +562,10 @@ The largest tree of a shape must stay within 3 columns of its root along x and z
 branches and crown counted, and within 27 blocks above the ground: the generation reads the
 structures of a chunk within these bounds, and the check refuses a shape that could grow out of
 them, naming the file and the shape. A pack that defines a shape of the base game replaces it,
-and every biome naming it grows the new one. The leaves of a tree never take the cell of one of
+and every biome naming it grows the new one. A sapling grows the first shape, in the order of the
+files, whose leaves drop it (the `sapling` of their block) and whose trunk has room: put the everyday
+tree of a wood first, and give a wood of `wide` trees a shape on a single log too, for a sapling
+between two walls. The leaves of a tree never take the cell of one of
 its logs; the ground, and the logs of other trees, outrank its leaves.
 
 ## Checking, and how a reload works

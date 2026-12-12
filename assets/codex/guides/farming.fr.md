@@ -57,7 +57,7 @@ La [[Fiber|fibre]] vient de l’herbe haute et des roseaux.
 
 ## Buissons à baies
 
-Des [[BerryBush|buissons à baies]] sauvages poussent dans les forêts qui ne sont pas chaudes. Casses-en un pour le prendre, et plante-le sur n’importe quelle terre (terre, herbe, podzol, mycélium, terre stérile, tourbe) ou sur de la terre labourée. Il mûrit tout seul en 4,3 minutes en moyenne (ou d’un coup avec du compost). Utilise un buisson mûr pour cueillir 2 [[Berries|baies]] ; il recommence ensuite. Casser un buisson donne le buisson, pas ses baies.
+Des [[BerryBush|buissons à baies]] sauvages poussent dans les forêts qui ne sont pas chaudes, et dans la toundra. Casses-en un pour le prendre, et plante-le sur n’importe quelle terre (terre, herbe, podzol, mycélium, terre stérile, tourbe) ou sur de la terre labourée. Il mûrit tout seul en 4,3 minutes en moyenne (ou d’un coup avec du compost). Utilise un buisson mûr pour cueillir 2 [[Berries|baies]] ; il recommence ensuite. Casser un buisson donne le buisson, pas ses baies.
 
 ## Pousses et arbres
 
@@ -70,14 +70,14 @@ Plante une pousse sur n’importe quelle terre (terre, herbe, podzol, mycélium,
 | Pousse | Devient |
 |---|---|
 | [[OakSapling]] | Un chêne, tronc de 3 à 5 blocs |
-| [[SpruceSapling]] | La même forme, en bois et feuilles de sapin |
-| [[WillowSapling]] | La même forme, en saule |
-| [[AcaciaSapling]] | La même forme, en acacia |
-| [[BirchSapling]] | La même forme, en bouleau |
-| [[DarkOakSapling]] | La même forme, en chêne noir |
-| [[MapleSapling]] | La même forme, en érable |
-| [[LarchSapling]] | La même forme, en mélèze |
-| [[AppleSapling]] | La même forme, en bûches de chêne avec des feuilles de pommier |
+| [[SpruceSapling]] | Un conifère, tronc de 6 à 9 blocs |
+| [[WillowSapling]] | Un saule dont les feuilles pendent vers le sol |
+| [[AcaciaSapling]] | La forme du chêne, en acacia |
+| [[BirchSapling]] | Un bouleau élancé, tronc de 6 à 8 blocs |
+| [[DarkOakSapling]] | Un large chêne noir au tronc de 2 x 2 bûches ; un plus petit, sur une seule bûche, si la place manque à côté de la pousse |
+| [[MapleSapling]] | Un érable à la large cime ronde |
+| [[LarchSapling]] | Un mélèze haut et étroit, tronc de 9 à 13 blocs |
+| [[AppleSapling]] | La forme du chêne, en bûches de chêne avec des feuilles de pommier |
 | [[JungleSapling]] | Un arbre de la jungle |
 
 ## Roseaux
