@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 use bevy_renet::RenetClient;
 use shared::players::{Player, ViewMode};
+use shared::world::solar::Frame;
 use shared::world::{block_to_chunk_coord, raycast, BlockData, FaceDirection, ItemId};
 use shared::CHUNK_SIZE;
 use shared::{DAY_DURATION_IN_TICKS, PROTOCOL_ID};
@@ -16,12 +17,14 @@ use super::setup::{
 };
 use crate::camera::CameraController;
 use crate::constants::INTERACTION_DISTANCE;
+use crate::i18n::tr;
 use crate::mob::Mob;
 use crate::player::CurrentPlayerMarker;
 use crate::ui::hud::fps_counter::{bucket_of, frame_graph, FrameTimes, BARS};
 use crate::ui::theme;
 use crate::world::adaptive_quality::lowered_words;
 use crate::world::materials::MaterialResource;
+use crate::world::solar::SolarSight;
 use crate::world::time::ClientTime;
 use crate::world::weather::ClientWeather;
 use crate::world::{AdaptiveQuality, ClientWorldMap, MeshBacklog, VideoCeiling, WorldBiomes};
@@ -194,12 +197,13 @@ pub fn adaptive_words(ceiling: &VideoCeiling, adaptive: &AdaptiveQuality) -> Str
     line
 }
 
-/// The coordinates, the block, the chunk, the facing and the biome of the player.
+/// The coordinates, the block, the chunk, the facing and the biome of the player, or, out of the
+/// world, the planet it is near or the open space.
 #[allow(clippy::type_complexity)]
 pub fn write_position(
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     camera: Query<&Transform, With<CameraController>>,
-    biomes: Option<Res<WorldBiomes>>,
+    (biomes, sight): (Option<Res<WorldBiomes>>, Option<Res<SolarSight>>),
     mut texts: Query<(&Field, &mut Text)>,
     mut swatches: Query<&mut BackgroundColor, With<BiomeSwatch>>,
     mut needles: Query<&mut UiTransform, With<CompassNeedle>>,
@@ -223,6 +227,15 @@ pub fn write_position(
         let def = biomes.0.biomes().get(biome);
         (spaced_words(&def.name), def.look.map_colour)
     });
+    let sight = sight.as_ref().and_then(|sight| sight.0.as_ref());
+    let out_of_the_world = sight.and_then(|sight| match sight.frame {
+        Frame::Earth => None,
+        Frame::Space => Some(tr("minimap.void").to_string()),
+        Frame::Planet(rank) => {
+            let planet = &sight.solar.planets[rank];
+            Some(tr(&format!("planet.{}", planet.id)).to_string())
+        }
+    });
     write(&mut texts, |field| match field {
         Field::Axis(axis) => Some(format!("{:.2}", position[axis])),
         Field::ShortAxis(axis) => Some(format!("{:.1}", position[axis])),
@@ -231,7 +244,9 @@ pub fn write_position(
         Field::InChunk => Some(format!("in {} {} {}", in_chunk.x, in_chunk.y, in_chunk.z)),
         Field::Facing => facing.map(|(yaw, _)| compass_point(yaw).into()),
         Field::FacingAngles => facing.map(|(yaw, pitch)| format!("{yaw:.1}° / {pitch:.1}°")),
-        Field::Biome => biome.as_ref().map(|(name, _)| name.clone()),
+        Field::Biome => out_of_the_world
+            .clone()
+            .or_else(|| biome.as_ref().map(|(name, _)| name.clone())),
         _ => None,
     });
     if let Some((_, [r, g, b])) = biome {
