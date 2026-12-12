@@ -213,6 +213,51 @@ impl Clock {
         }
     }
 
+    /// Ticks the mods until the replay of the round is sent to each of `players` (`client::replay`
+    /// draws it from what it received): a window that goes forward, someone shown first. Then
+    /// each player saw enough (`/replayed`), and the rest of its passes is skipped. Gives the
+    /// ticks it took.
+    fn replay(&mut self, players: &[u64], mods: &mut Mods, world_map: &mut ServerWorldMap) -> u64 {
+        let mut sent = Vec::new();
+        for waited in 0..=20 * 20 {
+            for (player, view) in mods.take_replays() {
+                if let Some(view) = view {
+                    assert!(
+                        view.from < view.to && !view.focus.is_empty(),
+                        "the replay to {player}: {view:?}"
+                    );
+                    sent.push(player);
+                }
+            }
+            if players.iter().all(|player| sent.contains(player)) {
+                for &player in players {
+                    mods.run_command("replayed", player, world_map);
+                }
+                return waited;
+            }
+            self.tick(1, mods, world_map);
+        }
+        panic!("the replay of the round to {players:?}, sent to {sent:?}");
+    }
+
+    /// Ticks the mods until `done`, for at most `ticks`.
+    fn until(
+        &mut self,
+        what: &str,
+        ticks: u64,
+        mods: &mut Mods,
+        world_map: &mut ServerWorldMap,
+        done: impl Fn(&ServerWorldMap) -> bool,
+    ) {
+        for _ in 0..ticks {
+            if done(world_map) {
+                return;
+            }
+            self.tick(1, mods, world_map);
+        }
+        assert!(done(world_map), "{what}");
+    }
+
     /// Ticks the mods `ticks` times, the players of 1 and 2 kept at `feet` and in full health
     /// before each tick: they dodge every hazard.
     fn dodge(
@@ -385,6 +430,10 @@ fn a_game_of_collapse_from_the_waiting_to_the_lobby() {
             assert_eq!(feet(&world_map, id), Vec3::new(0.5, 65.0, 0.5), "{id}");
         }
         assert_eq!(block_at(&world_map, IVec3::new(0, 50, 0)), None, "cleared");
+        if round == 3 {
+            // the end of the game plays again
+            clock.replay(&[1, 2, 3], &mut mods, &mut world_map);
+        }
         if round < 3 {
             // the next round, 5 s later
             clock.tick(5 * 20, &mut mods, &mut world_map);
@@ -542,22 +591,10 @@ fn a_duel_of_collapse_counts_the_seconds_up() {
         world_map.players.get_mut(&faller).unwrap().position.y = 10.0;
         clock.tick(2, &mut mods, &mut world_map);
         assert_eq!(feet(&world_map, 1), Vec3::new(0.5, 65.0, 0.5), "round over");
-        // The last fall of every round plays again on the client of each player, which draws
-        // it from what it received (`client::replay`), the floors as they were: the server
-        // names the window and whom it shows first
-        let replays: Vec<_> = mods
-            .take_replays()
-            .into_iter()
-            .filter_map(|(player, view)| Some((player, view?)))
-            .collect();
-        for player in [1, 2] {
-            let view = replays.iter().find(|(to, _)| *to == player);
-            assert!(
-                view.is_some_and(|(_, view)| view.from < view.to && !view.focus.is_empty()),
-                "the replay of the round {round} to {player}: {replays:?}"
-            );
-        }
         if round == 2 {
+            // The last fall of the game plays again on the client of each player, the floors
+            // as they were: gone from the world, not from what the client received
+            clock.replay(&[1, 2], &mut mods, &mut world_map);
             assert_eq!(block_at(&world_map, IVec3::new(-8, 50, 0)), None);
         }
         assert!(mods.take_notices().is_empty(), "the pack still runs");
@@ -717,6 +754,9 @@ fn a_best_of_3_of_collapse_with_walls_only() {
             clock.tick(2, &mut mods, &mut world_map);
             if round < 2 {
                 clock.tick(5 * 20, &mut mods, &mut world_map);
+            } else {
+                // the last fall of the game plays again
+                clock.replay(&[1, 2], &mut mods, &mut world_map);
             }
         }
         wait_hub(
@@ -734,17 +774,17 @@ fn a_best_of_3_of_collapse_with_walls_only() {
                 again.as_deref(),
                 Some(lang_line("minigame.command.series", &[]).as_str())
             );
-            // the replay of the last fall (3 s at half speed), the turn about the winner, 5 s
-            // of results, then the intro of 5
-            clock.tick((6 + 8) * 20 - 1, &mut mods, &mut world_map);
+            // the turn about the winner, the results, then the intro of the next game
             assert_eq!(feet(&world_map, 1), Vec3::new(0.5, 65.0, 0.5), "in the box");
-            clock.tick(5 * 20 + 2, &mut mods, &mut world_map);
+            clock.until("the next game", 30 * 20, &mut mods, &mut world_map, |w| {
+                feet(w, 1).y == 51.0
+            });
         }
     }
     // the series won: the full results, then everyone back to the lobby
-    clock.tick(14 * 20, &mut mods, &mut world_map);
-    assert!(hub.requests("POST /v1/network/lobby").is_empty());
     clock.tick(20, &mut mods, &mut world_map);
+    assert!(hub.requests("POST /v1/network/lobby").is_empty());
+    clock.tick(15 * 20, &mut mods, &mut world_map);
     wait_hub(
         &mut mods,
         &mut world_map,
