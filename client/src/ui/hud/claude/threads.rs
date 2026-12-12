@@ -29,6 +29,8 @@ pub struct ClaudeThreads {
     pub show: Option<View>,
     /// What gets the focus back once the drawer that opens for `show` closes, if anything.
     pub opener: Option<Entity>,
+    /// Whether the drawer that shows `show` gives the focus to its field, to write at once.
+    pub write: bool,
     /// Claude's plan, as it wrote it last.
     plan: Vec<PlanEntry>,
 }
@@ -51,6 +53,7 @@ impl Default for ClaudeThreads {
             })],
             show: None,
             opener: None,
+            write: false,
             plan: Vec::new(),
         }
     }

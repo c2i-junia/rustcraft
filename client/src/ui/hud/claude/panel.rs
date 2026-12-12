@@ -186,8 +186,8 @@ impl Leaving<'_, '_> {
     }
 }
 
-/// The key of the threads opens their drawer in a world of the player's own, over the game or its
-/// pause menu, and closes it; Escape goes back.
+/// The key of the threads opens their drawer in a world of the player's own, over the game or in
+/// place of its pause menu, and closes it; Escape goes back.
 #[allow(clippy::too_many_arguments)]
 fn panel_keys(
     keys: Res<ButtonInput<KeyCode>>,
@@ -197,6 +197,7 @@ fn panel_keys(
     typing: Query<(), With<EditableText>>,
     pictures: Query<(), With<PictureView>>,
     pause: Query<(), With<PauseMenu>>,
+    menus: Query<Entity, With<PauseMenu>>,
     parents: Query<&ChildOf>,
     focus: Res<InputFocus>,
     mut leaving: Leaving,
@@ -227,7 +228,11 @@ fn panel_keys(
     .any(|entity| pause.contains(entity));
     if in_pause_menu || ui_mode.is_some_and(|mode| *mode == UIMode::Closed) {
         leaving.threads.show = Some(View::List);
-        leaving.threads.opener = focused.filter(|_| in_pause_menu);
+        leaving.threads.opener = None;
+        // the drawer takes the place of the pause menu, and stays over the game
+        for menu in &menus {
+            leaving.commands.entity(menu).despawn();
+        }
     }
 }
 
@@ -291,12 +296,13 @@ pub(super) fn show_panel(
     };
     threads.show = None;
     threads.opener = None;
+    let write = std::mem::take(&mut threads.write);
     spawn_title(&mut commands, panel, &font);
-    let focused = match view {
+    let (card, field) = match view {
         View::List => spawn_list(&mut commands, panel, &threads, came_from, &font),
         View::Thread(id) => spawn_thread(&mut commands, panel, id, &threads, &font),
     };
-    focus.set(focused, FocusCause::Navigated);
+    focus.set(if write { field } else { card }, FocusCause::Navigated);
 }
 
 /// A row of the drawer.
@@ -477,14 +483,14 @@ impl Writing<'_, '_> {
 }
 
 /// The cards of the threads, over the field that writes to Claude. Returns the card that gets the
-/// focus: that of the thread the player comes from.
+/// focus, that of the thread the player comes from, and the field.
 fn spawn_list(
     commands: &mut Commands,
     panel: Entity,
     threads: &ClaudeThreads,
     came_from: View,
     font: &Handle<Font>,
-) -> Entity {
+) -> (Entity, Entity) {
     super::plan::spawn_plan(commands, panel, font);
     let scroll = spawn_scroll_list(commands, WheelStep::Px(CARDS_STEP));
     commands.entity(scroll.frame).insert(ChildOf(panel));
@@ -508,8 +514,8 @@ fn spawn_list(
         text(hint, font.clone(), theme::font_s(), theme::muted()),
         ChildOf(panel),
     ));
-    spawn_field(commands, panel, MAIN_THREAD, font);
-    focused
+    let field = spawn_field(commands, panel, MAIN_THREAD, font);
+    (focused, field)
 }
 
 /// Spawns the card of `thread` at the end of `list`: a click or Enter shows the thread.
@@ -607,14 +613,14 @@ fn spawn_card(
 }
 
 /// The thread `id`: the way back to the list, its title, where it is, its Stop, its transcript
-/// and the field that writes to it. Returns the field, which gets the focus.
+/// and the field that writes to it. Returns the field twice: it gets the focus either way.
 fn spawn_thread(
     commands: &mut Commands,
     panel: Entity,
     id: ThreadId,
     threads: &ClaudeThreads,
     font: &Handle<Font>,
-) -> Entity {
+) -> (Entity, Entity) {
     let head = commands.spawn((row(theme::space_s()), ChildOf(panel))).id();
     let back = small_button(
         commands,
@@ -671,7 +677,7 @@ fn spawn_thread(
     ));
     let input = spawn_field(commands, panel, id, font);
     spawn_stop(commands, head, id, input, font);
-    input
+    (input, input)
 }
 
 /// Keeps the cards of the list in step with the threads: a new agent gets its card, and the order

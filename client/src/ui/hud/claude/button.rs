@@ -1,6 +1,7 @@
 //! The Claude button of the pause menu, under the Friends one, in a world of the player's own: a
 //! dot lit while a thread works, "Claude", and how many agents are at work. It opens the drawer
-//! of the threads, as `/claude` alone does.
+//! of the threads, as `/claude` alone does, in place of the pause menu: the drawer stays over the
+//! game once the menu has closed.
 
 use bevy::{
     prelude::*,
@@ -9,6 +10,7 @@ use bevy::{
 
 use super::threads::{ClaudeThreads, View};
 use crate::i18n::{tr, trf};
+use crate::ui::menus::pause::PauseMenu;
 use crate::ui::theme;
 use crate::ui::widgets::corner_button::{spawn_corner_button, CornerButton};
 
@@ -39,10 +41,18 @@ pub fn spawn_claude_button(commands: &mut Commands, corner: Entity, font: Handle
     commands.entity(button).insert((
         ClaudeButton::default(),
         Parts { dot, at_work },
-        observe(|event: On<Activate>, mut threads: ResMut<ClaudeThreads>| {
-            threads.show = Some(View::List);
-            threads.opener = Some(event.entity);
-        }),
+        observe(
+            |_: On<Activate>,
+             mut threads: ResMut<ClaudeThreads>,
+             menus: Query<Entity, With<PauseMenu>>,
+             mut commands: Commands| {
+                threads.show = Some(View::List);
+                threads.opener = None;
+                for menu in &menus {
+                    commands.entity(menu).despawn();
+                }
+            },
+        ),
     ));
 }
 

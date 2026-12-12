@@ -21,7 +21,6 @@ use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::network::IncomingFeatureMessage;
 use crate::player::CurrentPlayerMarker;
-use crate::ui::hud::claude::ask::{AskBar, AskField};
 use crate::ui::hud::claude::badges::ClaudeBadge;
 use crate::ui::hud::claude::builders::{BuilderBeam, ClaudeBuilder};
 use crate::ui::hud::claude::button::ClaudeButton;
@@ -342,8 +341,8 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
     h.press(KeyCode::Escape);
     wait_for_no_drawer(&mut h);
 
-    // the pause menu has its button under that of the friends, which opens them over the menu
-    // and has the focus back once they close
+    // the pause menu has its button under that of the friends, which opens the drawer in place
+    // of the menu: it closes, and the drawer stays over the game
     h.press(KeyCode::Escape);
     let claude = L::marker::<ClaudeButton>().within(L::marker::<PauseMenu>());
     h.wait_for(&claude, SCREEN);
@@ -354,11 +353,15 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
     assert!(h.center_of(&friends).y < h.center_of(&claude).y);
     h.click(&claude);
     wait_for_view(&mut h, View::List);
-    h.snapshot("claude_list_over_pause");
+    assert_eq!(h.count::<PauseMenu>(), 0, "the menu gave way to the drawer");
+    h.snapshot("claude_list_from_pause");
     h.press(KeyCode::Escape);
     wait_for_no_drawer(&mut h);
-    assert_eq!(h.count::<PauseMenu>(), 1);
-    assert_eq!(h.focused(), h.get(&claude));
+    assert_eq!(
+        h.count::<PauseMenu>(),
+        0,
+        "back to the game, not to the menu"
+    );
 }
 
 /// How many entities have the component `C`.
@@ -476,33 +479,30 @@ fn the_work_of_claude_shows_in_the_world_until_it_ends_or_is_hidden() {
     });
 }
 
-/// The key that talks to Claude (`ui::hud::claude::ask`): a field over the hotbar, under what the
-/// player aims at, that takes the keys, and that Escape closes without pausing the game. Saved
-/// with `UI_SNAPSHOTS=1` as `claude_ask`.
+/// The key that talks to Claude (`ui::hud::claude::ask`): the drawer over the game, not the pause
+/// menu, with the field that writes to Claude taking the keys; Escape closes it, back to the game.
+/// Saved with `UI_SNAPSHOTS=1` as `claude_ask`.
 ///
 /// Nothing is sent: the integrated server would hand it to the Claude Code of the computer.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_key_of_claude_opens_a_field_over_the_game_that_escape_closes() {
+fn the_key_of_claude_opens_its_drawer_ready_to_write_over_the_game() {
     let mut h = enter_world(GameFolder::new().with_world("Claude"), "Claude");
     h.frames(10);
     h.press(KeyCode::Period);
-    h.wait_for(&L::marker::<AskField>(), SCREEN);
+    wait_for_view(&mut h, View::List);
     h.frames(4);
-    assert_eq!(h.focused(), h.get(&L::marker::<AskField>()));
+    assert_eq!(h.focused(), h.get(&L::marker::<MessageField>()));
     h.type_text("a well by the oak");
     h.frames(2);
     h.assert_layout_sane();
     h.snapshot("claude_ask");
-    // it is not the drawer, and the game is not paused behind it
-    assert_eq!(h.count::<ClaudePanel>(), 0);
     assert_eq!(h.count::<PauseMenu>(), 0);
 
     h.press(KeyCode::Escape);
-    h.frames(3);
-    assert_eq!(h.count::<AskBar>(), 0);
-    assert_eq!(h.count::<PauseMenu>(), 0, "Escape closed the field only");
+    wait_for_no_drawer(&mut h);
+    assert_eq!(h.count::<PauseMenu>(), 0, "Escape closed the drawer only");
     // and it opens again
     h.press(KeyCode::Period);
-    h.wait_for(&L::marker::<AskField>(), SCREEN);
+    wait_for_view(&mut h, View::List);
 }
