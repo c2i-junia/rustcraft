@@ -9,12 +9,22 @@
 //! A guest's packets carry its guest token both ways: the relay forwards them to the host as
 //! they are, and the host's bridge tells its guests apart by it.
 //!
+//! A bridge that can punch a direct path to its peer says so with [`PacketKind::Candidates`];
+//! the relay answers with [`PacketKind::Peer`], and the two bridges then talk straight to each
+//! other where their NATs let them, the relay kept as the way back (`punch`, which tells how).
+//! A relay or a bridge of before drops these kinds, as [`Packet::decode`] drops a kind it does
+//! not know, and the game goes on through the relay.
+//!
 //! A hosting code is [`CODE_LENGTH`] characters of [`CODE_ALPHABET`], shown as `XXX-XXX`
 //! ([`format_code`]); [`parse_code`] takes it with or without the dash, in any case.
 
 pub mod bridge;
+pub mod punch;
 
-use std::fmt;
+use std::{
+    fmt,
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
+};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -83,6 +93,17 @@ pub enum PacketKind {
     /// The end: of a guest (from the guest, or the host sending it to a guest), or of the whole
     /// session (from the host with its own token, or from the relay).
     Close = 2,
+    /// From a bridge to the relay, with its own token: it can punch, and where it is on its own
+    /// network ([`Candidates`], [`encode_candidates`]).
+    Candidates = 3,
+    /// From the relay to a bridge, with the guest token of the pair: where the other side may be
+    /// reached, and the id of their punches ([`PeerInfo`], [`encode_peer`]).
+    Peer = 4,
+    /// Straight from a bridge to its peer, the token the punch id: a probe of a direct path, or
+    /// its keepalive. No payload.
+    Punch = 5,
+    /// The answer to a [`PacketKind::Punch`], to where it came from. No payload.
+    PunchAck = 6,
 }
 
 impl PacketKind {
@@ -91,6 +112,10 @@ impl PacketKind {
             0 => Some(Self::Data),
             1 => Some(Self::Hello),
             2 => Some(Self::Close),
+            3 => Some(Self::Candidates),
+            4 => Some(Self::Peer),
+            5 => Some(Self::Punch),
+            6 => Some(Self::PunchAck),
             _ => None,
         }
     }
@@ -114,7 +139,17 @@ impl<'a> Packet<'a> {
         }
     }
 
-    /// A `Hello` or a `Close`.
+    /// A packet whose payload is not a netcode one: [`PacketKind::Candidates`] or
+    /// [`PacketKind::Peer`].
+    pub fn with_payload(token: RelayToken, kind: PacketKind, payload: &'a [u8]) -> Self {
+        Self {
+            token,
+            kind,
+            payload,
+        }
+    }
+
+    /// A `Hello`, a `Close`, a `Punch` or a `PunchAck`.
     pub fn control(token: RelayToken, kind: PacketKind) -> Self {
         Self {
             token,
@@ -133,11 +168,7 @@ impl<'a> Packet<'a> {
         let token = RelayToken(bytes[..TOKEN_BYTES].try_into().unwrap());
         let kind = PacketKind::from_byte(bytes[TOKEN_BYTES])?;
         let payload = &bytes[HEADER_BYTES..];
-        let well_formed = match kind {
-            PacketKind::Data => !payload.is_empty(),
-            PacketKind::Hello | PacketKind::Close => payload.is_empty(),
-        };
-        well_formed.then_some(Self {
+        well_formed(kind, payload.len()).then_some(Self {
             token,
             kind,
             payload,
@@ -148,11 +179,7 @@ impl<'a> Packet<'a> {
     /// not fit or is not well-formed (as [`Packet::decode`] would refuse it).
     pub fn encode_into(&self, out: &mut [u8]) -> Option<usize> {
         let len = HEADER_BYTES + self.payload.len();
-        let well_formed = match self.kind {
-            PacketKind::Data => (1..=MAX_PAYLOAD_BYTES).contains(&self.payload.len()),
-            PacketKind::Hello | PacketKind::Close => self.payload.is_empty(),
-        };
-        if !well_formed || out.len() < len {
+        if !well_formed(self.kind, self.payload.len()) || out.len() < len {
             return None;
         }
         out[..TOKEN_BYTES].copy_from_slice(&self.token.0);
@@ -167,6 +194,161 @@ impl<'a> Packet<'a> {
         self.encode_into(&mut out)?;
         Some(out)
     }
+}
+
+/// Whether a payload of `len` bytes fits a packet of `kind`.
+fn well_formed(kind: PacketKind, len: usize) -> bool {
+    match kind {
+        PacketKind::Data => (1..=MAX_PAYLOAD_BYTES).contains(&len),
+        PacketKind::Candidates | PacketKind::Peer => (1..=MAX_RENDEZVOUS_BYTES).contains(&len),
+        PacketKind::Hello | PacketKind::Close | PacketKind::Punch | PacketKind::PunchAck => {
+            len == 0
+        }
+    }
+}
+
+/// The version of the payloads of [`PacketKind::Candidates`] and [`PacketKind::Peer`], their
+/// first byte. A side that reads another version ignores the packet, which leaves the pair on
+/// the relay: a newer bridge or relay never breaks an older one.
+pub const RENDEZVOUS_VERSION: u8 = 1;
+/// The addresses a [`Candidates`] holds at most.
+pub const MAX_CANDIDATES: usize = 4;
+/// An address in a payload: its IPv4 and its port, big-endian.
+const ADDRESS_BYTES: usize = 6;
+/// The largest payload of a `Candidates` or a `Peer`: version, punch id, count, addresses.
+pub const MAX_RENDEZVOUS_BYTES: usize = 1 + TOKEN_BYTES + 1 + MAX_CANDIDATES * ADDRESS_BYTES;
+
+/// Where a bridge may be reached, the most likely first: IPv4 only, as the relay.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Candidates {
+    len: u8,
+    addresses: [SocketAddrV4; MAX_CANDIDATES],
+}
+
+impl Default for Candidates {
+    fn default() -> Self {
+        Self {
+            len: 0,
+            addresses: [SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0); MAX_CANDIDATES],
+        }
+    }
+}
+
+/// Never prints the addresses, which say where a player is.
+impl fmt::Debug for Candidates {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Candidates({})", self.len)
+    }
+}
+
+impl Candidates {
+    /// The addresses of `addresses` that are IPv4, not unspecified, not of port 0 and not
+    /// already in, up to [`MAX_CANDIDATES`].
+    pub fn of(addresses: impl IntoIterator<Item = SocketAddr>) -> Self {
+        let mut candidates = Self::default();
+        for address in addresses {
+            candidates.push(address);
+        }
+        candidates
+    }
+
+    /// Adds `address` when it is a usable IPv4 address, not in yet, and there is room.
+    pub fn push(&mut self, address: SocketAddr) -> bool {
+        let SocketAddr::V4(address) = address else {
+            return false;
+        };
+        let usable = !address.ip().is_unspecified() && address.port() != 0;
+        let full = usize::from(self.len) >= MAX_CANDIDATES;
+        if !usable || full || self.iter().any(|known| known == SocketAddr::V4(address)) {
+            return false;
+        }
+        self.addresses[usize::from(self.len)] = address;
+        self.len += 1;
+        true
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = SocketAddr> + '_ {
+        self.addresses[..usize::from(self.len)]
+            .iter()
+            .map(|&address| SocketAddr::V4(address))
+    }
+
+    pub fn len(&self) -> usize {
+        usize::from(self.len)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        out.push(self.len);
+        for address in &self.addresses[..usize::from(self.len)] {
+            out.extend_from_slice(&address.ip().octets());
+            out.extend_from_slice(&address.port().to_be_bytes());
+        }
+    }
+
+    /// The addresses at the start of `bytes`, and nothing when they are cut, too many or not
+    /// usable; the bytes after them must be none.
+    fn read(bytes: &[u8]) -> Option<Self> {
+        let (&count, rest) = bytes.split_first()?;
+        let count = usize::from(count);
+        if count > MAX_CANDIDATES || rest.len() != count * ADDRESS_BYTES {
+            return None;
+        }
+        let mut candidates = Self::default();
+        for chunk in rest.chunks_exact(ADDRESS_BYTES) {
+            let ip = Ipv4Addr::new(chunk[0], chunk[1], chunk[2], chunk[3]);
+            let port = u16::from_be_bytes([chunk[4], chunk[5]]);
+            if !candidates.push(SocketAddr::from((ip, port))) {
+                return None;
+            }
+        }
+        Some(candidates)
+    }
+}
+
+/// The payload of a [`PacketKind::Candidates`]: where the bridge is on its own network.
+pub fn encode_candidates(candidates: &Candidates) -> Vec<u8> {
+    let mut out = vec![RENDEZVOUS_VERSION];
+    candidates.write(&mut out);
+    out
+}
+
+/// The candidates of a [`PacketKind::Candidates`] payload, nothing for another version or a
+/// malformed one.
+pub fn decode_candidates(payload: &[u8]) -> Option<Candidates> {
+    let (&version, rest) = payload.split_first()?;
+    (version == RENDEZVOUS_VERSION).then_some(())?;
+    Candidates::read(rest)
+}
+
+/// What the relay tells each side of a pair: the id their punches carry, and where the other
+/// side may be reached, first where the relay sees it from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PeerInfo {
+    pub punch: RelayToken,
+    pub candidates: Candidates,
+}
+
+/// The payload of a [`PacketKind::Peer`].
+pub fn encode_peer(peer: &PeerInfo) -> Vec<u8> {
+    let mut out = vec![RENDEZVOUS_VERSION];
+    out.extend_from_slice(&peer.punch.0);
+    peer.candidates.write(&mut out);
+    out
+}
+
+/// The peer of a [`PacketKind::Peer`] payload, nothing for another version or a malformed one.
+pub fn decode_peer(payload: &[u8]) -> Option<PeerInfo> {
+    let (&version, rest) = payload.split_first()?;
+    (version == RENDEZVOUS_VERSION && rest.len() > TOKEN_BYTES).then_some(())?;
+    let (punch, rest) = rest.split_at(TOKEN_BYTES);
+    Some(PeerInfo {
+        punch: RelayToken(punch.try_into().unwrap()),
+        candidates: Candidates::read(rest)?,
+    })
 }
 
 /// The characters of a hosting code: digits and capitals without 0, O, 1, I and L, which are
@@ -236,7 +418,7 @@ mod tests {
         assert_eq!(Packet::decode(&hello[..HEADER_BYTES - 1]), None, "short");
         assert_eq!(Packet::decode(&[]), None);
         let mut unknown = hello.clone();
-        unknown[TOKEN_BYTES] = 3;
+        unknown[TOKEN_BYTES] = 7;
         assert_eq!(Packet::decode(&unknown), None, "unknown kind");
         let mut empty_data = hello.clone();
         empty_data[TOKEN_BYTES] = 0;
@@ -252,6 +434,72 @@ mod tests {
         assert_eq!(Packet::decode(&bytes), None, "over the largest");
         assert_eq!(Packet::data(token(1), &bytes).encode(), None);
         assert_eq!(Packet::data(token(1), &[]).encode(), None);
+    }
+
+    fn address(text: &str) -> SocketAddr {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn the_rendezvous_payloads_read_back_as_they_were_written() {
+        let candidates = Candidates::of([address("192.168.1.20:4000"), address("10.0.0.2:4001")]);
+        let payload = encode_candidates(&candidates);
+        assert!(payload.len() <= MAX_RENDEZVOUS_BYTES);
+        assert_eq!(decode_candidates(&payload), Some(candidates));
+        let packet = Packet::with_payload(token(1), PacketKind::Candidates, &payload);
+        let bytes = packet.encode().unwrap();
+        assert_eq!(Packet::decode(&bytes), Some(packet));
+
+        let peer = PeerInfo {
+            punch: token(9),
+            candidates,
+        };
+        let payload = encode_peer(&peer);
+        assert_eq!(decode_peer(&payload), Some(peer));
+        let full = Candidates::of((0..10).map(|i| address(&format!("10.0.0.{i}:{}", 5000 + i))));
+        let payload = encode_peer(&PeerInfo {
+            punch: token(1),
+            candidates: full,
+        });
+        assert_eq!(full.len(), MAX_CANDIDATES, "the rest is left out");
+        assert!(Packet::with_payload(token(1), PacketKind::Peer, &payload)
+            .encode()
+            .is_some());
+    }
+
+    #[test]
+    fn another_version_or_a_broken_payload_is_ignored() {
+        let candidates = Candidates::of([address("192.168.1.20:4000")]);
+        let mut payload = encode_candidates(&candidates);
+        payload[0] = RENDEZVOUS_VERSION + 1;
+        assert_eq!(decode_candidates(&payload), None, "a later version");
+        let payload = encode_candidates(&candidates);
+        assert_eq!(
+            decode_candidates(&payload[..payload.len() - 1]),
+            None,
+            "cut"
+        );
+        let mut longer = payload.clone();
+        longer.push(0);
+        assert_eq!(decode_candidates(&longer), None);
+        let peer = encode_peer(&PeerInfo {
+            punch: token(2),
+            candidates,
+        });
+        assert_eq!(decode_peer(&peer[..TOKEN_BYTES]), None);
+        // an unusable address is never a candidate
+        assert!(Candidates::of([address("0.0.0.0:4000"), address("10.0.0.1:0")]).is_empty());
+        assert!(Candidates::of([address("[::1]:4000")]).is_empty());
+        // the punches carry nothing
+        assert!(Packet::with_payload(token(1), PacketKind::Punch, &[1])
+            .encode()
+            .is_none());
+    }
+
+    #[test]
+    fn candidates_never_print_an_address() {
+        let candidates = Candidates::of([address("192.168.1.20:4000")]);
+        assert!(!format!("{candidates:?}").contains("192"));
     }
 
     #[test]
