@@ -14,13 +14,15 @@ use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
 use super::waiting_room::{no_bots, spawn_floor_server_with_clock, step_until};
+use crate::replay::hud::{ReplayAsk, ReplayButton};
+use crate::replay::{ReplaySent, Replays};
 use crate::state::GameState;
 use crate::ui::hud::chat::{ChatInput, ChatRoot};
 use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::round_intro::RoundIntro;
 use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::hud::UIMode;
-use crate::ui::menus::round_results::RoundResults;
+use crate::ui::menus::round_results::{RoundResults, RoundResultsRoot};
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
@@ -81,6 +83,23 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     friend.leave();
     step_until(&mut h, &clock, "the results", |w| {
         w.resource::<RoundResults>().0.is_some()
+    });
+    // the end plays again first, the results waiting for it, the chat open over it; the player
+    // saw enough, and the turn about the winner comes
+    step_until(&mut h, &clock, "the replay", |w| {
+        w.resource::<Replays>().plays()
+    });
+    assert!(
+        !h.is_visible(&L::marker::<RoundResultsRoot>()),
+        "the results wait for the replay"
+    );
+    assert!(
+        h.is_visible(&L::marker::<ChatRoot>()),
+        "the replay closed the chat"
+    );
+    h.world_mut().write_message(ReplayAsk(ReplayButton::Seen));
+    step_until(&mut h, &clock, "the replay over", |w| {
+        w.resource::<ReplaySent>().0.is_none()
     });
     h.wait_for(&L::text("Victory! · Collapse"), SERVER);
     h.wait_for(&L::lang("minigame.again"), SERVER);

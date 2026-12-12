@@ -62,9 +62,13 @@ fn hide_the_plate_of_the_eyes(
     }
 }
 
-/// Whether a replay plays: the camera is away from the player's eyes.
-pub fn replay_plays(replays: Option<Res<Replays>>) -> bool {
-    replays.is_some_and(|replays| replays.plays())
+/// Whether a replay plays, or the server sent one that starts at the next frame: the results of
+/// a round, which come with it, wait for it rather than open under it for a frame.
+pub fn replay_holds_the_results(
+    replays: Option<Res<Replays>>,
+    sent: Option<Res<super::ReplaySent>>,
+) -> bool {
+    replays.is_some_and(|replays| replays.plays()) || sent.is_some_and(|sent| sent.0.is_some())
 }
 
 /// Hides the local player while a replay plays: its double plays in its place.

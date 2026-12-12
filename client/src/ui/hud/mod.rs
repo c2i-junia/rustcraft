@@ -464,7 +464,7 @@ pub fn hud_plugin(app: &mut App) {
                     .chain()
                     .after(crate::camera::shot::take_the_shot)
                     .run_if(not(crate::camera::shot::shot_plays))
-                    .run_if(not(crate::replay::view::replay_plays)),
+                    .run_if(not(crate::replay::view::replay_holds_the_results)),
                 crate::ui::menus::game_night::show_game_night,
                 crate::ui::menus::game_night::game_night_keys.after(GameSet::UiMode),
             )
