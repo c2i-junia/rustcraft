@@ -24,6 +24,9 @@ export interface Window {
 	commits: number;
 	added: number;
 	removed: number;
+	/** The same, in the files of code only (absent from a JSON written before them). */
+	code_added?: number;
+	code_removed?: number;
 	authors: number;
 }
 

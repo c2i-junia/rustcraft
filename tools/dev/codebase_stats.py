@@ -70,7 +70,7 @@ LOCK_FILES = {"Cargo.lock", "bun.lock", "bun.lockb", "package-lock.json", "uv.lo
 # A text file larger than this is data dumped by a tool, not something someone wrote.
 MAX_BYTES = 1_000_000
 # Bumped when what is counted changes, so that the caches are thrown away.
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 
 def language_of(path: str) -> tuple[str, str] | None:
@@ -189,26 +189,32 @@ def commit_stats(repo: str, rev: str, cache: dict[str, list]) -> list[dict]:
         for chunk in out.split(sep)[1:]:
             head, _, body = chunk.partition("\n")
             sha, ct, parents, author, title = head.split("\0", 4)
-            added = removed = files = 0
+            added = removed = files = code_added = code_removed = 0
             if len(parents.split()) <= 1:
                 for line in body.splitlines():
                     fields = line.split("\t", 2)
                     if len(fields) != 3 or fields[0] == "-":
                         continue
-                    if language_of(new_path(fields[2])) is None:
+                    lang = language_of(new_path(fields[2]))
+                    if lang is None:
                         continue
                     added += int(fields[0])
                     removed += int(fields[1])
                     files += 1
-            cache[sha] = [int(ct), author, title, added, removed, files, len(parents.split()) > 1]
+                    if lang[1] == "code":
+                        code_added += int(fields[0])
+                        code_removed += int(fields[1])
+            cache[sha] = [int(ct), author, title, added, removed, files, len(parents.split()) > 1,
+                          code_added, code_removed]
     result = []
     for sha in shas:
         if sha not in cache:  # pragma: no cover, a commit `git log` did not print
             continue
-        ct, author, title, added, removed, files, merge = cache[sha]
+        ct, author, title, added, removed, files, merge, code_added, code_removed = cache[sha]
         result.append(
             {"sha": sha, "time": ct, "author": author, "title": title, "added": added,
-             "removed": removed, "files": files, "merge": merge}
+             "removed": removed, "files": files, "merge": merge, "code_added": code_added,
+             "code_removed": code_removed}
         )
     return result
 
@@ -230,6 +236,8 @@ def history(commits: list[dict], now: datetime, tz, day_lines: dict[str, dict]) 
             "commits": len(inside),
             "added": sum(c["added"] for c in inside),
             "removed": sum(c["removed"] for c in inside),
+            "code_added": sum(c["code_added"] for c in inside),
+            "code_removed": sum(c["code_removed"] for c in inside),
             "authors": len({author_key(c["author"]) for c in inside}),
         }
 
@@ -412,7 +420,7 @@ def summary(s: dict) -> str:
     ]
     for key, w in s["windows"].items():
         out.append(f"last {key:>3}: {w['commits']:>4} commits  +{fmt(w['added'])}  -{fmt(w['removed'])}  "
-                   f"net {w['added'] - w['removed']:+,}".replace(",", " "))
+                   f"net {w['added'] - w['removed']:+,}  (code +{w['code_added']:,} -{w['code_removed']:,})".replace(",", " "))
     out.append("")
     for lang in s["languages"][:12]:
         out.append(f"  {lang['name']:<11} {fmt(lang['lines']):>10}  {lang['files']:>5} files")

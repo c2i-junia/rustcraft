@@ -139,11 +139,19 @@
 				<div class="window">
 					<span class="label">{label}</span>
 					<span class="value">{num(w.commits)} <small>commits</small></span>
-					<span class="delta"
-						><span class="plus">+{num(w.added)}</span>
-						<span class="minus">−{num(w.removed)}</span></span
+					{#if w.code_added !== undefined && w.code_removed !== undefined}
+						<span class="delta"
+							><span class="plus">+{num(w.code_added)}</span>
+							<span class="minus">−{num(w.code_removed)}</span>
+							<small>lines of code</small></span
+						>
+					{/if}
+					<span class="sub"
+						>all files <span class="plus">+{num(w.added)}</span>
+						<span class="minus">−{num(w.removed)}</span> · net {w.added - w.removed >= 0
+							? '+'
+							: '−'}{num(Math.abs(w.added - w.removed))}</span
 					>
-					<span class="sub">net {w.added - w.removed >= 0 ? '+' : '−'}{num(Math.abs(w.added - w.removed))} lines</span>
 				</div>
 			{/each}
 		</section>
@@ -346,6 +354,10 @@
 	}
 	.delta {
 		font-variant-numeric: tabular-nums;
+	}
+	.delta small {
+		color: var(--muted);
+		font-size: 0.85rem;
 	}
 	.plus {
 		color: #8fc27a;
