@@ -19,7 +19,7 @@ How to write one: [MODS.md](../MODS.md). The Rust side of a mod uses the binding
 | [`players`](#interface-players) | 59 | The players of the server. |
 | [`bots`](#interface-bots) | 15 | The bots: players with no connection, which the mod adds to fill a game. |
 | [`mobs`](#interface-mobs) | 17 | The mobs of the world. |
-| [`client`](#interface-client) | 40 | What the players see and hear. |
+| [`client`](#interface-client) | 42 | What the players see and hear. |
 | [`rules`](#interface-rules) | 6 | The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`, `natural_regen`, `fall_damage`, `item_drops`, `keep_inventory` (off by default: on, the dead keep their inventory), `daylight_cycle`, `weather`, and one per family of moves, which the shared simulation then never does, for the client nor the server: `sliding` (the slide, its long jump and the roll), `mantling` (a ledge climbed), `wall_kicking`, `gliding` (the wings open: off, as in an arena, they do not), `flapping` (the wings' flaps, the Storm Wings' dash, the Veil Wings' hover), `grappling` (the chain grapple hooks), `ziplining` (the ziplines are ridden), `bouncing` (the bounce mushrooms throw back up), `blinking` (the ether runes: the ether step, the rising column, the ether bridge) and `climbing` (the ice axes bite the walls), `air_jumping` (the Gust Anklet's air jump), `rocketing` (the Rocket Boots' thrust), `slow_falling` (the Down Cape's slow fall), `charged_jumping` (the Spring Soles' charged jump), `slamming` (the Anvil Heels' slam), `gusting` (the Gust Bellows' gust), `dashing` (the Dash Bracer's dash), `jetpacking` (the jetpack's thrust and dampeners) and `magnetising` (the magnetic boots' hold). |
 | [`ghosts`](#interface-ghosts) | 15 | The ghosts of the races: the way of a player, recorded by the server once a tick, played again to chosen players as a translucent player of its skin, with no collision and no shadow, its name over it ("Ghost: Alice"), or as the player itself in a replay (`play-replay`). |
 | [`network`](#interface-network) | 35 | The official network, on a server the hub runs as its lobby or as an instance of a game (`--realm`): sending players to a game or to the lobby, and telling the hub the phase and the results of a round. |
@@ -634,6 +634,23 @@ What the players see and hear.
   ```
 
 - `set-camera-shot: func(player: player-id, shot: option<camera-shot>);` — Plays `shot` to `player`: its camera leaves its eyes for the shot's, while its body stays where it is and still moves; its jump key skips it. The results of a round (`set-round-results`) wait until it ends. None ends a shot that plays. The keys are cut to 64, the points out of the world or not finite make it none. Sent only when it changed.
+- **`replay`** — The replay of a moment of a round: its window, from the tick `start` of the world (`world.now`) to the tick `end`, played again `passes` times at `speed` ticks of the round a tick shown (0.5 at half speed), the players of `focus` shown first; `votes` of `voters` said they saw enough, `player` among them when `voted`; `caption` names it.
+
+  ```wit
+  record replay {
+    start: u64,
+    end: u64,
+    speed: f32,
+    focus: list<player-id>,
+    passes: u8,
+    votes: u32,
+    voters: u32,
+    voted: bool,
+    caption: lang-text,
+  }
+  ```
+
+- `set-replay: func(player: player-id, replay: option<replay>);` — Plays `replay` to `player`: its client plays again what it saw over the window, whole (blocks, players, mobs, projectiles, effects), as it saw it, with its own camera, and shows the votes. The window is read at the call: the ticks of the world back from now, at most a minute. None ends it. Sent only when it changed.
 - **`shop-offer`** — An offer of a shop: `id`, the number the mod knows it by; what it gives, `goods-count` of `goods` (its icon), named by `name` (the item's own name when its key is empty); what it costs, `cost-count` of `cost` (free at 0); a line under it, `note` (none when its key is empty: `Owned`, `Sharpness I`); whether it can be had now, `enabled` (false greys it); and whether its goods are drawn enchanted, `enchanted` (the gem and the tint of a slot).
 
   ```wit

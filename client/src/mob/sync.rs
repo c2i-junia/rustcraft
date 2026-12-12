@@ -64,6 +64,11 @@ struct Motion {
 }
 
 impl ClientMobs {
+    /// Forgets every mob, without their effects: a replay tells the scene again (`replay`).
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
     /// The whole state of the mob `id`, as of the server's tick `tick`.
     pub fn update(&mut self, id: MobId, tick: u64, mob: ServerMob) {
         self.removed.remove(&id);
@@ -143,6 +148,12 @@ impl MobEntities {
     pub fn get(&self, id: MobId) -> Option<Entity> {
         self.0.get(&id).copied()
     }
+
+    /// Forgets every mob drawn, and gives their entities, to be despawned at once: a replay
+    /// tells the scene again (`replay`).
+    pub fn take_all(&mut self) -> Vec<Entity> {
+        self.0.drain().map(|(_, entity)| entity).collect()
+    }
 }
 
 /// A mob drawn, where the server said it was at the last ticks and what it does.
@@ -201,6 +212,19 @@ pub struct Mob {
     pub hex: shared::world::mobs::Hex,
     /// What a giant is and does (`super::giants`): its size, its pose.
     pub giant: Option<shared::world::giants::Giant>,
+}
+
+#[cfg(test)]
+impl Mob {
+    /// Where the server last said the mob was.
+    pub fn newest(&self) -> Option<&Placement> {
+        self.track.newest()
+    }
+
+    /// Whether the mob is a projectile that landed, drawn on to where it did.
+    pub fn landing(&self) -> bool {
+        self.ends.is_some()
+    }
 }
 
 /// The model of a mob, a child of its entity, scaled with the mob.

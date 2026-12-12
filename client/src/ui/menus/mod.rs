@@ -15,6 +15,7 @@ pub mod panorama;
 pub mod pause;
 pub mod profile;
 pub mod progress;
+pub mod replays;
 pub mod round_results;
 pub mod rules;
 pub mod servers;
@@ -65,6 +66,8 @@ pub enum MenuState {
     Packs,
     /// The making of a new world: its experience, its packs and its rules (`solo::new_world`).
     NewWorld,
+    /// The replays saved to the game folder (`replays`).
+    Replays,
     #[default]
     Disabled,
 }
@@ -122,6 +125,7 @@ pub fn menu_plugin(app: &mut App) {
     journal::plugin(app);
     skins::skins_plugin(app);
     bench::bench_menu_plugin(app);
+    replays::replays_menu_plugin(app);
     friends::plugin(app);
     crate::bench::bench_plugin(app);
     panorama::panorama_plugin(app);
@@ -215,7 +219,8 @@ fn escape_button(
             | MenuState::Multi
             | MenuState::Hosted
             | MenuState::Skins
-            | MenuState::Bench => next_menu_state.set(MenuState::Main),
+            | MenuState::Bench
+            | MenuState::Replays => next_menu_state.set(MenuState::Main),
             // The settings close themselves
             _ => (),
         }

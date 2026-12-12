@@ -43,9 +43,9 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{
-    CameraShotView, ChatConversation, ModBossBarView, PlayerId, RoundHudView, RoundIntroView,
-    RoundProgressView, RoundResultsView, RoundSeriesView, ServerToClientMessage, ShopView,
-    WaitingRoomView, WatchedPlayerView,
+    CameraShotView, ChatConversation, ModBossBarView, PlayerId, ReplayView, RoundHudView,
+    RoundIntroView, RoundProgressView, RoundResultsView, RoundSeriesView, ServerToClientMessage,
+    ShopView, WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
@@ -1143,6 +1143,13 @@ impl Mods {
         self.packs.iter_mut().flat_map(Pack::take_told).collect()
     }
 
+    /// The replays the mods asked each player to play since the last call, in order, for the
+    /// tests of a pack: their windows in the server's ticks, before the flush makes them those
+    /// of the real-time clock. Taken out of what the server's flush would send.
+    pub fn take_replays(&mut self) -> Vec<(PlayerId, Option<ReplayView>)> {
+        self.packs.iter_mut().flat_map(Pack::take_replays).collect()
+    }
+
     /// The verdicts of the results the mods showed the players since the last call, in order,
     /// for the tests of a pack. Taken out of what the server's flush would send.
     pub fn take_verdicts(&mut self) -> Vec<(PlayerId, shared::messages::RoundVerdict)> {
@@ -1553,6 +1560,10 @@ fn pack_folders(dir: &Path) -> Vec<(String, PathBuf)> {
     packs
 }
 
+/// How far back a replay may begin, in ticks of the world: a minute, as the clients keep
+/// what they received (`client::replay`).
+const REPLAY_REACH: u64 = 60 * shared::TICKS_PER_SECOND;
+
 /// The views of the ceremony of a round each player was last sent: one the same is not sent
 /// again, and none is sent to take away what was never shown.
 #[derive(Default)]
@@ -1570,6 +1581,11 @@ struct Ceremonies {
     shots: HashMap<PlayerId, CameraShotView>,
     /// The shops of the mods, kept as if they did not open (`set-shop`).
     shops: HashMap<PlayerId, ShopView>,
+    /// The replays (`set-replay`), their windows in ticks of the world as the mod gave them.
+    replays: HashMap<PlayerId, ReplayView>,
+    /// The real-time ticks each window of a replay was read as, at its first call: the votes
+    /// that change send the same window again, read once.
+    windows: HashMap<(u64, u64), (u64, u64)>,
 }
 
 impl Ceremonies {
@@ -1582,6 +1598,7 @@ impl Ceremonies {
         self.spectating.retain(|player, _| keep(player));
         self.shots.retain(|player, _| keep(player));
         self.shops.retain(|player, _| keep(player));
+        self.replays.retain(|player, _| keep(player));
     }
 }
 
@@ -1607,10 +1624,10 @@ pub fn flush_system(
     mut mods: ResMut<Mods>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    (permissions, config, time, world_map, rules): (
+    (permissions, config, (time, realtime), world_map, rules): (
         Res<Permissions>,
         Res<GameServerConfig>,
-        Res<ServerTime>,
+        (Res<ServerTime>, Option<Res<crate::init::RealtimeTick>>),
         Res<ServerWorldMap>,
         Option<ResMut<WorldRules>>,
     ),
@@ -1620,6 +1637,10 @@ pub fn flush_system(
     ),
 ) {
     mods.end_tick();
+    let realtime = realtime.map_or(
+        crate::init::RealtimeTick(time.0 * shared::WORLD_TICK_RATIO),
+        |r| *r,
+    );
     // the rules the mods set, which the next tick follows
     match rules {
         Some(mut rules) => {
@@ -1820,6 +1841,29 @@ pub fn flush_system(
                     && changed(&mut mods.ceremonies.spectating, player, &view)
                 {
                     server.send_game_message(player, ServerToClientMessage::Spectating(view));
+                }
+            }
+            Outgoing::Replay { player, view } => {
+                if lobby.players.contains_key(&player)
+                    && changed(&mut mods.ceremonies.replays, player, &view)
+                {
+                    let view = view.map(|mut view| {
+                        let windows = &mut mods.ceremonies.windows;
+                        let (from, to) =
+                            *windows.entry((view.from, view.to)).or_insert_with(|| {
+                                let realtime = |at: u64| {
+                                    let ago = time.0.saturating_sub(at).min(REPLAY_REACH);
+                                    realtime.0.saturating_sub(ago * shared::WORLD_TICK_RATIO)
+                                };
+                                (realtime(view.from), realtime(view.to))
+                            });
+                        (view.from, view.to) = (from, to);
+                        view
+                    });
+                    if mods.ceremonies.replays.is_empty() {
+                        mods.ceremonies.windows.clear();
+                    }
+                    server.send_game_message(player, ServerToClientMessage::Replay(view));
                 }
             }
             Outgoing::CameraShot { player, view } => {

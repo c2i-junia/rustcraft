@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use rustcraft_modapi::bots::{HabitantLook, Style as BotStyle};
 use rustcraft_modapi::client::{
-    lang, lang_line, CameraOrbit, CameraShot, CameraSubject, HudEntry, RoundHud, RoundIntro,
-    RoundResults, RoundSeries, Verdict, WaitingOption, WaitingPlayer, WaitingRoom, WatchedPlayer,
+    lang, lang_line, CameraOrbit, CameraShot, CameraSubject, HudEntry, Replay, RoundHud,
+    RoundIntro, RoundResults, RoundSeries, Verdict, WaitingOption, WaitingPlayer, WaitingRoom,
+    WatchedPlayer,
 };
 use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome, RoundStat};
 use rustcraft_modapi::players::Effect;
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     rule, sidebar, Ctx, Game, GameOption, Host, MiniGame, Phase, Role, Settings, Standing, COLOURS,
-    GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS, SERIES_RESULTS_SECS,
+    GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS, REPLAYED, SERIES_RESULTS_SECS,
 };
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
@@ -58,6 +59,8 @@ struct FakeHost {
     results: Vec<(PlayerId, Option<RoundResults>)>,
     spectating: Vec<(PlayerId, Option<Vec<WatchedPlayer>>)>,
     shots: Vec<(PlayerId, Option<CameraShot>)>,
+    /// The replays played to each player (`set_replay`).
+    replays_sent: Vec<(PlayerId, Option<Replay>)>,
     /// What of the ceremony was sent, in order: `shot` and `results`.
     sent: Vec<&'static str>,
     cleared: Vec<PlayerId>,
@@ -180,6 +183,10 @@ impl FakeHost {
 
     fn shot_of(&self, player: PlayerId) -> (Option<&CameraShot>, usize) {
         Self::last_of(&self.shots, player)
+    }
+
+    fn replay_of(&self, player: PlayerId) -> (Option<&Replay>, usize) {
+        Self::last_of(&self.replays_sent, player)
     }
 
     fn series_of(&self, player: PlayerId) -> (Option<&RoundSeries>, usize) {
@@ -398,6 +405,11 @@ impl Host for FakeHost {
     fn set_camera_shot(&mut self, player: PlayerId, shot: Option<&CameraShot>) {
         self.shots.push((player, shot.cloned()));
         self.sent.push("shot");
+    }
+
+    fn set_replay(&mut self, player: PlayerId, replay: Option<&Replay>) {
+        self.replays_sent.push((player, replay.cloned()));
+        self.sent.push("replay");
     }
 
     fn set_spectating(&mut self, player: PlayerId, players: Option<&[WatchedPlayer]>) {
@@ -2197,8 +2209,29 @@ fn the_camera_turns_about_the_stage_in_the_intro_then_about_the_winner_before_th
     assert_eq!(round.host.shot_of(1).1, 2, "the intro's and its end");
 }
 
+impl Round {
+    /// The replay `player` was last sent, which must play.
+    fn replay(&self, player: PlayerId) -> Replay {
+        self.host
+            .replay_of(player)
+            .0
+            .expect("a replay plays")
+            .clone()
+    }
+
+    /// `player` runs `/replayed`.
+    fn replayed(&mut self, player: PlayerId) -> Result<String, String> {
+        self.kit.command(&mut self.host, REPLAYED, &[], player)
+    }
+
+    /// The ticks of the round the replay plays at most, by the settings of the game.
+    fn replay_reach(&self) -> u64 {
+        u64::from(self.kit.settings().replay_secs) * 20
+    }
+}
+
 #[test]
-fn the_last_blow_plays_again_at_half_speed_then_the_winner_then_the_results() {
+fn the_last_blow_plays_again_on_every_client_for_its_passes_then_the_winner() {
     let mut round = Round::playing(
         &[1, 2, 3],
         Last {
@@ -2206,70 +2239,87 @@ fn the_last_blow_plays_again_at_half_speed_then_the_winner_then_the_results() {
             ..Last::default()
         },
     );
-    // the participants' last 3 seconds are recorded from the start
-    let mut recorded: Vec<_> = round.host.recording.iter().map(|(&p, &t)| (p, t)).collect();
-    recorded.sort();
-    assert_eq!(recorded, [(1, 60), (2, 60), (3, 60)]);
-    // a death keeps the moment, and records the others again; another replaces it
     round.ticks(100);
     round.kit.player_died(&mut round.host, 3, Some(2));
-    assert_eq!(round.host.ghosts_made.len(), 3);
-    assert_eq!(round.host.recording.len(), 3, "recorded again");
     round.ticks(100);
+    let blow = round.now;
     round.kit.player_died(&mut round.host, 1, Some(2));
-    assert_eq!(
-        round.host.forgotten[..3],
-        [500, 501, 502],
-        "the moment before goes"
-    );
-    // the last blow, the round over at once: its moment plays, the one who died first, then
-    // its killer; every ghost ends at once with the longest
     assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
-    let played: Vec<_> = round
-        .host
-        .playbacks
-        .iter()
-        .map(|(_, ghost, start, colour, speed)| (*ghost, *start, *colour, *speed))
-        .collect();
-    let ghost_of = |player| {
-        round.host.ghosts_made[3..]
-            .iter()
-            .find(|(p, _)| *p == player)
-            .unwrap()
-            .1
-    };
-    assert_eq!(
-        played,
-        [
-            (ghost_of(1), -10, COLOURS[0], 0.5),
-            (ghost_of(2), 0, COLOURS[1], 0.5),
-        ]
-    );
-    assert!(
-        round.host.recording.is_empty(),
-        "the recordings end with the round"
-    );
-    assert!(round.host.forgotten.contains(&ghost_of(1)));
-    // played as the players themselves, not as ghosts
-    assert_eq!(round.host.replays, [900, 901]);
     round.ticks(1);
-    let shot = round.host.shot_of(1).0.unwrap().clone();
-    assert_eq!(shot.subject, CameraSubject::Ghosts(vec![900, 901]));
-    assert_eq!(shot.seconds, 6.0);
-    assert_eq!(shot.caption.key, "minigame.shot.replay");
-    // 6 seconds on, the playbacks stop and the camera turns about the winner
-    round.ticks(6 * 20 - 2);
-    assert!(round.host.stopped.is_empty());
-    round.ticks(1);
-    assert_eq!(round.host.stopped, [900, 901]);
+    // every player is sent the same window: the moment of the last blow, the one who died
+    // then its killer first, no camera shot meanwhile (each client moves its own camera)
+    let replay = round.replay(1);
+    for player in [2, 3] {
+        assert_eq!(round.replay(player).start, replay.start);
+        assert_eq!(round.replay(player).end, replay.end);
+    }
+    assert_eq!(replay.focus, [1, 2]);
+    assert!(replay.end >= blow && replay.start < blow, "{replay:?}");
+    assert!(replay.end - replay.start <= round.replay_reach() + 20);
+    assert!(replay.passes > 1, "it plays more than once");
+    assert!(replay.speed > 0.0 && replay.speed <= 1.0);
+    assert_eq!((replay.votes, replay.voters), (0, 3));
+    assert_eq!(round.host.shot_of(1).0, None);
+    // it plays its passes, then the camera turns about the winner
+    let pass = ((replay.end - replay.start) as f32 / replay.speed).ceil() as u64;
+    round.ticks(pass * u64::from(replay.passes) - 2);
+    assert!(round.host.replay_of(1).0.is_some(), "still playing");
+    round.ticks(2);
+    assert_eq!(round.host.replay_of(1).0, None);
     let shot = round.host.shot_of(1).0.unwrap().clone();
     assert_eq!(shot.subject, CameraSubject::Players(vec![2]));
-    round.ticks(3 * 20);
-    assert_eq!(round.host.shot_of(1).0, None);
 }
 
 #[test]
-fn a_round_that_ends_long_after_its_last_death_replays_its_end_the_winners_first() {
+fn the_replay_stops_once_every_player_saw_enough() {
+    let mut round = Round::playing(
+        &[1, 2, 3],
+        Last {
+            replay_secs: Some(3),
+            ..Last::default()
+        },
+    );
+    round.ticks(100);
+    round.kit.player_died(&mut round.host, 3, Some(2));
+    round.kit.player_died(&mut round.host, 1, Some(2));
+    round.ticks(1);
+    let ending = match round.kit.phase() {
+        Phase::Ending { left } => left,
+        phase => panic!("{phase:?}"),
+    };
+    // the votes show to everyone, the voter's own among them; one may take its vote back
+    round.replayed(1).unwrap();
+    round.ticks(1);
+    assert_eq!((round.replay(2).votes, round.replay(2).voters), (1, 3));
+    assert!(round.replay(1).voted && !round.replay(2).voted);
+    round.replayed(1).unwrap();
+    round.ticks(1);
+    assert_eq!(round.replay(2).votes, 0);
+    for player in [1, 2] {
+        round.replayed(player).unwrap();
+    }
+    round.ticks(1);
+    assert!(round.host.replay_of(1).0.is_some(), "one still watches");
+    round.replayed(3).unwrap();
+    round.ticks(1);
+    // over at once: the winner's turn, and the end as much shorter
+    assert_eq!(round.host.replay_of(1).0, None);
+    let shot = round.host.shot_of(1).0.unwrap().clone();
+    assert_eq!(shot.subject, CameraSubject::Players(vec![2]));
+    let left = match round.kit.phase() {
+        Phase::Ending { left } => left,
+        phase => panic!("{phase:?}"),
+    };
+    assert!(
+        left + 10 < ending - 5,
+        "the passes skipped are not waited for"
+    );
+    // once over, there is nothing to vote for
+    assert!(round.replayed(1).is_err());
+}
+
+#[test]
+fn a_round_that_ends_long_after_its_last_death_replays_its_last_seconds_the_winners_first() {
     let mut round = Round::playing(
         &[1, 2],
         Last {
@@ -2278,21 +2328,38 @@ fn a_round_that_ends_long_after_its_last_death_replays_its_end_the_winners_first
         },
     );
     round.ticks(200);
-    // player 1 leaves: out, the round over with no death; its end plays, the winner first
+    // player 1 leaves: out, the round over with no death; its last seconds play, the winner
+    // first
     round.leave(1);
     assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
-    let ghosts: Vec<u64> = round.host.playbacks.iter().map(|p| p.1).collect();
-    let winner = round
-        .host
-        .ghosts_made
-        .iter()
-        .find(|(p, _)| *p == 2)
-        .unwrap()
-        .1;
-    assert_eq!(ghosts, [winner]);
-    // without a replay, nothing is recorded
-    let round = Round::playing(&[1, 2], Last::default());
-    assert!(round.host.recording.is_empty());
+    round.ticks(1);
+    let replay = round.replay(2);
+    assert_eq!(replay.focus, [2]);
+    assert_eq!(replay.end - replay.start, round.replay_reach());
+    assert!(replay.end + 2 >= round.now);
+    // without a replay, none is sent
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.ticks(200);
+    round.leave(1);
+    round.ticks(1);
+    assert_eq!(round.host.replay_of(2), (None, 0));
+}
+
+#[test]
+fn a_replay_never_reaches_back_before_its_round() {
+    let mut round = Round::playing(
+        &[1, 2],
+        Last {
+            replay_secs: Some(30),
+            ..Last::default()
+        },
+    );
+    round.ticks(10);
+    let started = round.now - 10;
+    round.kit.player_died(&mut round.host, 1, Some(2));
+    round.ticks(1);
+    let replay = round.replay(1);
+    assert!(replay.start + 1 >= started, "{replay:?} from {started}");
 }
 
 impl Round {
@@ -2468,6 +2535,33 @@ fn the_options_are_locked_once_the_intro_begins() {
     assert_eq!(round.kit.phase(), Phase::Playing);
     assert!(round.option(3, &["match"]).is_err());
     assert_eq!(round.kit.state().options[0].1, "single");
+}
+
+#[test]
+fn every_round_of_a_series_plays_its_replay() {
+    let game = Last {
+        replay_secs: Some(3),
+        ..Last::default()
+    };
+    let mut round = Round::series("bo3", game);
+    let mut windows = Vec::new();
+    for _ in 0..2 {
+        round.won_by(1);
+        round.ticks(1);
+        let replay = round.replay(2);
+        assert_eq!(round.replay(1).start, replay.start);
+        windows.push((replay.start, replay.end));
+        // the replay, the winners and the results, then the next round
+        while matches!(round.kit.phase(), Phase::Ending { .. }) {
+            round.ticks(1);
+        }
+        assert_eq!(round.host.replay_of(2).0, None);
+        round.ticks(INTRO);
+    }
+    assert!(
+        windows[1].0 > windows[0].1,
+        "a window of its own: {windows:?}"
+    );
 }
 
 #[test]

@@ -180,8 +180,12 @@ pub fn watch_where_the_camera_is(
     camera: Res<SpectatorCamera>,
     shot: Res<crate::camera::shot::Shot>,
     mut away: ResMut<CameraAway>,
+    replays: Option<Res<crate::replay::Replays>>,
 ) {
-    away.set_if_neq(CameraAway(camera.mode != WatchMode::Own || shot.plays()));
+    let replay = replays.is_some_and(|replays| replays.plays());
+    away.set_if_neq(CameraAway(
+        camera.mode != WatchMode::Own || shot.plays() || replay,
+    ));
 }
 
 /// The camera as the simulation knows it, at the eyes of the player, while it is drawn from

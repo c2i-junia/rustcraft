@@ -289,10 +289,10 @@ pub mod maps {
 pub mod client {
     pub use crate::api::client::{
         action_bar, action_bar_lang, play_sound, play_sound_for, set_boss_bar, set_camera_shot,
-        set_round_hud, set_round_intro, set_round_results, set_round_series, set_shop, set_sidebar,
+        set_replay, set_round_hud, set_round_intro, set_round_results, set_round_series, set_shop, set_sidebar,
         set_spectating, set_waiting_room, set_waiting_room_options, show_title, show_title_lang,
         BossBar, BossColour, CameraKey, CameraOrbit, CameraShot, CameraSubject, HudEntry,
-        IntroRule, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries, SeriesSide, Shop,
+        IntroRule, Replay, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries, SeriesSide, Shop,
         ShopOffer, ShopTab, Verdict, WaitingOption, WaitingPlayer, WaitingRoom, WatchedPlayer,
     };
 

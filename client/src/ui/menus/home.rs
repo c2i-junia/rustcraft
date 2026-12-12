@@ -47,6 +47,8 @@ pub enum MainMenuButton {
     Bench,
     /// The packs and the official modules installed (`super::packs`).
     Content,
+    /// The replays saved to the game folder (`super::replays`).
+    Replays,
     Skin,
     Settings,
     /// The version at the right end of the key hints: the About tab of the settings.
@@ -335,12 +337,16 @@ pub fn home_setup(
         ))
         .id();
     let pair_buttons = [
+        (tr("home.replays"), MainMenuButton::Replays),
         (tr("home.settings"), MainMenuButton::Settings),
         (tr("home.quit"), MainMenuButton::Quit),
     ];
     for (label, action) in pair_buttons
         .into_iter()
-        .filter(|(_, action)| !(IS_WEB && matches!(action, MainMenuButton::Quit)))
+        // a page saves no replay, and quits nothing
+        .filter(|(_, action)| {
+            !(IS_WEB && matches!(action, MainMenuButton::Quit | MainMenuButton::Replays))
+        })
     {
         commands
             .spawn((
@@ -478,6 +484,7 @@ pub fn activate_main_menu_button(
         MainMenuButton::Singleplayer => menu_state.set(MenuState::Solo),
         MainMenuButton::Multiplayer => menu_state.set(MenuState::Multi),
         MainMenuButton::Bench => menu_state.set(MenuState::Bench),
+        MainMenuButton::Replays => menu_state.set(MenuState::Replays),
         MainMenuButton::Content => {
             commands.insert_resource(super::packs::PacksScreenContext::Global);
             menu_state.set(MenuState::Packs);

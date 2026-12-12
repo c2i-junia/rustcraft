@@ -5,8 +5,8 @@ use rustcraft_modapi::bots::{
     HabitantLook, Orders as BotOrders, Status as BotStatus, Style as BotStyle,
 };
 use rustcraft_modapi::client::{
-    BossBar, CameraShot, RoundHud, RoundIntro, RoundResults, RoundSeries, Shop, WaitingOption,
-    WaitingRoom, WatchedPlayer,
+    BossBar, CameraShot, Replay, RoundHud, RoundIntro, RoundResults, RoundSeries, Shop,
+    WaitingOption, WaitingRoom, WatchedPlayer,
 };
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
@@ -160,6 +160,11 @@ pub trait Host {
     /// (`client::set_camera_shot`). Nothing by default.
     fn set_camera_shot(&mut self, player: PlayerId, shot: Option<&CameraShot>) {
         let _ = (player, shot);
+    }
+    /// Plays the replay of a moment of the round to `player`, its client playing again what it
+    /// saw over its window; none ends it (`client::set_replay`). Nothing by default.
+    fn set_replay(&mut self, player: PlayerId, replay: Option<&Replay>) {
+        let _ = (player, replay);
     }
     /// Tells the hub the phase of this instance, with its players now and the most its round
     /// takes (`Settings::max_players`, which the options chosen may change): the queue sends
@@ -757,6 +762,10 @@ impl Host for ModHost {
 
     fn set_camera_shot(&mut self, player: PlayerId, shot: Option<&CameraShot>) {
         rustcraft_modapi::client::set_camera_shot(player, shot);
+    }
+
+    fn set_replay(&mut self, player: PlayerId, replay: Option<&Replay>) {
+        rustcraft_modapi::client::set_replay(player, replay);
     }
 
     fn set_phase(&mut self, phase: Phase, max_players: u32) -> Result<(), String> {

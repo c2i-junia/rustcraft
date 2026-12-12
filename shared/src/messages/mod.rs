@@ -407,6 +407,10 @@ pub enum ServerToClientMessage {
     VehicleMotions(vehicle::VehicleMotions),
     /// A player near the player of this client died (`PlayerSlain`).
     PlayerSlain(PlayerSlain),
+    /// The replay of a moment of the round a mod plays to the player of this client
+    /// (`client.set-replay`): the client plays again what it received over that window
+    /// (`client::replay`), and the view is sent again when its votes change. `None` ends it.
+    Replay(Option<ReplayView>),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.
@@ -634,6 +638,32 @@ pub struct CameraShotView {
     pub subject: CameraSubjectView,
     pub seconds: f32,
     pub caption: LangText,
+}
+
+/// A replay of a moment of a round: the window of the server's real-time ticks it plays again
+/// (`PlayerSnapshot::tick`, `from` to `to`), at `speed` ticks of the round a tick shown, the
+/// players it shows first, how many passes it plays at most, and the players who said they saw
+/// enough (`votes` of `voters`, the player of this client among them when `voted`): it ends
+/// once all of them did, or after its passes. A line names it (`caption`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ReplayView {
+    pub from: u64,
+    pub to: u64,
+    pub speed: f32,
+    pub focus: Vec<PlayerId>,
+    pub passes: u8,
+    pub votes: u32,
+    pub voters: u32,
+    pub voted: bool,
+    pub caption: LangText,
+}
+
+impl ReplayView {
+    /// How long one pass lasts, in seconds.
+    pub fn pass_seconds(&self) -> f32 {
+        let ticks = self.to.saturating_sub(self.from) as f32;
+        ticks / crate::REALTIME_TICKS_PER_SECOND as f32 / self.speed.max(0.05)
+    }
 }
 
 /// What a shot of the camera shows: half a turn about `centre`, `radius` blocks from it and

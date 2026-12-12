@@ -480,7 +480,7 @@ pub fn poll_network_messages(
     mut weather: ResMut<ClientWeather>,
     mut ev_strike: MessageWriter<Strike>,
     mut decoding: ResMut<DecodingChunkMessages>,
-    (mut ev_shots, mut ledger, target, (tick_buffer, sync), own_player): (
+    (mut ev_shots, mut ledger, target, (tick_buffer, sync), own_player, mut replays): (
         MessageWriter<ShotFired>,
         Option<ResMut<crate::world::prediction::BlockPredictionLedger>>,
         Res<TargetServer>,
@@ -489,6 +489,7 @@ pub fn poll_network_messages(
             Option<Res<crate::player::OwnSync>>,
         ),
         Query<&shared::players::Player, With<crate::player::CurrentPlayerMarker>>,
+        ResMut<crate::replay::Replays>,
     ),
 ) {
     let own = crate::network::world::OwnEdits {
@@ -522,6 +523,7 @@ pub fn poll_network_messages(
         &mut decoding,
         &mut ev_shots,
         own,
+        &mut replays,
     );
 }
 

@@ -226,6 +226,11 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         view: Option<shared::messages::CameraShotView>,
     },
+    /// The replay of a player, likewise, its window in ticks of the world.
+    Replay {
+        player: PlayerId,
+        view: Option<shared::messages::ReplayView>,
+    },
     /// A change of the scenery of the pack `pack`, its id the mod's (`super::Mods::scenery`).
     Scenery {
         pack: String,
@@ -991,6 +996,19 @@ impl Pack {
 
     /// The verdicts of the results waiting in the outbox, taken out of it
     /// (`Mods::take_verdicts`).
+    pub(super) fn take_replays(&mut self) -> Vec<(PlayerId, Option<shared::messages::ReplayView>)> {
+        let outbox = &mut self.store.get().data_mut().outbox;
+        let mut replays = Vec::new();
+        outbox.retain(|outgoing| match outgoing {
+            Outgoing::Replay { player, view } => {
+                replays.push((*player, view.clone()));
+                false
+            }
+            _ => true,
+        });
+        replays
+    }
+
     pub(super) fn take_verdicts(&mut self) -> Vec<(PlayerId, shared::messages::RoundVerdict)> {
         let outbox = &mut self.store.get().data_mut().outbox;
         let mut verdicts = Vec::new();

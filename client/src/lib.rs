@@ -37,6 +37,7 @@ pub mod platform;
 mod player;
 mod portal;
 pub mod render_layers;
+mod replay;
 mod scenery;
 mod shader_assets;
 mod spells;

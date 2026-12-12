@@ -308,6 +308,12 @@ impl RemoteMotion {
         self.track.push(snapshot)
     }
 
+    /// The last state taken.
+    #[cfg(test)]
+    pub fn newest(&self) -> Option<&Snapshot> {
+        self.track.newest()
+    }
+
     /// Forgets the states no longer needed to draw the time `render_tick` or a later one.
     pub fn forget_before(&mut self, render_tick: f64) {
         self.track.forget_before(render_tick);

@@ -3,11 +3,10 @@
 
 use rustcraft_habitants::{MoodEvent, Trigger};
 use rustcraft_modapi::client::{
-    lang, CameraShot, CameraSubject, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries,
-    SeriesSide as SeriesSideView, Verdict, WaitingOption, WaitingPlayer, WaitingRoom,
-    WatchedPlayer,
+    lang, CameraShot, CameraSubject, Replay as ReplayView, ResultRow, RoundHud, RoundIntro,
+    RoundResults, RoundSeries, SeriesSide as SeriesSideView, Verdict, WaitingOption, WaitingPlayer,
+    WaitingRoom, WatchedPlayer,
 };
-use rustcraft_modapi::ghosts::{GhostId, PlaybackId};
 use rustcraft_modapi::network::{
     Credit, GameResult, LoadedGhost, Phase as NetworkPhase, QueueOutcome, RoundStat, SavedGhost,
 };
@@ -31,6 +30,9 @@ pub mod speech;
 /// server's tests of the network packs set it so).
 pub const SEATS: &str = "seats";
 
+/// `/replayed`: the player saw enough of the replay of the end (`Replay`), or takes it back.
+pub const REPLAYED: &str = "replayed";
+
 /// The ticks before a player the hub could not send to a lobby is asked for again.
 pub const LOBBY_RETRY_TICKS: u64 = 5 * TICKS_PER_SECOND;
 
@@ -44,6 +46,12 @@ pub const GO_TICKS: u64 = TICKS_PER_SECOND;
 pub const MOMENT_FRESH_TICKS: u64 = 2 * TICKS_PER_SECOND;
 /// The speed of the replay of the end: half the speed of the round.
 pub const REPLAY_SPEED: f32 = 0.5;
+/// How many times the replay of the end plays, unless every player said it saw enough first
+/// (`/replayed`).
+pub const REPLAY_PASSES: u8 = 3;
+/// How long after the death it replays the window of the replay goes on, in ticks: the fall
+/// of the one who died.
+pub const REPLAY_TAIL_TICKS: u64 = TICKS_PER_SECOND;
 
 /// The beats of the intro's countdown: 3, 2, 1 over its last seconds.
 const INTRO_BEATS: u64 = 3;
@@ -77,8 +85,7 @@ pub struct KitState {
     pub leaving: Vec<PlayerId>,
     /// The shards the hub credited for the round, by account.
     pub credits: Vec<(String, u32)>,
-    /// The last seconds of the round as ghosts, kept at each death for the replay of the end
-    /// ([`Settings::replay_secs`]).
+    /// The moment of the last death, kept for the replay of the end ([`Settings::replay_secs`]).
     #[serde(default)]
     pub moment: Option<Moment>,
     /// The replay of the end, while it plays.
@@ -104,22 +111,40 @@ pub struct KitState {
     pub people_wait: u64,
 }
 
-/// The last seconds of a round as ghosts: the tick they end at, the ghost of each participant
-/// in play, and the players its replay shows first (the one who died and its killer, or the
-/// winners).
+/// A moment of a round its replay may show: its tick, and the players the replay shows first
+/// (the one who died and its killer, or the winners).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Moment {
     pub at: u64,
-    pub ghosts: Vec<(PlayerId, GhostId)>,
     pub focus: Vec<PlayerId>,
 }
 
-/// The replay of the end: its playbacks, those of the focus first, and how long it lasts, in
-/// ticks of the server.
+/// The replay of the end: the window of the round it plays again, in ticks of the world
+/// (`Host::now`), the players it shows first, how long a pass lasts in ticks of the end, the
+/// players who said they saw enough (`/replayed`), and the tick of the end it stopped at, if
+/// it did. Each client plays again what it saw itself over the window (`client::set_replay`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Replay {
-    pub playbacks: Vec<PlaybackId>,
-    pub ticks: u64,
+    pub start: u64,
+    pub end: u64,
+    pub focus: Vec<PlayerId>,
+    pub pass_ticks: u64,
+    #[serde(default)]
+    pub seen: Vec<PlayerId>,
+    #[serde(default)]
+    pub over_at: Option<u64>,
+}
+
+impl Replay {
+    /// The ticks of the end the replay plays at most: its passes.
+    pub fn ticks(&self) -> u64 {
+        self.pass_ticks * u64::from(REPLAY_PASSES)
+    }
+
+    /// The ticks of the end it plays: until it stopped, else its passes.
+    pub fn played_ticks(&self) -> u64 {
+        self.over_at.unwrap_or_else(|| self.ticks())
+    }
 }
 
 impl Default for KitState {
@@ -171,6 +196,8 @@ pub struct MiniGame<G: Game> {
     spectating: Vec<(PlayerId, Option<Vec<WatchedPlayer>>)>,
     /// The shot of the camera each player plays, likewise.
     shots: Vec<(PlayerId, Option<CameraShot>)>,
+    /// The replay each player plays, likewise.
+    replays: Vec<(PlayerId, Option<ReplayView>)>,
     /// The tick of the round each player last used the compass of return at.
     compass_used: Vec<(PlayerId, u64)>,
 }
@@ -200,6 +227,7 @@ impl<G: Game> MiniGame<G> {
             series: Vec::new(),
             spectating: Vec::new(),
             shots: Vec::new(),
+            replays: Vec::new(),
             compass_used: Vec::new(),
         }
     }
@@ -428,7 +456,7 @@ impl<G: Game> MiniGame<G> {
                 self.feel(killer, MoodEvent::Killed);
                 self.react(killer, Trigger::Kill, victim.as_deref());
             }
-            self.keep_moment(host, std::iter::once(player).chain(killer).collect());
+            self.keep_moment(std::iter::once(player).chain(killer).collect());
             let (game, mut ctx) = self.parts(host);
             game.on_death(&mut ctx, player, killer);
             self.check_over(host);
@@ -521,11 +549,18 @@ impl<G: Game> MiniGame<G> {
             Phase::Ending { left } => {
                 let mut rest = left.saturating_sub(delta);
                 let ending = self.state.ending_ticks.max(1);
+                // every player saw enough of the replay: the rest of its passes is skipped
+                let voters = self.replay_voters();
                 if let Some(replay) = &mut self.state.replay {
-                    if ending.saturating_sub(rest) >= replay.ticks {
-                        for playback in replay.playbacks.drain(..) {
-                            host.stop_ghost(playback);
-                        }
+                    let elapsed = ending.saturating_sub(rest);
+                    let all_saw = !voters.is_empty()
+                        && voters.iter().all(|player| replay.seen.contains(player));
+                    if replay.over_at.is_none() && elapsed < replay.ticks() && all_saw {
+                        let skipped = replay.ticks() - elapsed;
+                        replay.over_at = Some(elapsed);
+                        let skipped = skipped.min(rest.saturating_sub(1));
+                        rest -= skipped;
+                        self.state.ending_ticks = ending - skipped;
                     }
                 }
                 if self.series_goes_on() && self.end_series_if_deserted() {
@@ -714,7 +749,7 @@ impl<G: Game> MiniGame<G> {
         if !next_in_series {
             self.open_series(host);
         }
-        self.forget_moment(host);
+        self.state.moment = None;
         self.state.replay = None;
         let intro = u64::from(self.settings.intro_secs) * TICKS_PER_SECOND;
         if intro == 0 {
@@ -758,11 +793,6 @@ impl<G: Game> MiniGame<G> {
             let help = lang("minigame.compass.help", &[]);
             for player in self.gathered() {
                 host.tell_lang(player, &help);
-            }
-        }
-        if let Some(ticks) = self.replay_ticks() {
-            for player in self.in_play() {
-                host.record_last(player, ticks);
             }
         }
         self.check_over(host);
@@ -810,15 +840,17 @@ impl<G: Game> MiniGame<G> {
         self.state.standings = standings;
         self.habitants_after_round();
         self.habitants_decide(host);
-        self.play_the_replay(host);
+        self.play_the_replay();
         let full = self.full_ending_ticks();
+        let replay = self.state.replay.as_ref().map_or(0, Replay::ticks);
+        let shots = replay + u64::from(self.settings.winners_secs) * TICKS_PER_SECOND;
+        let results = u64::from(SERIES_RESULTS_SECS) * TICKS_PER_SECOND;
         self.state.ending_ticks = if self.series_goes_on() {
-            // short results between two rounds of a series, after the shots of the camera
-            let replay = self.state.replay.as_ref().map_or(0, |replay| replay.ticks);
-            let shots = replay + u64::from(self.settings.winners_secs) * TICKS_PER_SECOND;
-            full.min(shots + u64::from(SERIES_RESULTS_SECS) * TICKS_PER_SECOND)
+            // short results between two rounds of a series, after the replay and the winners
+            shots + results
         } else {
-            full
+            // the results show at least a while after the replay and the winners
+            full.max(shots + results)
         };
         self.state.phase = Phase::Ending {
             left: self.state.ending_ticks,
@@ -1315,6 +1347,9 @@ impl<G: Game> MiniGame<G> {
         if name == "again" {
             return self.choose_again(host, player);
         }
+        if name == REPLAYED {
+            return self.replayed(player);
+        }
         if name == "option" {
             return self.set_option(host, player, args);
         }
@@ -1609,6 +1644,10 @@ impl<G: Game> MiniGame<G> {
             if changed(&mut self.shots, player, &shot) {
                 host.set_camera_shot(player, shot.as_ref());
             }
+            let replay = self.replay_view(player);
+            if changed(&mut self.replays, player, &replay) {
+                host.set_replay(player, replay.as_ref());
+            }
             if changed(&mut self.intros, player, &intro) {
                 host.set_round_intro(player, intro.as_ref());
             }
@@ -1691,13 +1730,10 @@ impl<G: Game> MiniGame<G> {
                 let secs = self.settings.winners_secs;
                 let ending = self.state.ending_ticks.max(1);
                 let elapsed = ending.saturating_sub(left);
-                let replay = self.state.replay.as_ref().map_or(0, |replay| replay.ticks);
-                if let Some(replay) = self.state.replay.as_ref().filter(|_| elapsed < replay) {
-                    return Some(CameraShot {
-                        subject: CameraSubject::Ghosts(replay.playbacks.clone()),
-                        seconds: replay.ticks as f32 / TICKS_PER_SECOND as f32,
-                        caption: lang("minigame.shot.replay", &[]),
-                    });
+                // the replay plays first, on each client (`replay_view`)
+                let replay = self.state.replay.as_ref().map_or(0, Replay::played_ticks);
+                if elapsed < replay {
+                    return None;
                 }
                 if elapsed - replay >= u64::from(secs) * TICKS_PER_SECOND {
                     return None;
@@ -1728,105 +1764,117 @@ impl<G: Game> MiniGame<G> {
         }
     }
 
-    /// The ticks of the last seconds a replay plays again, as a recording keeps them; none
-    /// without a replay.
-    fn replay_ticks(&self) -> Option<u32> {
-        let ticks = self
-            .settings
-            .replay_secs
-            .saturating_mul(TICKS_PER_SECOND as u32);
+    /// The ticks of the last seconds a replay plays again; none without a replay.
+    fn replay_ticks(&self) -> Option<u64> {
+        let ticks = u64::from(self.settings.replay_secs) * TICKS_PER_SECOND;
         (ticks > 0).then_some(ticks)
     }
 
-    /// The participants in play, all of them connected.
-    fn in_play(&self) -> Vec<PlayerId> {
-        let members = self.state.roster.members.iter();
-        members.filter(|m| m.alive()).map(|m| m.id).collect()
+    /// With a replay, keeps the moment of now, which `focus` shows first: the one before goes.
+    fn keep_moment(&mut self, focus: Vec<PlayerId>) {
+        if self.replay_ticks().is_none() {
+            return;
+        }
+        let at = self.state.last_now.unwrap_or(0);
+        self.state.moment = Some(Moment { at, focus });
     }
 
-    /// With a replay, keeps the last seconds of the participants in play as ghosts, the moment
-    /// `focus` shows first, and records them again; the moment kept before goes.
-    fn keep_moment(&mut self, host: &mut dyn Host, focus: Vec<PlayerId>) {
+    /// The players whose votes the replay waits for (`/replayed`): the people connected, not
+    /// the bots.
+    fn replay_voters(&self) -> Vec<PlayerId> {
+        let connected = self.connected();
+        connected
+            .into_iter()
+            .filter(|&player| !self.is_bot(player))
+            .collect()
+    }
+
+    /// With a replay, the round over: its decisive moment plays again on every client, at half
+    /// speed, [`REPLAY_PASSES`] times or until every player saw enough: the last death and a
+    /// moment after it when it came within `MOMENT_FRESH_TICKS` of the end, else the last
+    /// seconds, the winners first. Never from before the round.
+    fn play_the_replay(&mut self) {
         let Some(ticks) = self.replay_ticks() else {
             return;
         };
-        self.forget_moment(host);
-        let mut ghosts = Vec::new();
-        for player in self.in_play() {
-            if let Some(ghost) = host.record_stop(player) {
-                ghosts.push((player, ghost));
-            }
-            host.record_last(player, ticks);
-        }
-        let at = self.state.last_now.unwrap_or(0);
-        self.state.moment = Some(Moment { at, ghosts, focus });
-    }
-
-    /// Lets the server drop the ghosts of the moment kept.
-    fn forget_moment(&mut self, host: &mut dyn Host) {
-        if let Some(moment) = self.state.moment.take() {
-            for (_, ghost) in moment.ghosts {
-                host.forget_ghost(ghost);
-            }
-        }
-    }
-
-    /// With a replay, the round over: plays the decisive moment at half speed to everyone
-    /// connected, each participant drawn as itself (`Host::play_replay`), the last death when it came within `MOMENT_FRESH_TICKS`, else the last
-    /// seconds now, the winners first; every ghost ends at once with the others.
-    fn play_the_replay(&mut self, host: &mut dyn Host) {
-        if self.replay_ticks().is_none() {
+        if self.replay_voters().is_empty() {
             return;
         }
         let now = self.state.last_now.unwrap_or(0);
         let fresh = self
             .state
             .moment
-            .as_ref()
-            .is_some_and(|moment| now.saturating_sub(moment.at) <= MOMENT_FRESH_TICKS);
-        if !fresh {
-            let winners = self.state.standings.iter().filter(|s| s.won);
-            let focus = winners.map(|standing| standing.player).collect();
-            self.keep_moment(host, focus);
-        }
-        // the recordings end with the round
-        for member in &self.state.roster.members {
-            if let Some(ghost) = host.record_stop(member.id) {
-                host.forget_ghost(ghost);
+            .take()
+            .filter(|moment| now.saturating_sub(moment.at) <= MOMENT_FRESH_TICKS);
+        let (end, focus) = match fresh {
+            Some(moment) => ((moment.at + REPLAY_TAIL_TICKS).min(now), moment.focus),
+            None => {
+                let winners = self.state.standings.iter().filter(|s| s.won);
+                (now, winners.map(|standing| standing.player).collect())
             }
-        }
-        let Some(mut moment) = self.state.moment.take() else {
-            return;
         };
-        let rank = |player: &PlayerId| moment.focus.iter().position(|p| p == player);
-        moment
-            .ghosts
-            .sort_by_key(|(player, _)| rank(player).unwrap_or(usize::MAX));
-        let lengths: Vec<u32> = moment
-            .ghosts
-            .iter()
-            .map(|&(_, ghost)| host.ghost_ticks(ghost).unwrap_or(0))
-            .collect();
-        let longest = lengths.iter().copied().max().unwrap_or(0);
-        let viewers = self.connected();
-        let mut playbacks = Vec::new();
-        for (&(player, ghost), length) in moment.ghosts.iter().zip(lengths) {
-            let colour = {
-                let (game, ctx) = self.parts(host);
-                game.colour(&ctx, player)
-                    .unwrap_or_else(|| ctx.colour_of(player))
-            };
-            let start = -((longest - length) as i32);
-            if let Some(playback) = host.play_replay(&viewers, ghost, start, colour, REPLAY_SPEED) {
-                playbacks.push(playback);
-            }
-            host.forget_ghost(ghost);
-        }
-        if playbacks.is_empty() || longest == 0 {
+        let round_start = now.saturating_sub(self.state.roster.elapsed);
+        let start = end.saturating_sub(ticks).max(round_start);
+        if end <= start {
             return;
         }
-        let ticks = (longest as f32 / REPLAY_SPEED).ceil() as u64;
-        self.state.replay = Some(Replay { playbacks, ticks });
+        let pass_ticks = ((end - start) as f32 / REPLAY_SPEED).ceil() as u64;
+        self.state.replay = Some(Replay {
+            start,
+            end,
+            focus,
+            pass_ticks,
+            seen: Vec::new(),
+            over_at: None,
+        });
+    }
+
+    /// The replay as `viewer` is sent it, while it plays: none before and after.
+    fn replay_view(&self, viewer: PlayerId) -> Option<ReplayView> {
+        let Phase::Ending { left } = self.state.phase else {
+            return None;
+        };
+        let replay = self.state.replay.as_ref()?;
+        let elapsed = self.state.ending_ticks.saturating_sub(left);
+        if elapsed >= replay.played_ticks() {
+            return None;
+        }
+        let voters = self.replay_voters();
+        let votes = voters.iter().filter(|p| replay.seen.contains(p)).count();
+        Some(ReplayView {
+            start: replay.start,
+            end: replay.end,
+            speed: REPLAY_SPEED,
+            focus: replay.focus.clone(),
+            passes: REPLAY_PASSES,
+            votes: votes as u32,
+            voters: voters.len() as u32,
+            voted: replay.seen.contains(&viewer),
+            caption: lang("minigame.shot.replay", &[]),
+        })
+    }
+
+    /// `/replayed`: `player` saw enough of the replay, or takes it back. Once every player
+    /// did, the replay stops (`tick`).
+    fn replayed(&mut self, player: PlayerId) -> Result<String, String> {
+        let Phase::Ending { left } = self.state.phase else {
+            return Err(answer("minigame.command.no_replay", &[]));
+        };
+        let elapsed = self.state.ending_ticks.saturating_sub(left);
+        let Some(replay) = self
+            .state
+            .replay
+            .as_mut()
+            .filter(|replay| elapsed < replay.played_ticks())
+        else {
+            return Err(answer("minigame.command.no_replay", &[]));
+        };
+        if replay.seen.contains(&player) {
+            replay.seen.retain(|&id| id != player);
+        } else {
+            replay.seen.push(player);
+        }
+        Ok(String::new())
     }
 
     /// The players `viewer` may follow with its camera, while it is not in play

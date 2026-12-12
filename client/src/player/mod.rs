@@ -27,7 +27,7 @@ mod hurt;
 mod interactions;
 pub mod interpolation;
 pub mod killcam;
-mod labels;
+pub(crate) mod labels;
 pub mod mod_rules;
 pub mod model;
 pub mod off_hand;

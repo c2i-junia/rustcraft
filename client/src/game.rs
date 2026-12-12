@@ -48,6 +48,7 @@ pub fn game_plugin(app: &mut App) {
         world_plugin,
         crate::world_edit::world_edit_plugin,
     ))
+    .add_plugins(crate::replay::replay_plugin)
     // The order of one in-game frame. `GameSet::Meshing` is in `PostUpdate`.
     .configure_sets(
         Update,

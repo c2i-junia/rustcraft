@@ -182,24 +182,26 @@ month's layout (those near the box alone, whose ground the players have); none l
 rest of `ending_secs`, whose countdown counts the whole of it. The screen is in bands meanwhile;
 the jump key skips a shot, the results at once. The body stays where it is and still moves.
 A game may replay the decisive moment first (`Settings::replay_secs`, 0 by default; 3 in The
-Cage, Collapse and The Wall): the kit records the last seconds of every participant in play
-(`Host::record_last`), keeps them at each death, and at the end plays them again to everyone at
-half speed (`Host::play_replay`, `REPLAY_SPEED`), the camera turning about them, the bodies of
-the players hidden, under `minigame.shot.replay`: the last death with the one who died and its
-killer first when it came at most 2 s before the end (`MOMENT_FRESH_TICKS`), else the last
-seconds with the winners first (in Collapse and The Wall the last fall, which ends the round),
-every one ending with the others. The turn about the winners follows it. A replay is a video of
-what happened, not ghosts: each player is drawn as itself, opaque in its skin with its name, what
-it held in each hand and its armour, sneaking, walking, its arm striking at each blow and each use,
-flashing red at each hurt and thrown by the knock back, and the blocks around it are drawn as they
-were, breaking and laid as they did (the floors of Collapse, the walls of The Wall, the bridges of
-The Pass), though the game cleared them since; once it ends, everyone sees the world as it is
-again. The bodies of a replay collide with nothing and nothing aims at them; the mobs and the
-arrows in flight are not replayed. A game that records its players itself keeps it 0: The Maze
-(its ghosts of a best run stay ghosts), and The Pass, which replays each goal
-itself (`ghosts::play_replay`). Replica keeps it 0, as its rounds are decided by the copies
-scored, not by a moment of the players, and The Descent too, as its moments are fights against
-mobs that a replay does not show.
+Cage, Collapse, The Wall, Bombercraft and Bed Wars), at the end of every round, those of a series
+too: the kit keeps the moment of each death, and at the end names a window of the round's ticks
+to every client (`Host::set_replay`, `ServerToClientMessage::Replay`): the last death and a second
+after it, with the one who died and its killer first, when it came at most 2 s before the end
+(`MOMENT_FRESH_TICKS`), else the last seconds with the winners first. Each client plays the
+window again from what it received and applied in it (`client/src/replay`): the same messages,
+in the same order, through the code that applied them in the game, at half speed
+(`REPLAY_SPEED`), over the world as it was at the start of the window, its blocks set back and
+changed again as they were. So a replay shows everything the game showed: the players with what
+they held, their armour, their poses (a roll, a guard, a bow drawn), their health and their
+deaths, the mobs, the projectiles, the dropped items, the TNT, the blocks; and the player of the
+client as the others saw it. A panel shows each player's hearts at the moment shown, and the
+camera follows a player from behind or through its eyes. It plays [`REPLAY_PASSES`] times, or
+less once every human connected said they saw enough (`/replayed`, the key of `ToggleReady`);
+the turn about the winners follows it. Once it ends, everyone sees the world as it is again, and
+what came meanwhile. A player can save it (`<game folder>/replays/`) and watch it again from the
+Replays screen of the main menu. A game that records its players itself keeps it 0: The Maze
+(its ghosts of a best run stay ghosts), and The Pass, which replays each goal itself
+(`ghosts::play_replay`). Replica keeps it 0, as its rounds are decided by the copies scored, not
+by a moment of the players, and The Descent too.
 
 `Game::hud` makes the bar: by default the clock of the round, each participant when they are 6 or
 fewer (else how many are left), and with teams how many are left of each. A player's colour is

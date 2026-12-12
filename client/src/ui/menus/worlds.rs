@@ -54,6 +54,10 @@ pub fn list_worlds(saves: &Path) -> Vec<WorldSummary> {
                 .and_then(|meta| meta.modified())
                 .ok()?;
             let name = entry.file_name().into_string().ok()?;
+            // the worlds of the game itself (`replay::offline::VIEWER_WORLD`), never a player's
+            if name.starts_with('.') {
+                return None;
+            }
             let meta = read_seed_and_time(&folder);
             Some(WorldSummary {
                 name,

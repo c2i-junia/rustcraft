@@ -60,7 +60,14 @@ struct FlyingTo {
 
 /// The entity of each item the server told of.
 #[derive(Resource, Default, Debug)]
-struct DroppedItemEntities(HashMap<DroppedItemId, Entity>);
+pub(crate) struct DroppedItemEntities(HashMap<DroppedItemId, Entity>);
+
+impl DroppedItemEntities {
+    /// The ids of the items drawn.
+    pub(crate) fn ids(&self) -> Vec<DroppedItemId> {
+        self.0.keys().copied().collect()
+    }
+}
 
 /// The updates that came while the game loaded, applied once it is entered: a message lives two
 /// frames, and the server tells of an item that lies still only once, so one lost there would

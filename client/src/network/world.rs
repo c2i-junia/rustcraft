@@ -323,9 +323,12 @@ pub fn update_world_from_network(
     decoding: &mut DecodingChunkMessages,
     ev_shots: &mut MessageWriter<ShotFired>,
     mut own: OwnEdits,
+    replays: &mut crate::replay::Replays,
 ) {
     shared::perf_scope!("client.net.apply_messages");
-    let mut messages = Vec::new();
+    // What a replay applies first (`crate::replay`): its frames due, or the world given back and
+    // what came meanwhile; each kept on the tape or not
+    let mut messages = replays.take_feed();
     // the players spawned before their snapshots
     for channel in [
         STC_GAMEPLAY_CHANNEL,
@@ -333,7 +336,27 @@ pub fn update_world_from_network(
         STC_SNAPSHOT_CHANNEL,
     ] {
         while let Some(Ok(msg)) = client.receive_game_message_by_channel(channel) {
-            messages.push(msg);
+            // While a replay plays, the world it draws waits; the player of this client keeps
+            // its own state, which its prediction needs
+            if replays.plays() && crate::replay::tape::held_in_a_replay(&msg) {
+                if let ServerToClientMessage::PlayerSnapshot(snapshot) = &msg {
+                    if snapshot.own.is_some() {
+                        messages.push((
+                            ServerToClientMessage::PlayerSnapshot(
+                                shared::messages::PlayerSnapshot {
+                                    others: Vec::new(),
+                                    ..snapshot.clone()
+                                },
+                            ),
+                            false,
+                        ));
+                    }
+                }
+                replays.held.push(msg);
+                continue;
+            }
+            let kept = !replays.plays();
+            messages.push((msg, kept));
         }
     }
     decoding.receive(client);
@@ -352,16 +375,23 @@ pub fn update_world_from_network(
     let mut messages = messages.into_iter();
     let mut budget = None;
     loop {
-        let msg = match messages.next() {
+        let (msg, kept) = match messages.next() {
             Some(msg) => msg,
             None => {
                 let Some(msg) = decoding.next(budget.get_or_insert_with(ApplyBudget::new)) else {
                     break;
                 };
-                msg
+                if replays.plays() {
+                    replays.held.push(msg);
+                    continue;
+                }
+                (msg, true)
             }
         };
         crate::perf_report::count_message(&msg);
+        if kept {
+            replays.tape.record(&msg);
+        }
         match msg {
             ServerToClientMessage::WorldUpdate(world_update) => {
                 shared::perf_scope!("client.chunks.insert");
@@ -465,7 +495,11 @@ pub fn update_world_from_network(
                 mobs.out_of_view(id);
             }
             ServerToClientMessage::PlayerSnapshot(snapshot) => {
-                observe(&mut clock, snapshot.tick);
+                // while a replay plays, the clock of the others follows its ticks, never those
+                // of the state of this client's player that keeps coming
+                if !(replays.plays() && snapshot.own.is_some()) {
+                    observe(&mut clock, snapshot.tick);
+                }
                 news.snapshot(snapshot);
             }
             ServerToClientMessage::PlayerState(view) => {
@@ -497,6 +531,9 @@ pub fn update_world_from_network(
                         scenery.apply(changes);
                     }
                 });
+            }
+            ServerToClientMessage::Replay(view) => {
+                commands.insert_resource(crate::replay::ReplaySent(view));
             }
             ServerToClientMessage::CameraShot(shot) => {
                 commands.insert_resource(crate::camera::shot::ShotSent(shot));

@@ -933,6 +933,27 @@ interface client {
   /// 64, the points out of the world or not finite make it none. Sent only when it changed.
   set-camera-shot: func(player: player-id, shot: option<camera-shot>);
 
+  /// The replay of a moment of a round: its window, from the tick `start` of the world
+  /// (`world.now`) to the tick `end`, played again `passes` times at `speed` ticks of the round a
+  /// tick shown (0.5 at half speed), the players of `focus` shown first; `votes` of `voters` said
+  /// they saw enough, `player` among them when `voted`; `caption` names it.
+  record replay {
+    start: u64,
+    end: u64,
+    speed: f32,
+    focus: list<player-id>,
+    passes: u8,
+    votes: u32,
+    voters: u32,
+    voted: bool,
+    caption: lang-text,
+  }
+  /// Plays `replay` to `player`: its client plays again what it saw over the window, whole
+  /// (blocks, players, mobs, projectiles, effects), as it saw it, with its own camera, and
+  /// shows the votes. The window is read at the call: the ticks of the world back from now, at
+  /// most a minute. None ends it. Sent only when it changed.
+  set-replay: func(player: player-id, replay: option<replay>);
+
   /// An offer of a shop: `id`, the number the mod knows it by; what it gives, `goods-count` of
   /// `goods` (its icon), named by `name` (the item's own name when its key is empty); what it
   /// costs, `cost-count` of `cost` (free at 0); a line under it, `note` (none when its key is

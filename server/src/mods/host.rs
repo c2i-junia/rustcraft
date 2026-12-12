@@ -30,9 +30,9 @@ use crate::world::data::ServerWorldMap;
 use rustcraft_protocol::api::{is_course_id, is_game_id, GameResult, NetworkPhase, RESULT_STATS};
 use shared::messages::{
     BossBarColour, CameraShotView, CameraSubjectView, HudEntryView, IntroRuleView, LangText,
-    ModBossBarView, ResultRowView, RoundHudView, RoundIntroView, RoundResultsView, RoundSeriesView,
-    RoundVerdict, SeriesSideView, ShopOfferView, ShopTabView, ShopView, WaitingOptionView,
-    WaitingRoomPlayer, WaitingRoomView, WatchedPlayerView,
+    ModBossBarView, ReplayView, ResultRowView, RoundHudView, RoundIntroView, RoundResultsView,
+    RoundSeriesView, RoundVerdict, SeriesSideView, ShopOfferView, ShopTabView, ShopView,
+    WaitingOptionView, WaitingRoomPlayer, WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::accessories::{
     accessory_slots, passive_slots, AccessorySlot, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START,
@@ -2509,6 +2509,28 @@ impl client::Host for HostState {
         if self.message_to(player) {
             let view = shot.and_then(camera_shot);
             self.outbox.push(Outgoing::CameraShot { player, view });
+        }
+    }
+
+    fn set_replay(&mut self, player: PlayerId, replay: Option<client::Replay>) {
+        if self.message_to(player) {
+            let view = replay.and_then(|replay| {
+                let speed = Some(replay.speed).filter(|s| s.is_finite())?;
+                Some(ReplayView {
+                    // the ticks of the world: `flush_system` makes them the real-time ticks the
+                    // clients know
+                    from: replay.start.min(replay.end),
+                    to: replay.end.max(replay.start),
+                    speed: speed.clamp(0.1, 4.0),
+                    focus: replay.focus.into_iter().take(WATCHED_PLAYERS).collect(),
+                    passes: replay.passes.clamp(1, 10),
+                    votes: replay.votes,
+                    voters: replay.voters,
+                    voted: replay.voted,
+                    caption: lang_text(replay.caption),
+                })
+            });
+            self.outbox.push(Outgoing::Replay { player, view });
         }
     }
 
