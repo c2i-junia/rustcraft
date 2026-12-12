@@ -1,10 +1,12 @@
 //! The Rustcraft hub: accounts, device certificates, hosted worlds and the official network.
 
+pub mod account_web;
 pub mod accounts;
 pub mod admin;
 pub mod admin_web;
 pub mod audit;
 pub mod certificates;
+pub mod cloud;
 pub mod config;
 pub mod deployments;
 pub mod error;
@@ -98,6 +100,8 @@ pub struct AppState {
     pub web_origins: Arc<web::WebOrigins>,
     /// The gateway of the browser game to the game servers (`/v1/gateway`).
     pub gateway: Arc<gateway::Gateway>,
+    /// The worlds the accounts keep on the hub (`/v1/cloud`), in `--cloud-dir`.
+    pub cloud: Arc<cloud::Cloud>,
 }
 
 impl AppState {

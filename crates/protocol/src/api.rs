@@ -63,6 +63,9 @@ pub enum ErrorCode {
     /// One of the two players has [`crate::friends::MAX_FRIENDS`] friends, or this one has
     /// [`crate::friends::MAX_OUTGOING`] requests unanswered.
     TooManyFriends,
+    /// The world changed in the cloud since the game synced it last (`/v1/cloud/worlds`): the
+    /// player chooses which copy to keep.
+    CloudConflict,
     Internal,
     #[serde(other)]
     Unknown,

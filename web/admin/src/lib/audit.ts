@@ -43,6 +43,7 @@ const text = (value: unknown) => (typeof value === 'string' || typeof value === 
 const WHAT: Record<string, (details: Record<string, unknown>) => string> = {
 	signup: () => 'signed up',
 	login: () => 'logged in to the game',
+	account_web_login: () => 'logged in to the site',
 	login_failed: () => 'failed to log in as {X}',
 	password_changed: () => 'changed their password',
 	recovery_used: () => 'used their recovery code',

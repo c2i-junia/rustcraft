@@ -2,6 +2,7 @@
 //! the hub API, the status packet codec and the relay's packets.
 
 pub mod api;
+pub mod cloud;
 pub mod cosmetics;
 pub mod friends;
 pub mod identity;

@@ -137,6 +137,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         packs: Default::default(),
         web_origins,
         gateway,
+        cloud: Arc::new(rustcraft_hub::cloud::Cloud::new(args.cloud_dir)),
     };
     // the network's configuration: its last version, or the file's as the first one
     network::versions::init(&state).await?;

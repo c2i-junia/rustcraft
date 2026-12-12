@@ -60,7 +60,8 @@ impl AppError {
             | ErrorCode::AlreadyReported
             | ErrorCode::NotLeader
             | ErrorCode::NotJoinable
-            | ErrorCode::TooManyFriends => StatusCode::CONFLICT,
+            | ErrorCode::TooManyFriends
+            | ErrorCode::CloudConflict => StatusCode::CONFLICT,
             ErrorCode::BadCredentials | ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
             ErrorCode::Forbidden
             | ErrorCode::QuotaReached
@@ -146,5 +147,6 @@ mod tests {
         assert_eq!(status(ErrorCode::NotFriends), 403);
         assert_eq!(status(ErrorCode::NotJoinable), 409);
         assert_eq!(status(ErrorCode::TooManyFriends), 409);
+        assert_eq!(status(ErrorCode::CloudConflict), 409);
     }
 }

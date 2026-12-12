@@ -79,6 +79,7 @@ pub const ACTIONS: &[(&str, Area)] = &[
     // players, on their own account
     ("signup", Area::Players),
     ("login", Area::Players),
+    ("account_web_login", Area::Players),
     ("login_failed", Area::Players),
     ("password_changed", Area::Players),
     ("recovery_used", Area::Players),

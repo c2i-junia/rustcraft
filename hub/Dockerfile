@@ -52,7 +52,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
     cargo build --release --locked --workspace \
     && cp target/release/rustcraft-hub target/release/rustcraft-realm-agent \
         target/release/rustcraft-probe / \
-    && mkdir /telemetry
+    && mkdir /telemetry /cloud
 
 
 # The probe's binary alone, for `--output`: it runs on the machine, under systemd
@@ -82,6 +82,8 @@ COPY tools/perf-viewer/index.html tools/perf-viewer/analysis.js tools/perf-viewe
     /usr/share/rustcraft-hub/admin/perf-viewer/
 # The folder of the telemetry's snapshots, the hub's: a new volume mounted there takes its owner
 COPY --from=builder --chown=65532:65532 /telemetry /var/lib/rustcraft-hub/telemetry
+# The folder of the worlds of the cloud, likewise
+COPY --from=builder --chown=65532:65532 /cloud /var/lib/rustcraft-hub/cloud
 
 # The commit again, on the image: the updater reads it to tell whether an update changes the hub
 # (deploy/systemd/rustcraft-update.sh, `hub_commit`). Not on the agent's image, which stays the same

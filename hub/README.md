@@ -973,6 +973,45 @@ empty, 30 s after its last player left; both are set on the web admin), and the 
 restarting an agent older than the network, remove the `[profiles.*]` tables from
 `realm-agent.toml`, which it would refuse. `network.toml` and `.env` can stay.
 
+## Worlds in the cloud
+
+An account keeps solo worlds on the hub, to play them on another computer or a phone
+(`src/cloud.rs`, types in `crates/protocol/src/cloud.rs`). In the game, a world's cloud is off
+until the player turns it on, under Singleplayer: then the world is sent each time it was
+played and saved, and the worlds of the cloud missing from the device are listed there, to be
+downloaded. When a world changed both on the device and in the cloud since they were last synced,
+the game asks which copy to keep; it never replaces one in silence.
+
+- **Who.** Only accounts with the `admin` role upload, for now (403 `forbidden` otherwise).
+  Every account lists, downloads and deletes its own worlds.
+- **Where.** `--cloud-dir` (`HUB_CLOUD_DIR`), a folder per account, `<world>.rcw` and the archive
+  it replaced last, `<world>.backup.rcw`. Without it, the hub keeps no world (503). An account
+  deleted takes its worlds with it.
+- **Limits.** 256 MiB a world, 20 worlds, 2 GiB in all per account, backups included
+  (403 `quota_reached`, 413 for a world too large); 30 uploads an hour, one at a time.
+- **Revisions.** Each upload makes the world's `revision` one more. The game sends the revision
+  it synced last (`base`); an upload over another one is refused, 409 `cloud_conflict`, unless
+  the player chose to keep the device's copy (`force=true`). An archive is written to a file of
+  its own, then put in place under the lock of the account's rows.
+
+| Route | |
+|---|---|
+| `GET /v1/cloud/worlds` | the worlds, `can_upload` and the limits |
+| `PUT /v1/cloud/worlds/{id}?name=…&base=…&force=…&device=…` | the archive as the body (gzip) |
+| `GET /v1/cloud/worlds/{id}/archive[?backup=true]` | the archive, or its backup |
+| `DELETE /v1/cloud/worlds/{id}` | the world and its backup |
+
+### The account pages of the site
+
+`rustcraft.dev/account/` logs a player in with the game's username and password and shows their
+account: name, skin, date of sign-up, roles, the official server's record, friends, and their
+worlds in the cloud, to download or delete; a link to the web admin for the staff. The hub's
+side is `src/account_web.rs`, under `/v1/account`: a session of kind `account_web` in the cookie
+`__Host-rustcraft-account` (`HttpOnly`, `Secure`, `SameSite=Strict`, 7 days idle, 30 at most).
+The site is another origin of the same site: its pages call these routes with credentials, which
+the CORS allows to `--web-origins` only. Any request from another origin is refused, and any but
+a GET without `X-Rustcraft-Account: 1`. The web admin keeps its own login and cookie.
+
 ## The browser game
 
 The game also runs in a browser, at `https://rustcraft.dev/play/`: the client built for wasm32

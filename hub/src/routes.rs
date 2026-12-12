@@ -13,7 +13,7 @@ use rustcraft_protocol::{
 use serde::de::DeserializeOwned;
 
 use crate::{
-    accounts, admin_web, certificates,
+    account_web, accounts, admin_web, certificates, cloud,
     error::AppError,
     friends,
     gateway::{self, GatewayState},
@@ -41,12 +41,15 @@ pub fn router(state: AppState) -> Router {
         .merge(hosting::routes())
         .merge(friends::routes())
         .merge(telemetry::routes())
+        .merge(cloud::routes())
         .route_layer(web::cors(state.web_origins.clone()));
     let router = Router::new()
         .merge(game)
         // its own origins, `--status-origins`
         .merge(status::routes())
         .merge(packs::routes())
+        // the site's account pages, with their cookie (CORS with credentials)
+        .merge(account_web::routes(&state))
         // its own pages only, with their cookie
         .merge(admin_web::routes(&state))
         .with_state(state)

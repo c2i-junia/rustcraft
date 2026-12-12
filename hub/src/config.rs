@@ -197,6 +197,10 @@ pub struct ServeArgs {
     /// it, the hub takes no snapshot, and the rest of the telemetry still.
     #[arg(long, env = "HUB_TELEMETRY_DIR")]
     pub telemetry_dir: Option<PathBuf>,
+    /// Where the worlds the accounts keep in the cloud are written (`/v1/cloud`); without it,
+    /// the hub keeps none.
+    #[arg(long, env = "HUB_CLOUD_DIR")]
+    pub cloud_dir: Option<PathBuf>,
     /// The origins (comma-separated) of the pages of the browser game: they may call the game's
     /// routes from their site (CORS) and open the gateway. `scheme://host:*` takes any port of
     /// that host, for a local test.

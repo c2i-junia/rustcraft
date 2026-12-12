@@ -86,6 +86,9 @@ services:
       # The full reports the games send (README.md, "Performance telemetry"): 14 days, 5 GiB at
       # most, in the volume below
       HUB_TELEMETRY_DIR: /var/lib/rustcraft-hub/telemetry
+      # The worlds the accounts keep in the cloud (README.md, "Worlds in the cloud"), in the
+      # volume below: 2 GiB per account at most, backups included
+      HUB_CLOUD_DIR: /var/lib/rustcraft-hub/cloud
       # The pages of the browser game (README.md, "The browser game"), at rustcraft.dev/play/:
       # they call the game's routes from their site, and reach the worlds and the relay through
       # the hub's gateway (/v1/gateway, a WebSocket through Caddy), which needs no port of its own
@@ -105,6 +108,8 @@ services:
       - /run/rustcraft-probe:/run/rustcraft-probe:ro
       # the telemetry's snapshots; the image's folder gives the volume to the hub's user
       - telemetry-snapshots:/var/lib/rustcraft-hub/telemetry
+      # the worlds of the cloud, likewise
+      - cloud-worlds:/var/lib/rustcraft-hub/cloud
     # Only Caddy, on this machine, reaches the hub. Docker's proxy makes every connection come
     # from the gateway of the `default` network (below), which is therefore the trusted proxy.
     ports:
@@ -158,6 +163,7 @@ volumes:
   db-data:
   agent-socket:
   telemetry-snapshots:
+  cloud-worlds:
 
 configs:
   realm_agent:

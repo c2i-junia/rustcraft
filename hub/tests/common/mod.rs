@@ -284,6 +284,10 @@ impl TestHub {
             packs: Default::default(),
             web_origins,
             gateway,
+            // the worlds in a folder of this test's own
+            cloud: Arc::new(rustcraft_hub::cloud::Cloud::new(Some(
+                std::env::temp_dir().join(format!("{database}-cloud")),
+            ))),
         };
         Self {
             app: router(state.clone()),

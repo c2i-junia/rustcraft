@@ -478,6 +478,8 @@ async fn delete_account(
         .await?;
     crate::friends::forget(&mut tx, account.id).await?;
     let snapshots = telemetry::erase_account(&mut tx, account.id).await?;
+    let worlds =
+        crate::cloud::erase_account(&mut tx, state.cloud.dir.as_deref(), account.id).await?;
     audit::record(
         &mut tx,
         audit::SELF,
@@ -488,6 +490,7 @@ async fn delete_account(
     .await?;
     tx.commit().await?;
     telemetry::remove_files(state.telemetry.dir.as_deref(), snapshots).await;
+    crate::cloud::remove_account_files(worlds).await;
     realms::archive_volumes(state, archived);
     Ok(StatusCode::NO_CONTENT)
 }

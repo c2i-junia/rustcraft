@@ -158,7 +158,7 @@ pub fn suspended_error(reason: Option<&str>) -> AppError {
     )
 }
 
-fn token_hash(token: &[u8; 32]) -> [u8; 32] {
+pub(crate) fn token_hash(token: &[u8; 32]) -> [u8; 32] {
     Sha256::digest(token).into()
 }
 
