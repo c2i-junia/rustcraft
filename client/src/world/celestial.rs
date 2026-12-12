@@ -474,6 +474,7 @@ pub fn celestial_light_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::vault_look::solar::sky::Sky;
     use crate::world::weather::ClientWeather;
     use bevy::ecs::system::RunSystemOnce;
     use shared::gravity::Gravity;
@@ -531,6 +532,60 @@ mod tests {
                 toward.angle_between(from_the_sun) <= step_angle * 1.01,
                 "tick {tick}"
             );
+        }
+    }
+
+    /// The bugs caught: the shadows of a planet flickering by night, their map turned with the
+    /// sky, or cast by day from where the sun is on the Earth.
+    #[test]
+    fn the_light_of_a_planet_holds_by_night_and_comes_from_its_sun_by_day() {
+        let turn = Quat::from_rotation_x(1.1);
+        let mut world = World::new();
+        world.insert_resource(GraphicsSettings::default());
+        let light = world
+            .spawn((SkyLight, DirectionalLight::default(), Transform::IDENTITY))
+            .id();
+        let root = world
+            .spawn((CelestialRoot, Transform::default()))
+            .add_child(light)
+            .id();
+        let mut lights = IntoSystem::into_system(celestial_light_system);
+        lights.initialize(&mut world);
+        let mut from = |tick: u64, height: f32, night: Vec3| {
+            world.insert_resource(ClientTime(tick));
+            world.insert_resource(SolarSky(Some(Sky {
+                turn,
+                sun: turn * sky_rotation(tick) * Vec3::Z,
+                height,
+                open: 1.,
+                night,
+                night_light: 1.,
+                dust: 0.,
+                up: Vec3::Y,
+                ground: Vec4::ZERO,
+            })));
+            world.run_system_once(update_celestial_bodies).unwrap();
+            lights.run((), &mut world).unwrap();
+            let root = world.get::<Transform>(root).unwrap().rotation;
+            root * world.get::<Transform>(light).unwrap().rotation
+        };
+        let step_angle = 2. * PI * LIGHT_STEP_TICKS as f32 / DAY_DURATION_IN_TICKS as f32;
+        let planet = Vec3::new(0.3, 0.8, 0.2).normalize();
+        let held = from(0, -1., planet);
+        assert!((held * Vec3::Z).distance(planet) < 1e-4);
+        for tick in 1..2 * LIGHT_STEP_TICKS {
+            // the planet going on its way, far slower than the sky
+            let gone = Quat::from_rotation_z(1e-5 * tick as f32) * planet;
+            let now = from(tick, -1., gone);
+            for axis in [Vec3::X, Vec3::Z] {
+                let moved = (now * axis).distance(held * axis);
+                assert!(moved < step_angle / 100., "tick {tick}: {moved}");
+            }
+        }
+        for tick in [1000, 9000] {
+            let sun = turn * sky_rotation(tick) * Vec3::Z;
+            let toward = from(tick, 1., planet) * Vec3::Z;
+            assert!(toward.angle_between(sun) <= step_angle * 1.01, "{tick}");
         }
     }
 
