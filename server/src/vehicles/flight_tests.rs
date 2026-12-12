@@ -357,6 +357,54 @@ fn the_sparrow_climbs_straight_up() {
     assert!(aside < 0.02 * at.y, "{aside} aside at {}", at.y);
 }
 
+/// The bug caught: nozzles that burn whole at the speed limit, where they push nothing: a Sparrow
+/// spent its tanks to get out of the world, and did not come back.
+#[test]
+fn a_ship_at_the_speed_limit_burns_no_more_than_what_holds_its_weight() {
+    // in the void, where it weighs nothing
+    let mut chunks =
+        ChunkMap::with_loaded_region(IVec3::new(-32, 64, -1600), IVec3::new(31, 191, 63));
+    chunks.set_vault(Vault::new(0, 50));
+    sparrow(&mut chunks, Vec3::new(0.0, 128.0, 0.0));
+    let limit = shared::vehicles::MAX_VEHICLE_SPEED;
+    let velocity = Vec3::NEG_Z * limit;
+    chunks.vehicles_mut().get_mut(SHIP).unwrap().velocity = velocity;
+    let mut physics = VehiclePhysics::default();
+    flown(&mut chunks, steady(Quat::IDENTITY), asking(Way::Ahead));
+    let ergol = |chunks: &ChunkMap| chunks.vehicles().get(SHIP).unwrap().ergol();
+    let full = ergol(&chunks);
+    run(&mut chunks, &mut physics, 5 * SECOND);
+    let cruising = full - ergol(&chunks);
+    let kept = chunks.vehicles().get(SHIP).unwrap().velocity;
+    assert!(kept.distance(velocity) < 0.5, "{kept}");
+    // and another way than the one it goes is pushed whole
+    flown(&mut chunks, steady(Quat::IDENTITY), asking(Way::Right));
+    run(&mut chunks, &mut physics, SECOND / 2);
+    let turned = chunks.vehicles().get(SHIP).unwrap().velocity;
+    assert!(turned.x > 1.0, "{turned}");
+    assert!(cruising < 0.01 * full, "it burnt {cruising} of {full}");
+
+    // up through the air of the world, on a third of its tanks: there and back with a margin
+    let mut chunks =
+        ChunkMap::with_loaded_region(IVec3::new(-32, 0, -32), IVec3::new(31, 1615, 31));
+    chunks.set_vault(Vault::new(400, 1500));
+    sparrow(&mut chunks, Vec3::new(0.0, 20.0, 0.0));
+    let mut physics = VehiclePhysics::default();
+    chunks.vehicles_mut().get_mut(SHIP).unwrap().controls = asking(Way::Up);
+    let mut tick = 0;
+    while chunks.vehicles().get(SHIP).unwrap().pose.translation.y < 1580.0 {
+        step(&mut physics, &mut chunks, tick);
+        tick += 1;
+        assert!(tick < 120 * SECOND, "it never came out");
+    }
+    let burnt = full - ergol(&chunks);
+    eprintln!(
+        "out of the world in {} s on {burnt} of {full}",
+        tick / SECOND
+    );
+    assert!(burnt < full / 3.0, "it burnt {burnt} of {full}");
+}
+
 /// The bugs caught: a helm on the ground that takes the orders of one in space, or a pilot in
 /// space whose left and right keys turn the ship.
 #[test]

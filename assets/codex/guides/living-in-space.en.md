@@ -50,7 +50,7 @@ A rocket is a [[guide:vehicles|vehicle]] that leaves the ground. Up in the Voût
 - The [[VehicleCockpit|cockpit]] is a helm under glass: its pilot breathes, the suit's bottle fills and its instruments tell the climb, the weight felt in g and the ergol left.
 - The [[LandingGear|magnetic landing gear]] holds the ship where it touches down: land gently, let go of the controls, and after half a second it clanks fast, on the ground, on the Pâle or on a rock. Any throttle frees it.
 - The [[VehicleParachute|parachute]] opens by itself when the ship falls fast through the air, and slows it down. It does nothing in the Void.
-- The speed of any vehicle stops at 60 blocks a second.
+- The speed of a vehicle stops at 60 blocks a second in the world, near the ground of a planet and among the asteroids, and at 120 in open space. At full speed its nozzles burn only what holds its weight.
 
 Place a part against a floor and it faces up, against a ceiling and it faces down: nozzles go under the rocket, their mouths down.
 

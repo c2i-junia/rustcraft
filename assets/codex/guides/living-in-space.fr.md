@@ -50,7 +50,7 @@ Une fusée est un [[guide:vehicles|véhicule]] qui quitte le sol. Dans la Voûte
 - Le [[VehicleCockpit|cockpit]] est un poste de pilotage sous verre : son pilote respire, la bouteille du scaphandre se remplit et ses instruments disent la montée, le poids ressenti en g et l’ergol restant.
 - Le [[LandingGear|train magnétique]] tient le vaisseau là où il se pose : posez-vous doucement, lâchez les commandes, et au bout d’une demi-seconde il s’accroche avec un claquement, au sol, sur la Pâle ou sur un rocher. Toute poussée le libère.
 - Le [[VehicleParachute|parachute]] s’ouvre tout seul quand le vaisseau tombe vite dans l’air, et le freine. Il ne sert à rien dans le Vide.
-- Aucun véhicule ne dépasse 60 blocs par seconde.
+- Aucun véhicule ne dépasse 60 blocs par seconde dans le monde, près du sol d’une planète et parmi les astéroïdes, ni 120 en plein espace. À pleine vitesse, ses tuyères ne brûlent que de quoi porter son poids.
 
 Posée contre un sol, une pièce regarde vers le haut ; contre un plafond, vers le bas : les tuyères se mettent sous la fusée, bouche en bas.
 

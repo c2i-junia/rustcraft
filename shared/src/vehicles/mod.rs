@@ -62,6 +62,14 @@ pub fn gravity_at(world: &ChunkMap, at: Vec3) -> Vec3 {
     Vec3::NEG_Y * (g * world.world_pull(at.y).weight)
 }
 
+/// The fastest a vehicle goes at `at` in `world`: `MAX_VEHICLE_SPEED`, and more in the open
+/// space of a solar system (`Solar::speed_limit`).
+pub fn speed_limit(world: &ChunkMap, at: Vec3) -> f32 {
+    world.solar().map_or(MAX_VEHICLE_SPEED, |solar| {
+        solar.speed_limit(at, MAX_VEHICLE_SPEED)
+    })
+}
+
 /// A vehicle's number, given by the server and saved with it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct VehicleId(pub u64);

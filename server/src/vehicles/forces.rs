@@ -10,7 +10,9 @@ use std::collections::VecDeque;
 use bevy::math::{IVec3, Mat2, Mat3, Vec2, Vec3};
 use shared::vehicles::flight::{Axes, Flight, Way};
 use shared::vehicles::parts::{parts_of, Part, PartKind};
-use shared::vehicles::{gravity_at, power_share, standard_gravity, Controls, Vehicle, VehiclePose};
+use shared::vehicles::{
+    gravity_at, power_share, speed_limit, standard_gravity, Controls, Vehicle, VehiclePose,
+};
 use shared::world::liquid::liquid_height;
 use shared::world::ChunkMap;
 
@@ -53,7 +55,7 @@ const THRUSTER_BURN: f32 = 2.0;
 /// (`docs/rfcs/space-living.md`, 5.2).
 const NOZZLE_THRUST: f32 = 2.0 * THRUSTER_THRUST;
 /// The ergol a nozzle burns at full throttle, a second (`Push::ergol`).
-const NOZZLE_BURN: f32 = 90.0;
+const NOZZLE_BURN: f32 = 60.0;
 /// The thrust of a maneuvering thruster, a quarter of a nozzle's, and what it burns.
 const MANEUVERING_THRUST: f32 = NOZZLE_THRUST / 4.0;
 const MANEUVERING_BURN: f32 = NOZZLE_BURN / 4.0;
@@ -680,8 +682,11 @@ pub fn apply(
 
     // the jets, each group as its way is asked: their torque is what the gyroscopes hold
     let shares = balanced_jets(grid, running, state, world);
+    let cruise = cruise_throttles(grid, &shares, controls, running, state, world);
     let throttles = match &controls.flight {
-        Some(flight) => space_throttles(grid, &shares, controls, flight, running, state, world),
+        Some(flight) => space_throttles(
+            grid, &shares, &cruise, controls, flight, running, state, world,
+        ),
         None => grid
             .jets
             .iter()
@@ -691,7 +696,7 @@ pub fn apply(
                 match jet.way {
                     // these turn the vehicle
                     Way::Right | Way::Left => throttle,
-                    _ => throttle.min(1.0) * share,
+                    way => throttle.min(cruise[way.index()]) * share,
                 }
             })
             .collect(),
@@ -857,12 +862,71 @@ pub fn apply(
     push
 }
 
+/// How hard each way is asked of the jets.
+fn asked(controls: &Controls, way: Way) -> f32 {
+    match way {
+        Way::Ahead => controls.forward,
+        Way::Back => -controls.forward,
+        Way::Right => controls.strafe,
+        Way::Left => -controls.strafe,
+        Way::Up => controls.rise,
+        Way::Down => -controls.rise,
+    }
+}
+
+/// The thrust the jets of `way` can give together now.
+fn group_thrust(
+    grid: &GridForces,
+    shares: &[f32],
+    way: Way,
+    running: Running,
+    state: &BodyState,
+    world: &ChunkMap,
+) -> f32 {
+    grid.jets
+        .iter()
+        .zip(shares)
+        .filter(|(jet, _)| jet.way == way)
+        .map(|(jet, share)| jet.thrust(running, state, world) * share)
+        .sum()
+}
+
+/// The most each way is throttled, from 0 to 1: a ship that goes the way asked as fast as a
+/// vehicle may (`shared::vehicles::speed_limit`) only holds its weight, and burns no more.
+fn cruise_throttles(
+    grid: &GridForces,
+    shares: &[f32],
+    controls: &Controls,
+    running: Running,
+    state: &BodyState,
+    world: &ChunkMap,
+) -> [f32; 6] {
+    let toward = |way| state.pose.dir_to_world(grid.frame.toward(way));
+    let wanted: Vec3 = Way::ALL
+        .map(|way| toward(way) * asked(controls, way).max(0.0))
+        .into_iter()
+        .sum();
+    let wanted = wanted.normalize_or_zero();
+    let left = speed_limit(world, state.centre) - state.velocity.dot(wanted);
+    let faster = wanted * (left.max(0.0) / super::physics::STEP) - gravity_at(world, state.centre);
+    Way::ALL.map(|way| {
+        let full = group_thrust(grid, shares, way, running, state, world);
+        if full <= 0.0 {
+            return 1.0;
+        }
+        (faster.dot(toward(way)) * state.mass / full).clamp(0.0, 1.0)
+    })
+}
+
 /// The throttle of each jet of a ship flown as in space (`Controls::flight`): its group pushes
 /// as its way is asked, or, where nothing is asked along an axis, as the dampeners need to stop
-/// the ship there beside its reference and to hold its weight. `shares`: `balanced_jets`.
+/// the ship there beside its reference and to hold its weight. `shares`: `balanced_jets`;
+/// `cruise`: `cruise_throttles`.
+#[allow(clippy::too_many_arguments)]
 fn space_throttles(
     grid: &GridForces,
     shares: &[f32],
+    cruise: &[f32; 6],
     controls: &Controls,
     flight: &Flight,
     running: Running,
@@ -871,25 +935,12 @@ fn space_throttles(
 ) -> Vec<f32> {
     let gravity = gravity_at(world, state.centre);
     let drift = state.velocity - running.reference;
-    let asked = |way: Way| match way {
-        Way::Ahead => controls.forward,
-        Way::Back => -controls.forward,
-        Way::Right => controls.strafe,
-        Way::Left => -controls.strafe,
-        Way::Up => controls.rise,
-        Way::Down => -controls.rise,
-    };
     let throttles = Way::ALL.map(|way| {
-        if asked(way) != 0.0 {
-            return asked(way);
+        let asked = asked(controls, way);
+        if asked != 0.0 {
+            return asked.min(cruise[way.index()]);
         }
-        let full: f32 = grid
-            .jets
-            .iter()
-            .zip(shares)
-            .filter(|(jet, _)| jet.way == way)
-            .map(|(jet, share)| jet.thrust(running, state, world) * share)
-            .sum();
+        let full = group_thrust(grid, shares, way, running, state, world);
         if !flight.dampeners || full <= 0.0 {
             return 0.0;
         }

@@ -1,6 +1,6 @@
 # The solar system
 
-Status: being built (2026-12-11). Follows `space-floating.md`, `space-rising.md` and
+Status: built (2026-12-12). Follows `space-floating.md`, `space-rising.md` and
 `space-living.md`.
 
 The moon was a cube hung over the spawn. It becomes a body of the sky: it goes around the Earth,
@@ -36,7 +36,9 @@ other that is the same place of space at that time, keeping its motion seen from
   5 000 blocks from where one left.
 
 One comes into a frame 16 blocks farther in than one leaves it, so that nobody goes to and fro.
-The server decides of every crossing. A vehicle crosses with all who are aboard.
+The server decides of every crossing. A vehicle crosses with all who are aboard, and a player
+afoot alone. The view is carried too: the sky and the ship stay where they were in it. A pilot in
+space keeps that view; a player on its feet is then set upright slowly (`GravityTurn::cross`).
 
 **The sky from the Earth.** From the ground (under y 400) everybody sees the sky of the top of the
 ball: the same sun, the same moon. From there to the ceiling, the sky turns to the one over that
@@ -44,6 +46,12 @@ land (`Solar::view`), so that nothing jumps at the crossing.
 
 **Time** is the world's clock. `/time set` and a night slept through move the planets; a world
 whose day stands still has them stand still. Where one stands, on a planet's home, does not move.
+The server tells the clients the time of the planets (`PlanetClock`), so that all draw them where
+the crossings take them.
+
+**Not yet.** Mobs and dropped items do not cross, nor does a player on a mount. What is left
+standing in the open space is swept by a planet that comes through. Turning the rule
+`daylight_cycle` back on moves the planets by up to a day at once.
 
 ## 2. The bodies
 
@@ -86,7 +94,8 @@ one's engines.
   pushes now and whether it has any thruster; the speed, the ergol, the dampeners; the locked body
   with its distance and closing speed; marks on the way the ship goes and the way opposite.
 - **Speed.** 120 blocks/s in the open space, 60 in the world, near the ground of a planet and in
-  the belt, whose chunks must load in time.
+  the belt, whose chunks must load in time. A ship at that speed holds its weight and burns no
+  more, whatever its pilot asks (`forces::cruise_throttles`).
 
 A ship in the open space does not wait for the chunks around it: nothing is there
 (`Solar::is_open`).
