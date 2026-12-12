@@ -385,8 +385,10 @@ pub fn fly_bursts(
         &MeshMaterial3d<StandardMaterial>,
     )>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    replays: Option<Res<crate::replay::Replays>>,
 ) {
-    let delta = time.delta_secs().min(0.1);
+    // a burst in a slowed replay flies as slowly as the replay goes
+    let delta = time.delta_secs().min(0.1) * crate::replay::Replays::pace(replays.as_deref());
     for (entity, mut shard, mut transform) in &mut shards {
         transform.translation = shard.fly(transform.translation, delta);
         if shard.gone() {

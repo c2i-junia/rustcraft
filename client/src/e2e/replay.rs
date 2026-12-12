@@ -26,6 +26,7 @@ use super::seed::GameFolder;
 use crate::dropped_items::DroppedItemEntities;
 use crate::input::data::GameAction;
 use crate::mob::Mob;
+use crate::player::burst::Shard;
 use crate::player::hand::HeldItem;
 use crate::player::interpolation::RemoteMotion;
 use crate::player::CurrentPlayerMarker;
@@ -307,6 +308,8 @@ fn a_replay_draws_at_each_tick_what_the_game_drew_at_that_tick() {
         friend_of(w).is_some_and(|friend| friend.death_cause.is_some())
     });
     scene.frames(5);
+    let bursts = |w: &mut World| w.query::<&Shard>().iter(w).next().is_some();
+    assert!(bursts(scene.h.world_mut()), "the friend burst as it died");
     scene.picture();
     scene.frames(30);
     let to = scene.tick();
@@ -339,6 +342,7 @@ fn a_replay_draws_at_each_tick_what_the_game_drew_at_that_tick() {
         caption: LangText::default(),
     });
     let mut replayed: BTreeMap<u64, Seen> = BTreeMap::new();
+    let mut burst_again = false;
     let mut taken = 0;
     let start = web_time::Instant::now();
     loop {
@@ -348,6 +352,7 @@ fn a_replay_draws_at_each_tick_what_the_game_drew_at_that_tick() {
         );
         scene.h.frames(1);
         let w = scene.h.world_mut();
+        burst_again |= bursts(w);
         let mut replays = w.resource_mut::<Replays>();
         let Some(playing) = replays.playing.as_mut() else {
             panic!("the replay plays");
@@ -448,6 +453,7 @@ fn a_replay_draws_at_each_tick_what_the_game_drew_at_that_tick() {
         "a block broken in the window, after it was there: {broken:?}"
     );
     assert!(hurt, "a fall hurt the friend");
+    assert!(burst_again, "the death bursts again in the replay");
 
     // The panel of the replay: the players and their hearts, its buttons; its key turns the view
     scene.h.wait_for(&L::marker::<ReplayPanel>(), SERVER);

@@ -94,6 +94,7 @@ pub fn replayable(message: &ServerToClientMessage) -> bool {
             | M::SpellImpact(_)
             | M::ModSound { .. }
             | M::BlockCracks(_)
+            | M::PlayerSlain(_)
     )
 }
 
