@@ -23,6 +23,8 @@ a game mode). Under `cargo run`, the options go after `--`:
 | `--bench <GAME>` |  | Opens a game of the official network on the bench, without the hub: the network pack GAME (games/GAME, data/network/GAME in a release), whose mod is swapped in at each build (docs/MINIGAMES.md, "The bench"); or, for a pack of the content (abyss), a new world of it, in Creative at the rim of its place. |
 | `--join <ADDRESS>` |  | Joins the server at ADDRESS (ip:port) at once, as `just bench GAME N` does for each of its clients. Not with `--bench`. |
 | `--official` |  | Joins the official server at once, with the account logged in, as the launcher's installation of the official server does. Not with `--bench` or `--join`. |
+| `--join-friend <ACCOUNT>` |  | Joins the friend whose account id is ACCOUNT at once, as the Join button of the friends panel does, with the account logged in: the launcher's button to join a friend starts the game so. Not with `--bench` or `--join` or `--official`. |
+| `--join-friend-name <NAME>` |  | The name of the friend of --join-friend, for the messages of the join (its account id when not given). Needs `--join-friend`. |
 | `--touch` |  | Plays with the fingers whatever is used: the touch controls show at once and stay, even after a key or a click. |
 
 ## The server (`rustcraft-server`)

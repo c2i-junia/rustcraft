@@ -82,6 +82,7 @@ pub fn menu_plugin(app: &mut App) {
                 menu_setup,
                 // after the first screen was chosen, which it takes the place of
                 crate::bench::autostart,
+                crate::bench::join_friend_at_start,
             )
                 .chain(),
         )

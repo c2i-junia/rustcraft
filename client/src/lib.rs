@@ -136,6 +136,22 @@ struct Args {
 
     #[arg(
         long,
+        value_name = "ACCOUNT",
+        conflicts_with_all = ["bench", "join", "official"],
+        help = "Joins the friend whose account id is ACCOUNT at once, as the Join button of the friends panel does, with the account logged in: the launcher's button to join a friend starts the game so"
+    )]
+    join_friend: Option<uuid::Uuid>,
+
+    #[arg(
+        long,
+        value_name = "NAME",
+        requires = "join_friend",
+        help = "The name of the friend of --join-friend, for the messages of the join (its account id when not given)"
+    )]
+    join_friend_name: Option<String>,
+
+    #[arg(
+        long,
         help = "Plays with the fingers whatever is used: the touch controls show at once and stay, even after a key or a click"
     )]
     touch: bool,
@@ -279,6 +295,12 @@ pub fn run() {
     }
     if args.official {
         app.insert_resource(bench::JoinOfficialAtStart);
+    }
+    if let Some(account) = args.join_friend {
+        app.insert_resource(bench::JoinFriendAtStart {
+            account,
+            name: args.join_friend_name,
+        });
     }
     if args.touch {
         input::touch::force_touch(&mut app);
@@ -477,6 +499,34 @@ mod tests {
         assert!(parse(&["--official"]).unwrap().official);
         assert!(parse(&["--official", "--join", "127.0.0.1:8000"]).is_err());
         assert!(parse(&["--official", "--bench", "arena"]).is_err());
+    }
+
+    #[test]
+    fn a_friend_is_joined_by_account_id_alone_never_with_another_start() {
+        let parse = |args: &[&str]| {
+            Args::try_parse_from(std::iter::once("rustcraft").chain(args.iter().copied()))
+        };
+        let account = uuid::Uuid::new_v4().to_string();
+        let args = parse(&["--join-friend", &account]).unwrap();
+        assert_eq!(
+            args.join_friend.map(|id| id.to_string()),
+            Some(account.clone())
+        );
+        assert_eq!(args.join_friend_name, None);
+        let named = parse(&["--join-friend", &account, "--join-friend-name", "Alex"]).unwrap();
+        assert_eq!(named.join_friend_name.as_deref(), Some("Alex"));
+        // a name alone, or an id that is not one, joins nobody
+        assert!(parse(&["--join-friend-name", "Alex"]).is_err());
+        assert!(parse(&["--join-friend", "not-an-account"]).is_err());
+        for other in [
+            &["--official"][..],
+            &["--join", "127.0.0.1:8000"],
+            &["--bench", "arena"],
+        ] {
+            let mut args = vec!["--join-friend", account.as_str()];
+            args.extend_from_slice(other);
+            assert!(parse(&args).is_err(), "--join-friend with {other:?}");
+        }
     }
 
     #[test]

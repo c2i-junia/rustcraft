@@ -275,6 +275,35 @@ pub struct JoinAtStart(pub std::net::SocketAddr);
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JoinOfficialAtStart;
 
+/// The friend to join as soon as the menus first open, given on the command line
+/// (`--join-friend`): the launcher's button to join a friend starts the game so. The join is the
+/// one of the friends panel (`JoinFriend`): with no account logged in, or a friend that cannot
+/// be joined, the menus stay open and a toast says why.
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct JoinFriendAtStart {
+    pub account: uuid::Uuid,
+    /// The friend's name for the toasts, when the launcher gave it (`--join-friend-name`): the
+    /// list of friends is not loaded yet when the menus first open.
+    pub name: Option<String>,
+}
+
+/// Joins the friend asked for on the command line (`JoinFriendAtStart`), once, as the menus
+/// first open.
+pub fn join_friend_at_start(join: Option<Res<JoinFriendAtStart>>, mut commands: Commands) {
+    let Some(join) = join else {
+        return;
+    };
+    commands.remove_resource::<JoinFriendAtStart>();
+    let name = join
+        .name
+        .clone()
+        .unwrap_or_else(|| join.account.to_string());
+    commands.trigger(crate::friends::join::JoinFriend {
+        account: join.account,
+        name,
+    });
+}
+
 /// Opens the game of the bench asked for (`BenchAutostart`), or joins the server asked for
 /// (`JoinAtStart`, `JoinOfficialAtStart`), as the menus open, after their first screen was
 /// chosen.
@@ -472,6 +501,47 @@ mod tests {
             author: "Server".to_string(),
             timestamp: 0,
         }
+    }
+
+    /// The friend given on the command line is joined as the friends panel joins one, once:
+    /// not again each time the menus open.
+    #[test]
+    fn the_friend_of_the_command_line_is_joined_once() {
+        use crate::friends::join::JoinFriend;
+        use bevy::ecs::system::RunSystemOnce;
+
+        #[derive(Resource, Default)]
+        struct Joined(Vec<(uuid::Uuid, String)>);
+
+        let mut app = App::new();
+        app.init_resource::<Joined>().add_observer(
+            |join: On<JoinFriend>, mut joined: ResMut<Joined>| {
+                joined.0.push((join.account, join.name.clone()));
+            },
+        );
+        let (named, unnamed) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        app.insert_resource(JoinFriendAtStart {
+            account: named,
+            name: Some("Alex".into()),
+        });
+        for _ in 0..2 {
+            app.world_mut()
+                .run_system_once(join_friend_at_start)
+                .unwrap();
+        }
+        assert_eq!(app.world().resource::<Joined>().0, [(named, "Alex".into())]);
+        assert!(!app.world().contains_resource::<JoinFriendAtStart>());
+
+        // with no name given, the toasts name the friend by its account
+        app.insert_resource(JoinFriendAtStart {
+            account: unnamed,
+            name: None,
+        });
+        app.world_mut()
+            .run_system_once(join_friend_at_start)
+            .unwrap();
+        let joined = &app.world().resource::<Joined>().0;
+        assert_eq!(joined.last(), Some(&(unnamed, unnamed.to_string())));
     }
 
     #[test]
