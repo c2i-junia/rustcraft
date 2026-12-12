@@ -208,7 +208,7 @@ fn watch_friend_link(
     }
     if let Some(key) = now.toast_since(&link) {
         info!("Friends' connection: {key}");
-        show_toast(&mut commands, &tr(key), ToastKind::Info, load_font(&assets));
+        show_toast(&mut commands, tr(key), ToastKind::Info, load_font(&assets));
     }
     *link = now;
 }

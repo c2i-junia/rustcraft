@@ -384,9 +384,9 @@ impl HostLoop {
                 continue;
             };
             let deliver = if from == self.network.relay {
-                self.from_relay(&packet, &mut sockets)
+                self.handle_relay(&packet, &mut sockets)
             } else {
-                self.from_peer(&packet, from)
+                self.handle_peer(&packet, from)
             };
             if !deliver {
                 continue;
@@ -415,7 +415,7 @@ impl HostLoop {
     }
 
     /// Handles a packet of the relay: whether it is a guest's data for the server.
-    fn from_relay(
+    fn handle_relay(
         &self,
         packet: &Packet,
         sockets: &mut HashMap<RelayToken, Arc<UdpSocket>>,
@@ -454,7 +454,7 @@ impl HostLoop {
     }
 
     /// Handles a packet straight from a peer: whether it is a guest's data for the server.
-    fn from_peer(&self, packet: &Packet, from: SocketAddr) -> bool {
+    fn handle_peer(&self, packet: &Packet, from: SocketAddr) -> bool {
         let mut paths = self.paths.lock().unwrap();
         match packet.kind {
             PacketKind::Punch | PacketKind::PunchAck => {

@@ -303,7 +303,7 @@ impl Candidates {
         }
         let (addresses, rest) = rest.split_at(count * ADDRESS_BYTES);
         let mut candidates = Self::default();
-        for chunk in addresses.chunks_exact(ADDRESS_BYTES) {
+        for chunk in addresses.as_chunks::<ADDRESS_BYTES>().0 {
             let ip = Ipv4Addr::new(chunk[0], chunk[1], chunk[2], chunk[3]);
             let port = u16::from_be_bytes([chunk[4], chunk[5]]);
             if !candidates.push(SocketAddr::from((ip, port))) {
