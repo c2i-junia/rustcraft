@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import title from '$ui/assets/title.png';
 	import Icon from '$ui/Icon.svelte';
 	import { DISCORD, REPO, SITE, WIKI } from '$ui/links.ts';
 	import Panorama from '#lib/components/Panorama.svelte';
 	import ServerLine from '#lib/components/ServerLine.svelte';
 	import { colourOf } from '#lib/network.ts';
+	import { big, fetchCodebase, num, type Codebase } from '#lib/codebase.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -22,6 +24,31 @@
 		{ id: 'Titan', name: 'Cairn Titan' }
 	];
 	const shown = $derived(data.games.slice(0, 6));
+
+	// The codebase's totals, read live like /code/ does; the fixed facts stand in until then
+	let codebase = $state<Codebase | null>(null);
+	onMount(() => {
+		let alive = true;
+		fetchCodebase().then((fresh) => {
+			if (alive) codebase = fresh;
+		});
+		return () => (alive = false);
+	});
+	const facts = $derived(
+		codebase
+			? [
+					{ label: 'Lines', value: big(codebase.totals.lines) },
+					{ label: 'Commits', value: big(codebase.totals.commits) },
+					{ label: 'Commits this week', value: num(codebase.windows['7d'].commits) },
+					{ label: 'Contributors', value: num(codebase.totals.contributors) }
+				]
+			: [
+					{ label: 'Language', value: 'Rust' },
+					{ label: 'Engine', value: 'Bevy' },
+					{ label: 'Mods', value: 'WebAssembly' },
+					{ label: 'Licence', value: 'MIT' }
+				]
+	);
 </script>
 
 <svelte:head>
@@ -160,12 +187,16 @@
 					<a class="btn" href={REPO}>GitHub</a>
 				</div>
 			</div>
-			<dl class="facts">
-				<div><dt>Language</dt><dd>Rust</dd></div>
-				<div><dt>Engine</dt><dd>Bevy</dd></div>
-				<div><dt>Mods</dt><dd>WebAssembly</dd></div>
-				<div><dt>Licence</dt><dd>MIT</dd></div>
-			</dl>
+			<a class="facts" href="/code/">
+				<dl>
+					{#each facts as fact (fact.label)}
+						<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
+					{/each}
+				</dl>
+				<span class="more">
+					{codebase ? 'Live from main, read every 2 minutes' : 'The codebase, live'} →
+				</span>
+			</a>
 		</div>
 	</section>
 </main>
@@ -407,9 +438,27 @@
 
 	.facts {
 		display: grid;
+		gap: 12px;
+		color: inherit;
+		text-decoration: none;
+	}
+	.facts dl {
+		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 10px;
 		margin: 0;
+	}
+	.facts .more {
+		color: var(--muted);
+		font-size: 0.9rem;
+		text-align: right;
+	}
+	.facts:hover .more,
+	.facts:focus-visible .more {
+		color: var(--gold);
+	}
+	.facts:hover div {
+		background: var(--raise);
 	}
 	.facts div {
 		padding: 20px;
