@@ -16,6 +16,11 @@
 //! effect after a reaction time, the camera turns at a person's speed, goes past its target and
 //! corrects, the keys go down unevenly, an idle bot fidgets. `BotStyle::exact` takes the hand
 //! away, for the tests and the games that need a machine.
+//!
+//! The same pilot drives a player who is no bot (`Bots::pilot`): Claude, which took the hand of
+//! the player who asked it to (`agent::body`). Its input is not simulated at once but handed to
+//! the client of that player (`Bots::pilot_frames`), which plays it as its own and sends it
+//! back as usual, so that its prediction follows.
 
 mod hand;
 
@@ -28,10 +33,13 @@ use bevy_renet::RenetServer;
 use shared::messages::{
     NetworkAction, PlayerFrameInput, PlayerId, PlayerSave, PlayerSpawnEvent, ServerToClientMessage,
 };
+use shared::players::inventory::InventoryAction;
 use shared::players::skin::{PlayerSkin, BUILT_IN_SKINS};
 use shared::players::{Player, ViewMode, PLAYER_HEIGHT};
 use shared::world::{raycast, BlockHitbox, ChunkMap, CombatStyle, FaceDirectionExt, PortalColor};
-use shared::{fixed_step_ms, REALTIME_TICKS_PER_SECOND, TICKS_PER_SECOND};
+use shared::{
+    fixed_step_ms, MAX_INVENTORY_ACTIONS_PER_INPUT, REALTIME_TICKS_PER_SECOND, TICKS_PER_SECOND,
+};
 
 use crate::init::{RealtimeTick, ServerLobby, ServerTime};
 use crate::mob::path::{self, Walker};
@@ -230,6 +238,12 @@ pub struct Bot {
     /// Where it was at the last tick, and the ticks it has not moved while it wanted to.
     last_position: Vec3,
     still_ticks: u32,
+    /// The actions of its inventory still to send, as a client does: a few each input
+    /// (`Bots::queue_actions`).
+    actions: VecDeque<InventoryAction>,
+    /// Whether it never fidgets when idle: the pilot of a player (`Bots::pilot`), whose view
+    /// would shake and who would jump about while it waits.
+    still_when_idle: bool,
 }
 
 /// The bots of the server, by id, and what the clients are still to be told of them.
@@ -248,6 +262,13 @@ pub struct Bots {
     pub(crate) removed: Vec<PlayerId>,
     /// The lines of the chat to tell of the habitants that came and left, by their bot.
     pub(crate) lines: Vec<(PlayerId, Line)>,
+    /// The players who are no bots driven by the pilot of a bot (`pilot`), by id.
+    pilots: BTreeMap<PlayerId, Bot>,
+    /// The inputs of the last `step` for the piloted players, held as `held`.
+    held_pilots: Vec<(PlayerId, PlayerFrameInput)>,
+    /// The inputs of the piloted players made since they were last taken, in their order, for
+    /// their clients to play (`take_pilot_frames`).
+    pilot_frames: Vec<(PlayerId, PlayerFrameInput)>,
 }
 
 /// A line of the chat of a habitant, as of a player: it joined, or left, by its name.
@@ -291,7 +312,11 @@ impl Bots {
     /// an exact style, all of it at once.
     pub fn order(&mut self, id: PlayerId, orders: BotOrders) -> bool {
         let now = self.now;
-        let Some(bot) = self.bots.get_mut(&id) else {
+        Self::order_bot(self.bots.get_mut(&id), orders, now)
+    }
+
+    fn order_bot(bot: Option<&mut Bot>, orders: BotOrders, now: u64) -> bool {
+        let Some(bot) = bot else {
             return false;
         };
         if bot.orders.goal != orders.goal {
@@ -323,12 +348,97 @@ impl Bots {
         let Some(bot) = self.bots.get_mut(&id) else {
             return false;
         };
+        Self::restyle(bot, style);
+        true
+    }
+
+    fn restyle(bot: &mut Bot, style: BotStyle) {
         bot.style = style.sanitized();
         if bot.style.exact {
             bot.pending.clear();
             bot.acting = bot.orders.clone();
         }
+    }
+
+    /// Drives the player `id`, who is no bot, standing at `position`, with the pilot of a bot of
+    /// `style`, which stands still until it is given orders (`drive`): its inputs go to its
+    /// client (`take_pilot_frames`). False for a bot, or one already driven.
+    pub fn pilot(&mut self, id: PlayerId, position: Vec3, style: BotStyle) -> bool {
+        if self.bots.contains_key(&id) || self.pilots.contains_key(&id) {
+            return false;
+        }
+        let mut bot = Bot {
+            last_position: position,
+            status: BotStatus {
+                arrived: true,
+                ..Default::default()
+            },
+            hand: Hand::seeded(id),
+            still_when_idle: true,
+            ..Default::default()
+        };
+        Self::restyle(&mut bot, style);
+        self.pilots.insert(id, bot);
         true
+    }
+
+    /// Stops driving the player `id`: whether it was.
+    pub fn unpilot(&mut self, id: PlayerId) -> bool {
+        self.held_pilots.retain(|(held, _)| *held != id);
+        self.pilot_frames.retain(|(framed, _)| *framed != id);
+        self.pilots.remove(&id).is_some()
+    }
+
+    /// Whether the player `id` is driven by a pilot (`pilot`).
+    pub fn is_piloted(&self, id: PlayerId) -> bool {
+        self.pilots.contains_key(&id)
+    }
+
+    /// The players driven by a pilot.
+    pub fn piloted(&self) -> Vec<PlayerId> {
+        self.pilots.keys().copied().collect()
+    }
+
+    /// The bot, or the pilot of the player, `id`.
+    pub fn driver(&self, id: PlayerId) -> Option<&Bot> {
+        self.bots.get(&id).or_else(|| self.pilots.get(&id))
+    }
+
+    fn driver_mut(&mut self, id: PlayerId) -> Option<&mut Bot> {
+        match self.bots.get_mut(&id) {
+            Some(bot) => Some(bot),
+            None => self.pilots.get_mut(&id),
+        }
+    }
+
+    /// Gives its orders to the bot, or to the pilot of the player, `id` (`order`).
+    pub fn drive(&mut self, id: PlayerId, orders: BotOrders) -> bool {
+        if self.pilots.contains_key(&id) {
+            let now = self.now;
+            Self::order_bot(self.pilots.get_mut(&id), orders, now)
+        } else {
+            self.order(id, orders)
+        }
+    }
+
+    /// Queues inventory actions for the bot, or the piloted player, `id`, sent with its next
+    /// inputs as a client sends them, a few each: false when it is neither.
+    pub fn queue_actions(&mut self, id: PlayerId, actions: Vec<InventoryAction>) -> bool {
+        let Some(bot) = self.driver_mut(id) else {
+            return false;
+        };
+        bot.actions.extend(actions);
+        true
+    }
+
+    /// Whether the bot, or the piloted player, `id` still has inventory actions to send.
+    pub fn has_actions(&self, id: PlayerId) -> bool {
+        self.driver(id).is_some_and(|bot| !bot.actions.is_empty())
+    }
+
+    /// The inputs made for the piloted players since the last call, in their order.
+    pub fn take_pilot_frames(&mut self) -> Vec<(PlayerId, PlayerFrameInput)> {
+        std::mem::take(&mut self.pilot_frames)
     }
 }
 
@@ -812,7 +922,7 @@ pub(crate) fn input_of(
         || orders.use_item
         || orders.use_accessory
         || orders.slide;
-    let fidget = if style.exact {
+    let fidget = if style.exact || bot.still_when_idle {
         hand::Fidget::default()
     } else {
         bot.hand.fidget(&style, !busy, slot)
@@ -906,12 +1016,14 @@ pub(crate) fn input_of(
     if orders.use_accessory {
         inputs.insert(NetworkAction::UseAccessory);
     }
+    let sent = bot.actions.len().min(MAX_INVENTORY_ACTIONS_PER_INPUT);
     PlayerFrameInput {
         time_ms,
         delta_ms: 1000 / TICKS_PER_SECOND,
         inputs,
         camera,
         hotbar_slot: fidget.slot.unwrap_or(slot),
+        inventory_actions: bot.actions.drain(..sent).collect(),
         ..Default::default()
     }
 }
@@ -932,6 +1044,7 @@ pub fn bots_system(
 ) {
     let world_map = world_map.as_mut();
     if world_map.bots.is_empty()
+        && world_map.bots.pilots.is_empty()
         && world_map.bots.added.is_empty()
         && world_map.bots.removed.is_empty()
         && world_map.bots.lines.is_empty()
@@ -975,17 +1088,20 @@ pub fn bots_system(
     let realtime = realtime.map(|tick| *tick);
     let decided = if realtime.is_none_or(RealtimeTick::is_world_tick) {
         let decided = step(world_map, time.0);
-        world_map.bots.held = decided
+        let bots = &mut world_map.bots;
+        let (held_pilots, held) = decided
             .iter()
             .map(|(id, input)| (*id, held_keys(input)))
-            .collect();
+            .partition(|(id, _)| bots.pilots.contains_key(id));
+        bots.held = held;
+        bots.held_pilots = held_pilots;
         decided
     } else {
         let players = &world_map.players;
-        world_map
-            .bots
-            .held
+        let bots = &world_map.bots;
+        bots.held
             .iter()
+            .chain(&bots.held_pilots)
             .filter_map(|(id, input)| {
                 let player = players.get(id).filter(|player| !player.is_dead())?;
                 // in the slot it holds now: one its mod selected since it decided
@@ -1005,6 +1121,11 @@ pub fn bots_system(
         if let Some(tick) = realtime {
             input.delta_ms = fixed_step_ms(tick.0);
             input.time_ms = tick.0 * 1000 / REALTIME_TICKS_PER_SECOND;
+        }
+        // a piloted player's client plays it, and sends it back as its own
+        if world_map.bots.pilots.contains_key(&id) {
+            world_map.bots.pilot_frames.push((id, input));
+            continue;
         }
         inputs.write(PlayerInputsEvent {
             client_id: id,
@@ -1077,6 +1198,44 @@ pub fn step(world_map: &mut ServerWorldMap, now: u64) -> Vec<(PlayerId, PlayerFr
             ),
         ));
         // a goal it has yet to react to is not reached
+        if bot.acting.goal != bot.orders.goal && bot.orders.goal.is_some() {
+            bot.status.arrived = false;
+        }
+    }
+    // the players driven by a pilot: those gone are let go, the dead wait for their own click
+    world_map
+        .bots
+        .pilots
+        .retain(|id, _| world_map.players.contains_key(id));
+    for id in world_map.bots.piloted() {
+        let Some(player) = world_map.players.get(&id) else {
+            continue;
+        };
+        let bot = world_map.bots.pilots.get_mut(&id).expect("listed");
+        while bot.pending.front().is_some_and(|&(at, _)| at <= now) {
+            if let Some((_, orders)) = bot.pending.pop_front() {
+                bot.acting = orders;
+            }
+        }
+        bot.acting = with_reflexes(std::mem::take(&mut bot.acting), &bot.orders);
+        if player.is_dead() {
+            continue;
+        }
+        let target = bot
+            .acting
+            .attack
+            .and_then(|id| world_map.players.get(&id))
+            .filter(|target| !target.is_dead())
+            .map(|target| Seen::of(target, &bot.style, &world_map.history));
+        let input = input_of(
+            bot,
+            player,
+            target,
+            &world_map.chunks,
+            time_ms,
+            &mut nodes_left,
+        );
+        inputs.push((id, input));
         if bot.acting.goal != bot.orders.goal && bot.orders.goal.is_some() {
             bot.status.arrived = false;
         }
