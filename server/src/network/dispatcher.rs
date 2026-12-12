@@ -982,8 +982,10 @@ fn handle_client_messages_system(
     // The commands of the agent, as its player typed them (`agent`): the answer is the agent's,
     // the chat of the player is not told
     if let Some(agent) = agent.as_deref_mut() {
-        while let Some((ticket, player, line)) = agent.next_command() {
+        while let Some((ticket, player, line, pose)) = agent.next_command() {
             let waiting = world_map.world_edit.waiting_orders();
+            // a thread of `/claude` runs it from where the player asked for its work
+            let was = pose.and_then(|pose| crate::agent::stand_at(&mut world_map, player, pose));
             let answer = if lobby.players.contains_key(&player) {
                 let clients = Clients {
                     server: &mut server,
@@ -997,6 +999,9 @@ fn handle_client_messages_system(
             } else {
                 None
             };
+            if let (Some(pose), Some(was)) = (pose, was) {
+                crate::agent::stand_back(&mut world_map, player, pose, was);
+            }
             // the outcome of an edit it ordered is the agent's too
             let edits = world_map.world_edit.claim(player, ticket, waiting);
             agent.answer_command(ticket, answer, edits);

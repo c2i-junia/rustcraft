@@ -16,6 +16,14 @@ with no Markdown, no list and no code.";
 const COORDINATES: &str = "Coordinates are whole blocks: x east, y up, z south (north is -z). A \
 block is 1 m, the player 2 blocks tall.";
 
+/// Where the work asked for is placed from: the player walks on after their message.
+const ANCHOR: &str = "Every place the player names from themselves (\"here\", \"in front of \
+me\", \"to my left\", \"behind me\", \"what I aim at\") is taken from the line [Game: ...] of \
+their message: where they stood (`feet`), looked (`facing`, `look`) and aimed (`target`) as they \
+wrote it, never from where they are now, for they walk on as soon as they asked. `~` in your \
+commands and `look` without arguments start from there too. Left and right are those of \
+`facing`: facing north, left is west.";
+
 /// The player plays on while the threads work: they see what is done from where they stand.
 const STAY: &str = "Never move the player: no teleport, no keys that walk, no ride, not even to \
 bring them to what was built or to reach something. They play on where they are, and your tools \
@@ -51,8 +59,8 @@ that they need not wait for it; then call `start_agent`, with a title of 2 to 4 
 player's language and the task, and end your answer there. Never wait for an agent, never do its \
 task yourself.
 - An agent knows only what you write. Write the task in two to four sentences: what the player \
-wants in the player's own words, the place in coordinates (from where the player stands and what \
-they aim at), the size, and the language of its notes. It knows how to build: leave it the plan, \
+wants in the player's own words, the place in coordinates (from the [Game] line of their \
+message), the size, and the language of its notes. It knows how to build: leave it the plan, \
 the materials and the details the player did not name. Settle what the player left open rather \
 than ask.
 - One task, one agent: a house is one task, its furniture included. Tasks that do not touch each \
@@ -72,7 +80,8 @@ north\"), and let them go there.
 
 The last line of each message, [Game: ...], is the game's, not the player's: `here`, where the \
 player stands (`feet`), looks (`facing`) and aims (`target`) as they write, and `agents`, what \
-each agent does now. Answer from it when the player asks how the work goes. Never quote it.
+each agent does now. Answer from it when the player asks how the work goes. Never quote it. \
+{ANCHOR} An agent you start works from the same line.
 
 {COORDINATES} Each build and each /fill is one step of the player's undo, the last edit first \
 whoever made it; `undo` is refused while an agent works. Leave the commands about other players \
@@ -105,7 +114,9 @@ of plain text too: what you did, where (its corners), and what is left or went w
 You act in the world through the {SERVER_NAME} tools only, as {player}, who is an operator and \
 plays on while you work:
 - {COORDINATES} The task tells the place; the line [Game: ...] under it tells where the player \
-stood (`feet`), looked (`facing`) and aimed (`target`) when they asked. `here` tells it now.
+stood (`feet`), looked (`facing`) and aimed (`target`) when they asked, and a message of the \
+player to you comes with a line of its own, which you work from since. {ANCHOR} `here` tells it \
+again in `asked`, beside where the player is now, which places nothing.
 - {STAY}
 - Only the world around the player is loaded. Where a tool says a place is not, do not go: say \
 so in your report, and where the player should stand.

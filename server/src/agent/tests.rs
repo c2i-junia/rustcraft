@@ -943,3 +943,230 @@ mod hands {
         assert_eq!(answer["notes"], json!(["a note"]));
     }
 }
+
+/// The threads of `/claude` on a server without a network, their calls handed to the bridge as
+/// its endpoint hands them, Claude Code a stand-in that reads its messages and never answers: the
+/// threads stay at work.
+#[cfg(unix)]
+mod at_work {
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::{self, Receiver, Sender};
+
+    use bevy::math::{IVec3, Vec3};
+    use bevy::prelude::{App, Transform};
+    use serde_json::{json, Value};
+    use shared::claude::{ClaudeOrder, ThreadId, MAIN_THREAD};
+    use shared::players::{Player, PLAYER_HEIGHT};
+    use shared::world::{BlockId, ChunkMap};
+    use shared::{GameFolderPaths, GameServerConfig, SoloHost};
+
+    use super::super::api::Request;
+    use super::super::http::{Call, Reply};
+    use super::super::AgentBridge;
+    use crate::testing::{connect_local, tick_app};
+    use crate::ServerWorldMap;
+
+    pub const HOST: u64 = 1;
+    /// The most updates of the server a call is waited for.
+    const MAX_UPDATES: usize = 2_000;
+
+    /// A stand-in for `claude` in `dir` that reads its messages and says nothing.
+    fn silent_claude(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join("claude");
+        std::fs::write(&script, "#!/bin/sh\nwhile IFS= read -r line; do :; done\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    /// A floor of stone, its top at y = 0, the air above it loaded, the host standing on it at
+    /// the origin and looking along +x.
+    fn world() -> ServerWorldMap {
+        let mut chunks =
+            ChunkMap::with_loaded_region(IVec3::new(-32, -16, -32), IVec3::new(31, 31, 31));
+        chunks.fill_box(
+            IVec3::new(-32, -16, -32),
+            IVec3::new(31, 0, 31),
+            BlockId::Stone,
+        );
+        chunks.take_changed_blocks();
+        let mut world_map = ServerWorldMap {
+            name: "bridge".into(),
+            chunks,
+            ..Default::default()
+        };
+        let center = Vec3::new(0.5, 1.0 + PLAYER_HEIGHT / 2.0, 0.5);
+        let eyes = center + Vec3::Y * PLAYER_HEIGHT / 3.0;
+        let camera = Transform::from_translation(eyes).looking_to(Vec3::X, Vec3::Y);
+        let player = Player::new(HOST, format!("player {HOST}"), center, camera);
+        world_map.players.insert(HOST, player);
+        world_map
+    }
+
+    /// A solo world whose player wrote `message` to Claude, which works on it; where the calls
+    /// of its threads go.
+    pub struct Desk {
+        pub app: App,
+        calls: Sender<Call>,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Desk {
+        pub fn new(message: &str) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let mut app = tick_app(world(), 1);
+            {
+                let mut config = app.world_mut().resource_mut::<GameServerConfig>();
+                config.is_solo = true;
+                config.solo_host = Some(SoloHost::new(HOST));
+            }
+            app.world_mut()
+                .resource_mut::<GameFolderPaths>()
+                .game_folder_path = dir.path().join("game");
+            connect_local(&mut app, HOST);
+            app.world_mut()
+                .resource_mut::<AgentBridge>()
+                .threads
+                .program = Some(silent_claude(dir.path()));
+            app.world_mut()
+                .resource_mut::<ServerWorldMap>()
+                .claude_messages
+                .push((HOST, message.to_string()));
+            app.update();
+            let (calls, taken) = mpsc::channel();
+            let bridge = app.world().resource::<AgentBridge>();
+            let link = bridge.link.as_ref().expect("the bridge opened for Claude");
+            *link.calls.lock().unwrap() = taken;
+            assert!(bridge.threads.is_working(MAIN_THREAD));
+            Self {
+                app,
+                calls,
+                _dir: dir,
+            }
+        }
+
+        /// What the thread `thread` is answered to `request`, updating the server until it is.
+        pub fn call(&mut self, thread: ThreadId, request: Value) -> Value {
+            let answer = self.send(thread, request.clone());
+            self.wait(answer, &request)
+        }
+
+        /// Hands the call of `request` by `thread` to the bridge, answered on the way.
+        pub fn send(&mut self, thread: ThreadId, request: Value) -> Receiver<Value> {
+            let request: Request = serde_json::from_value(request).expect("a request");
+            let (reply, answer) = Reply::new();
+            let call = Call {
+                thread: Some(thread),
+                request,
+                reply,
+            };
+            self.calls.send(call).unwrap();
+            answer
+        }
+
+        /// The answer of a call sent, updating the server until it came.
+        pub fn wait(&mut self, answer: Receiver<Value>, request: &Value) -> Value {
+            for _ in 0..MAX_UPDATES {
+                self.app.update();
+                if let Ok(answer) = answer.try_recv() {
+                    return answer;
+                }
+            }
+            panic!("no answer to {request} in {MAX_UPDATES} updates");
+        }
+
+        /// `call`, which succeeds.
+        pub fn done(&mut self, thread: ThreadId, request: Value) -> Value {
+            let answer = self.call(thread, request.clone());
+            assert_eq!(answer["ok"], true, "{request}: {answer}");
+            answer
+        }
+
+        /// Claude starts an agent: its id.
+        pub fn start_agent(&mut self) -> ThreadId {
+            let started = self.done(
+                MAIN_THREAD,
+                json!({ "op": "start_agent", "title": "Work", "task": "build it" }),
+            );
+            serde_json::from_value(started["agent"].clone()).unwrap()
+        }
+
+        /// The player writes `message` to the thread `thread`, from the threads of the game.
+        pub fn tell(&mut self, thread: ThreadId, message: &str) {
+            let order = ClaudeOrder::Tell {
+                thread,
+                message: message.to_string(),
+            };
+            let mut bridge = self.app.world_mut().resource_mut::<AgentBridge>();
+            bridge.orders.push((HOST, order));
+            self.app.update();
+        }
+
+        /// The player walks `by`, its eyes with it, and turns to look along `look`.
+        pub fn walk(&mut self, by: Vec3, look: Vec3) {
+            let mut world_map = self.app.world_mut().resource_mut::<ServerWorldMap>();
+            let player = world_map.players.get_mut(&HOST).unwrap();
+            player.position += by;
+            let eyes = player.camera_transform.translation + by;
+            player.camera_transform = Transform::from_translation(eyes).looking_to(look, Vec3::Y);
+        }
+
+        pub fn player(&self) -> &Player {
+            &self.app.world().resource::<ServerWorldMap>().players[&HOST]
+        }
+
+        pub fn block(&self, at: IVec3) -> Option<BlockId> {
+            let world_map = self.app.world().resource::<ServerWorldMap>();
+            world_map.chunks.get_block(at).map(|block| block.id)
+        }
+    }
+
+    /// The feet of a player, in whole blocks.
+    pub fn feet_block(player: &Player) -> IVec3 {
+        (player.position - Vec3::Y * PLAYER_HEIGHT / 2.0)
+            .floor()
+            .as_ivec3()
+    }
+
+    /// The bug caught: a `/fill ~...` of an agent fell where the player had walked to since they
+    /// asked, not where they asked from.
+    #[test]
+    fn the_commands_of_a_thread_take_their_tildes_from_where_the_player_asked() {
+        let mut desk = Desk::new("a glass block two steps ahead of me");
+        let agent = desk.start_agent();
+        let asked = feet_block(desk.player());
+        desk.walk(Vec3::new(9.0, 0.0, 5.0), Vec3::NEG_Z);
+        let walked = desk.player().position;
+        let fill = json!({ "op": "command", "line": "/fill ~2 ~ ~ ~2 ~ ~ glass" });
+        desk.done(agent, fill.clone());
+        let glass = BlockId::from_name("glass");
+        assert_eq!(desk.block(asked + IVec3::X * 2), glass, "at the anchor");
+        let now = feet_block(desk.player()) + IVec3::X * 2;
+        assert_ne!(desk.block(now), glass, "not where the player is now");
+        // the player stays where it walked to
+        assert_eq!(desk.player().position, walked);
+
+        // `here` tells both
+        let here = desk.done(agent, json!({ "op": "here" }));
+        let feet = |value: &Value| -> Vec3 { serde_json::from_value(value.clone()).unwrap() };
+        let asked_feet = feet(&here["asked"]["feet"]);
+        assert_eq!(asked_feet.floor().as_ivec3(), asked);
+        assert_ne!(feet(&here["feet"]).floor().as_ivec3(), asked);
+
+        // written to directly, the agent works from where the player is then
+        desk.tell(agent, "one more there");
+        desk.done(agent, fill);
+        assert_eq!(desk.block(now), glass, "from the new anchor");
+    }
+
+    /// The bug caught: Claude's own commands took `~` from where the player is now too.
+    #[test]
+    fn claude_s_commands_take_their_tildes_from_the_player_s_last_message() {
+        let mut desk = Desk::new("a block of glass under my feet");
+        let asked = feet_block(desk.player());
+        desk.walk(Vec3::new(-7.0, 0.0, 3.0), Vec3::Z);
+        let fill = json!({ "op": "command", "line": "fill ~ ~-1 ~ ~ ~-1 ~ glass" });
+        desk.done(MAIN_THREAD, fill);
+        assert_eq!(desk.block(asked - IVec3::Y), BlockId::from_name("glass"));
+    }
+}

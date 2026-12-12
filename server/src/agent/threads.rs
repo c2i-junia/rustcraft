@@ -10,6 +10,8 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use bevy::math::Vec3;
+use bevy::prelude::Transform;
 use serde_json::{json, Value};
 use shared::claude::{ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD};
 
@@ -37,6 +39,36 @@ pub struct Desk<'a> {
     pub token: &'a str,
 }
 
+/// Where the player's body and eyes were, and where they looked.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pose {
+    /// The centre of its body, as `Player::position`.
+    pub position: Vec3,
+    pub camera: Transform,
+}
+
+/// Where the player stood and looked as they wrote a message: what the work of a thread is placed
+/// from, whatever the player does after (`~` in its commands, `here`, `look`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Anchor {
+    pub pose: Pose,
+    /// What `here` told then (`super::here_fields`).
+    pub here: Value,
+}
+
+/// The fields of `here` an anchor keeps for `asked`: where the player stood, looked and aimed.
+const ASKED_FIELDS: [&str; 6] = ["feet", "block", "eyes", "look", "facing", "target"];
+
+impl Anchor {
+    /// Where the player stood, looked and aimed then, for the answer of `here`.
+    pub fn asked(&self) -> Value {
+        let fields = ASKED_FIELDS
+            .iter()
+            .filter_map(|field| Some((field.to_string(), self.here.get(*field)?.clone())));
+        Value::Object(fields.collect())
+    }
+}
+
 /// The folder of the MCP configurations of the threads, in that of the bridge.
 pub const THREADS_DIR: &str = "threads";
 
@@ -60,8 +92,6 @@ pub struct Threads {
     threads: Vec<Thread>,
     /// What the player did past Claude, told to it with the player's next message.
     notes: Vec<String>,
-    /// Where the player was as it wrote to Claude last, for the agents.
-    here: Option<Value>,
     news: Vec<ClaudeNews>,
     /// The program run instead of the `claude` of the computer: a stand-in, in the tests.
     pub program: Option<PathBuf>,
@@ -76,6 +106,9 @@ struct Thread {
     doing: String,
     /// The last messages the player wrote to it, `ASKED_KEPT` at most: what they asked for.
     asked: VecDeque<String>,
+    /// Where the player was as they asked for its work: as they wrote to Claude for Claude and
+    /// the agents it starts then, as they wrote to the agent itself since.
+    anchor: Option<Anchor>,
 }
 
 /// How many of the player's messages a thread keeps.
@@ -135,6 +168,11 @@ impl Threads {
     /// Whether the thread `id` is at work.
     pub fn is_working(&self, id: ThreadId) -> bool {
         self.get(id).is_some_and(|thread| thread.talk.is_busy())
+    }
+
+    /// Where the player was as they asked the thread `id` for its work, if it is known.
+    pub fn anchor(&self, id: ThreadId) -> Option<&Anchor> {
+        self.get(id)?.anchor.as_ref()
     }
 
     /// Whether a thread is at work.
@@ -202,6 +240,7 @@ impl Threads {
             since: Instant::now(),
             doing: String::new(),
             asked: VecDeque::new(),
+            anchor: None,
         });
         id
     }
@@ -226,9 +265,14 @@ impl Threads {
         sent
     }
 
-    /// Hands Claude the message `message` of the player, who is as `here` tells (the answer of
-    /// the bridge to `here`), with what the agents do.
-    pub fn ask(&mut self, message: &str, here: Value, desk: &Desk) -> Result<(), Failure> {
+    /// Hands Claude the message `message` of the player, who is where `anchor` tells, with what
+    /// the agents do.
+    pub fn ask(
+        &mut self,
+        message: &str,
+        anchor: Option<Anchor>,
+        desk: &Desk,
+    ) -> Result<(), Failure> {
         if self.threads.is_empty() {
             let system = guide::claude(desk.player, desk.world);
             self.add(NAME.to_string(), system, desk);
@@ -240,9 +284,10 @@ impl Threads {
             text.push_str(&note);
             text.push('\n');
         }
-        let game = json!({ "here": here, "agents": self.agents() });
+        let here = anchor.as_ref().map(|anchor| anchor.here.clone());
+        let game = json!({ "here": here.unwrap_or_default(), "agents": self.agents() });
         text.push_str(&format!("{message}\n[Game: {game}]"));
-        self.here = Some(here);
+        self.threads[MAIN_THREAD as usize].anchor = anchor;
         self.send(MAIN_THREAD, text, desk)
     }
 
@@ -289,10 +334,13 @@ impl Threads {
         if let Some(full) = self.full() {
             return Err(full);
         }
+        // the agent works from where the player was as they wrote to Claude
+        let anchor = self.anchor(MAIN_THREAD).cloned();
         let id = self.add(title, guide::agent(desk.player, desk.world), desk);
         self.tell(id, ThreadLine::Asked(task.to_string()));
-        let here = self.here.clone().unwrap_or_default();
-        let text = format!("{task}\n[Game: {here}]");
+        let here = anchor.as_ref().map(|anchor| anchor.here.clone());
+        let text = format!("{task}\n[Game: {}]", here.unwrap_or_default());
+        self.threads[id as usize].anchor = anchor;
         match self.send(id, text, desk) {
             Ok(()) => Ok(id),
             Err(failure) => Err(format!("the agent could not start: {failure:?}")),
@@ -300,12 +348,13 @@ impl Threads {
     }
 
     /// Writes `message` to the agent `id`, at work or done; `by_player` when the player does, past
-    /// Claude, which is told with the player's next message.
+    /// Claude, which is told with the player's next message, from where they are then: the
+    /// agent's work is placed from there since, the message telling it (`[Game: ...]`).
     pub fn tell_agent(
         &mut self,
         id: ThreadId,
         message: &str,
-        by_player: bool,
+        by_player: Option<Option<Anchor>>,
         desk: &Desk,
     ) -> Result<(), String> {
         let message = message.trim();
@@ -320,13 +369,20 @@ impl Threads {
             return Err(full);
         }
         self.tell(id, ThreadLine::Asked(message.to_string()));
-        if by_player {
-            self.threads[id as usize].keep_asked(message);
+        let mut text = message.to_string();
+        if let Some(anchor) = by_player {
+            let thread = &mut self.threads[id as usize];
+            thread.keep_asked(message);
+            if let Some(anchor) = anchor {
+                let game = json!({ "here": anchor.here });
+                text.push_str(&format!("\n[Game: {game}]"));
+                thread.anchor = Some(anchor);
+            }
             self.notes.push(format!(
                 "[The player wrote to agent {id} \"{title}\": {message}]"
             ));
         }
-        self.send(id, message.to_string(), desk)
+        self.send(id, text, desk)
             .map_err(|failure| format!("the agent could not go on: {failure:?}"))
     }
 

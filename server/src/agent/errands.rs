@@ -12,6 +12,7 @@ use shared::messages::PlayerId;
 
 use super::api::{error, ok};
 use super::http::Reply;
+use super::threads::Pose;
 
 /// The most lines of a request.
 pub const MOST_LINES: usize = 64;
@@ -19,6 +20,8 @@ pub const MOST_LINES: usize = 64;
 /// The lines of a request.
 struct Errand {
     player: PlayerId,
+    /// Where the player stands for them: where they asked for the work of the thread.
+    pose: Option<Pose>,
     /// The thread that asked for them.
     thread: Option<ThreadId>,
     reply: Reply,
@@ -41,18 +44,19 @@ pub struct Errands {
 }
 
 impl Errands {
-    /// Runs `lines`, at least one, as `player` typed them, for the thread `thread`; `listed`
-    /// when the request gave a list of them.
+    /// Runs `lines`, at least one, as `player` typed them standing at `pose` (where it is, when
+    /// none), for the thread `thread`; `listed` when the request gave a list of them.
     pub fn start(
         &mut self,
         ticket: u32,
-        player: PlayerId,
+        (player, pose): (PlayerId, Option<Pose>),
         thread: Option<ThreadId>,
         (lines, listed): (Vec<String>, bool),
         reply: Reply,
     ) {
         let errand = Errand {
             player,
+            pose,
             thread,
             reply,
             lines: lines.into(),
@@ -63,15 +67,15 @@ impl Errands {
         self.ready.push_back(ticket);
     }
 
-    /// The next line to run: the ticket of its request, its player and itself. It ended with
-    /// `ran`, `edited` or `located`.
-    pub fn next_line(&mut self) -> Option<(u32, PlayerId, String)> {
+    /// The next line to run: the ticket of its request, its player, itself and where the player
+    /// stands for it. It ended with `ran`, `edited` or `located`.
+    pub fn next_line(&mut self) -> Option<(u32, PlayerId, String, Option<Pose>)> {
         loop {
             let ticket = self.ready.pop_front()?;
             // none once its thread was stopped
             if let Some(errand) = self.errands.get(&ticket) {
                 let line = errand.lines.front().cloned()?;
-                return Some((ticket, errand.player, line));
+                return Some((ticket, errand.player, line, errand.pose));
             }
         }
     }

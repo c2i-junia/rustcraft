@@ -66,7 +66,7 @@ number 0 is Claude's, the agents' follow as they start.
   work over. An agent has the tools of the world and `teleport`, and no agent of its own.
 - Each message to Claude ends with a line of the game: where the player is and looks, and the
   agents with their states (`[Game: {"here": ..., "agents": [...]}]`). An agent gets `here` with
-  its task. What the player does past Claude (a thread stopped, a message to an agent) is told to
+  its task, and with each message the player writes to it. What the player does past Claude (a thread stopped, a message to an agent) is told to
   it with its next message.
 - `undo` and `redo` take back the last edit of the player, whoever ordered it: they are refused to
   a thread while another agent works.
@@ -91,6 +91,28 @@ they want. So nothing the threads do moves them:
 
 An outside agent (`/agent on`) keeps `/tp`: its player talks to it elsewhere, where the game
 hears nothing.
+
+### The work is placed from where the player asked
+
+The player writes a message and walks on: what they asked for is built from where they stood and
+looked as they wrote it, not from where they are once the agent gets to it. Each thread keeps an
+anchor (`threads::Anchor`): where the body and the eyes of the player were, and what `here` told
+then.
+
+- Claude's is that of the player's last message to it; an agent starts with Claude's of the
+  moment `start_agent` is called, and takes a new one each time the player writes to it directly.
+  That message carries its own `[Game: {"here": ...}]` line.
+- `command` runs the lines of a thread with the body and the eyes of the player put at the anchor
+  for the time of the dispatcher's call (`agent::stand_at`, `stand_back`): `~` in `/fill`,
+  `/summon`, `/clone` and the others, what is ahead (a mob summoned without coordinates), and the
+  start of a `/locate` are taken from there, without rewriting the line. The player is put back
+  where they are, unless the command moved them (`teleport`, which keeps their current place).
+- `here` answers where the player is now and adds `asked`: `feet`, `block`, `eyes`, `look`,
+  `facing` and `target` as they were at the anchor.
+- `look` without `from` nor `at` takes its picture from the eyes of the anchor, toward its look.
+- `act` stays where the player is: hands are those of the body.
+- The guides say that "here", "in front of me", "to my left" and `~` are taken from the `[Game]`
+  line of the message, never from where the player is now.
 
 ### On the screen
 

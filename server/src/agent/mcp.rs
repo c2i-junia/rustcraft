@@ -260,13 +260,16 @@ fn reading_tools() -> Vec<Value> {
                 the empty cell before that face); the game mode, whether the player flies, its \
                 health and food (of 20), its effects; the hour (0 to 24), the weather, the \
                 biome, the difficulty; the other players and the nearest mobs (`id`, `kind`, \
-                `at`, `distance`).",
+                `at`, `distance`). For a thread of /claude, `asked` holds `feet`, `block`, `eyes`, \
+                `look`, `facing` and `target` as they were when the player asked for its work: \
+                place the work from them, not from where the player is now.",
             "inputSchema": no_arguments(),
         }),
         json!({
             "name": "look",
             "description": "A picture of the world, drawn by the game. Without arguments, what \
-                the player sees; else the view from the point `from` toward the point `at` \
+                the player saw as they asked for the work (what they see now, outside /claude); \
+                else the view from the point `from` toward the point `at` \
                 (without `from`, from the player's eyes), wherever the world is loaded and \
                 without moving the player. Check what you built with it, from outside, a little \
                 above, 15 to 40 blocks away.",

@@ -65,7 +65,7 @@ use shared::{GameFolderPaths, GameServerConfig, TICKS_PER_SECOND};
 use self::api::{error, ok, Request};
 use self::errands::Errands;
 use self::http::{Call, Listener, Reply};
-use self::threads::{Desk, Threads};
+use self::threads::{Anchor, Desk, Pose, Threads};
 use crate::init::{ServerLobby, ServerTime};
 use crate::modules::ServerModule;
 use crate::network::broadcast_chat::record_chat_message;
@@ -97,6 +97,9 @@ pub fn mcp_config_file(game_folder: &Path) -> PathBuf {
 const MOVES_PLAYERS: [&str; 2] = ["tp", "transfer"];
 /// How long the game of the player has to draw a picture.
 const PICTURE_TIME: Duration = Duration::from_secs(20);
+/// How far ahead of the eyes of the player a `look` of a thread aims by default, in blocks: only
+/// its direction matters.
+const LOOK_AHEAD: f32 = 16.0;
 /// The longest a `wait` lasts, in seconds.
 const LONGEST_WAIT: f32 = 120.0;
 
@@ -306,9 +309,10 @@ impl AgentBridge {
         }
     }
 
-    /// The next command of the agent the dispatcher runs: its ticket, the player it runs as and
-    /// its line as that player typed it. It is answered with `answer_command`.
-    pub fn next_command(&mut self) -> Option<(u32, PlayerId, String)> {
+    /// The next command of the agent the dispatcher runs: its ticket, the player it runs as, its
+    /// line as that player typed it, and where the player stands for it (`stand_at`), when its
+    /// thread knows where they asked for its work. It is answered with `answer_command`.
+    pub fn next_command(&mut self) -> Option<(u32, PlayerId, String, Option<Pose>)> {
         self.errands.next_line()
     }
 
@@ -467,9 +471,15 @@ pub fn claude_system(
         bridge.claude_host = Some(author);
         let desk = link.desk(name, &config.world_name);
         let message: String = message.trim().chars().take(MESSAGE_CHARS).collect();
+        // where the player is as they write: the work they ask for is placed from there
+        let sky = sky.of(&mut bridge.terrain);
+        let anchor = anchor_of(&world_map, author, &lobby, time.0, sky);
         if thread != MAIN_THREAD {
             // one that could not go on says so in its thread
-            if let Err(why) = bridge.threads.tell_agent(thread, &message, true, &desk) {
+            let told = bridge
+                .threads
+                .tell_agent(thread, &message, Some(anchor), &desk);
+            if let Err(why) = told {
                 tell_lang(&mut server, author, claude::Failure::Other(why).lang());
             }
             continue;
@@ -478,15 +488,7 @@ pub fn claude_system(
         for line in claude::chat_lines(&format!("@{} {message}", claude::NAME)) {
             broadcast(&mut server, &lobby, &mut chat, name, line);
         }
-        let here = here_fields(
-            &world_map,
-            author,
-            &lobby,
-            time.0,
-            sky.of(&mut bridge.terrain),
-        );
-        let here = here.unwrap_or_default();
-        if let Err(failure) = bridge.threads.ask(&message, here, &desk) {
+        if let Err(failure) = bridge.threads.ask(&message, anchor, &desk) {
             tell_lang(&mut server, author, failure.lang());
         }
     }
@@ -665,7 +667,14 @@ pub fn agent_requests_system(
             Request::Here => {
                 let sky = sky.of(&mut bridge.terrain);
                 reply.send(match here_fields(&world_map, host, &lobby, time.0, sky) {
-                    Some(fields) => ok(fields),
+                    Some(mut fields) => {
+                        // where the player was as they asked: what the work is placed from
+                        let anchor = thread.and_then(|id| bridge.threads.anchor(id));
+                        if let Some(anchor) = anchor {
+                            fields["asked"] = anchor.asked();
+                        }
+                        ok(fields)
+                    }
                     None => error("the player is not in the world"),
                 });
             }
@@ -721,6 +730,16 @@ pub fn agent_requests_system(
                     reply.send(error("say what to look `at` from there"));
                     continue;
                 }
+                // a thread sees by default what the player saw as they asked
+                let anchor = thread.and_then(|id| bridge.threads.anchor(id));
+                let (from, at) = match (from, at, anchor) {
+                    (None, None, Some(anchor)) => {
+                        let eyes = anchor.pose.camera.translation;
+                        let ahead = eyes + anchor.pose.camera.forward() * LOOK_AHEAD;
+                        (Some(eyes.to_array()), Some(ahead.to_array()))
+                    }
+                    (from, at, _) => (from, at),
+                };
                 let ticket = bridge.ticket();
                 bridge.looks.insert(ticket, (reply, Instant::now()));
                 let look = ClaudeNews::Look { ticket, from, at };
@@ -783,9 +802,12 @@ pub fn agent_requests_system(
                 }
                 let lines = lines.iter().map(|line| errands::typed(line)).collect();
                 let ticket = bridge.ticket();
+                let pose = thread
+                    .and_then(|id| bridge.threads.anchor(id))
+                    .map(|anchor| anchor.pose);
                 bridge
                     .errands
-                    .start(ticket, host, thread, (lines, listed), reply);
+                    .start(ticket, (host, pose), thread, (lines, listed), reply);
             }
             Request::Teleport { to, asked } => {
                 if thread.is_some_and(|id| !bridge.threads.was_asked(id, &asked)) {
@@ -796,10 +818,11 @@ pub fn agent_requests_system(
                     continue;
                 }
                 let ticket = bridge.ticket();
+                // `~` from where the player is: they asked to be moved from there
                 let lines = vec![format!("/tp {}", to.trim())];
                 bridge
                     .errands
-                    .start(ticket, host, thread, (lines, false), reply);
+                    .start(ticket, (host, None), thread, (lines, false), reply);
             }
             Request::Say { text, name } => {
                 let name = name.unwrap_or_else(|| api::DEFAULT_SAY_NAME.to_string());
@@ -866,13 +889,58 @@ fn direct(bridge: &mut AgentBridge, request: Request, player: &str, world: &str)
         Request::TellAgent { agent, message } => match bridge.link.as_ref() {
             Some(link) => bridge
                 .threads
-                .tell_agent(agent, &message, false, &link.desk(player, world))
+                .tell_agent(agent, &message, None, &link.desk(player, world))
                 .map(|()| json!({})),
             None => Err("the bridge is closed".to_string()),
         },
         _ => Err("not about the agents".to_string()),
     };
     done.map_or_else(error, ok)
+}
+
+/// Where the player `id` stands and looks, and what `here` tells, for the work it asks for.
+fn anchor_of(
+    world_map: &ServerWorldMap,
+    id: PlayerId,
+    lobby: &ServerLobby,
+    time: u64,
+    sky: SkyOver,
+) -> Option<Anchor> {
+    let player = world_map.players.get(&id)?;
+    let pose = Pose {
+        position: player.position,
+        camera: player.camera_transform,
+    };
+    let here = here_fields(world_map, id, lobby, time, sky)?;
+    Some(Anchor { pose, here })
+}
+
+/// Puts the body and the eyes of the player `id` at `pose`, for a command of a thread to run from
+/// where the player was as they asked for its work: `~` and what is ahead are taken from there.
+/// Returns where they were, which `stand_back` puts them again.
+pub fn stand_at(world_map: &mut ServerWorldMap, id: PlayerId, pose: Pose) -> Option<Pose> {
+    let player = world_map.players.get_mut(&id)?;
+    let was = Pose {
+        position: player.position,
+        camera: player.camera_transform,
+    };
+    player.position = pose.position;
+    player.camera_transform = pose.camera;
+    Some(was)
+}
+
+/// Puts the player `id` back where it `was` once the command ran from `pose`, unless the command
+/// moved it.
+pub fn stand_back(world_map: &mut ServerWorldMap, id: PlayerId, pose: Pose, was: Pose) {
+    let Some(player) = world_map.players.get_mut(&id) else {
+        return;
+    };
+    if player.position == pose.position {
+        player.position = was.position;
+    }
+    if player.camera_transform == pose.camera {
+        player.camera_transform = was.camera;
+    }
 }
 
 /// What `here` tells: the view of the player the agent acts as, its health and its effects, the
