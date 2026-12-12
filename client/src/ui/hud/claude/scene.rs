@@ -18,7 +18,7 @@ use shared::players::constants::EYE_HEIGHT;
 use shared::players::ViewMode;
 use web_time::Instant;
 
-use super::builders::{self, BuilderBeam, ClaudeBuilder};
+use super::builders::{self, BuilderBeam, BuilderName, ClaudeBuilder};
 use super::crew::Crew;
 use super::marks::{self, SiteMark};
 use super::threads::ClaudeThreads;
@@ -137,6 +137,7 @@ pub(super) fn plugin(app: &mut App) {
                     (
                         builders::show_builders,
                         builders::fly_builders,
+                        builders::name_builders,
                         builders::show_beams,
                         builders::draw_sites,
                     )
@@ -199,6 +200,7 @@ fn hide_all(
         Or<(
             With<ClaudeSpark>,
             With<ClaudeBuilder>,
+            With<BuilderName>,
             With<BuilderBeam>,
             With<SiteMark>,
         )>,

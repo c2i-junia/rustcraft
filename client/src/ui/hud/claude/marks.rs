@@ -71,7 +71,7 @@ pub(super) fn place_site_marks(
                 border: UiRect::all(px(1)),
                 ..default()
             },
-            BackgroundColor(theme::experience()),
+            BackgroundColor(super::builders::CLAUDE_ORANGE),
             BorderColor::all(theme::bevel_lo()),
             mark_transform(corner_of(at).round()),
             Pickable::IGNORE,

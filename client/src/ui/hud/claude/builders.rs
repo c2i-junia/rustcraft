@@ -1,5 +1,5 @@
 //! The builders of the agents of Claude (`crew`), in the world: for each agent at work, a little
-//! cyan block with two eyes that leaves Claude's spark, flies to where its agent works and hovers
+//! block in Claude's orange with two eyes and "Claude" over its head that leaves Claude's spark, flies to where its agent works and hovers
 //! there, over the layer it lays while it builds, a ray down to it. A pale beam stands over the
 //! site of its last build, outlined, seen from afar. Once its agent ended it flies back to the
 //! spark and fades, and the beam with it.
@@ -11,14 +11,26 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use shared::claude::{ActivityKind, ThreadId};
 
 use super::crew::{fly, Builder, Crew};
 use super::scene::{glow, ClaudeSpark};
+use crate::camera::CameraController;
+use crate::i18n::tr;
 use crate::player::CurrentPlayerMarker;
 use crate::render_layers::CLAUDE_LAYER;
 use crate::state::GameState;
+use crate::ui::assets::FONT_PATH;
 use crate::ui::theme;
+use crate::world::rendering::render_scale::to_window;
+
+/// Claude's orange, that of its builders and of the beams over their sites.
+pub const CLAUDE_ORANGE: Color = Color::srgb(0.851, 0.467, 0.341);
+/// How far over the centre of a builder its name stands, in blocks, and how wide its plate may
+/// be, in pixels: the name is centred in it.
+const NAME_ABOVE: f32 = 0.45;
+const NAME_WIDTH: f32 = 160.0;
 
 /// The side of the body of a builder, and of its eyes.
 const BODY_SIZE: f32 = 0.34;
@@ -44,6 +56,13 @@ const BEAM_FADE_SECONDS: f32 = 1.0;
 pub struct ClaudeBuilder {
     pub thread: ThreadId,
     body: Handle<StandardMaterial>,
+}
+
+/// The name over the head of a builder, on the screen.
+#[derive(Component, Debug)]
+pub struct BuilderName {
+    builder: Entity,
+    text: Entity,
 }
 
 /// The beam over the site of the agent `thread`.
@@ -171,8 +190,8 @@ pub(super) fn show_builders(
     let layer = RenderLayers::layer(CLAUDE_LAYER);
     for builder in missing {
         let body = materials.add(StandardMaterial {
-            base_color: theme::experience(),
-            emissive: LinearRgba::from(theme::experience()) * 0.6,
+            base_color: CLAUDE_ORANGE,
+            emissive: LinearRgba::from(CLAUDE_ORANGE) * 0.6,
             alpha_mode: AlphaMode::Blend,
             ..default()
         });
@@ -282,6 +301,115 @@ pub(super) fn fly_builders(
     }
 }
 
+/// Keeps a name over the head of each builder the camera sees, as faded as the builder, and
+/// takes away those of the builders gone.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn name_builders(
+    builders: Query<(Entity, &ClaudeBuilder, &GlobalTransform)>,
+    mut names: Query<(Entity, &BuilderName, &mut Node, &mut Visibility)>,
+    mut colours: Query<&mut TextColor>,
+    camera: Query<(&Camera, &GlobalTransform), With<CameraController>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    ui_scale: Res<UiScale>,
+    materials: Res<Assets<StandardMaterial>>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    for (entity, name, _, _) in &names {
+        if !builders.contains(name.builder) {
+            commands.entity(entity).despawn();
+        }
+    }
+    for (builder, _, _) in &builders {
+        if !names.iter().any(|(_, name, _, _)| name.builder == builder) {
+            spawn_name(&mut commands, builder, &assets);
+        }
+    }
+    let Ok((camera, eye)) = camera.single() else {
+        return;
+    };
+    let viewport = camera.logical_viewport_size().unwrap_or_default();
+    let window = windows.single().map_or(viewport, |window| {
+        Vec2::new(window.width(), window.height())
+    });
+    for (_, name, mut node, mut visibility) in &mut names {
+        let Ok((_, shown, body)) = builders.get(name.builder) else {
+            continue;
+        };
+        let head = body.translation() + Vec3::Y * NAME_ABOVE * body.scale().y;
+        let Ok(at) = camera.world_to_viewport(eye, head) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let at = to_window(at, viewport, window) / ui_scale.0;
+        // a name that would leave the window hides, as its builder goes off the screen
+        let screen = window / ui_scale.0;
+        let half = NAME_WIDTH / 2.0;
+        let inside = (half..=screen.x - half).contains(&at.x)
+            && (theme::font_s() * 2.0..=screen.y).contains(&at.y);
+        if !inside {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        visibility.set_if_neq(Visibility::Inherited);
+        node.left = px(at.x - NAME_WIDTH / 2.0);
+        node.bottom = px(screen.y - at.y);
+        let alpha = materials
+            .get(&shown.body)
+            .map_or(1.0, |body| body.base_color.alpha());
+        if let Ok(mut colour) = colours.get_mut(name.text) {
+            if colour.0.alpha() != alpha {
+                colour.0 = CLAUDE_ORANGE.with_alpha(alpha);
+            }
+        }
+    }
+}
+
+/// Spawns the name of `builder`, hidden until `name_builders` places it.
+fn spawn_name(commands: &mut Commands, builder: Entity, assets: &AssetServer) {
+    let root = commands
+        .spawn((
+            Name::new("Builder name"),
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(NAME_WIDTH),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Visibility::Hidden,
+            // under every screen and menu: it belongs to the world
+            GlobalZIndex(-10),
+            Pickable::IGNORE,
+            DespawnOnExit(GameState::Game),
+        ))
+        .id();
+    // a dark plate under the name, as over the players: the name reads over any sky
+    let plate = commands
+        .spawn((
+            Node {
+                padding: UiRect::axes(px(theme::space_xs()), px(1.0)),
+                ..default()
+            },
+            BackgroundColor(theme::panel().with_alpha(0.85)),
+            Pickable::IGNORE,
+            ChildOf(root),
+        ))
+        .id();
+    let text = commands
+        .spawn((
+            super::text(
+                tr("claude.name"),
+                assets.load(FONT_PATH),
+                theme::font_s(),
+                CLAUDE_ORANGE,
+            ),
+            Pickable::IGNORE,
+            ChildOf(plate),
+        ))
+        .id();
+    commands.entity(root).insert(BuilderName { builder, text });
+}
+
 /// Raises a beam over the site of each agent at work, and lets those of the others fade.
 pub(super) fn show_beams(
     crew: Res<Crew>,
@@ -308,7 +436,7 @@ pub(super) fn show_beams(
         if shown != beam.shown {
             beam.shown = shown;
             if let Some(mut material) = materials.get_mut(&beam.material) {
-                *material = glow(theme::experience(), BEAM_STRENGTH * shown);
+                *material = glow(CLAUDE_ORANGE, BEAM_STRENGTH * shown);
             }
         }
     }
@@ -325,7 +453,7 @@ pub(super) fn show_beams(
         {
             continue;
         }
-        let material = materials.add(glow(theme::experience(), 0.0));
+        let material = materials.add(glow(CLAUDE_ORANGE, 0.0));
         commands.spawn((
             Name::new(format!("Beam of thread {}", builder.thread)),
             BuilderBeam {
@@ -359,7 +487,7 @@ pub(super) fn draw_sites(
     builders: Query<(&ClaudeBuilder, &Transform)>,
     mut gizmos: Gizmos<ClaudeGizmos>,
 ) {
-    let line = theme::experience_hi();
+    let line = CLAUDE_ORANGE.lighter(0.1);
     for builder in &crew.builders {
         let Some((lo, hi)) = builder.working_site() else {
             continue;
