@@ -3,6 +3,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 
+	// The prefix of its ids: the layout draws one in the header and one over the article on
+	// narrow screens.
+	let { id = 'search' }: { id?: string } = $props();
+
 	type Entry = { t: string; f?: string; h: string; k: string; i?: string };
 	let index = $state<Entry[] | null>(null);
 	let query = $state('');
@@ -87,7 +91,7 @@
 
 <svelte:window onkeydown={global} />
 
-<div class="box" role="combobox" aria-expanded={open && results.length > 0} aria-haspopup="listbox" aria-controls="search-results" aria-owns="search-results">
+<div class="box" role="combobox" aria-expanded={open && results.length > 0} aria-haspopup="listbox" aria-controls="{id}-results" aria-owns="{id}-results">
 	<input
 		bind:this={input}
 		bind:value={query}
@@ -102,14 +106,14 @@
 		placeholder="Search items, creatures, guides  /"
 		aria-label="Search the wiki"
 		aria-autocomplete="list"
-		aria-activedescendant={results.length ? `result-${active}` : undefined}
+		aria-activedescendant={results.length ? `${id}-result-${active}` : undefined}
 		autocomplete="off"
 		spellcheck="false"
 	/>
 	{#if open && query.trim()}
-		<ul id="search-results" role="listbox">
+		<ul id="{id}-results" role="listbox">
 			{#each results as e, i (e.h)}
-				<li id="result-{i}" role="option" aria-selected={i === active}>
+				<li id="{id}-result-{i}" role="option" aria-selected={i === active}>
 					<a
 						href={e.h}
 						onmousedown={(ev) => {
@@ -139,17 +143,23 @@
 		box-sizing: border-box;
 		font: inherit;
 		font-size: 0.98rem;
+		min-height: 40px;
 		color: var(--fg);
-		background: var(--slot-deep);
-		border: 2px solid var(--line);
+		/* A text field of the game: a sunken slot */
+		background: var(--slot);
+		border: 0;
+		border-radius: 0;
+		box-shadow:
+			inset 2px 2px 0 var(--slot-deep),
+			inset -2px -2px 0 var(--slot-lit);
 		padding: 7px 12px;
 	}
 	input::placeholder {
 		color: var(--muted);
 	}
 	input:focus {
-		outline: none;
-		border-color: var(--rust);
+		outline: 2px solid var(--rust);
+		outline-offset: 0;
 	}
 	ul {
 		position: absolute;
@@ -159,8 +169,8 @@
 		margin: 0;
 		padding: 4px;
 		list-style: none;
-		background: var(--surface);
-		border: 2px solid var(--line);
+		background: var(--panel);
+		border: 1px solid var(--slot-lit);
 		box-shadow: 6px 6px 0 rgb(0 0 0 / 0.45);
 		z-index: 20;
 	}
