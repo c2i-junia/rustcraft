@@ -35,7 +35,9 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use uuid::Uuid;
 
 use crate::{
-    accounts::{authenticate, bad_credentials, credentials_by_name, Secret},
+    accounts::{
+        authenticate, bad_credentials, create_account, credentials_by_name, NewSession, Secret,
+    },
     admin_web::{origin, ApiQuery},
     audit,
     cloud::{self, ArchiveQuery},
@@ -89,6 +91,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .max_age(PREFLIGHT_MAX_AGE);
     Router::new()
         .route("/v1/account/session", post(log_in).delete(log_out))
+        .route("/v1/account/signup", post(sign_up))
         .route("/v1/account/me", get(me))
         .route("/v1/account/worlds", get(worlds))
         .route(
@@ -196,7 +199,10 @@ impl FromRequestParts<AppState> for AccountWebSession {
     }
 }
 
-async fn create_session(conn: &mut PgConnection, account_id: Uuid) -> Result<String, AppError> {
+pub(crate) async fn create_session(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+) -> Result<String, AppError> {
     let mut token = [0u8; 32];
     OsRng.fill_bytes(&mut token);
     sqlx::query(
@@ -284,6 +290,65 @@ async fn log_in(
         response,
         Json(LoginResponse {
             username: account.username,
+        }),
+    ))
+}
+
+/// `POST /v1/account/signup`
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignUpRequest {
+    username: String,
+    password: String,
+}
+
+impl fmt::Debug for SignUpRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SignUpRequest")
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .finish()
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct SignUpResponse {
+    username: String,
+    /// Shown once: the only way back into the account without its password.
+    recovery_code: String,
+}
+
+/// Makes an account from the site, by the rules and limits of the game's sign-up
+/// (`accounts::create_account`), and logs it in with the cookie. A session the browser held
+/// ends.
+async fn sign_up(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    ApiJson(request): ApiJson<SignUpRequest>,
+) -> Result<(StatusCode, HeaderMap, Json<SignUpResponse>), AppError> {
+    let created = create_account(
+        &state,
+        ip,
+        &request.username,
+        request.password,
+        NewSession::Web,
+    )
+    .await?;
+    if let Some(old) = account_cookie(&headers) {
+        delete_session(&mut *state.db.acquire().await?, &old).await?;
+    }
+    let mut response = HeaderMap::new();
+    response.insert(
+        SET_COOKIE,
+        cookie(&created.session, i64::from(LIFETIME_HOURS) * 3600),
+    );
+    Ok((
+        StatusCode::CREATED,
+        response,
+        Json(SignUpResponse {
+            username: request.username,
+            recovery_code: created.recovery_code,
         }),
     ))
 }

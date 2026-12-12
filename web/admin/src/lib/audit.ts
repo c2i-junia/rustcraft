@@ -41,7 +41,7 @@ const text = (value: unknown) => (typeof value === 'string' || typeof value === 
 
 /** What a row did, in words: `{X}` stands for the account it is about. */
 const WHAT: Record<string, (details: Record<string, unknown>) => string> = {
-	signup: () => 'signed up',
+	signup: (d) => (d.from === 'site' ? 'signed up on the site' : 'signed up'),
 	login: () => 'logged in to the game',
 	account_web_login: () => 'logged in to the site',
 	login_failed: () => 'failed to log in as {X}',

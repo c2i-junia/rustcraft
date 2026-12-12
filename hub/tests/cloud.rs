@@ -595,3 +595,124 @@ async fn deleting_an_account_deletes_its_worlds() {
         .unwrap();
     assert_eq!(rows, 0);
 }
+
+/// A sign-up on the site, from [`SITE`].
+async fn site_sign_up(hub: &TestHub, username: &str, password: &str) -> Response<Body> {
+    raw(
+        hub,
+        "POST",
+        "/v1/account/signup",
+        &[
+            ("origin", SITE),
+            ("content-type", "application/json"),
+            ("x-rustcraft-account", "1"),
+        ],
+        json!({"username": username, "password": password})
+            .to_string()
+            .into_bytes(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_account_made_on_the_site_is_logged_in_there_and_plays_in_the_game() {
+    let hub = TestHub::start().await;
+    let response = site_sign_up(&hub, "Robin", PASSWORD).await;
+    assert_eq!(response.status(), 201);
+    let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("Secure"));
+    let cookie = set_cookie.split(';').next().unwrap().to_owned();
+    let created = body(response).await;
+    assert!(!created["recovery_code"].as_str().unwrap().is_empty());
+
+    let response = raw(
+        &hub,
+        "GET",
+        "/v1/account/me",
+        &[("origin", SITE), ("cookie", &cookie)],
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(body(response).await["username"], "Robin");
+    // the same name and password log in to the game
+    let response = hub
+        .send(
+            "POST",
+            "/v1/sessions",
+            PEER,
+            None,
+            Some(json!({"username": "Robin", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+}
+
+#[tokio::test]
+async fn the_site_refuses_a_taken_name_or_a_weak_password_as_the_game_does() {
+    let hub = TestHub::start().await;
+    new_account(&hub, "Robin").await;
+    for (username, password) in [("robin", PASSWORD), ("Sam", "short")] {
+        let response = site_sign_up(&hub, username, password).await;
+        assert!(response.status().is_client_error(), "{username}");
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+        let game = hub
+            .send(
+                "POST",
+                "/v1/accounts",
+                PEER,
+                None,
+                Some(json!({"username": username, "password": password})),
+            )
+            .await;
+        let (site, game) = (body(response).await, body(game).await);
+        assert_eq!(site["error"], game["error"], "{username}");
+    }
+}
+
+#[tokio::test]
+async fn sign_ups_on_the_site_count_with_those_of_the_game() {
+    let hub = TestHub::start().await;
+    // the game signs up from the address of the site's requests until the hub refuses
+    let mut refused = false;
+    for i in 0..1000 {
+        let response = hub
+            .send(
+                "POST",
+                "/v1/accounts",
+                PEER,
+                None,
+                Some(json!({"username": format!("player{i}"), "password": PASSWORD})),
+            )
+            .await;
+        if response.status() == 429 {
+            refused = true;
+            break;
+        }
+        assert_eq!(response.status(), 201);
+    }
+    assert!(refused, "the game's sign-ups were never limited");
+    let response = site_sign_up(&hub, "Latecomer", PASSWORD).await;
+    assert_eq!(response.status(), 429);
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+}
+
+#[tokio::test]
+async fn a_sign_up_from_another_site_is_refused() {
+    let hub = TestHub::start().await;
+    let response = raw(
+        &hub,
+        "POST",
+        "/v1/account/signup",
+        &[
+            ("origin", "https://evil.example"),
+            ("content-type", "application/json"),
+            ("x-rustcraft-account", "1"),
+        ],
+        json!({"username": "Robin", "password": PASSWORD})
+            .to_string()
+            .into_bytes(),
+    )
+    .await;
+    assert_eq!(response.status(), 403);
+}

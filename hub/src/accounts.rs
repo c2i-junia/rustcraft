@@ -158,9 +158,55 @@ async fn sign_up(
     ClientIp(ip): ClientIp,
     ApiJson(request): ApiJson<SignUpRequest>,
 ) -> Result<(StatusCode, Json<SessionWithRecovery>), AppError> {
-    check_username(&request.username)?;
-    check_password(&request.password, &request.username)?;
     let device_name = device_name(request.device_name)?;
+    let created = create_account(
+        &state,
+        ip,
+        &request.username,
+        request.password,
+        NewSession::Game(device_name),
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(SessionWithRecovery {
+            account: AccountSummary {
+                id: created.id,
+                username: request.username,
+            },
+            session: created.session,
+            recovery_code: created.recovery_code,
+        }),
+    ))
+}
+
+/// The session a new account starts with.
+pub(crate) enum NewSession {
+    /// A session of the game, on the device of this name.
+    Game(Option<String>),
+    /// The cookie of the account pages of the site (`crate::account_web`).
+    Web,
+}
+
+/// An account just made, its first session and its recovery code, shown once.
+pub(crate) struct Created {
+    pub(crate) id: Uuid,
+    pub(crate) session: String,
+    pub(crate) recovery_code: String,
+}
+
+/// Makes the account `username` with `password`, from the game or from the site alike: the same
+/// rules on the name and the password, the same limits on sign-ups from an address and on all of
+/// them, and a name already taken refused.
+pub(crate) async fn create_account(
+    state: &AppState,
+    ip: IpAddr,
+    username: &str,
+    password: String,
+    first_session: NewSession,
+) -> Result<Created, AppError> {
+    check_username(username)?;
+    check_password(&password, username)?;
     let ip_key = ip_key(&state.ip_secret, ip);
     let trusted = state.trusted_ranges.iter().any(|range| range.contains(&ip));
     // Refused early, before the costly hashes, then checked again under the lock.
@@ -174,16 +220,16 @@ async fn sign_up(
     let _slot = state.signups.enter(ip_key, room)?;
     // A habitant's name is taken, as an account's: refused alike, so that nothing tells them
     // apart (`docs/reference/architecture/habitants.md`).
-    let taken: bool = rustcraft_habitants::is_habitant_name(&request.username)
+    let taken: bool = rustcraft_habitants::is_habitant_name(username)
         || sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE username = $1::citext)")
-            .bind(&request.username)
+            .bind(username)
             .fetch_one(&state.db)
             .await?;
     if taken {
         return Err(username_taken());
     }
     let recovery = new_recovery_code();
-    let password_hash = state.hasher.hash(request.password).await?;
+    let password_hash = state.hasher.hash(password).await?;
     let recovery_hash = state.hasher.hash(recovery.body).await?;
 
     let mut tx = state.db.begin().await?;
@@ -199,7 +245,7 @@ async fn sign_up(
          ON CONFLICT (username) DO NOTHING",
     )
     .bind(id)
-    .bind(&request.username)
+    .bind(username)
     .execute(&mut *tx)
     .await?;
     if inserted.rows_affected() == 0 {
@@ -222,20 +268,30 @@ async fn sign_up(
     .execute(&mut *tx)
     .await?;
     record_signup(&mut tx, &ip_key, now).await?;
-    let session = sessions::create(&mut tx, id, device_name.as_deref()).await?;
-    audit::record(&mut tx, audit::SELF, "signup", Some(id), json!({})).await?;
+    let (session, from) = match first_session {
+        NewSession::Game(device_name) => (
+            sessions::create(&mut tx, id, device_name.as_deref()).await?,
+            "game",
+        ),
+        NewSession::Web => (
+            crate::account_web::create_session(&mut tx, id).await?,
+            "site",
+        ),
+    };
+    audit::record(
+        &mut tx,
+        audit::SELF,
+        "signup",
+        Some(id),
+        json!({"from": from}),
+    )
+    .await?;
     tx.commit().await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(SessionWithRecovery {
-            account: AccountSummary {
-                id,
-                username: request.username,
-            },
-            session,
-            recovery_code: recovery.display,
-        }),
-    ))
+    Ok(Created {
+        id,
+        session,
+        recovery_code: recovery.display,
+    })
 }
 
 async fn log_in(

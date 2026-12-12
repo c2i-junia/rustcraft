@@ -1003,14 +1003,17 @@ the game asks which copy to keep; it never replaces one in silence.
 
 ### The account pages of the site
 
-`rustcraft.dev/account/` logs a player in with the game's username and password and shows their
-account: name, skin, date of sign-up, roles, the official server's record, friends, and their
+`rustcraft.dev/account/` logs a player in with the game's username and password, or makes an
+account (`POST /v1/account/signup`: the game's sign-up, with its rules on the name and the
+password, its limits per address and on the whole hub, and the recovery code shown once), and
+shows their account: name, skin, date of sign-up, roles, the official server's record, friends, and their
 worlds in the cloud, to download or delete; a link to the web admin for the staff. The hub's
 side is `src/account_web.rs`, under `/v1/account`: a session of kind `account_web` in the cookie
 `__Host-rustcraft-account` (`HttpOnly`, `Secure`, `SameSite=Strict`, 7 days idle, 30 at most).
 The site is another origin of the same site: its pages call these routes with credentials, which
 the CORS allows to `--web-origins` only. Any request from another origin is refused, and any but
-a GET without `X-Rustcraft-Account: 1`. The web admin keeps its own login and cookie.
+a GET without `X-Rustcraft-Account: 1`. Logging out (`DELETE /v1/account/session`) deletes the
+session on the hub and clears the cookie. The web admin keeps its own login and cookie.
 
 ## The browser game
 
