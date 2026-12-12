@@ -364,7 +364,7 @@ pub fn setup_chat(mut commands: Commands, asset_server: Res<AssetServer>) {
         &TextField {
             label: tr("chat.label"),
             placeholder: tr("chat.placeholder"),
-            max_characters: Some(256),
+            max_characters: Some(shared::messages::CHAT_MAX_MESSAGE_LENGTH),
             font: asset_server.load(FONT_PATH),
             font_size: theme::font_s(),
             reserve_error: false,
@@ -1123,6 +1123,24 @@ mod tests {
     }
 
     /// An app that shows the messages received in a log, under a closed chat.
+    /// The bug caught: the field cut a message the server takes whole.
+    #[test]
+    fn the_chat_field_takes_as_long_a_message_as_the_server_accepts() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .add_systems(Startup, setup_chat);
+        app.update();
+        let mut fields = app
+            .world_mut()
+            .query_filtered::<&EditableText, With<ChatInput>>();
+        let field = fields.single(app.world()).expect("the chat field");
+        assert_eq!(
+            field.max_characters,
+            Some(shared::messages::CHAT_MAX_MESSAGE_LENGTH)
+        );
+    }
+
     fn chat_app() -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))

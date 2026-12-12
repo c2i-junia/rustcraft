@@ -3705,7 +3705,8 @@ mod tests {
         assert!(bots::Host::say(&mut state, bot, "salut".into()));
         assert!(!bots::Host::say(&mut state, 1, "salut".into()));
         assert!(!bots::Host::say(&mut state, bot, " ".into()));
-        assert!(!bots::Host::say(&mut state, bot, "a".repeat(300)));
+        let too_long = "a".repeat(shared::messages::CHAT_MAX_MESSAGE_LENGTH + 1);
+        assert!(!bots::Host::say(&mut state, bot, too_long));
         let said: Vec<_> = state
             .outbox
             .iter()

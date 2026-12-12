@@ -1,8 +1,10 @@
 use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 
-/// Longest chat message the server accepts, in characters.
-pub const CHAT_MAX_MESSAGE_LENGTH: usize = 256;
+/// Longest chat message the server accepts, in characters, and the most the chat field takes:
+/// a paragraph. At 4 bytes a character at most, the history the server keeps
+/// (`CHAT_MAX_HISTORY` messages) stays well within a message of its channel.
+pub const CHAT_MAX_MESSAGE_LENGTH: usize = 1024;
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct ChatMessageRequest {
