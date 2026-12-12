@@ -82,6 +82,7 @@ pub fn window(app: &mut App, ui: &mut Ui) {
                 Rect::from_min_size(full.min, vec2(full.width(), TOP)),
             );
             hotbar(app, ui, full);
+            corner_chunk(app, ui, full);
             ui.painter().text(
                 full.right_bottom() - vec2(14.0, 8.0),
                 Align2::RIGHT_BOTTOM,
@@ -245,10 +246,11 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
                         .unwrap_or_default();
                     chip(ui, Some(k.ok), &fill(t.in_game, &[&name]));
                 }
-                let shown = shown_download(app);
+                // The download home shows and the one in the corner have their own chunk
+                let shown = [shown_download(app), corner_download(app)];
                 let mut open_home = None;
                 for download in &app.downloads {
-                    if Some(&download.version) == shown.as_ref() {
+                    if shown.contains(&Some(download.version.clone())) {
                         continue;
                     }
                     let percent = format!("{:.0}", download.progress.fraction() * 100.0);
@@ -382,6 +384,105 @@ fn hotbar(app: &mut App, ui: &mut Ui, full: Rect) {
         if response.clicked() {
             app.screen = screen;
         }
+    }
+}
+
+/// The download the corner shows, as a small chunk: the first one home does not show.
+fn corner_download(app: &App) -> Option<String> {
+    let shown = shown_download(app);
+    app.downloads
+        .iter()
+        .map(|d| d.version.clone())
+        .find(|v| Some(v) != shown.as_ref())
+}
+
+/// The numbers of a download under way: how far it is, its bytes, its speed and its stage.
+struct Under {
+    fraction: f32,
+    done: u64,
+    total: u64,
+    speed: f64,
+    stage: Stage,
+    installation: Option<String>,
+}
+
+fn under_way(app: &App, version: &str) -> Option<Under> {
+    let download = app.download_of(version)?;
+    let load = |n: &std::sync::atomic::AtomicU64| n.load(std::sync::atomic::Ordering::Relaxed);
+    Some(Under {
+        fraction: download.progress.fraction(),
+        done: load(&download.progress.done),
+        total: load(&download.progress.total),
+        speed: download.speed(),
+        stage: download.progress.stage(),
+        installation: download.installation.clone(),
+    })
+}
+
+impl Under {
+    /// The blocks laid: all of them once the archive is in and is checked or unpacked.
+    fn laid(&self) -> usize {
+        match self.stage {
+            Stage::Verifying | Stage::Unpacking => usize::MAX,
+            _ => blocks_laid(self.fraction),
+        }
+    }
+}
+
+/// A download under way while home does not show it: a small chunk at the bottom left, beside
+/// the hotbar. A click opens home on its installation; the cross cancels it.
+fn corner_chunk(app: &mut App, ui: &mut Ui, full: Rect) {
+    let Some(version) = corner_download(app) else {
+        return;
+    };
+    let Some(under) = under_way(app, &version) else {
+        return;
+    };
+    let k = tokens();
+    let french = app.french();
+    let size = vec2(184.0, 56.0);
+    let rect = Rect::from_min_size(
+        pos2(full.left() + 14.0, full.bottom() - 14.0 - size.y),
+        size,
+    );
+    let response = ui.interact(rect, egui::Id::new("corner-download"), Sense::click());
+    let painter = ui.painter();
+    painter.add(widgets::surface_shape(rect, Surface::Glass));
+    let chunk = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(80.0, 40.0));
+    paint_chunk(painter, chunk, under.laid());
+    let text_left = chunk.right() + 10.0;
+    painter.text(
+        pos2(text_left, rect.top() + 9.0),
+        Align2::LEFT_TOP,
+        format!("{:.0} %", under.fraction * 100.0),
+        theme::pixel_font(16.0),
+        k.accent_hi,
+    );
+    painter.text(
+        pos2(text_left, rect.bottom() - 9.0),
+        Align2::LEFT_BOTTOM,
+        format!("{}/s", theme::size(under.speed as u64, french)),
+        FontId::proportional(12.0),
+        k.muted,
+    );
+    let cross = Rect::from_min_size(
+        pos2(rect.right() - 28.0, rect.top() + 6.0),
+        vec2(22.0, 22.0),
+    );
+    let cancel = ui
+        .put(cross, Button::new("×").small().min_size(vec2(22.0, 22.0)))
+        .on_hover_text(app.t.cancel)
+        .clicked();
+    if cancel {
+        app.cancel_download(&version);
+    } else if response
+        .on_hover_text(fill(app.t.installing_version, &[&version]))
+        .clicked()
+    {
+        if let Some(id) = under.installation {
+            app.config.selected = Some(id);
+        }
+        app.screen = Screen::Play;
     }
 }
 
@@ -626,51 +727,114 @@ pub fn friends_panel(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 }
 
-/// The download of `version` under way, its bottom right corner at `corner`. Returns its height.
+/// The columns and rows of the chunk a download builds.
+const CHUNK: (usize, usize) = (16, 8);
+
+/// The block at `column`, `row` (from the top) of the chunk: grass on top, dirt under it, stone
+/// below, of a shade that changes from block to block as in the game.
+fn block(column: usize, row: usize) -> Color32 {
+    let k = tokens();
+    match row {
+        0 => k.earth(0),
+        1 | 2 => k.earth(1),
+        _ => {
+            let shade = ((column * 7 + row * 13) % 5) as f32 / 5.0;
+            theme::mix(k.earth(3), k.bevel_lo, 0.08 + shade * 0.22)
+        }
+    }
+}
+
+/// How many blocks of the chunk `fraction` of the download lays: the chunk grows from its
+/// bottom, a row after the other.
+fn blocks_laid(fraction: f32) -> usize {
+    let all = CHUNK.0 * CHUNK.1;
+    ((fraction.clamp(0.0, 1.0) * all as f32).round() as usize).min(all)
+}
+
+/// Paints the chunk in `rect`, `laid` blocks of it laid.
+fn paint_chunk(painter: &egui::Painter, rect: Rect, laid: usize) {
+    let (columns, rows) = CHUNK;
+    let cell = vec2(rect.width() / columns as f32, rect.height() / rows as f32);
+    for row in 0..rows {
+        for column in 0..columns {
+            // The laying order: the bottom row first, left to right
+            let order = (rows - 1 - row) * columns + column;
+            let at = Rect::from_min_size(
+                rect.min + vec2(column as f32 * cell.x, row as f32 * cell.y),
+                cell - vec2(1.0, 1.0),
+            );
+            if order < laid {
+                let color = block(column, row);
+                painter.rect_filled(at, 0.0, color);
+                painter.rect_filled(
+                    Rect::from_min_size(at.min, vec2(at.width(), 2.0)),
+                    0.0,
+                    theme::mix(color, Color32::WHITE, 0.18),
+                );
+            } else {
+                painter.rect_filled(at, 0.0, theme::alpha(Color32::BLACK, 0.45));
+            }
+        }
+    }
+}
+
+/// The download of `version` under way, as a chunk built block by block, its bottom right
+/// corner at `corner`. Returns its height.
 fn download_card(app: &mut App, ui: &mut Ui, version: &str, corner: Pos2) -> f32 {
     let t = app.t;
-    let Some(download) = app.download_of(version) else {
+    let k = tokens();
+    let Some(under) = under_way(app, version) else {
         return 0.0;
     };
-    let (fraction, done, total, speed, stage) = (
-        download.progress.fraction(),
-        download
-            .progress
-            .done
-            .load(std::sync::atomic::Ordering::Relaxed),
-        download
-            .progress
-            .total
-            .load(std::sync::atomic::Ordering::Relaxed),
-        download.speed(),
-        download.progress.stage(),
-    );
     let french = app.french();
-    let height = 132.0;
+    let margin = 12.0;
+    let grid = vec2(PLAY_WIDTH - 2.0 * margin, (PLAY_WIDTH - 2.0 * margin) / 2.0);
+    let height = grid.y + 2.0 * margin + 92.0;
     let rect = Rect::from_min_max(corner - vec2(PLAY_WIDTH, height), corner);
     let mut cancel = false;
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-        widgets::surface(ui, Surface::Glass, 12.0, |ui| {
-            ui.set_width(rect.width() - 24.0);
-            ui.set_height(rect.height() - 24.0);
-            let state = match stage {
+        widgets::surface(ui, Surface::Glass, margin, |ui| {
+            ui.set_width(grid.x);
+            ui.set_height(height - 2.0 * margin);
+            ui.spacing_mut().item_spacing.y = 6.0;
+            let state = match under.stage {
                 Stage::Verifying => t.stage_verify,
                 Stage::Unpacking => t.stage_unpack,
                 _ => t.installing_now,
             };
-            ui.label(theme::faint(format!("{state} · {version}")));
-            widgets::gauge(ui, fraction, vec2(ui.available_width(), 14.0));
-            ui.label(theme::dim(format!(
-                "{:.0} % · {} / {} · {}/s",
-                fraction * 100.0,
-                theme::size(done, french),
-                theme::size(total, french),
-                theme::size(speed as u64, french),
-            )));
-            cancel = ui
-                .add(Button::new(t.cancel).small())
-                .on_hover_text(t.resumes_later)
-                .clicked();
+            ui.add(egui::Label::new(theme::faint(format!("{state} · {version}"))).truncate());
+            let (area, _) = ui.allocate_exact_size(grid, Sense::hover());
+            paint_chunk(ui.painter(), area, under.laid());
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{:.0} % · {}",
+                        under.fraction * 100.0,
+                        theme::size(under.total.max(under.done), french)
+                    ))
+                    .color(k.text)
+                    .size(13.0),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(theme::faint(format!(
+                        "{}/s",
+                        theme::size(under.speed as u64, french)
+                    )));
+                });
+            });
+            ui.horizontal(|ui| {
+                cancel = ui
+                    .add(Button::new(t.cancel).small())
+                    .on_hover_text(t.resumes_later)
+                    .clicked();
+                if under.speed > 1.0 && under.total > under.done {
+                    let seconds = ((under.total - under.done) as f64 / under.speed) as u64;
+                    ui.label(theme::faint(fill(
+                        t.time_left,
+                        &[&format!("{}:{:02}", seconds / 60, seconds % 60)],
+                    )));
+                }
+            });
         });
     });
     if cancel {
@@ -941,6 +1105,16 @@ mod tests {
         for hour in 0..24 {
             assert!(veil(hour as f32) < 1.0);
         }
+    }
+
+    #[test]
+    fn the_chunk_is_empty_at_the_start_and_whole_at_the_end_of_a_download() {
+        assert_eq!(blocks_laid(0.0), 0);
+        assert_eq!(blocks_laid(1.0), CHUNK.0 * CHUNK.1);
+        assert!(blocks_laid(0.3) < blocks_laid(0.6));
+        // A progress past its ends lays no block that does not exist
+        assert_eq!(blocks_laid(1.5), CHUNK.0 * CHUNK.1);
+        assert_eq!(blocks_laid(-1.0), 0);
     }
 
     #[test]

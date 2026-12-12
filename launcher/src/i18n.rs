@@ -202,6 +202,7 @@ pub struct Texts {
     pub join: &'static str,
     pub downloads_under_way: &'static str,
     pub keys_hint: &'static str,
+    pub installing_version: &'static str,
 }
 
 pub static EN: Texts = Texts {
@@ -232,7 +233,7 @@ pub static EN: Texts = Texts {
     news_of_nightly: "What's new in the nightly of {}",
     news_of_version: "What's new in {}",
     installing_now: "Installing",
-    time_left: "· {} left",
+    time_left: "{} left",
     stage_download: "Download",
     stage_verify: "Check the SHA-256",
     stage_unpack: "Unpack",
@@ -403,6 +404,7 @@ pub static EN: Texts = Texts {
     join: "Join",
     downloads_under_way: "{} · {} %",
     keys_hint: "Keys 1 to 5",
+    installing_version: "Installing {}: open its installation",
 };
 
 pub static FR: Texts = Texts {
@@ -433,7 +435,7 @@ pub static FR: Texts = Texts {
     news_of_nightly: "Nouveautés de la nightly du {}",
     news_of_version: "Nouveautés de la {}",
     installing_now: "Installation en cours",
-    time_left: "· encore {}",
+    time_left: "encore {}",
     stage_download: "Télécharger",
     stage_verify: "Vérifier le SHA-256",
     stage_unpack: "Décompresser",
@@ -604,6 +606,7 @@ pub static FR: Texts = Texts {
     join: "Rejoindre",
     downloads_under_way: "{} · {} %",
     keys_hint: "Touches 1 à 5",
+    installing_version: "Installation de {} : ouvrir son installation",
 };
 
 /// The texts of `language`, or of the system's when `None`: French for a French system,
@@ -862,6 +865,7 @@ mod tests {
             (en.join, fr.join),
             (en.downloads_under_way, fr.downloads_under_way),
             (en.keys_hint, fr.keys_hint),
+            (en.installing_version, fr.installing_version),
         ] {
             assert_eq!(
                 a.matches("{}").count(),

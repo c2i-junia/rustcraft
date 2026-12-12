@@ -36,7 +36,7 @@ Environment variables, for development and tests:
 - `RUSTCRAFT_LAUNCHER_SNAPSHOTS=<folder>`: shows each screen and window in turn, saves a picture
   of each in the folder and quits, to look at the interface. Headless, from the repository:
   `RUSTCRAFT_LAUNCHER_SNAPSHOTS=/tmp/snaps tools/dev/headless.sh 90 launcher/target/debug/rustcraft-launcher`.
-  The "download" step really downloads the newest nightly of the index for a few seconds.
+  The "download" steps pretend to download the newest nightly of the index, at a steady pace.
 
 On Linux its first start adds a menu entry and an icon to `~/.local/share/applications` and
 `icons/`.

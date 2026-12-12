@@ -11,13 +11,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{dialogs, App, Dialog, Screen};
+use super::{dialogs, App, Dialog, Download, Job, Screen};
+use crate::install::{Progress, Stage};
 
 pub const VARIABLE: &str = "RUSTCRAFT_LAUNCHER_SNAPSHOTS";
 
 const STEPS: &[&str] = &[
     "play",
     "download",
+    "download-elsewhere",
     "installations",
     "edit",
     "versions",
@@ -97,6 +99,36 @@ pub fn run(app: &mut App, ctx: &egui::Context) {
     app.snapshots = Some(snapshots);
 }
 
+/// A download that only pretends, at a steady pace from a third of the way: the pictures show a
+/// chunk half built whatever the network does.
+fn simulate_download(app: &mut App, ctx: &egui::Context, version: &str, installation: &str) {
+    const TOTAL: u64 = 212_000_000;
+    let progress = Arc::new(Progress::default());
+    progress.total.store(TOTAL, Ordering::Relaxed);
+    progress.done.store(TOTAL / 3, Ordering::Relaxed);
+    progress.set(Stage::Downloading);
+    let shared = progress.clone();
+    let job = Job::spawn(ctx, move || {
+        while !shared.cancel.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(100));
+            let done = shared.done.load(Ordering::Relaxed);
+            shared
+                .done
+                .store((done + 850_000).min(TOTAL - 1), Ordering::Relaxed);
+        }
+        shared.set(Stage::Cancelled);
+        Err("cancelled".to_string())
+    });
+    app.downloads.push(Download {
+        version: version.to_string(),
+        installation: Some(installation.to_string()),
+        progress,
+        job,
+        launch: false,
+        samples: Default::default(),
+    });
+}
+
 fn enter(app: &mut App, ctx: &egui::Context, step: &str) {
     let nightly = app
         .index
@@ -109,7 +141,13 @@ fn enter(app: &mut App, ctx: &egui::Context, step: &str) {
         "download" => {
             app.screen = Screen::Play;
             app.config.selected = Some("nightly".into());
-            app.download(ctx, &nightly, Some("nightly".into()), false);
+            simulate_download(app, ctx, &nightly, "nightly");
+        }
+        // The same download, seen from another screen: the small chunk in the corner
+        "download-elsewhere" => {
+            app.screen = Screen::Versions;
+            app.config.selected = Some("nightly".into());
+            simulate_download(app, ctx, &nightly, "nightly");
         }
         "installations" => app.screen = Screen::Installations,
         "edit" => app.dialog = Some(Dialog::Edit(dialogs::Draft::new(app))),
