@@ -66,7 +66,7 @@ pub enum Catalogue {
 
 /// Whether `block` stands on the ground rather than is some: a tree, a plant, what is walked
 /// through.
-fn stands_on_ground(block: &BlockData) -> bool {
+pub(super) fn stands_on_ground(block: &BlockData) -> bool {
     if block.id.is_watery() || Liquid::of(block.id).is_some() {
         return false;
     }
@@ -78,15 +78,15 @@ fn stands_on_ground(block: &BlockData) -> bool {
 /// A column of `terrain`: its ground, or the top of its water, and the highest cell that holds
 /// something.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Column {
-    ground: i32,
-    block: BlockId,
-    top: i32,
+pub(super) struct Column {
+    pub ground: i32,
+    pub block: BlockId,
+    pub top: i32,
 }
 
 /// The column of `x`, `z`, read from `from` down; none where a chunk is missing before the
 /// ground, or where it stands at the very top of what is loaded, the sky being somewhere above.
-fn column(chunks: &ChunkMap, x: i32, z: i32, from: i32, is_top: bool) -> Option<Column> {
+pub(super) fn column(chunks: &ChunkMap, x: i32, z: i32, from: i32, is_top: bool) -> Option<Column> {
     let mut top = None;
     let mut y = from;
     loop {
@@ -117,13 +117,18 @@ fn column(chunks: &ChunkMap, x: i32, z: i32, from: i32, is_top: bool) -> Option<
 
 /// The height of the ground of the column `x`, `z`, where its chunks are loaded down to it.
 pub fn ground_at(chunks: &ChunkMap, x: i32, z: i32) -> Option<i32> {
+    column_at(chunks, x, z).map(|column| column.ground)
+}
+
+/// The column of `x`, `z` read from the sky, where its chunks are loaded down to its ground.
+pub(super) fn column_at(chunks: &ChunkMap, x: i32, z: i32) -> Option<Column> {
     let chunk = global_block_to_chunk_pos(&IVec3::new(x, 0, z)).xz();
     let highest = chunks
         .chunk_positions()
         .filter(|at| at.xz() == chunk)
         .map(|at| at.y)
         .max()?;
-    column(chunks, x, z, (highest + 1) * CHUNK_SIZE - 1, true).map(|column| column.ground)
+    column(chunks, x, z, (highest + 1) * CHUNK_SIZE - 1, true)
 }
 
 /// The answer to `terrain`: the columns from `min` to `max`, one every `step` blocks, read from

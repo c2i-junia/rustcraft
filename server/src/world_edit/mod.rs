@@ -98,16 +98,50 @@ enum Order {
 #[derive(Debug, Clone, Default)]
 pub struct CellEdit {
     cells: HashMap<IVec3, Option<BlockData>>,
-    /// Whether it rises layer by layer, from the bottom up (`rising`).
-    rises: bool,
+    /// Whether it is laid layer by layer, from the bottom up (`rising`) or from the top down
+    /// (`sinking`).
+    layers: Layers,
+}
+
+/// In which order the layers of y of a `CellEdit` are laid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Layers {
+    /// All at once, as fast as the work of a tick allows.
+    #[default]
+    AtOnce,
+    /// From the bottom up.
+    Rising,
+    /// From the top down: a dig reads best as it goes deeper.
+    Sinking,
 }
 
 impl CellEdit {
     /// The same cells, laid layer by layer from the bottom up rather than at once: a layer of y
     /// each `layer_ticks` world ticks, over `RISE_TICKS` at most, still one step of the undo.
     pub fn rising(mut self) -> Self {
-        self.rises = true;
+        self.layers = Layers::Rising;
         self
+    }
+
+    /// The same cells, laid layer by layer from the top down, as `rising` does from the bottom.
+    pub fn sinking(mut self) -> Self {
+        self.layers = Layers::Sinking;
+        self
+    }
+
+    /// `rising`, or `sinking` when it clears more cells than it fills: a build goes up, a dig
+    /// goes down.
+    pub fn layered(self) -> Self {
+        let cleared = self.cells.values().filter(|block| block.is_none()).count();
+        match cleared * 2 > self.cells.len() {
+            true => self.sinking(),
+            false => self.rising(),
+        }
+    }
+
+    /// Each cell it puts, with its block (none for air).
+    pub fn cells(&self) -> impl Iterator<Item = (IVec3, Option<BlockData>)> + '_ {
+        self.cells.iter().map(|(at, block)| (*at, *block))
     }
 
     /// Puts `block` at `at` (air for `None`), in place of what the edit put there before.
@@ -215,8 +249,8 @@ struct Job {
     rise: Option<Rise>,
 }
 
-/// How an edit rises layer by layer: its tasks come layer by layer from the bottom, each of one
-/// layer of y within a chunk.
+/// How an edit rises (or sinks) layer by layer: its tasks come layer by layer from the bottom
+/// (the top), each of one layer of y within a chunk.
 struct Rise {
     /// The world ticks between two layers.
     layer_ticks: u32,
@@ -966,7 +1000,7 @@ fn start_cells(
         return Err(EditRefusal::WrongBlock);
     }
     // each chunk met, with the box of its cells; and each layer of each chunk when it rises
-    let rises = edit.rises;
+    let rises = edit.layers != Layers::AtOnce;
     let mut parts: HashMap<(IVec3, i32), (IVec3, IVec3)> = HashMap::default();
     for at in edit.cells.keys() {
         let layer = if rises { at.y } else { 0 };
@@ -982,9 +1016,12 @@ fn start_cells(
         return Err(EditRefusal::NotLoaded);
     }
     let mut parts: Vec<((IVec3, i32), (IVec3, IVec3))> = parts.into_iter().collect();
-    // layer by layer from the bottom, in the order of the chunks, so that an edit runs the same
-    // each time
-    parts.sort_unstable_by_key(|((chunk, layer), _)| (*layer, chunk.to_array()));
+    // layer by layer from the bottom (the top when it sinks), in the order of the chunks, so that
+    // an edit runs the same each time
+    let down = edit.layers == Layers::Sinking;
+    parts.sort_unstable_by_key(|((chunk, layer), _)| {
+        (if down { -*layer } else { *layer }, chunk.to_array())
+    });
     let mut layers: HashMap<i32, EditBox> = HashMap::default();
     for (_, (low, high)) in parts.iter().filter(|_| rises) {
         let layer = layers.entry(low.y).or_insert(EditBox::new(*low, *high));

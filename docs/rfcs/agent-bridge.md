@@ -62,8 +62,8 @@ number 0 is Claude's, the agents' follow as they start.
 - Each thread has its own configuration of the bridge, whose endpoint is `/mcp/<thread>`: the
   server knows who calls, and refuses the calls of a thread it stopped. Claude's tools are those
   that read, `command`, `undo`, `redo`, `teleport`, and `start_agent` (a title and a task),
-  `tell_agent`, `stop_agent`; it has neither `build`, `furnish` nor `act`, so that it hands the
-  work over. An agent has the tools of the world and `teleport`, and no agent of its own.
+  `tell_agent`, `stop_agent`; it has none of the tools of the work (`build`, `terraform`,
+  `furnish`, `act`), so that it hands the work over. An agent has the tools of the world and `teleport`, and no agent of its own.
 - Each message to Claude ends with a line of the game: where the player is and looks, and the
   agents with their states (`[Game: {"here": ..., "agents": [...]}]`). An agent gets `here` with
   its task, and with each message the player writes to it. What the player does past Claude (a thread stopped, a message to an agent) is told to
@@ -128,7 +128,7 @@ most:
 | `terrain` | `Read` | the middle, on the ground there (else at the feet of the anchor) | the columns, at that height |
 | `find`, `mobs` | `Read` | `near`, else where the search starts | |
 | `inspect` | `Read` | the block | |
-| `build` | `Build`, at each layer laid | the middle of the layer | the box of the whole build |
+| `build`, `terraform` | `Build`, at each layer laid | the middle of the layer | the box of the whole edit |
 | `furnish` | `Furnish` | the block | |
 | `act` | `Hands` | the first block or mob a step aims at | |
 
@@ -143,6 +143,9 @@ time, from the bottom up (`CellEdit::rising`, `world_edit::Rise`), so that what 
 so that a build rises in about 1 to 3 seconds and a very tall one a layer each tick. A build of
 one layer is laid at once.
 
+- An edit that clears more cells than it fills (a `build` of air, a `terraform` that digs) sinks
+  instead, from the top down (`CellEdit::sinking`, chosen by `CellEdit::layered`): a hollow reads
+  as it goes deeper, where a dig from the bottom would show nothing until its top went last.
 - It stays one edit and one step of the undo; its answer comes once its last layer is laid; each
   layer laid is told as an `Activity` (`WorldEdits::agent_layers`). It sends no progress news
   (`EditNews::Working`): it shows itself.
@@ -262,6 +265,7 @@ without the token, 503 once closed.
 | `wait` | `seconds` | once they went by, 120 at most |
 | `blocks` | `min`, `max` (corners, both included) | `min`, `size`, `palette` (`"air"` first), `cells`: an index of the palette per cell, -1 where no chunk is loaded, x first, then z, then y; 262 144 cells at most |
 | `build` | `shapes` (below), then `palette` (block names) and `cells` (`x, y, z, index` per cell), laid over them | `changed`, `undo`, `redo` (the steps of the history), once the edit ended |
+| `terraform` | `brush` (`raise`, `lower`, `flatten`, `smooth`, `carve`, `paint`); the zone: `min`, `max` (`x, z`), or `radius` around `center` (the anchor by default), 32 768 columns at most; `amount`, `height`, `soft`, `block`; for `carve`, `points`, `width`, `depth`, `water`, `level` | as `build`, with `columns` (changed), `kept` (built on, left alone), `trees_moved`, `trees_removed`, `ground` (the lowest and highest top laid). Only natural ground under nothing but plants and trees is reshaped; refused whole when a column of the zone is not loaded |
 | `furnish` | `at`; `items` (`item`, `count`), `empty`, `sign`, `show`, `switch` | fills or empties a chest or a furnace, writes a sign, sets what a frame or a pot shows, opens a door, switches a lever; then as `inspect`, with what did not fit in `left`. Nothing is done when a part is wrong |
 | `undo`, `redo` | | as `build` |
 | `command` | `line` (with or without `/`), or `lines` (64 at most, run in order) | `answer`, or `answers`: what the server answers the player who types it, the outcome of the edit or of the search it orders included (the chat does not show it) |
@@ -348,6 +352,10 @@ not loaded, or when it holds more than `MAX_EDIT_CELLS`.
   next one runs (`errands.rs`).
 - `survey.rs` reads the world and the catalogues, `shapes.rs` draws the shapes in the edit of a
   build, `furnish.rs` changes what a block holds, says and shows.
+- `land.rs` holds what the tools of the landscape share: the zone, the ground of a column under
+  its water, the natural ground (the rocks and the grounds of the biomes), the trees that move
+  with their ground; `terraform.rs` draws the brushes. Each makes a `CellEdit`, ordered as a
+  `build` is.
 - `hands.rs` holds the steps of the `act`s and lends them to the player's inputs; their answer
   is written by `agent_replies_system`, from the slots before and after.
 - `mcp.rs` reads the JSON-RPC of `/mcp` into the same requests, with the tools of each thread;

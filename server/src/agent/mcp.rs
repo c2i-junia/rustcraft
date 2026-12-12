@@ -117,7 +117,7 @@ fn no_arguments() -> Value {
 
 /// The tools that change the world or the player piece by piece: the work of the agents, which
 /// Claude hands them.
-const WORK: [&str; 3] = ["build", "furnish", "act"];
+const WORK: [&str; 4] = ["build", "terraform", "furnish", "act"];
 
 /// The tools of the thread `thread` of `/claude`: those that act in the world, but for Claude,
 /// who directs, the tools of the agents instead of their work. Without a thread, for an agent
@@ -414,6 +414,80 @@ frame, a wall banner or a lever hangs on the wall across (`ladder@south` hangs o
 of its cell). A conveyor carries away from that side. `look`, `blocks` and `inspect` name the \
 blocks the same way.";
 
+/// The zone of a tool that works on the land: a box of columns, or a disc.
+fn zone_properties() -> Map<String, Value> {
+    let properties = json!({
+        "min": flat_corner(),
+        "max": flat_corner(),
+        "center": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 3 },
+        "radius": { "type": "number" },
+    });
+    match properties {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+/// The points of a line of the land, `[x, z]` or `[x, y, z]` each.
+fn line_points() -> Value {
+    json!({
+        "type": "array",
+        "items": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 3 },
+    })
+}
+
+fn terraform_tool() -> Value {
+    let mut properties = zone_properties();
+    properties.extend(
+        json!({
+            "brush": { "enum": ["raise", "lower", "flatten", "smooth", "carve", "paint"] },
+            "amount": { "type": "integer" },
+            "height": { "type": "integer" },
+            "soft": { "type": "number" },
+            "block": { "type": "string" },
+            "points": line_points(),
+            "width": { "type": "number" },
+            "depth": { "type": "integer" },
+            "water": { "type": "boolean" },
+            "level": { "type": "integer" },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    );
+    json!({
+        "name": "terraform",
+        "description": format!("Reshapes the ground of a zone, at any distance, as one edit of \
+            the player, which `undo` takes back. The zone: `min` and `max` [x, z], or a `radius` \
+            around `center` (where the player stood as they asked by default); {} columns at \
+            most. `brush`:\n\
+            - raise / lower: by `amount` blocks (4 by default), easing over the `soft` columns of \
+            its edge (a third of its half-width by default), a hill or a hollow;\n\
+            - flatten: to `height`, the y of the top of the ground (that of the middle by \
+            default), filling and cutting, `soft` columns of its edge eased (none by default);\n\
+            - smooth: evens out bumps and pits, each column toward the mean of those within \
+            `amount` (2 by default);\n\
+            - carve: a riverbed or a ditch along `points` (one point: from where the player \
+            asked), `width` wide (5) and `depth` deep (3) in its middle, rounded; `water` fills \
+            it up to `level` (a block under the lowest ground of the line by default): a river, \
+            a moat, a pond (a short line);\n\
+            - paint: lays `block` (or a mix: `grass,coarse_dirt`) as the surface: grass, sand, \
+            snow, gravel, a dirt path.\n\
+            The ground moved keeps its own surface and what lay under it, unless `block` names \
+            another surface. Only natural ground is touched: a column under a building, a \
+            path or anything a player laid is `kept` as it is. Plants and trees follow their \
+            ground; a riverbed takes the trees it runs through. The answer tells the columns \
+            changed and kept, the trees moved and removed, and the lowest and highest ground \
+            laid.", super::land::MAX_ZONE_COLUMNS),
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": ["brush"],
+            "additionalProperties": false,
+        },
+    })
+}
+
 /// The tools that change the world or the player.
 fn acting_tools() -> Vec<Value> {
     vec![
@@ -446,6 +520,7 @@ fn acting_tools() -> Vec<Value> {
                 "additionalProperties": false,
             },
         }),
+        terraform_tool(),
         json!({
             "name": "furnish",
             "description": "Does at a distance what hands do to the block `at`: puts `items` in a \

@@ -33,9 +33,13 @@ pub mod furnish;
 pub mod guide;
 pub mod hands;
 mod http;
+pub mod land;
+#[cfg(test)]
+mod land_tests;
 pub mod mcp;
 pub mod shapes;
 pub mod survey;
+pub mod terraform;
 #[cfg(test)]
 mod tests;
 pub mod threads;
@@ -75,7 +79,7 @@ use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
 use crate::world::generation::WorldGeneration;
 use crate::world::weather::ServerWeather;
-use crate::world_edit::{chat_answer, Origin};
+use crate::world_edit::{chat_answer, CellEdit, Origin};
 
 /// The folder of the game folder the session file is written in.
 pub const AGENT_DIR: &str = "agent";
@@ -108,8 +112,9 @@ const LONGEST_WAIT: f32 = 120.0;
 #[derive(Resource, Default)]
 pub struct AgentBridge {
     link: Option<Link>,
-    /// The requests waiting for their edits to end, by the tickets of their orders.
-    edits: HashMap<u32, Reply>,
+    /// The requests waiting for their edits to end, by the tickets of their orders, with what
+    /// their answers tell besides the edit.
+    edits: HashMap<u32, (Reply, Value)>,
     /// The threads whose builds rise, by the tickets of their orders.
     building: HashMap<u32, ThreadId>,
     /// The requests of commands under way.
@@ -601,6 +606,14 @@ struct SkyOver<'a> {
 }
 
 impl Sky<'_> {
+    /// What is natural ground in this world (`land::Nature`).
+    fn nature(&self) -> land::Nature {
+        match self.generation.as_deref() {
+            Some(generation) => land::Nature::new(&generation.biomes),
+            None => land::Nature::new(&shared::world::biome::Biomes::vanilla()),
+        }
+    }
+
     /// The sky, with the terrain `kept` since the first time it was asked.
     fn of<'a>(&'a self, kept: &'a mut Option<TerrainNoises>) -> SkyOver<'a> {
         let generation = self.generation.as_deref();
@@ -676,6 +689,12 @@ pub fn agent_requests_system(
                 bridge.threads.activity(id, place);
             }
         }
+        // where the player stood as they asked for the work: what it is placed from
+        let origin = {
+            let anchor = thread.and_then(|id| bridge.threads.anchor(id));
+            let body = anchor.map_or(player.position, |anchor| anchor.pose.position);
+            (body - Vec3::Y * player.height / 2.0).floor().as_ivec3()
+        };
         let chunks = &world_map.chunks;
         match request {
             Request::Ping => reply.send(ok(json!({
@@ -778,26 +797,23 @@ pub fn agent_requests_system(
                 cells,
                 shapes,
             } => match api::cell_edit(chunks, &palette, &cells, &shapes) {
-                Ok(edit) if edit.is_empty() => {
-                    reply.send(ok(json!({ "changed": 0 })));
-                }
-                Ok(edit) => {
-                    let ticket = bridge.ticket();
-                    bridge.edits.insert(ticket, reply);
-                    // the build of a thread rises layer by layer, each told as it is laid
-                    let edit = match thread {
-                        Some(id) => {
-                            bridge.building.insert(ticket, id);
-                            edit.rising()
-                        }
-                        None => edit,
-                    };
-                    world_map
-                        .world_edit
-                        .order_cells(host, edit, Origin::Agent(ticket));
-                }
+                Ok(edit) => order_edit(
+                    bridge,
+                    &mut world_map,
+                    (host, thread),
+                    reply,
+                    (edit, json!({})),
+                ),
                 Err(why) => reply.send(error(why)),
             },
+            Request::Terraform(order) => {
+                let nature = sky.nature();
+                let mut land = land::Land::new(chunks);
+                match terraform::terraform(&mut land, &nature, &order, origin) {
+                    Ok(done) => order_edit(bridge, &mut world_map, (host, thread), reply, done),
+                    Err(why) => reply.send(error(why)),
+                }
+            }
             Request::StartAgent { .. } | Request::TellAgent { .. } | Request::StopAgent { .. } => {
                 reply.send(if thread == Some(MAIN_THREAD) {
                     direct(bridge, request, name_of(&lobby, host), &config.world_name)
@@ -815,7 +831,7 @@ pub fn agent_requests_system(
                     _ => EditOrder::Redo,
                 };
                 let ticket = bridge.ticket();
-                bridge.edits.insert(ticket, reply);
+                bridge.edits.insert(ticket, (reply, json!({})));
                 world_map
                     .world_edit
                     .order(host, order, Origin::Agent(ticket));
@@ -889,6 +905,38 @@ pub fn agent_requests_system(
             }
         }
     }
+}
+
+/// Orders `edit` as one edit of the player `host`, answered to `reply` once it ended with what
+/// `told` says besides: the edit of a thread of `/claude` is laid layer by layer, from the bottom
+/// up, or from the top down when it digs, each layer told as it is laid.
+fn order_edit(
+    bridge: &mut AgentBridge,
+    world_map: &mut ServerWorldMap,
+    (host, thread): (PlayerId, Option<ThreadId>),
+    reply: Reply,
+    (edit, told): (CellEdit, Value),
+) {
+    if edit.is_empty() {
+        let mut answer = json!({ "changed": 0 });
+        if let (Some(answer), Value::Object(told)) = (answer.as_object_mut(), told) {
+            answer.extend(told);
+        }
+        reply.send(ok(answer));
+        return;
+    }
+    let ticket = bridge.ticket();
+    bridge.edits.insert(ticket, (reply, told));
+    let edit = match thread {
+        Some(id) => {
+            bridge.building.insert(ticket, id);
+            edit.layered()
+        }
+        None => edit,
+    };
+    world_map
+        .world_edit
+        .order_cells(host, edit, Origin::Agent(ticket));
 }
 
 /// The answer to `look`: the picture the game drew, which the MCP endpoint gives as an image.
@@ -1072,7 +1120,7 @@ pub fn agent_replies_system(
     for (ticket, news) in std::mem::take(&mut world_map.world_edit.agent_news) {
         bridge.building.remove(&ticket);
         match bridge.edits.remove(&ticket) {
-            Some(reply) => reply.send(api::edit_answer(&news)),
+            Some((reply, told)) => reply.send(api::edit_answer(&news, told)),
             None => {
                 let outcome = chat_answer(&news).unwrap_or_default();
                 bridge.errands.edited(ticket, outcome);

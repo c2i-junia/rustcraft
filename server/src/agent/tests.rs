@@ -1280,3 +1280,65 @@ mod activity {
         assert!(holds(&reads[0], min) && holds(&reads[0], max), "{reads:?}");
     }
 }
+
+/// The tools that shape a landscape, used by an agent of `/claude`.
+#[cfg(unix)]
+mod landscape {
+    use bevy::math::IVec3;
+    use serde_json::json;
+    use shared::claude::ActivityKind;
+    use shared::world::BlockId;
+
+    use super::at_work::Desk;
+
+    /// The bug caught: a terraform took more than one undo to take back, or none.
+    #[test]
+    fn one_undo_takes_a_whole_terraform_back() {
+        let mut desk = Desk::new("a pond and a hill");
+        let agent = desk.start_agent();
+        let hollow = json!({ "op": "terraform", "brush": "lower", "center": [6, 0],
+            "radius": 4.0, "amount": 3 });
+        let lowered = desk.done(agent, hollow);
+        assert!(lowered["changed"].as_u64().unwrap() > 0, "{lowered}");
+        assert_eq!(desk.block(IVec3::new(6, 0, 0)), None, "dug");
+        desk.done(agent, json!({ "op": "undo" }));
+        assert_eq!(desk.block(IVec3::new(6, 0, 0)), Some(BlockId::Stone));
+        assert_eq!(desk.block(IVec3::new(6, -1, 0)), Some(BlockId::Stone));
+    }
+
+    /// The bug caught: a dig of an agent was laid from the bottom up, its top last, so that
+    /// nothing showed until it ended; or it told no layer at all.
+    #[test]
+    fn a_dig_of_an_agent_goes_down_layer_by_layer_and_a_raise_goes_up() {
+        let mut desk = Desk::new("dig here, then make a mound");
+        let agent = desk.start_agent();
+        desk.news();
+        let dig = json!({ "op": "terraform", "brush": "lower", "center": [-8, 0],
+            "radius": 3.0, "amount": 4, "soft": 0 });
+        desk.done(agent, dig);
+        let layers: Vec<i32> = desk
+            .activities(agent, ActivityKind::Build)
+            .iter()
+            .map(|build| build.at[1].floor() as i32)
+            .collect();
+        assert!(layers.len() > 1, "{layers:?}");
+        assert!(
+            layers.windows(2).all(|pair| pair[0] > pair[1]),
+            "down: {layers:?}"
+        );
+
+        let mound = json!({ "op": "terraform", "brush": "raise", "center": [8, 8],
+            "radius": 3.0, "amount": 4, "soft": 0 });
+        desk.done(agent, mound);
+        let layers: Vec<i32> = desk
+            .activities(agent, ActivityKind::Build)
+            .iter()
+            .map(|build| build.at[1].floor() as i32)
+            .collect();
+        assert!(layers.len() > 1, "{layers:?}");
+        assert!(
+            layers.windows(2).all(|pair| pair[0] < pair[1]),
+            "up: {layers:?}"
+        );
+    }
+}

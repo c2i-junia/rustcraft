@@ -348,6 +348,42 @@ fn a_rising_build_of_one_layer_is_laid_at_once_and_a_tall_one_in_bounded_time() 
     }
 }
 
+/// The bug caught: a dig laid as it sinks cleared a lower cell before the one above it, so that
+/// nothing showed until its top went last.
+#[test]
+fn a_sinking_dig_clears_its_layers_from_the_top_down() {
+    let mut chunks = world();
+    let mut edits = WorldEdits::default();
+    let (_, cells) = tower(10);
+    let mut dig = CellEdit::default();
+    for at in &cells {
+        chunks.set_block(*at, block("glass"));
+        dig.put(*at, None);
+    }
+    edits.order_cells(ALICE, dig.layered(), Origin::Agent(1));
+    let mut layers = Vec::new();
+    while !edits.is_idle() {
+        let outcome = edits.tick(&mut chunks, everyone, u64::MAX, never);
+        layers.extend(outcome.layers.iter().map(|(_, layer, _)| layer.min.y));
+        let cleared = |at: &IVec3| chunks.get_block(*at).is_none();
+        for at in cells.iter().filter(|at| cleared(at)) {
+            let above = cells
+                .iter()
+                .filter(|other| other.x == at.x && other.y > at.y);
+            assert!(
+                above.clone().all(cleared),
+                "{at} cleared before what is above it"
+            );
+        }
+    }
+    assert!(cells.iter().all(|at| chunks.get_block(*at).is_none()));
+    assert!(layers.len() > 1);
+    assert!(
+        layers.windows(2).all(|pair| pair[0] > pair[1]),
+        "{layers:?}"
+    );
+}
+
 #[test]
 fn an_agents_build_with_a_cell_out_of_the_world_or_an_unknown_block_changes_nothing() {
     let mut chunks = world();

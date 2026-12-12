@@ -26,6 +26,7 @@ use super::furnish::Furnishing;
 use super::hands::Step;
 use super::shapes::{self, ShapeOrder};
 use super::survey::{mobs_around, Catalogue};
+use super::terraform::Terraform;
 use crate::network::names;
 use crate::world_edit::{chat_answer, CellEdit};
 
@@ -66,6 +67,8 @@ pub enum Request {
         #[serde(default)]
         shapes: Vec<ShapeOrder>,
     },
+    /// Reshapes the ground of a zone, as one edit (`super::terraform`).
+    Terraform(Terraform),
     /// Takes back the player's last edit, the agent's or its own.
     Undo,
     /// Does again the last edit the player took back.
@@ -318,15 +321,22 @@ pub fn cell_edit(
     Ok(edit)
 }
 
-/// The answer to a build, an undo or a redo, from the last news of its edit.
-pub fn edit_answer(news: &EditNews) -> Value {
+/// The answer to a build, an undo or a redo, from the last news of its edit, with `told`, what
+/// the request tells of it besides.
+pub fn edit_answer(news: &EditNews, told: Value) -> Value {
     match news {
         EditNews::Done {
             changed,
             undo,
             redo,
             ..
-        } => ok(json!({ "changed": changed, "undo": undo, "redo": redo })),
+        } => {
+            let mut answer = json!({ "changed": changed, "undo": undo, "redo": redo });
+            if let (Some(answer), Value::Object(told)) = (answer.as_object_mut(), told) {
+                answer.extend(told);
+            }
+            ok(answer)
+        }
         news => error(chat_answer(news).unwrap_or_else(|| "the edit did not end".to_string())),
     }
 }
