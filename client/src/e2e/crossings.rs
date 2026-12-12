@@ -307,9 +307,9 @@ fn a_ship_flies_to_the_moon_and_back_with_its_pilot_in_its_seat() {
     assert!(aboard, "aboard");
     take_the_cockpit(&mut h, ship);
     h.frames(10);
-    // the moon over the ship, in the view
-    let up = eye(h.world()).translation + Vec3::new(0.0, 10.0, -3.0);
-    look_at(&mut h, up);
+    // ahead, where the view comes back to once the ship flies as in space
+    let ahead = eye(h.world()).translation + Vec3::X * place.x.signum() * 10.0;
+    look_at(&mut h, ahead);
     h.frames(2);
     h.snapshot("in-the-cockpit");
 
