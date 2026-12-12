@@ -415,24 +415,30 @@ impl Session {
             RelayToken(bytes)
         });
         let same_network = host.ip() == guest_at.ip();
-        let reach = |public: SocketAddr, locals: Candidates| {
+        let account = guest.account;
+        let reach = |public: SocketAddr, locals: Candidates, account| {
             let mut candidates = Candidates::of([public]);
             if same_network {
                 for local in locals.iter() {
                     candidates.push(local);
                 }
             }
-            PeerInfo { punch, candidates }
+            PeerInfo {
+                punch,
+                candidates,
+                account,
+            }
         };
+        // the host learns which friend this is, the friend nothing of the host's account
         out.push(Outgoing::Peer {
             to: guest_at,
             token,
-            peer: reach(host, host_locals),
+            peer: reach(host, host_locals, None),
         });
         out.push(Outgoing::Peer {
             to: host,
             token,
-            peer: reach(guest_at, guest_locals),
+            peer: reach(guest_at, guest_locals, Some(account)),
         });
     }
 
@@ -1087,6 +1093,12 @@ mod tests {
             to_host.2.candidates.iter().collect::<Vec<_>>(),
             vec![far_guest()]
         );
+        assert_eq!(
+            to_host.2.account,
+            Some(GUEST),
+            "the host learns which friend"
+        );
+        assert_eq!(to_guest.2.account, None);
     }
 
     #[test]
@@ -1180,6 +1192,7 @@ mod tests {
         let peer = PeerInfo {
             punch: RelayToken([3; TOKEN_BYTES]),
             candidates: Candidates::of([addr(HOST)]),
+            account: Some(GUEST),
         };
         let token = RelayToken([4; TOKEN_BYTES]);
         let bytes = encode_outgoing(&Outgoing::Peer {

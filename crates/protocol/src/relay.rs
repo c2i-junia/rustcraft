@@ -215,8 +215,12 @@ pub const RENDEZVOUS_VERSION: u8 = 1;
 pub const MAX_CANDIDATES: usize = 4;
 /// An address in a payload: its IPv4 and its port, big-endian.
 const ADDRESS_BYTES: usize = 6;
-/// The largest payload of a `Candidates` or a `Peer`: version, punch id, count, addresses.
-pub const MAX_RENDEZVOUS_BYTES: usize = 1 + TOKEN_BYTES + 1 + MAX_CANDIDATES * ADDRESS_BYTES;
+/// The bytes of an account in a `Peer`.
+const ACCOUNT_BYTES: usize = 16;
+/// The largest payload of a `Candidates` or a `Peer`: version, punch id, count, addresses, and
+/// the guest's account in the host's `Peer`.
+pub const MAX_RENDEZVOUS_BYTES: usize =
+    1 + TOKEN_BYTES + 1 + MAX_CANDIDATES * ADDRESS_BYTES + ACCOUNT_BYTES;
 
 /// Where a bridge may be reached, the most likely first: IPv4 only, as the relay.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -289,23 +293,24 @@ impl Candidates {
         }
     }
 
-    /// The addresses at the start of `bytes`, and nothing when they are cut, too many or not
-    /// usable; the bytes after them must be none.
-    fn read(bytes: &[u8]) -> Option<Self> {
+    /// The addresses at the start of `bytes` and the bytes after them, nothing when they are
+    /// cut, too many or not usable.
+    fn read(bytes: &[u8]) -> Option<(Self, &[u8])> {
         let (&count, rest) = bytes.split_first()?;
         let count = usize::from(count);
-        if count > MAX_CANDIDATES || rest.len() != count * ADDRESS_BYTES {
+        if count > MAX_CANDIDATES || rest.len() < count * ADDRESS_BYTES {
             return None;
         }
+        let (addresses, rest) = rest.split_at(count * ADDRESS_BYTES);
         let mut candidates = Self::default();
-        for chunk in rest.chunks_exact(ADDRESS_BYTES) {
+        for chunk in addresses.chunks_exact(ADDRESS_BYTES) {
             let ip = Ipv4Addr::new(chunk[0], chunk[1], chunk[2], chunk[3]);
             let port = u16::from_be_bytes([chunk[4], chunk[5]]);
             if !candidates.push(SocketAddr::from((ip, port))) {
                 return None;
             }
         }
-        Some(candidates)
+        Some((candidates, rest))
     }
 }
 
@@ -321,15 +326,20 @@ pub fn encode_candidates(candidates: &Candidates) -> Vec<u8> {
 pub fn decode_candidates(payload: &[u8]) -> Option<Candidates> {
     let (&version, rest) = payload.split_first()?;
     (version == RENDEZVOUS_VERSION).then_some(())?;
-    Candidates::read(rest)
+    match Candidates::read(rest)? {
+        (candidates, []) => Some(candidates),
+        _ => None,
+    }
 }
 
 /// What the relay tells each side of a pair: the id their punches carry, and where the other
-/// side may be reached, first where the relay sees it from.
+/// side may be reached, first where the relay sees it from. The host's also names the guest's
+/// account, so that its game tells which friend is direct; the guest's names none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeerInfo {
     pub punch: RelayToken,
     pub candidates: Candidates,
+    pub account: Option<uuid::Uuid>,
 }
 
 /// The payload of a [`PacketKind::Peer`].
@@ -337,6 +347,9 @@ pub fn encode_peer(peer: &PeerInfo) -> Vec<u8> {
     let mut out = vec![RENDEZVOUS_VERSION];
     out.extend_from_slice(&peer.punch.0);
     peer.candidates.write(&mut out);
+    if let Some(account) = peer.account {
+        out.extend_from_slice(account.as_bytes());
+    }
     out
 }
 
@@ -345,9 +358,16 @@ pub fn decode_peer(payload: &[u8]) -> Option<PeerInfo> {
     let (&version, rest) = payload.split_first()?;
     (version == RENDEZVOUS_VERSION && rest.len() > TOKEN_BYTES).then_some(())?;
     let (punch, rest) = rest.split_at(TOKEN_BYTES);
+    let (candidates, rest) = Candidates::read(rest)?;
+    let account = match rest.len() {
+        0 => None,
+        ACCOUNT_BYTES => Some(uuid::Uuid::from_bytes(rest.try_into().unwrap())),
+        _ => return None,
+    };
     Some(PeerInfo {
         punch: RelayToken(punch.try_into().unwrap()),
-        candidates: Candidates::read(rest)?,
+        candidates,
+        account,
     })
 }
 
@@ -453,6 +473,7 @@ mod tests {
         let peer = PeerInfo {
             punch: token(9),
             candidates,
+            account: Some(uuid::Uuid::from_u128(5)),
         };
         let payload = encode_peer(&peer);
         assert_eq!(decode_peer(&payload), Some(peer));
@@ -460,6 +481,7 @@ mod tests {
         let payload = encode_peer(&PeerInfo {
             punch: token(1),
             candidates: full,
+            account: Some(uuid::Uuid::from_u128(5)),
         });
         assert_eq!(full.len(), MAX_CANDIDATES, "the rest is left out");
         assert!(Packet::with_payload(token(1), PacketKind::Peer, &payload)
@@ -485,8 +507,12 @@ mod tests {
         let peer = encode_peer(&PeerInfo {
             punch: token(2),
             candidates,
+            account: None,
         });
         assert_eq!(decode_peer(&peer[..TOKEN_BYTES]), None);
+        let mut odd = peer.clone();
+        odd.push(1);
+        assert_eq!(decode_peer(&odd), None, "an account is 16 bytes or none");
         // an unusable address is never a candidate
         assert!(Candidates::of([address("0.0.0.0:4000"), address("10.0.0.1:0")]).is_empty());
         assert!(Candidates::of([address("[::1]:4000")]).is_empty());

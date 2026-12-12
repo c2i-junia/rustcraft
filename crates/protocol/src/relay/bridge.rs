@@ -202,8 +202,23 @@ impl Hellos {
     }
 }
 
+/// The pair of a host with one of its guests.
+struct Path {
+    punch: Punch,
+    /// The guest's account, as the relay named it.
+    account: Option<uuid::Uuid>,
+}
+
 /// The punches of a host's pairs, by guest token.
-type Paths = Mutex<HashMap<RelayToken, Punch>>;
+type Paths = Mutex<HashMap<RelayToken, Path>>;
+
+/// A guest of a host's bridge as the game shows it: its account when the relay named it, and
+/// how its packets go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuestLinkState {
+    pub account: Option<uuid::Uuid>,
+    pub route: Route,
+}
 
 /// The host's bridge: between the network and the integrated server at `server`.
 pub struct HostBridge {
@@ -274,12 +289,30 @@ impl HostBridge {
 
     /// Of the guests served now, how many are reached straight, without the relay.
     pub fn direct_guests(&self) -> usize {
+        self.links()
+            .iter()
+            .filter(|link| link.route == Route::Direct)
+            .count()
+    }
+
+    /// The guests served now: who, when the relay said, and how each is reached.
+    pub fn links(&self) -> Vec<GuestLinkState> {
         let guests = self.guests.lock().unwrap();
         let paths = self.paths.lock().unwrap();
         guests
-            .keys()
-            .filter(|token| paths.get(token).is_some_and(|p| p.route() == Route::Direct))
-            .count()
+            .iter()
+            .filter(|(_, guest)| !guest.thread.is_finished())
+            .map(|(token, _)| match paths.get(token) {
+                Some(path) => GuestLinkState {
+                    account: path.account,
+                    route: path.punch.route(),
+                },
+                None => GuestLinkState {
+                    account: None,
+                    route: Route::Relayed,
+                },
+            })
+            .collect()
     }
 
     /// Why the bridge ended by itself, once it did.
@@ -336,8 +369,8 @@ impl HostLoop {
                 self.network.send_candidates(self.token);
             }
             let now = Instant::now();
-            for punch in self.paths.lock().unwrap().values_mut() {
-                self.network.poll(punch, now);
+            for path in self.paths.lock().unwrap().values_mut() {
+                self.network.poll(&mut path.punch, now);
             }
             let (len, from) = match self.network.socket.recv_from(&mut buffer) {
                 Ok(received) => received,
@@ -405,9 +438,13 @@ impl HostLoop {
                 // the relay repeats itself: a pair punching goes on as it was
                 let known = paths
                     .get(&packet.token)
-                    .is_some_and(|p| p.id() == peer.punch);
+                    .is_some_and(|p| p.punch.id() == peer.punch);
                 if !known && (paths.contains_key(&packet.token) || paths.len() < MAX_GUESTS * 2) {
-                    paths.insert(packet.token, Punch::new(&peer, Instant::now()));
+                    let path = Path {
+                        punch: Punch::new(&peer, Instant::now()),
+                        account: peer.account,
+                    };
+                    paths.insert(packet.token, path);
                 }
             }
             (false, PacketKind::Data) => return true,
@@ -421,14 +458,14 @@ impl HostLoop {
         let mut paths = self.paths.lock().unwrap();
         match packet.kind {
             PacketKind::Punch | PacketKind::PunchAck => {
-                if let Some(punch) = paths.values_mut().find(|p| p.id() == packet.token) {
-                    self.network.punched(punch, from, packet.kind);
+                if let Some(path) = paths.values_mut().find(|p| p.punch.id() == packet.token) {
+                    self.network.punched(&mut path.punch, from, packet.kind);
                 }
                 false
             }
             PacketKind::Data => paths
                 .get_mut(&packet.token)
-                .is_some_and(|punch| punch.accepts(from, Instant::now())),
+                .is_some_and(|path| path.punch.accepts(from, Instant::now())),
             _ => false,
         }
     }
@@ -470,7 +507,7 @@ impl HostLoop {
                             .lock()
                             .unwrap()
                             .get(&token)
-                            .and_then(Punch::direct)
+                            .and_then(|path| path.punch.direct())
                             .unwrap_or(network.relay);
                         network.send(Packet::data(token, &buffer[..len]), to);
                     }
@@ -756,6 +793,7 @@ mod tests {
         let payload = super::super::encode_peer(&super::super::PeerInfo {
             punch,
             candidates: Candidates::of([at]),
+            account: Some(uuid::Uuid::from_u128(9)),
         });
         send(
             relay,
@@ -991,7 +1029,11 @@ mod tests {
         let (bytes, guest_on_server) = recv(&server);
         assert_eq!(bytes, b"connect");
         eventually("the host sees its guest direct", || {
-            host_bridge.direct_guests() == 1
+            host_bridge.links()
+                == vec![GuestLinkState {
+                    account: Some(uuid::Uuid::from_u128(9)),
+                    route: Route::Direct,
+                }]
         });
         server.send_to(b"challenge", guest_on_server).unwrap();
         assert_eq!(

@@ -240,6 +240,7 @@ mod tests {
             &PeerInfo {
                 punch: RelayToken([7; 16]),
                 candidates: Candidates::of(candidates.iter().map(|c| address(c))),
+                account: None,
             },
             now,
         )
