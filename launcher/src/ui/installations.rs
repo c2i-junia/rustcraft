@@ -223,10 +223,10 @@ fn row(app: &mut App, ui: &mut Ui, installation: &Installation, line_under: bool
                         .truncate(),
                     );
                 });
-                let (label, tone) = match &installation.track {
-                    Track::Official => (t.channel_official, Tone::Info),
-                    _ if installation.is_nightly() => (t.channel_nightly, Tone::Mode),
-                    _ => (t.channel_stable, Tone::Ok),
+                let (label, tone) = if installation.is_nightly() {
+                    (t.channel_nightly, Tone::Mode)
+                } else {
+                    (t.channel_stable, Tone::Ok)
                 };
                 widgets::pill(ui, label, tone);
             });
@@ -310,7 +310,6 @@ fn duplicate(app: &mut App, installation: &Installation) {
 pub enum TrackKind {
     Stable,
     Nightly,
-    Official,
     Fixed,
 }
 
@@ -376,7 +375,6 @@ impl Draft {
                 draft.fixed = v.clone();
                 TrackKind::Fixed
             }
-            Track::Official => TrackKind::Official,
         };
         draft.worlds = match &installation.worlds {
             Worlds::Own => WorldsKind::Own,
@@ -397,7 +395,6 @@ impl Draft {
             TrackKind::Stable => Track::Stable,
             TrackKind::Nightly => Track::Nightly,
             TrackKind::Fixed => Track::Fixed(self.fixed.clone()),
-            TrackKind::Official => Track::Official,
         }
     }
 
@@ -531,10 +528,6 @@ fn fields(app: &mut App, ui: &mut Ui, draft: &mut Draft) {
             fill(t.latest_nightly, &[&latest(Channel::Nightly)]),
         ));
     }
-    choices.push((
-        TrackKind::Official,
-        fill(t.official_version, &[&official_build(app)]),
-    ));
     choices.push((TrackKind::Fixed, t.fixed_version.to_string()));
     for (kind, label) in choices {
         if widgets::radio(ui, draft.track == kind, &label).clicked() {
@@ -641,26 +634,6 @@ fn fields(app: &mut App, ui: &mut Ui, draft: &mut Draft) {
                 draft.policy = policy;
             }
         }
-    }
-}
-
-/// The version of the official server, or why none is known.
-fn official_build(app: &App) -> String {
-    let t = app.t;
-    let hash = app.official_hash();
-    match (
-        hash,
-        hash.and_then(|h| app.index.as_ref().and_then(|i| i.speaking(h))),
-    ) {
-        (Some(_), Some(build)) => build.version.clone(),
-        (Some(_), None) => t.official_no_build.into(),
-        (None, _) if app.official_error => t.hub_unreachable.into(),
-        (None, _) => app
-            .index
-            .as_ref()
-            .and_then(|i| i.latest(Channel::Nightly))
-            .map(|b| b.version.clone())
-            .unwrap_or_else(|| "…".into()),
     }
 }
 

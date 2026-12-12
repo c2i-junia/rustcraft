@@ -285,8 +285,8 @@ fn account(app: &App, ui: &mut Ui) {
     );
 }
 
-/// The friends online, under the game: a Join button each, which plays the official server's
-/// installation and joins them at start. Hidden without an account or while none plays.
+/// The friends online, under the game: a Join button each, which plays the version of the
+/// official server on the selected installation and joins them at start. Hidden without an account or while none plays.
 fn friends(app: &mut App, ui: &mut Ui) {
     let t = app.t;
     let online: Vec<Friend> = match app.friends.state() {

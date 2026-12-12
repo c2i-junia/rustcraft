@@ -27,7 +27,6 @@ pub fn picture_of(installation: &Installation) -> Picture {
     match installation.track {
         Track::Stable => Picture::Terrain,
         Track::Nightly => Picture::Abyss,
-        Track::Official => Picture::Multiplayer,
         Track::Fixed(_) => Picture::Caves,
     }
 }

@@ -22,7 +22,7 @@ use std::{
 };
 
 use crate::{
-    config::{self, AfterLaunch, Config, Track, WorldPolicy},
+    config::{self, AfterLaunch, Config, WorldPolicy},
     friends,
     i18n::{self, Texts},
     index::{Build, Channel, Index},
@@ -100,10 +100,12 @@ pub struct Game {
 /// worlds checked) before the launcher forgets it.
 const JOIN_WAIT: Duration = Duration::from_secs(15 * 60);
 
-/// The friend the next game of the official installation joins at start.
+/// The friend the next game joins at start, on the official server.
 pub struct JoinFriend {
     pub account: String,
     pub name: String,
+    /// The version that speaks the official server's protocol: only its game joins.
+    version: String,
     asked: Instant,
 }
 
@@ -335,7 +337,7 @@ impl App {
     /// The version installation `id` would run now.
     pub fn version_of(&self, id: &str) -> Option<String> {
         let installation = self.config.get(id)?;
-        config::resolve(installation, self.index.as_ref(), self.official_hash())
+        config::resolve(installation, self.index.as_ref())
     }
 
     pub fn download_of(&self, version: &str) -> Option<&Download> {
@@ -408,19 +410,20 @@ impl App {
             return;
         }
         let Some(version) = self.version_of(id) else {
-            let official = self
-                .config
-                .get(id)
-                .is_some_and(|i| i.track == Track::Official);
-            self.error(if official && self.official_hash().is_some() {
-                self.t.no_build_for_official
-            } else if self.index.is_none() {
+            self.error(if self.index.is_none() {
                 self.t.no_index_yet
             } else {
                 self.t.no_version_for_installation
             });
             return;
         };
+        self.play_version(ctx, id, &version);
+    }
+
+    /// Plays `version` on installation `id`'s folder: download it if missing, check the worlds,
+    /// run.
+    fn play_version(&mut self, ctx: &egui::Context, id: &str, version: &str) {
+        let version = version.to_string();
         self.config.selected = Some(id.to_string());
         if !install::is_installed(&self.layout, &version) {
             self.download(ctx, &version, Some(id.to_string()), true);
@@ -506,7 +509,8 @@ impl App {
         let join = self
             .join_friend
             .take()
-            .filter(|j| installation.track == Track::Official && j.asked.elapsed() < JOIN_WAIT);
+            .filter(|j| j.version == version && j.asked.elapsed() < JOIN_WAIT);
+        let joins = join.is_some();
         match join {
             Some(join) if install::takes_join_friend_flag(&install) => {
                 extra = vec![
@@ -516,14 +520,13 @@ impl App {
                     join.name,
                 ];
             }
-            join => {
-                if join.is_some() {
-                    self.info(self.t.join_needs_newer);
-                }
-                if installation.track == Track::Official && install::takes_official_flag(&install) {
+            Some(_) => {
+                self.info(self.t.join_needs_newer);
+                if install::takes_official_flag(&install) {
                     args.push_str(" --official");
                 }
             }
+            None => {}
         }
         match launch::launch(&self.layout, &install, &folder, id, &args, &extra) {
             Ok(running) => {
@@ -535,7 +538,10 @@ impl App {
                 });
                 if let Some(i) = self.config.get_mut(id) {
                     i.last_played = Some(config::now());
-                    i.last_version = Some(version.to_string());
+                    // The version of a Join is not the installation's own
+                    if !joins {
+                        i.last_version = Some(version.to_string());
+                    }
                 }
                 self.save();
                 if self.config.settings.prune_unused {
@@ -568,34 +574,18 @@ impl App {
         removed
     }
 
-    /// Adds the installation of the official server, as the default configuration has it.
-    /// Returns its id.
-    pub fn add_official_installation(&mut self) -> Option<String> {
-        let mut official = Config::default()
-            .installations
-            .into_iter()
-            .find(|i| i.track == Track::Official)?;
-        official.id = self.config.new_id(&official.id);
-        let id = official.id.clone();
-        self.config.installations.push(official);
-        self.save();
-        Some(id)
-    }
-
-    /// The "Join" of a friend: plays the official installation (added if missing), whose game
-    /// joins the friend at start.
+    /// The "Join" of a friend: plays the version that speaks the official server's protocol on
+    /// the selected installation's folder (its account and settings), and its game joins the
+    /// friend at start.
     pub fn join(&mut self, ctx: &egui::Context, account: &str, name: &str) {
-        let id = match self
-            .config
-            .installations
-            .iter()
-            .find(|i| i.track == Track::Official)
-        {
-            Some(official) => official.id.clone(),
-            None => match self.add_official_installation() {
-                Some(id) => id,
-                None => return,
-            },
+        let id = self.selected();
+        let Some(index) = self.index.as_ref() else {
+            self.error(self.t.no_index_yet);
+            return;
+        };
+        let Some(version) = config::official_version(index, self.official_hash()) else {
+            self.error(self.t.no_build_for_official);
+            return;
         };
         if self.game_of(&id).is_some() {
             self.info(self.t.already_running);
@@ -604,9 +594,10 @@ impl App {
         self.join_friend = Some(JoinFriend {
             account: account.to_string(),
             name: name.to_string(),
+            version: version.clone(),
             asked: Instant::now(),
         });
-        self.play(ctx, &id);
+        self.play_version(ctx, &id, &version);
     }
 
     pub fn start_update(&mut self, ctx: &egui::Context) {

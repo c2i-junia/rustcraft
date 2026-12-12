@@ -22,8 +22,6 @@ pub enum Track {
     Nightly,
     /// This version, never updated.
     Fixed(String),
-    /// The build of the protocol the official server speaks.
-    Official,
 }
 
 /// Where an installation keeps its worlds and settings.
@@ -167,7 +165,6 @@ impl Installation {
         self.icon.unwrap_or(match self.track {
             Track::Stable => BlockIcon::Grass,
             Track::Nightly => BlockIcon::Ember,
-            Track::Official => BlockIcon::Brick,
             Track::Fixed(_) => BlockIcon::Stone,
         })
     }
@@ -176,7 +173,7 @@ impl Installation {
     pub fn is_nightly(&self) -> bool {
         match &self.track {
             Track::Stable => false,
-            Track::Nightly | Track::Official => true,
+            Track::Nightly => true,
             Track::Fixed(version) => version.contains("nightly"),
         }
     }
@@ -184,7 +181,7 @@ impl Installation {
 
 impl Default for Config {
     /// Stable on the game's own folder, so that nothing changes for a player who had the game;
-    /// Nightly beside it; and the build of the official server.
+    /// Nightly beside it.
     fn default() -> Self {
         let installation = |id: &str, name: &str, icon, track, worlds| Installation {
             id: id.into(),
@@ -213,13 +210,6 @@ impl Default for Config {
                     Track::Nightly,
                     Worlds::Own,
                 ),
-                installation(
-                    "official",
-                    "Serveur officiel",
-                    BlockIcon::Brick,
-                    Track::Official,
-                    Worlds::Own,
-                ),
             ],
             selected: Some("stable".into()),
             settings: Settings::default(),
@@ -232,7 +222,11 @@ impl Config {
     pub fn load(layout: &Layout) -> Self {
         std::fs::read_to_string(layout.config())
             .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|mut value| {
+                migrate(&mut value);
+                serde_json::from_value(value).ok()
+            })
             .unwrap_or_default()
     }
 
@@ -295,29 +289,70 @@ impl Config {
     pub fn versions_in_use(&self, index: Option<&Index>) -> Vec<String> {
         self.installations
             .iter()
-            .flat_map(|i| [resolve(i, index, None), i.last_version.clone()])
+            .flat_map(|i| [resolve(i, index), i.last_version.clone()])
             .flatten()
             .collect()
     }
 }
 
-/// The version `installation` runs with `index`: the newest of its channel, its fixed one, or
-/// for the official server the one `official` (its protocol hash) speaks. Without an index, or
-/// when no build speaks that protocol, the version it ran last.
-pub fn resolve(
-    installation: &Installation,
-    index: Option<&Index>,
-    official: Option<u64>,
-) -> Option<String> {
+/// Brings a `launcher.json` of an older launcher up to date, before it is read.
+///
+/// Launchers up to 0.1 had an "Official server" track and an installation of it by default.
+/// The launcher installs versions of the game, not servers: the default installation, never
+/// changed, goes; one the player made or changed becomes a Stable one, keeping its folder.
+/// `selected` then falls back to the first installation.
+fn migrate(config: &mut serde_json::Value) {
+    const DEFAULT_NAMES: [&str; 2] = ["Serveur officiel", "Official server"];
+    let Some(installations) = config
+        .get_mut("installations")
+        .and_then(|i| i.as_array_mut())
+    else {
+        return;
+    };
+    installations.retain_mut(|installation| {
+        if installation.get("track").and_then(|t| t.as_str()) != Some("official") {
+            return true;
+        }
+        let field = |key: &str| installation.get(key).cloned().unwrap_or_default();
+        let untouched = field("id") == "official"
+            && field("name")
+                .as_str()
+                .is_some_and(|n| DEFAULT_NAMES.contains(&n))
+            && field("args").as_str().unwrap_or_default().trim().is_empty()
+            && field("last_played").is_null();
+        if !untouched {
+            installation["track"] = "stable".into();
+        }
+        !untouched
+    });
+    let ids: Vec<String> = installations
+        .iter()
+        .filter_map(|i| i.get("id")?.as_str().map(String::from))
+        .collect();
+    let selected = config.get("selected").and_then(|s| s.as_str());
+    if selected.is_some_and(|s| !ids.iter().any(|id| id == s)) {
+        config["selected"] = ids.first().cloned().into();
+    }
+}
+
+/// The version that speaks the protocol of the official server, whose hash is `official`: what
+/// a friend's "Join" runs. A hub that does not say its version runs main: the nightly is the
+/// nearest build.
+pub fn official_version(index: &Index, official: Option<u64>) -> Option<String> {
+    match official {
+        Some(hash) => index.speaking(hash),
+        None => index.latest(Channel::Nightly),
+    }
+    .map(|b| b.version.clone())
+}
+
+/// The version `installation` runs with `index`: the newest of its channel or its fixed one.
+/// Without an index, the version it ran last.
+pub fn resolve(installation: &Installation, index: Option<&Index>) -> Option<String> {
     let from_index = index.and_then(|index| match &installation.track {
         Track::Stable => index.latest(Channel::Stable).map(|b| b.version.clone()),
         Track::Nightly => index.latest(Channel::Nightly).map(|b| b.version.clone()),
         Track::Fixed(version) => Some(version.clone()),
-        // A hub that does not say its version runs main: the nightly is the nearest build
-        Track::Official => match official {
-            Some(hash) => index.speaking(hash).map(|b| b.version.clone()),
-            None => index.latest(Channel::Nightly).map(|b| b.version.clone()),
-        },
     });
     match &installation.track {
         Track::Fixed(version) => Some(version.clone()),
@@ -385,6 +420,39 @@ mod tests {
     }
 
     #[test]
+    fn the_official_server_installation_goes_or_becomes_stable() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let official = |id: &str, name: &str, played: &str| {
+            format!(
+                r#"{{"id":"{id}","name":"{name}","icon":null,"track":"official","worlds":"own",
+                    "last_played":{played},"last_version":null,"args":"","world_policy":"ask"}}"#
+            )
+        };
+        let file = format!(
+            r#"{{"installations":[{},{},{},
+                {{"id":"stable","name":"Stable","track":"stable","worlds":"default"}}],
+               "selected":"official"}}"#,
+            official("official", "Serveur officiel", "null"),
+            official("mine", "My server build", "null"),
+            official("official-2", "Serveur officiel", "1797097709"),
+        );
+        std::fs::write(layout.config(), file).unwrap();
+        let config = Config::load(&layout);
+        assert!(config.get("official").is_none());
+        for kept in ["mine", "official-2"] {
+            let installation = config.get(kept).unwrap();
+            assert_eq!(installation.track, Track::Stable, "{kept}");
+            assert_eq!(installation.worlds, Worlds::Own, "{kept}");
+        }
+        assert_eq!(config.get("stable").unwrap().worlds, Worlds::Default);
+        assert_eq!(
+            config.selected.as_deref(),
+            Some(config.installations[0].id.as_str())
+        );
+    }
+
+    #[test]
     fn a_broken_file_gives_the_default_installations() {
         let dir = tempfile::tempdir().unwrap();
         let layout = Layout::new(dir.path());
@@ -401,19 +469,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let layout = Layout::new(dir.path());
         let mut config = Config::default();
-        config.get_mut("official").unwrap().worlds = Worlds::SharedWith("nightly".into());
-        let official = config.get("official").unwrap().clone();
+        let id = config.new_id("third");
+        let mut third = config.get("nightly").unwrap().clone();
+        third.id = id.clone();
+        third.worlds = Worlds::SharedWith("nightly".into());
+        config.installations.push(third);
+        let third = config.get(&id).unwrap().clone();
         assert_eq!(
-            config.game_folder(&layout, &official),
+            config.game_folder(&layout, &third),
             layout.profile("nightly")
         );
 
-        config.get_mut("nightly").unwrap().worlds = Worlds::SharedWith("official".into());
-        let official = config.get("official").unwrap().clone();
-        assert_eq!(
-            config.game_folder(&layout, &official),
-            layout.profile("official")
-        );
+        config.get_mut("nightly").unwrap().worlds = Worlds::SharedWith(id.clone());
+        let third = config.get(&id).unwrap().clone();
+        assert_eq!(config.game_folder(&layout, &third), layout.profile(&id));
     }
 
     #[test]
@@ -422,25 +491,21 @@ mod tests {
         let config = Config::default();
         let nightly = config.get("nightly").unwrap();
         assert_eq!(
-            resolve(nightly, Some(&index), None).unwrap(),
+            resolve(nightly, Some(&index)).unwrap(),
             "0.27.0-nightly.20261211"
         );
-        let official = config.get("official").unwrap();
         assert_eq!(
-            resolve(official, Some(&index), Some(0xaa)).unwrap(),
+            official_version(&index, Some(0xaa)).unwrap(),
             "0.27.0-nightly.20261210"
         );
-        assert_eq!(resolve(official, Some(&index), Some(0xdead)), None);
+        assert_eq!(official_version(&index, Some(0xdead)), None);
         assert_eq!(
-            resolve(official, Some(&index), None).unwrap(),
+            official_version(&index, None).unwrap(),
             "0.27.0-nightly.20261211"
         );
 
         let mut offline = nightly.clone();
         offline.last_version = Some("0.27.0-nightly.20261201".into());
-        assert_eq!(
-            resolve(&offline, None, None).unwrap(),
-            "0.27.0-nightly.20261201"
-        );
+        assert_eq!(resolve(&offline, None).unwrap(), "0.27.0-nightly.20261201");
     }
 }

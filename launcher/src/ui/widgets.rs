@@ -214,7 +214,6 @@ fn paint_button(
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     Ok,
-    Info,
     /// The nightlies.
     Mode,
 }
@@ -223,7 +222,6 @@ impl Tone {
     pub fn colors(self) -> (Color32, Color32, Color32) {
         match self {
             Tone::Ok => (c::OK_BG, c::OK, c::OK_DOT),
-            Tone::Info => (c::INFO_BG, c::INFO, c::INFO_DOT),
             Tone::Mode => (c::MODE_BG, c::MODE, c::MODE),
         }
     }

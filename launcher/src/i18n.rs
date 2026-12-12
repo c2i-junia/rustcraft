@@ -54,7 +54,6 @@ texts! {
     manage_installations: "Manage installations", "Gérer les installations";
     channel_stable: "Stable", "Stable";
     channel_nightly: "Nightly", "Nightly";
-    channel_official: "Official server", "Serveur officiel";
     reading_index: "Reading the list of versions…", "Lecture de la liste des versions…";
     no_version_for_installation: "No version to play for this installation.", "Aucune version à jouer pour cette installation.";
     search_installations: "Search installations", "Chercher une installation";
@@ -83,9 +82,6 @@ texts! {
     version: "Version", "Version";
     latest_stable: "Latest release · {}", "Dernière version stable · {}";
     latest_nightly: "Latest nightly · {}", "Dernière nightly · {}";
-    official_version: "The official server's version · {}", "La version du serveur officiel · {}";
-    official_no_build: "no build speaks its protocol yet", "aucune version ne parle encore son protocole";
-    hub_unreachable: "the hub does not answer", "le hub ne répond pas";
     fixed_version: "A fixed version", "Une version fixe";
     choose_version: "Choose a version", "Choisir une version";
     installed: "installed", "installée";

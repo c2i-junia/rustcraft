@@ -64,9 +64,6 @@ pub mod c {
     pub const WARN: Color32 = hex(0xffb27a);
     pub const WARN_BG: Color32 = hex(0x4a210c);
     pub const WARN_DOT: Color32 = hex(0xff6a1a);
-    pub const INFO: Color32 = hex(0x9fe9ff);
-    pub const INFO_BG: Color32 = hex(0x14283c);
-    pub const INFO_DOT: Color32 = hex(0x5fe1ff);
     pub const DANGER: Color32 = hex(0xff9a86);
     pub const DANGER_BG: Color32 = hex(0x2c1a15);
     pub const DANGER_LINE: Color32 = hex(0x7a2f22);
