@@ -5,23 +5,21 @@ use web_time::{Duration, Instant};
 
 use accesskit::Role;
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, UiGlobalTransform};
+use bevy::ui::UiGlobalTransform;
 
 use super::harness::{Harness, Options, SCREEN, STARTUP};
 use super::helpers::{main_menu, main_menu_with};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
+use crate::account::DEFAULT_PLAYER_NAME;
 use crate::constants::{INTERFACE_SETTINGS_PATH, PLAYER_NAME_PATH};
-use crate::network::{hash_string_to_u64, CurrentPlayerProfile};
+use crate::network::CurrentPlayerProfile;
 use crate::player::skin::built_in_skin_path;
 use crate::ui::assets::TITLE_IMAGE_PATH;
 use crate::ui::credits::Credits;
 use crate::ui::menus::home::{current_build_label, version_label, VersionLabel, BENCH_LABEL};
 use crate::ui::menus::multi::SERVERS_TITLE;
 use crate::ui::menus::panorama::{Panorama, PanoramaBackground, PanoramaMaterial};
-use crate::ui::menus::player_name::{
-    PlayerNameInput, CHOOSE_NAME_TITLE, DEFAULT_PLAYER_NAME, PLAYER_NAME_TITLE,
-};
 use crate::ui::menus::settings::about::{AboutVersion, CREDITS_LABEL};
 use crate::ui::menus::settings::interface::DEVELOPER_MODE;
 use crate::ui::menus::settings::SettingsRoot;
@@ -33,6 +31,7 @@ use crate::ui::quit::QuittingCard;
 use crate::ui::settings::InterfaceSettings;
 use crate::ui::theme;
 use crate::ui::widgets::dev_pill::DevPill;
+use crate::ui::widgets::dialog::DialogRoot;
 use crate::ui::widgets::friends_button::{FriendsButton, FRIENDS_LABEL};
 use crate::ui::widgets::hints::HintBar;
 
@@ -548,12 +547,7 @@ fn the_logo_is_sharp_at_every_size() {
     }
 }
 
-/// The name saved in the game folder of `h`.
-fn saved_name(h: &Harness) -> Option<String> {
-    std::fs::read_to_string(h.folder().join(PLAYER_NAME_PATH)).ok()
-}
-
-/// A client started as on a first launch: no name given.
+/// A client started as on a first launch: no name given, no account.
 fn first_launch(folder: GameFolder) -> Harness {
     let options = Options {
         player_name: None,
@@ -566,89 +560,40 @@ fn first_launch(folder: GameFolder) -> Harness {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_first_launch_asks_for_a_name_and_saves_it() {
+fn the_first_launch_opens_on_the_main_menu_with_nothing_to_fill_in() {
     let mut h = first_launch(GameFolder::new());
-    let dialog = || L::role_lang(Role::Dialog, CHOOSE_NAME_TITLE);
-    h.wait_for(&dialog(), SCREEN);
-    h.frames(2);
-    h.snapshot("choose_your_name");
-    let save = h.get(&L::role_lang(Role::Button, "common.save").within(dialog()));
-    assert!(h.world().get::<InteractionDisabled>(save).is_some());
-
-    h.type_text("Steve");
-    h.frames(2);
-    assert!(h.world().get::<InteractionDisabled>(save).is_none());
-    h.press(KeyCode::Enter);
-    h.frames(3);
-
-    assert!(!h.is_visible(&dialog()));
-    assert_eq!(h.world().resource::<CurrentPlayerProfile>().name, "Steve");
-    assert!(h.is_visible(&L::role(Role::Button, "Steve")));
-    assert!(saved_name(&h).unwrap().contains("\"Steve\""));
-    assert_eq!(
-        h.focus_label().as_deref(),
-        Some(crate::i18n::tr("home.singleplayer"))
-    );
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_first_launch_dismissed_plays_as_player_and_saves_nothing() {
-    let mut h = first_launch(GameFolder::new());
-    h.wait_for(&L::role_lang(Role::Dialog, CHOOSE_NAME_TITLE), SCREEN);
-    h.press(KeyCode::Escape);
-    h.frames(3);
-    assert!(!h.is_visible(&L::role_lang(Role::Dialog, CHOOSE_NAME_TITLE)));
+    h.frames(5);
+    assert!(h.find(&L::marker::<DialogRoot>()).is_empty());
     assert_eq!(
         h.world().resource::<CurrentPlayerProfile>().name,
         DEFAULT_PLAYER_NAME
     );
-    assert_eq!(saved_name(&h), None);
+    // the name button offers to log in
+    assert!(h.is_visible(&L::role_lang(Role::Button, "account.log_in")));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.singleplayer"))
+    );
+    h.assert_layout_sane();
 }
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_saved_name_is_used_without_asking() {
+fn a_name_saved_by_an_older_game_is_ignored() {
     let folder = GameFolder::new().with_file(PLAYER_NAME_PATH, "(name: \"Alex\")");
     let mut h = first_launch(folder);
     h.frames(5);
-    assert!(h
-        .find(&L::role_lang(Role::Dialog, CHOOSE_NAME_TITLE))
-        .is_empty());
-    assert_eq!(h.world().resource::<CurrentPlayerProfile>().name, "Alex");
-    assert!(h.is_visible(&L::role(Role::Button, "Alex")));
+    assert!(h.find(&L::marker::<DialogRoot>()).is_empty());
+    assert_eq!(
+        h.world().resource::<CurrentPlayerProfile>().name,
+        DEFAULT_PLAYER_NAME
+    );
 }
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_name_given_on_the_command_line_wins_over_the_saved_one() {
-    let folder = GameFolder::new().with_file(PLAYER_NAME_PATH, "(name: \"Alex\")");
-    let h = main_menu_with(folder);
-    assert_eq!(h.world().resource::<CurrentPlayerProfile>().name, "Tester");
-    assert!(saved_name(&h).unwrap().contains("\"Alex\""));
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_name_button_changes_the_name() {
+fn the_name_given_on_the_command_line_is_shown_on_the_name_button() {
     let mut h = main_menu();
-    h.click(&L::role(Role::Button, "Tester"));
-    let dialog = || L::role_lang(Role::Dialog, PLAYER_NAME_TITLE);
-    h.wait_for(&dialog(), SCREEN);
-    h.frames(2);
-    assert_eq!(h.value_of::<PlayerNameInput>(), "Tester");
-    let save = h.get(&L::role_lang(Role::Button, "common.save").within(dialog()));
-    assert!(h.world().get::<InteractionDisabled>(save).is_some());
-
-    h.type_text("Notch");
-    h.frames(2);
-    h.press(KeyCode::Enter);
-    h.frames(3);
-
-    assert!(!h.is_visible(&dialog()));
-    let profile = h.world().resource::<CurrentPlayerProfile>();
-    assert_eq!(profile.name, "Notch");
-    assert_eq!(profile.id, hash_string_to_u64("Notch"));
-    assert!(h.is_visible(&L::role(Role::Button, "Notch")));
-    assert!(saved_name(&h).unwrap().contains("\"Notch\""));
+    assert_eq!(h.world().resource::<CurrentPlayerProfile>().name, "Tester");
+    assert!(h.is_visible(&L::role(Role::Button, "Tester")));
 }

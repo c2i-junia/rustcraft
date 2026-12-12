@@ -15,9 +15,10 @@ use bevy::{
     ui_widgets::{observe, Activate, Button as UiButton},
 };
 
-use super::account::open_account_on_activate;
+use super::account::{
+    name_button_label, open_account_on_activate, require_account, PlayerNameButton,
+};
 use super::background::panorama_background;
-use super::player_name::PlayerNameButton;
 use super::settings::{OpenSettingsOn, SettingsTab};
 use super::skins::{spawn_home_preview, HomePreview, HOME_PREVIEW_WIDTH_VH, SKINS_TITLE};
 use super::MenuState;
@@ -198,7 +199,11 @@ pub fn fit_the_logo(mut logos: Query<(&mut Node, &ComputedNode), With<Logo>>) {
 pub fn home_setup(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    profile: Res<CurrentPlayerProfile>,
+    (profile, account, explicit): (
+        Res<CurrentPlayerProfile>,
+        Option<Res<crate::account::Account>>,
+        Option<Res<crate::account::ExplicitPlayerName>>,
+    ),
     paths: Res<shared::GameFolderPaths>,
     (interface, key_map): (Res<InterfaceSettings>, Res<KeyMap>),
     mut preview: HomePreview,
@@ -366,7 +371,11 @@ pub fn home_setup(
         ))
         .id();
     commands.spawn((
-        button(&profile.name, ButtonVariant::Ghost, font.clone()),
+        button(
+            &name_button_label(account.as_deref(), explicit.is_some(), &profile),
+            ButtonVariant::Ghost,
+            font.clone(),
+        ),
         PlayerNameButton,
         observe(open_account_on_activate),
         ChildOf(skin),
@@ -453,6 +462,10 @@ pub fn light_the_version(
 pub fn activate_main_menu_button(
     event: On<Activate>,
     buttons: Query<&MainMenuButton>,
+    (account, explicit): (
+        Option<Res<crate::account::Account>>,
+        Option<Res<crate::account::ExplicitPlayerName>>,
+    ),
     mut menu_state: ResMut<NextState<MenuState>>,
     asset_server: Res<AssetServer>,
     focus: Res<InputFocus>,
@@ -469,7 +482,17 @@ pub fn activate_main_menu_button(
             commands.insert_resource(super::packs::PacksScreenContext::Global);
             menu_state.set(MenuState::Packs);
         }
-        MainMenuButton::Skin => menu_state.set(MenuState::Skins),
+        // the skin is the account's: a player without one is asked to log in first
+        MainMenuButton::Skin => {
+            let gate = (account.as_deref(), explicit.is_some());
+            if require_account(&mut commands, gate, |world: &mut World| {
+                world
+                    .resource_mut::<NextState<MenuState>>()
+                    .set(MenuState::Skins);
+            }) {
+                menu_state.set(MenuState::Skins);
+            }
+        }
         MainMenuButton::Settings => menu_state.set(MenuState::Settings),
         MainMenuButton::About => {
             commands.insert_resource(OpenSettingsOn(SettingsTab::About));

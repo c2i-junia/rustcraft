@@ -17,7 +17,7 @@ use super::harness::Options;
 use super::seed::GameFolder;
 use crate::camera::{underwater_fog_system, CameraController};
 use crate::constants::SAVE_PATH;
-use crate::network::hash_string_to_u64;
+use crate::network::solo_player::solo_player_id;
 use crate::player::PlayerBody;
 use crate::world::clouds::Clouds;
 use crate::world::rendering::shaders::{Antialiasing, ShaderFeatures};
@@ -37,7 +37,7 @@ pub(super) fn folder() -> GameFolder {
     let folder = GameFolder::new()
         .with_file("video.ron", "(render_distance: 16)")
         .with_seeded_world("Shaders", SEED, 0, Duration::ZERO);
-    let id = hash_string_to_u64(PLAYER);
+    let id = solo_player_id();
     let mut player = Player::new(id, PLAYER.to_string(), SITE, Transform::default());
     player.is_flying = true;
     let players = folder

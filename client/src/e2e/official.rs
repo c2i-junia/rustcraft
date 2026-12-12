@@ -55,7 +55,6 @@ fn a_game_started_for_the_official_server_joins_it_without_a_click() {
         ..Options::default()
     };
     let mut h = Harness::start(logged_out_folder(), options);
-    // (its toast may be gone already: it shows from the first frame, before a slow start ends)
     h.wait_for(&L::role(Role::Dialog, ACCOUNT_TITLE), STARTUP);
     assert_eq!(h.game_state(), GameState::Menu);
 }
@@ -70,7 +69,6 @@ fn a_logged_out_player_is_asked_to_log_in_first() {
     );
     join_official(&mut h);
     h.wait_for(&L::role(Role::Dialog, ACCOUNT_TITLE), SCREEN);
-    assert!(h.is_visible(&L::text(tr("home.official_needs_account"))));
     assert_eq!(h.game_state(), GameState::Menu);
 }
 

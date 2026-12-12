@@ -17,7 +17,7 @@ use super::seed::GameFolder;
 use super::shaders::{hour, looking, surface};
 use crate::camera::{underwater_fog_system, CameraController};
 use crate::constants::SAVE_PATH;
-use crate::network::hash_string_to_u64;
+use crate::network::solo_player::solo_player_id;
 use crate::player::PlayerBody;
 use crate::world::time::ClientTime;
 use crate::world::{BlockChanged, ClientWorldMap, GraphicsSettings, WorldRenderRequestUpdateEvent};
@@ -63,7 +63,7 @@ pub(super) fn place(h: &mut Harness, blocks: Vec<(IVec3, Option<BlockData>)>) {
 pub(super) fn settled_world() -> (Harness, Entity) {
     // in creative: it does not die while the pictures are taken
     let folder = GameFolder::new().with_world("Caves");
-    let id = hash_string_to_u64("Tester");
+    let id = solo_player_id();
     let mut player = Player::new(
         id,
         "Tester".to_string(),

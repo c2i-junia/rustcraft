@@ -1,7 +1,7 @@
 use crate::network::leave::{Quitting, STOP_TIMEOUT};
 use crate::network::{
-    hash_string_to_u64, open_connection, CurrentPlayerProfile, LocalServerAddress,
-    LocalServerHandle, SendGameMessageExtension, TargetServer, TargetServerState,
+    open_connection, CurrentPlayerProfile, LocalServerAddress, LocalServerHandle,
+    SendGameMessageExtension, TargetServer, TargetServerState,
 };
 use bevy::prelude::*;
 use bevy_renet::RenetClient;
@@ -233,13 +233,13 @@ pub fn finish_stopping_local_server(
             }
         }
         _ => {
-            let (Some(LocalServerAddress(addr)), Some(profile)) =
+            let (Some(LocalServerAddress(addr)), Some(_)) =
                 (address.as_deref(), profile.as_deref())
             else {
                 return;
             };
-            // the server of a solo world, which the player joins by the id of its name
-            match open_connection(*addr, hash_string_to_u64(&profile.name)) {
+            // the server of a solo world, which the player joins as the solo player
+            match open_connection(*addr, super::solo_player::solo_player_id()) {
                 Ok((client, transport)) => {
                     info!("Connecting again to the local server left running, to stop it");
                     commands.insert_resource(client);

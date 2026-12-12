@@ -34,14 +34,14 @@ use rustcraft_protocol::friends::{
 use shared::GameFolderPaths;
 use uuid::Uuid;
 
-use super::account::{add_to_panel, NextDialog, Screen};
+use super::account::{add_to_panel, require_account, NextDialog, Screen};
 use super::pause::PauseMenu;
 use super::profile::level_label;
 use super::{
     follow_focus_with_hints, list_hint_bar, text, ListEmpty, ListFocus, ListHints, MenuState,
 };
 use crate::account::hub::HubError;
-use crate::account::Account;
+use crate::account::{Account, ExplicitPlayerName};
 use crate::camera::ViewSettings;
 use crate::friends::calls::FriendCalls;
 use crate::friends::host::{HostingAction, HostingControls};
@@ -498,7 +498,11 @@ fn open_panel(
     hosting: Option<Res<FriendsHosting>>,
     settings: Option<Res<ViewSettings>>,
     focus: Res<InputFocus>,
-    assets: Res<AssetServer>,
+    (assets, account, explicit): (
+        Res<AssetServer>,
+        Option<Res<Account>>,
+        Option<Res<ExplicitPlayerName>>,
+    ),
     mut commands: Commands,
 ) {
     if !roots.is_empty() {
@@ -509,6 +513,20 @@ fn open_panel(
         GameState::Menu => FriendsContext::Menu,
         _ => return,
     };
+    // the friends are those of an account: on the menus, a player without one is asked to log
+    // in first (a game has no Account dialog: the drawer says to log in from the menu)
+    let opener = open.opener;
+    if context == FriendsContext::Menu
+        && !require_account(
+            &mut commands,
+            (account.as_deref(), explicit.is_some()),
+            move |world: &mut World| {
+                world.trigger(OpenFriendsPanel { opener });
+            },
+        )
+    {
+        return;
+    }
     // in a world of the player's own, as the game menu offers it
     let host = context == FriendsContext::Game
         && hosting.is_some()

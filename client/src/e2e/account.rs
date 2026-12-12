@@ -14,12 +14,15 @@ use super::seed::GameFolder;
 use crate::account::file::{unix_now, AccountFile};
 use crate::account::test_hub::{Canned, TestHub};
 use crate::account::Account;
-use crate::constants::{ACCOUNT_PATH, PLAYER_NAME_PATH};
-use crate::network::{hash_string_to_u64, CurrentPlayerProfile};
+use crate::constants::ACCOUNT_PATH;
+use crate::network::solo_player::solo_player_id;
+use crate::network::CurrentPlayerProfile;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
+use crate::ui::menus::account::AfterLogIn;
 use crate::ui::menus::account::{ACCOUNT_TITLE, RECOVERY_CODE_TITLE, RECOVER_TITLE};
-use crate::ui::menus::player_name::PLAYER_NAME_TITLE;
+use crate::ui::menus::skins::SKINS_TITLE;
+use crate::ui::menus::MenuState;
 use crate::ui::widgets::dialog::DialogPanel;
 use rustcraft_protocol::api::AccountSummary;
 use rustcraft_protocol::identity::player_id;
@@ -41,7 +44,7 @@ fn certificate_json() -> String {
     )
 }
 
-/// A client with a saved name, so that it asks for none, on the hub at `hub`.
+/// A client given no name, on the hub at `hub`.
 pub(super) fn client(folder: GameFolder, hub: &str) -> Harness {
     let options = Options {
         player_name: None,
@@ -53,13 +56,17 @@ pub(super) fn client(folder: GameFolder, hub: &str) -> Harness {
     h
 }
 
+/// The label of the name button of a player without an account: Log in.
+const LOGGED_OUT: &str = "account.log_in";
+
+/// A folder of a player without an account, as on a first launch.
 pub(super) fn logged_out_folder() -> GameFolder {
-    GameFolder::new().with_file(PLAYER_NAME_PATH, "(name: \"Alex\")")
+    GameFolder::new()
 }
 
 /// A folder of a player logged in as Steve to `hub`, with a certificate that needs no renewal.
 pub(super) fn logged_in_folder(hub: &str) -> GameFolder {
-    let folder = GameFolder::new().with_file(PLAYER_NAME_PATH, "(name: \"Alex\")");
+    let folder = GameFolder::new();
     let summary = AccountSummary {
         id: Uuid::from_u128(1),
         username: "Steve".into(),
@@ -88,7 +95,7 @@ fn golden(h: &mut Harness, title: &str, name: &str) {
     h.assert_screenshot_of(&L::marker::<DialogPanel>().within(dialog(title)), name);
 }
 
-/// Opens the Account dialog from the name button, named `name`.
+/// Opens the Account dialog from the name button, labelled `name` (a name, or a key).
 #[track_caller]
 fn open_account(h: &mut Harness, name: &str) {
     h.click(&L::role(Role::Button, name));
@@ -130,7 +137,7 @@ fn wait_for_requests(h: &mut Harness, hub: &TestHub, count: usize) {
 fn logging_in_makes_the_account_the_player_and_asks_for_a_certificate() {
     let hub = TestHub::start(vec![Canned::ok(SESSION), Canned::ok(&certificate_json())]);
     let mut h = client(logged_out_folder(), &hub.url);
-    open_account(&mut h, "Alex");
+    open_account(&mut h, LOGGED_OUT);
     golden(&mut h, ACCOUNT_TITLE, "account_login");
     let log_in = h.get(&button("Log in", ACCOUNT_TITLE));
     assert!(h.world().get::<InteractionDisabled>(log_in).is_some());
@@ -176,7 +183,7 @@ fn logging_in_makes_the_account_the_player_and_asks_for_a_certificate() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn copying_or_cutting_a_password_leaves_the_clipboard_alone() {
     let mut h = client(logged_out_folder(), "http://127.0.0.1:1");
-    open_account(&mut h, "Alex");
+    open_account(&mut h, LOGGED_OUT);
     let sentinel = "not the password";
     let has_clipboard = h
         .world_mut()
@@ -211,7 +218,7 @@ fn a_wrong_password_is_said_under_the_field_and_the_dialog_stays() {
         "Wrong username or password.",
     )]);
     let mut h = client(logged_out_folder(), &hub.url);
-    open_account(&mut h, "Alex");
+    open_account(&mut h, LOGGED_OUT);
     fill_in(&mut h, "Steve", PASSWORD);
     h.press(KeyCode::Enter);
 
@@ -231,7 +238,7 @@ fn a_hub_that_cannot_be_reached_is_said_in_a_toast() {
     // hub of another test meanwhile, which then answers "No such route."
     let port = 1;
     let mut h = client(logged_out_folder(), &format!("http://127.0.0.1:{port}"));
-    open_account(&mut h, "Alex");
+    open_account(&mut h, LOGGED_OUT);
     fill_in(&mut h, "Steve", PASSWORD);
     h.press(KeyCode::Enter);
 
@@ -249,7 +256,7 @@ fn a_hub_that_cannot_be_reached_is_said_in_a_toast() {
 fn creating_an_account_shows_the_recovery_code_until_it_is_written_down() {
     let hub = TestHub::start(vec![Canned::ok(CREATED), Canned::ok(&certificate_json())]);
     let mut h = client(logged_out_folder(), &hub.url);
-    open_account(&mut h, "Alex");
+    open_account(&mut h, LOGGED_OUT);
     h.click(&L::role(Role::Tab, "Create account"));
     h.wait_for(&L::role(Role::TextInput, "Confirm password"), SCREEN);
     let create = h.get(&button("Create account", ACCOUNT_TITLE));
@@ -292,7 +299,7 @@ fn creating_an_account_shows_the_recovery_code_until_it_is_written_down() {
 fn the_forgotten_password_is_recovered_with_the_code() {
     let hub = TestHub::start(vec![Canned::ok(CREATED), Canned::ok(&certificate_json())]);
     let mut h = client(logged_out_folder(), &hub.url);
-    open_account(&mut h, "Alex");
+    open_account(&mut h, LOGGED_OUT);
     h.click(&L::text("Forgot password?"));
     h.wait_for(&dialog(RECOVER_TITLE), SCREEN);
     h.frames(2);
@@ -314,11 +321,41 @@ fn the_forgotten_password_is_recovered_with_the_code() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_name_dialog_is_reached_from_the_account_dialog() {
+fn an_action_that_needs_an_account_asks_for_one_then_goes_on_once_logged_in() {
+    let hub = TestHub::start(vec![Canned::ok(SESSION), Canned::ok(&certificate_json())]);
+    let mut h = client(logged_out_folder(), &hub.url);
+    h.click(&L::role_lang(Role::Button, SKINS_TITLE));
+    h.wait_for(&dialog(ACCOUNT_TITLE), SCREEN);
+    h.frames(2);
+    assert_eq!(h.menu_state(), MenuState::Main);
+    fill_in(&mut h, "Steve", PASSWORD);
+    h.press(KeyCode::Enter);
+
+    h.wait_until("the skins, once logged in", SCREEN, |world| {
+        *world.resource::<State<MenuState>>().get() == MenuState::Skins
+    });
+    assert!(matches!(account(&h), Account::LoggedIn(_)));
+    assert!(!h.is_visible(&dialog(ACCOUNT_TITLE)));
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn closing_the_account_dialog_drops_what_needed_it_and_solo_needs_none() {
     let mut h = client(logged_out_folder(), "http://127.0.0.1:1");
-    open_account(&mut h, "Alex");
-    h.click(&button("Play offline as...", ACCOUNT_TITLE));
-    h.wait_for(&dialog(PLAYER_NAME_TITLE), SCREEN);
+    h.click(&L::role_lang(Role::Button, SKINS_TITLE));
+    h.wait_for(&dialog(ACCOUNT_TITLE), SCREEN);
+    h.frames(2);
+    h.press(KeyCode::Escape);
+    h.frames(4);
+    assert!(!h.is_visible(&dialog(ACCOUNT_TITLE)));
+    assert!(h.world().get_resource::<AfterLogIn>().is_none());
+    assert_eq!(h.menu_state(), MenuState::Main);
+
+    h.click(&L::lang("home.singleplayer"));
+    h.wait_until("the solo screen", SCREEN, |world| {
+        *world.resource::<State<MenuState>>().get() == MenuState::Solo
+    });
+    assert!(h.find(&dialog(ACCOUNT_TITLE)).is_empty());
 }
 
 #[test]
@@ -359,7 +396,7 @@ fn a_logged_in_account_shows_its_hub_and_its_profile_and_logs_out() {
     );
 
     h.click(&button("Log out", ACCOUNT_TITLE));
-    h.wait_for(&L::role(Role::Button, "Alex"), SCREEN);
+    h.wait_for(&L::role(Role::Button, LOGGED_OUT), SCREEN);
     assert_eq!(account(&h), Account::LoggedOut);
     assert!(!h.folder().join(ACCOUNT_PATH).exists());
     h.wait_for(&L::text("Logged out."), SCREEN);
@@ -407,7 +444,7 @@ fn a_session_the_hub_no_longer_knows_logs_out() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_logged_in_player_is_in_its_solo_worlds_the_player_of_its_name() {
+fn logging_in_leaves_the_player_its_solo_worlds() {
     let hub = "http://127.0.0.1:1";
     let folder = logged_in_folder(hub).with_world("Kept").with_items(
         "Kept",
@@ -422,10 +459,11 @@ fn a_logged_in_player_is_in_its_solo_worlds_the_player_of_its_name() {
     h.click(&L::lang("home.singleplayer"));
     h.play_world("Kept");
     h.wait_for_game_state(GameState::Game, SERVER);
-    h.wait_until("the player of the name Steve", SERVER, |w| {
+    // the world was seeded for the solo player, whatever its name: logged in, it is still it
+    h.wait_until("the solo player", SERVER, |w| {
         w.try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
             .and_then(|mut players| players.single(w).ok().map(|player| player.id))
-            == Some(hash_string_to_u64("Steve"))
+            == Some(solo_player_id())
     });
     h.wait_until("the inventory saved before the log-in", SERVER, |w| {
         slot(w, 0) == Some((ItemId::Stick, 5))
@@ -448,5 +486,5 @@ fn a_session_the_hub_no_longer_knows_at_renewal_logs_out() {
     assert_eq!(hub.requests()[0].path, "/v1/certificates");
     assert_eq!(account(&h), Account::LoggedOut);
     assert!(!h.folder().join(ACCOUNT_PATH).exists());
-    h.wait_for(&L::role(Role::Button, "Alex"), SCREEN);
+    h.wait_for(&L::role(Role::Button, LOGGED_OUT), SCREEN);
 }

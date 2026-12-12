@@ -22,7 +22,7 @@ use shared::{GameFolderPaths, SaveCounter, ServerPark};
 
 use super::cleanup::join_local_server;
 use super::session::{ConnectStep, ConnectWatch, SessionOrigin};
-use super::setup::{hash_string_to_u64, solo_config, CurrentPlayerProfile, LocalServerHandle};
+use super::setup::{solo_config, CurrentPlayerProfile, LocalServerHandle};
 use crate::bench::BenchSession;
 use crate::menus::solo::{SelectedWorld, SoloScreen, WorldCard};
 use crate::menus::worlds::start_world;
@@ -219,11 +219,12 @@ fn prepare(
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     let addr = socket.local_addr()?;
     info!("Preparing the world {name} in the background");
+    super::solo_player::adopt_older_player(paths, &name);
     let saves = SaveCounter::default();
-    // the player of a world is known by the hash of its name (`CurrentPlayerProfile::id_in`)
+    // the player of a world is the solo player (`CurrentPlayerProfile::id_in`)
     let solo_host = player
         .as_deref()
-        .map(|player| shared::SoloHost::new(hash_string_to_u64(player)));
+        .map(|_| shared::SoloHost::new(super::solo_player::solo_player_id()));
     let park = ServerPark::default();
     let config = solo_config(name.clone(), solo_host.clone(), saves.clone(), paths);
     let (paths, server_park) = (paths.clone(), park.clone());

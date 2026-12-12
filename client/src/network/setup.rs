@@ -84,12 +84,13 @@ impl CurrentPlayerProfile {
         }
     }
 
-    /// The id the player connects with: in a solo world always the hash of its name, as before
-    /// the accounts, so that logging in leaves it the player of its worlds; on a server the
-    /// account's id when logged in, which a server of the hub checks before the handshake.
+    /// The id the player connects with: in a solo world always the one of the solo player
+    /// (`solo_player`), whatever its name, so that logging in or out leaves it the player of
+    /// its worlds; on a server the account's id when logged in, which a server of the hub
+    /// checks before the handshake.
     pub(crate) fn id_in(&self, origin: Option<&SessionOrigin>) -> PlayerId {
         match origin {
-            Some(origin) if origin.is_world() => hash_string_to_u64(&self.name),
+            Some(origin) if origin.is_world() => super::solo_player::solo_player_id(),
             _ => self.id,
         }
     }
@@ -389,10 +390,11 @@ pub fn launch_local_server_system(
     debug!("Obtained UDP socket: {}", addr);
 
     let paths = paths.clone();
+    super::solo_player::adopt_older_player(&paths, &world_name);
     let saves = SaveCounter::default();
     commands.insert_resource(LocalSaves(saves.clone()));
-    // the player of a world is known by the hash of its name (`CurrentPlayerProfile::id_in`)
-    let solo_host = profile.map(|profile| shared::SoloHost::new(hash_string_to_u64(&profile.name)));
+    // the player of a world is the solo player (`CurrentPlayerProfile::id_in`)
+    let solo_host = profile.map(|_| shared::SoloHost::new(super::solo_player::solo_player_id()));
     match &solo_host {
         Some(solo_host) => commands.insert_resource(LocalSoloHost(solo_host.clone())),
         None => commands.remove_resource::<LocalSoloHost>(),

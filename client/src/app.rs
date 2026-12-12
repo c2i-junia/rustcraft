@@ -4,6 +4,7 @@ use bevy::app::{TaskPoolOptions, TaskPoolThreadAssignmentPolicy};
 use bevy::prelude::*;
 use shared::GameFolderPaths;
 
+use crate::account::DEFAULT_PLAYER_NAME;
 use crate::account::{account_plugin, Account, ExplicitPlayerName, HubUrl};
 use crate::audio::{self, settings::load_audio_settings};
 use crate::camera::load_view_settings;
@@ -12,7 +13,6 @@ use crate::input::keyboard::get_bindings;
 use crate::network;
 use crate::player::skin::ChosenSkin;
 use crate::state::{GameState, PlayerNameSupplied, TexturePath};
-use crate::ui::menus::player_name::{load_player_name, AskPlayerName, DEFAULT_PLAYER_NAME};
 use crate::ui::menus::{self, solo::SelectedWorld};
 use crate::ui::quit::quit_plugin;
 use crate::ui::rebuild::rebuild_plugin;
@@ -66,7 +66,7 @@ fn lower_priority() -> Option<std::sync::Arc<dyn Fn() + Send + Sync + 'static>> 
 pub struct ClientSettings {
     pub game_folder_paths: GameFolderPaths,
     pub texture_path: String,
-    /// Overrides the saved name; with neither, the main menu asks for one.
+    /// The name of this run, instead of the account's; with neither, `DEFAULT_PLAYER_NAME`.
     pub player_name: Option<String>,
     /// The hub accounts are made on and logged in to.
     pub hub: String,
@@ -82,28 +82,15 @@ pub fn add_client(app: &mut App, settings: ClientSettings) {
         hub,
     } = settings;
     let account = Account::load(&game_folder_paths);
-    // The name given on the command line, then the account's, then the saved one
-    let explicit_name = player_name.is_some();
-    let mut account_id = None;
-    let supplied = match player_name {
-        Some(name) => Some(name),
-        None => match account.profile() {
-            Some((name, id)) => {
-                account_id = Some(id);
-                Some(name)
-            }
-            None => load_player_name(&game_folder_paths),
-        },
-    };
-    if explicit_name {
+    // The name given on the command line, then the account's: nothing is asked at launch, an
+    // account only when something needs one (`ui::menus::account::require_account`)
+    if player_name.is_some() {
         app.insert_resource(ExplicitPlayerName);
     }
-    let player_name = match supplied {
-        Some(name) => name,
-        None => {
-            app.insert_resource(AskPlayerName);
-            DEFAULT_PLAYER_NAME.to_string()
-        }
+    let (player_name, account_id) = match (player_name, account.profile()) {
+        (Some(name), _) => (name, None),
+        (None, Some((name, id))) => (name, Some(id)),
+        (None, None) => (DEFAULT_PLAYER_NAME.to_string(), None),
     };
     network::add_base_netcode(app);
     let (render_distance, clouds, biome_blend, graphics) = load_video_settings(&game_folder_paths);

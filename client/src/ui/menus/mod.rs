@@ -13,7 +13,6 @@ pub mod multi;
 pub mod packs;
 pub mod panorama;
 pub mod pause;
-pub mod player_name;
 pub mod profile;
 pub mod progress;
 pub mod round_results;
@@ -29,7 +28,6 @@ pub mod worlds;
 use bevy::prelude::*;
 use bevy_inspector_egui::bevy_egui::PrimaryEguiContext;
 pub use home::*;
-use player_name::{ask_player_name_on_first_launch, AskPlayerName};
 
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
@@ -85,15 +83,7 @@ pub fn menu_plugin(app: &mut App) {
                 .chain(),
         )
         // Systems to handle the main menu screen
-        .add_systems(
-            OnEnter(MenuState::Main),
-            // after the main menu, whose focus the dialog gives back when it closes
-            (
-                home_setup,
-                ask_player_name_on_first_launch.run_if(resource_exists::<AskPlayerName>),
-            )
-                .chain(),
-        )
+        .add_systems(OnEnter(MenuState::Main), home_setup)
         .add_systems(
             Update,
             open_quit_dialog_on_escape

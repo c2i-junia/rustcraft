@@ -32,14 +32,14 @@ use bevy::{
 };
 use shared::GameFolderPaths;
 
-use super::account::{NextDialog, Screen};
+use super::account::require_account;
 use super::background::menu_background;
 use super::servers::{offer_official_server, read_servers, ServerItem};
 use super::{
     follow_focus_with_hints, list_hint_bar, neighbour, returning_card, text, ListEmpty, ListFocus,
     ListHints, ListUnreadable, LockedCard, MenuState,
 };
-use crate::account::Account;
+use crate::account::{Account, ExplicitPlayerName};
 use crate::constants::SERVER_LIST_SAVE_NAME;
 use crate::network::address::{parse_server_address, AddressResolver};
 use crate::network::official::join_official_network;
@@ -48,7 +48,7 @@ use crate::network::session::{SessionEnd, SessionOrigin};
 use crate::network::status::{InFlight, ServerStatus, StatusProbe};
 use crate::network::{TargetServer, TargetServerState};
 use crate::state::GameState;
-use crate::ui::assets::{load_font, FONT_PATH};
+use crate::ui::assets::FONT_PATH;
 use crate::ui::menus::modal_open;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
@@ -58,7 +58,6 @@ use crate::ui::widgets::list::{
     cards_of, spawn_list_card, spawn_scroll_list, CardSelected, WheelStep,
 };
 use crate::ui::widgets::raised_bevel;
-use crate::ui::widgets::toast::{show_toast, ToastKind};
 use crate::world::GraphicsSettings;
 use dialogs::{
     open_add_server_dialog, open_edit_server_dialog, open_remove_server_dialog, ServersChanged,
@@ -255,7 +254,8 @@ pub fn multi_plugin(app: &mut App) {
         .add_observer(show_changed_servers)
         .add_observer(join_or_remove_on_key)
         .add_observer(act_on_selected_server)
-        .add_observer(join_official);
+        .add_observer(join_official)
+        .add_observer(join_after_log_in);
 }
 
 /// Puts the official server in the list once, spawns the screen, then lists the servers, which asks them for their status, the card of a
@@ -830,7 +830,7 @@ fn start_join(
     root: Entity,
     server: &ServerItem,
     status: &ServerStatus,
-    resolver: AddressResolver,
+    (resolver, gate): (AddressResolver, (Option<&Account>, bool)),
     errors: &mut ErrorLines,
 ) {
     if !can_join(status) {
@@ -838,6 +838,13 @@ fn start_join(
     }
     if server.is_official() {
         commands.trigger(JoinOfficial);
+        return;
+    }
+    // every server is played with an account; solo needs none
+    let again = server.clone();
+    if !require_account(commands, gate, move |world: &mut World| {
+        world.trigger(JoinAfterLogIn(again));
+    }) {
         return;
     }
     let Ok(address) = parse_server_address(&server.ip) else {
@@ -873,36 +880,61 @@ pub struct OfficialJoin<'w> {
     target: ResMut<'w, TargetServer>,
     game: ResMut<'w, NextState<GameState>>,
     menu: ResMut<'w, NextState<MenuState>>,
-    next_dialog: ResMut<'w, NextDialog>,
 }
 
-/// Joins the official network with the account, or, for a player not logged in, says an account
-/// is needed and opens the Account dialog, which logs in or creates one.
+/// Joins the official network with the account, or, for a player not logged in, opens the
+/// Account dialog, which logs in or creates one, then joins.
 fn join_official(
     _: On<JoinOfficial>,
     account: Option<Res<Account>>,
     mut official: OfficialJoin,
-    assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
     cancel_join(&mut commands);
-    match account.as_deref() {
-        Some(Account::LoggedIn(file)) => join_official_network(
+    // the official network takes an account, whatever name the game was given
+    if !require_account(
+        &mut commands,
+        (account.as_deref(), false),
+        |world: &mut World| {
+            world.trigger(JoinOfficial);
+        },
+    ) {
+        return;
+    }
+    if let Some(Account::LoggedIn(file)) = account.as_deref() {
+        join_official_network(
             file,
             (*official.probe, *official.resolver),
             &mut official.target,
             &mut commands,
             (&mut official.game, &mut official.menu),
-        ),
-        _ => {
-            show_toast(
-                &mut commands,
-                tr("home.official_needs_account"),
-                ToastKind::Info,
-                load_font(&assets),
-            );
-            official.next_dialog.0 = Some(Screen::Account);
-        }
+        );
+    }
+}
+
+/// A join of the server of a card, asked again once the player logged in (`start_join`).
+#[derive(Event)]
+struct JoinAfterLogIn(ServerItem);
+
+/// Joins the server once the player logged in, if the screen of the servers is still open.
+fn join_after_log_in(
+    join: On<JoinAfterLogIn>,
+    roots: Query<(Entity, &StatusBoard)>,
+    (account, explicit): (Option<Res<Account>>, Option<Res<ExplicitPlayerName>>),
+    mut errors: ErrorLines,
+    resolver: Res<AddressResolver>,
+    mut commands: Commands,
+) {
+    if let Ok((root, board)) = roots.single() {
+        let status = board.status(&join.0.ip);
+        start_join(
+            &mut commands,
+            root,
+            &join.0,
+            &status,
+            (*resolver, (account.as_deref(), explicit.is_some())),
+            &mut errors,
+        );
     }
 }
 
@@ -1025,7 +1057,11 @@ fn join_or_remove_on_key(
     lists: Query<Entity, With<ServerList>>,
     children: Query<&Children>,
     mut errors: ErrorLines,
-    resolver: Res<AddressResolver>,
+    (resolver, account, explicit): (
+        Res<AddressResolver>,
+        Option<Res<Account>>,
+        Option<Res<ExplicitPlayerName>>,
+    ),
     keys: Res<ButtonInput<KeyCode>>,
     focus: Res<InputFocus>,
     assets: Res<AssetServer>,
@@ -1049,7 +1085,7 @@ fn join_or_remove_on_key(
                     root,
                     &card.0,
                     &status,
-                    *resolver,
+                    (*resolver, (account.as_deref(), explicit.is_some())),
                     &mut errors,
                 );
             }
@@ -1075,7 +1111,11 @@ fn act_on_selected_server(
     children: Query<&Children>,
     cards: Query<&ServerCard>,
     mut errors: ErrorLines,
-    resolver: Res<AddressResolver>,
+    (resolver, account, explicit): (
+        Res<AddressResolver>,
+        Option<Res<Account>>,
+        Option<Res<ExplicitPlayerName>>,
+    ),
     focus: Res<InputFocus>,
     assets: Res<AssetServer>,
     mut commands: Commands,
@@ -1092,7 +1132,7 @@ fn act_on_selected_server(
                     root,
                     &card.0,
                     &status,
-                    *resolver,
+                    (*resolver, (account.as_deref(), explicit.is_some())),
                     &mut errors,
                 );
             }

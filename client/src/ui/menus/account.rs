@@ -1,6 +1,10 @@
-//! The Account dialog of the main menu: log in or create an account on the hub, recover an
-//! account with its recovery code, or log out. The calls to the hub run on a thread; the dialog
-//! stays usable and shows the answer when it comes.
+//! The Account dialog: log in or create an account on the hub, recover an account with its
+//! recovery code, or log out. The calls to the hub run on a thread; the dialog stays usable and
+//! shows the answer when it comes.
+//!
+//! Nothing asks for an account at launch, and solo never needs one. What needs one (the official
+//! network and the servers, the friends, the skins) calls [`require_account`], which opens the
+//! dialog and carries out the action once the player is logged in.
 //!
 //! Bevy's `EditableText` has no password masking (its docs list it as not implemented), so a
 //! password field keeps the real text in the field, drawn transparent, and a sibling text shows
@@ -24,10 +28,10 @@ use crate::account::file::{unix_now, AccountFile};
 use crate::account::hub::{HubClient, HubError};
 use crate::account::{Account, ExplicitPlayerName, HubUrl, Renewal};
 use crate::constants::ACCOUNT_PATH;
+use crate::i18n::{tr, trf};
 use crate::network::status::InFlight;
 use crate::network::CurrentPlayerProfile;
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
-use crate::ui::menus::player_name::{open_player_name_dialog, PlayerNameButton};
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, set_label, ButtonVariant};
 use crate::ui::widgets::dialog::{
@@ -41,19 +45,18 @@ use crate::ui::widgets::text_field::{
 };
 use crate::ui::widgets::toast::{show_toast, ToastKind};
 
-/// The title of the Account dialog.
-pub const ACCOUNT_TITLE: &str = "Account";
+/// The title of the Account dialog, a key of the language files.
+pub const ACCOUNT_TITLE: &str = "account.title";
 /// The title of the dialog that shows the recovery code.
-pub const RECOVERY_CODE_TITLE: &str = "Your recovery code";
+pub const RECOVERY_CODE_TITLE: &str = "account.code_title";
 /// The title of the dialog that recovers an account.
-pub const RECOVER_TITLE: &str = "Recover account";
+pub const RECOVER_TITLE: &str = "account.recover_title";
 
 /// The toast of a session the hub no longer knows.
-pub const SESSION_ENDED: &str = "Your session ended. Log in again.";
-const LOG_IN: &str = "Log in";
-const CREATE_ACCOUNT: &str = "Create account";
-const WROTE_IT_DOWN: &str = "I wrote it down";
-const PLAY_OFFLINE: &str = "Play offline as...";
+pub const SESSION_ENDED: &str = "account.session_ended";
+const LOG_IN: &str = "account.log_in";
+const CREATE_ACCOUNT: &str = "account.create";
+const WROTE_IT_DOWN: &str = "account.wrote_it_down";
 
 /// The password lengths the hub accepts, in characters.
 const MIN_PASSWORD: usize = 10;
@@ -89,13 +92,68 @@ pub enum Screen {
     /// The Account dialog: the log-in form, or the state of the account when logged in.
     Account,
     Recover,
-    PlayerName,
     /// The recovery code of an account, to write down.
     RecoveryCode(String),
 }
 
 #[derive(Resource, Default)]
 pub struct NextDialog(pub Option<Screen>);
+
+/// The action that asked for an account, carried out once the player is logged in and the
+/// dialogs of the account are closed (`resume_after_log_in`); dropped when the player closes the
+/// Account dialog without logging in.
+#[derive(Resource)]
+pub struct AfterLogIn(Box<dyn FnOnce(&mut World) + Send + Sync>);
+
+/// The button of the main menu that shows the name of the player, or Log in, and opens the
+/// Account dialog.
+#[derive(Component)]
+pub struct PlayerNameButton;
+
+/// Whether the player is logged in, or `offline_name`: a name given on the command line
+/// (`ExplicitPlayerName`), with which a developer runs several clients on a server of their own;
+/// if neither, opens the Account dialog, which logs in or creates an account, and keeps `then`
+/// to carry out once that is done. The action that called it goes on only when it returns
+/// `true`.
+pub fn require_account(
+    commands: &mut Commands,
+    (account, offline_name): (Option<&Account>, bool),
+    then: impl FnOnce(&mut World) + Send + Sync + 'static,
+) -> bool {
+    if offline_name || matches!(account, Some(Account::LoggedIn(_))) {
+        return true;
+    }
+    info!("An account is needed: opening the Account dialog");
+    commands.insert_resource(AfterLogIn(Box::new(then)));
+    commands.queue(|world: &mut World| {
+        world.resource_mut::<NextDialog>().0 = Some(Screen::Account);
+    });
+    false
+}
+
+/// Carries out the action that asked for an account, once logged in, with no dialog open nor
+/// about to open: after the recovery code of a new account was written down.
+fn resume_after_log_in(
+    account: Res<Account>,
+    next: Res<NextDialog>,
+    call: Res<Call>,
+    dialogs: Query<(), With<crate::ui::widgets::dialog::DialogRoot>>,
+    mut commands: Commands,
+) {
+    if !matches!(*account, Account::LoggedIn(_))
+        || next.0.is_some()
+        || call.0.is_some()
+        || !dialogs.is_empty()
+    {
+        return;
+    }
+    commands.queue(|world: &mut World| {
+        if let Some(AfterLogIn(then)) = world.remove_resource::<AfterLogIn>() {
+            info!("Logged in: carrying out what needed the account");
+            then(world);
+        }
+    });
+}
 
 /// What a dialog opens when it closes.
 #[derive(Component)]
@@ -194,7 +252,13 @@ pub fn account_screen_plugin(app: &mut App) {
                 end_unauthorized_session.run_if(resource_exists::<Account>),
                 show_certificate.run_if(resource_changed::<Account>),
                 show_profile,
-                show_name_on_button.run_if(resource_changed::<CurrentPlayerProfile>),
+                show_name_on_button.run_if(
+                    resource_changed::<CurrentPlayerProfile>
+                        .or_else(resource_changed::<Account>)
+                        .or_else(any_match_filter::<Added<PlayerNameButton>>),
+                ),
+                resume_after_log_in
+                    .run_if(resource_exists::<AfterLogIn>.and_then(resource_exists::<Account>)),
             )
                 .chain(),
         )
@@ -212,18 +276,15 @@ pub fn account_screen_plugin(app: &mut App) {
         );
 }
 
-/// The name button of the main menu opens the Account dialog, or the name dialog when the name
-/// was given on the command line.
+/// The name button of the main menu opens the Account dialog.
 pub fn open_account_on_activate(
     _: On<Activate>,
-    explicit: Option<Res<ExplicitPlayerName>>,
     mut next: ResMut<NextDialog>,
+    mut commands: Commands,
 ) {
-    next.0 = Some(if explicit.is_some() {
-        Screen::PlayerName
-    } else {
-        Screen::Account
-    });
+    // opened by the player, it carries out nothing asked before
+    commands.remove_resource::<AfterLogIn>();
+    next.0 = Some(Screen::Account);
 }
 
 /// The host of a hub URL, to say it to people: `hub.rustcraft.dev`.
@@ -238,7 +299,6 @@ fn open_next_dialog(
     mut session_check: ResMut<SessionCheck>,
     mut profile_request: ResMut<ProfileRequest>,
     account: Res<Account>,
-    profile: Res<CurrentPlayerProfile>,
     assets: Res<AssetServer>,
     focus: Res<InputFocus>,
     mut commands: Commands,
@@ -262,9 +322,6 @@ fn open_next_dialog(
             }
         },
         Screen::Recover => open_form(&mut commands, FormKind::Recover, font, &focus),
-        Screen::PlayerName => {
-            open_player_name_dialog(&mut commands, &assets, &focus, Some(&profile.name));
-        }
         Screen::RecoveryCode(code) => open_recovery_code(&mut commands, code, &assets, &focus),
     }
 }
@@ -331,34 +388,44 @@ fn field(
 /// Opens the log-in form (with its tabs), or the form of the recovery.
 fn open_form(commands: &mut Commands, kind: FormKind, font: Handle<Font>, focus: &InputFocus) {
     let recover = kind == FormKind::Recover;
-    let username = field(commands, "Username", *USERNAME_LENGTHS.end(), &font, false);
+    let labels = if recover {
+        [
+            "account.username",
+            "account.recovery_code",
+            "account.new_password",
+        ]
+    } else {
+        ["account.username", "account.password", "account.confirm"]
+    }
+    .map(tr);
+    let username = field(commands, labels[0], *USERNAME_LENGTHS.end(), &font, false);
     let (second, third) = if recover {
         (
-            field(commands, "Recovery code", MAX_RECOVERY_CODE, &font, false),
-            field(commands, "New password", MAX_PASSWORD, &font, true),
+            field(commands, labels[1], MAX_RECOVERY_CODE, &font, false),
+            field(commands, labels[2], MAX_PASSWORD, &font, true),
         )
     } else {
         (
-            field(commands, "Password", MAX_PASSWORD, &font, true),
-            field(commands, "Confirm password", MAX_PASSWORD, &font, true),
+            field(commands, labels[1], MAX_PASSWORD, &font, true),
+            field(commands, labels[2], MAX_PASSWORD, &font, true),
         )
     };
     let (title, body, actions): (_, _, &[(&str, ButtonVariant)]) = if recover {
         (
-            RECOVER_TITLE,
-            "Your recovery code sets a new password.",
+            tr(RECOVER_TITLE),
+            tr("account.recover_body"),
             &[
-                ("Cancel", ButtonVariant::Default),
-                ("Recover", ButtonVariant::Primary),
+                (tr("common.cancel"), ButtonVariant::Default),
+                (tr("account.recover"), ButtonVariant::Primary),
             ],
         )
     } else {
         (
-            ACCOUNT_TITLE,
-            "Log in to play with your account.",
+            tr(ACCOUNT_TITLE),
+            tr("account.why"),
             &[
-                (PLAY_OFFLINE, ButtonVariant::Default),
-                (LOG_IN, ButtonVariant::Primary),
+                (tr("common.cancel"), ButtonVariant::Default),
+                (tr(LOG_IN), ButtonVariant::Primary),
             ],
         )
     };
@@ -368,19 +435,11 @@ fn open_form(commands: &mut Commands, kind: FormKind, font: Handle<Font>, focus:
         actions,
         focused: 0,
     };
-    let fields: Vec<(&str, TextFieldParts)> = if recover {
-        vec![
-            ("Username", username),
-            ("Recovery code", second),
-            ("New password", third),
-        ]
-    } else {
-        vec![
-            ("Username", username),
-            ("Password", second),
-            ("Confirm password", third),
-        ]
-    };
+    let fields: Vec<(&str, TextFieldParts)> = vec![
+        (labels[0], username),
+        (labels[1], second),
+        (labels[2], third),
+    ];
     let parts = spawn_form_dialog(commands, &dialog, &fields, &FORM_HINTS, font.clone(), focus);
     let root = parts.root;
     let primary = parts.actions[1];
@@ -391,8 +450,8 @@ fn open_form(commands: &mut Commands, kind: FormKind, font: Handle<Font>, focus:
         let tabs = spawn_tabs(
             commands,
             &Tabs {
-                label: ACCOUNT_TITLE,
-                tabs: &[LOG_IN, CREATE_ACCOUNT],
+                label: tr(ACCOUNT_TITLE),
+                tabs: &[tr(LOG_IN), tr(CREATE_ACCOUNT)],
                 selected: 0,
             },
             font.clone(),
@@ -424,7 +483,7 @@ fn open_form(commands: &mut Commands, kind: FormKind, font: Handle<Font>, focus:
         );
         let link = commands
             .spawn((
-                button("Forgot password?", ButtonVariant::Ghost, font.clone()),
+                button(tr("account.forgot"), ButtonVariant::Ghost, font.clone()),
                 ChildOf(form),
             ))
             .observe(move |_: On<Activate>, mut commands: Commands| {
@@ -455,19 +514,19 @@ fn open_form(commands: &mut Commands, kind: FormKind, font: Handle<Font>, focus:
         .observe(follow_on_close);
 }
 
-/// Opens what the closed dialog asked for: the link of a form, or "Play offline as...".
+/// Opens what the closed dialog asked for, the link of a form; a form closed without logging in
+/// drops the action that asked for an account.
 fn follow_on_close(
     closed: On<DialogClosed>,
     follows: Query<&Follow>,
-    forms: Query<&AccountForm>,
+    account: Res<Account>,
     mut next: ResMut<NextDialog>,
+    mut commands: Commands,
 ) {
     if let Ok(Follow(screen)) = follows.get(closed.entity) {
         next.0 = Some(screen.clone());
-    } else if let Ok(form) = forms.get(closed.entity) {
-        if form.kind != FormKind::Recover && closed.action == Some(0) {
-            next.0 = Some(Screen::PlayerName);
-        }
+    } else if matches!(*account, Account::LoggedOut) {
+        commands.remove_resource::<AfterLogIn>();
     }
 }
 
@@ -478,12 +537,15 @@ fn check(kind: FormKind, values: &[String]) -> (Vec<Option<&'static str>>, bool)
         return (vec![None; values.len()], false);
     };
     let short_password = |password: &str| {
-        (password.chars().count() < MIN_PASSWORD).then_some("At least 10 characters")
+        (password.chars().count() < MIN_PASSWORD).then(|| tr("account.password_short"))
     };
     let errors = match kind {
         FormKind::LogIn => vec![
-            username.trim().is_empty().then_some("Enter your username"),
-            second.is_empty().then_some("Enter your password"),
+            username
+                .trim()
+                .is_empty()
+                .then(|| tr("account.enter_username")),
+            second.is_empty().then(|| tr("account.enter_password")),
             None,
         ],
         FormKind::Create => vec![
@@ -491,16 +553,16 @@ fn check(kind: FormKind, values: &[String]) -> (Vec<Option<&'static str>>, bool)
                 || !username
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_'))
-            .then_some("3 to 20 letters, digits or _"),
+            .then(|| tr("account.username_rules")),
             short_password(second),
-            (second != third).then_some("Passwords differ"),
+            (second != third).then(|| tr("account.passwords_differ")),
         ],
         FormKind::Recover => vec![
-            username.trim().is_empty().then_some("Enter your username"),
-            second
+            username
                 .trim()
                 .is_empty()
-                .then_some("Enter your recovery code"),
+                .then(|| tr("account.enter_username")),
+            second.trim().is_empty().then(|| tr("account.enter_code")),
             short_password(third),
         ],
     };
@@ -565,9 +627,9 @@ fn sync_forms(
         let label = match form.kind {
             FormKind::LogIn => LOG_IN,
             FormKind::Create => CREATE_ACCOUNT,
-            FormKind::Recover => "Recover",
+            FormKind::Recover => "account.recover",
         };
-        commands.entity(form.primary).queue(set_label(label));
+        commands.entity(form.primary).queue(set_label(tr(label)));
         let values: Vec<String> = form.inputs.iter().map(|&i| value_of(&texts, i)).collect();
         if check(form.kind, &values).1 && !form.busy {
             commands
@@ -669,9 +731,7 @@ fn failure(error: &HubError, kind: FormKind, host: &str) -> Failure {
                 None => Failure::Toast(message.clone()),
             }
         }
-        HubError::Unreachable(_) => Failure::Toast(format!(
-            "Cannot reach the Rustcraft account service at {host}."
-        )),
+        HubError::Unreachable(_) => Failure::Toast(trf("account.unreachable", &[("host", &host)])),
         HubError::Malformed(_) => Failure::Toast(error.to_string()),
     }
 }
@@ -731,7 +791,7 @@ fn poll_call(
                 error!("Cannot save {ACCOUNT_PATH}: {e}");
                 show_toast(
                     &mut commands,
-                    "Could not save your account on this computer.",
+                    tr("account.save_failed"),
                     ToastKind::Error,
                     font.clone(),
                 );
@@ -748,7 +808,7 @@ fn poll_call(
                 None => {
                     show_toast(
                         &mut commands,
-                        &format!("Logged in as {name}."),
+                        &trf("account.logged_in", &[("name", &name)]),
                         ToastKind::Info,
                         font,
                     );
@@ -804,10 +864,9 @@ fn open_recovery_code(
 ) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let dialog = Dialog {
-        title: RECOVERY_CODE_TITLE,
-        body: "It is the only way back into your account if you forget your password. \
-               It is shown once: write it down.",
-        actions: &[(WROTE_IT_DOWN, ButtonVariant::Primary)],
+        title: tr(RECOVERY_CODE_TITLE),
+        body: tr("account.code_body"),
+        actions: &[(tr(WROTE_IT_DOWN), ButtonVariant::Primary)],
         focused: 0,
     };
     let root = spawn_dialog(commands, &dialog, font.clone(), focus);
@@ -822,7 +881,7 @@ fn open_recovery_code(
         .id();
     let copied = code.clone();
     let copy = commands
-        .spawn(button("Copy", ButtonVariant::Default, font))
+        .spawn(button(tr("account.copy"), ButtonVariant::Default, font))
         .observe(
             move |_: On<Activate>,
                   clipboard: Option<ResMut<Clipboard>>,
@@ -831,9 +890,9 @@ fn open_recovery_code(
                 let done = clipboard
                     .is_some_and(|mut clipboard| clipboard.set_text(copied.clone()).is_ok());
                 let (message, kind) = if done {
-                    ("Copied.", ToastKind::Info)
+                    (tr("account.copied"), ToastKind::Info)
                 } else {
-                    ("Cannot copy. Write it down.", ToastKind::Error)
+                    (tr("account.copy_failed"), ToastKind::Error)
                 };
                 show_toast(&mut commands, message, kind, assets.load(FONT_PATH));
             },
@@ -866,13 +925,15 @@ fn show_code_again(
 /// The certificate of the account, in a line.
 fn certificate_line(file: &AccountFile) -> String {
     match file.expires_at {
-        None => "Certificate: asking the hub".to_string(),
-        Some(expires_at) if expires_at <= unix_now() => "Certificate expired".to_string(),
+        None => tr("account.certificate_asking").to_string(),
+        Some(expires_at) if expires_at <= unix_now() => {
+            tr("account.certificate_expired").to_string()
+        }
         Some(expires_at) => {
             let when = chrono::DateTime::from_timestamp(i64::try_from(expires_at).unwrap_or(0), 0)
                 .map(|when| when.format("%Y-%m-%d %H:%M UTC").to_string())
                 .unwrap_or_default();
-            format!("Certificate valid until {when}")
+            trf("account.certificate_until", &[("when", &when)])
         }
     }
 }
@@ -885,11 +946,11 @@ fn open_signed_in(
     focus: &InputFocus,
 ) {
     let dialog = Dialog {
-        title: ACCOUNT_TITLE,
+        title: tr(ACCOUNT_TITLE),
         body: "",
         actions: &[
-            ("Log out", ButtonVariant::Danger),
-            ("Close", ButtonVariant::Primary),
+            (tr("account.log_out"), ButtonVariant::Danger),
+            (tr("common.close"), ButtonVariant::Primary),
         ],
         focused: 1,
     };
@@ -905,7 +966,7 @@ fn open_signed_in(
             .id(),
         commands
             .spawn(text_bundle(
-                &format!("Signed in to {}", host_of(&file.hub)),
+                &trf("account.signed_in_to", &[("host", &host_of(&file.hub))]),
                 theme::font_m(),
                 theme::muted(),
                 font.clone(),
@@ -1013,20 +1074,37 @@ fn log_out_on_close(
     *account = Account::LoggedOut;
     show_toast(
         &mut commands,
-        "Logged out.",
+        tr("account.logged_out"),
         ToastKind::Info,
         assets.load(FONT_PATH),
     );
 }
 
-/// Shows the name of the player on the button of the main menu.
+/// What the name button of the main menu shows: the name of the player when it has an account
+/// or was given one, else Log in.
+pub fn name_button_label(
+    account: Option<&Account>,
+    explicit: bool,
+    profile: &CurrentPlayerProfile,
+) -> String {
+    match account {
+        Some(Account::LoggedIn(_)) => profile.name.clone(),
+        _ if explicit => profile.name.clone(),
+        _ => tr(LOG_IN).to_string(),
+    }
+}
+
+/// Shows the name of the player, or Log in, on the button of the main menu.
 fn show_name_on_button(
     profile: Res<CurrentPlayerProfile>,
+    account: Option<Res<Account>>,
+    explicit: Option<Res<ExplicitPlayerName>>,
     buttons: Query<Entity, With<PlayerNameButton>>,
     mut commands: Commands,
 ) {
+    let label = name_button_label(account.as_deref(), explicit.is_some(), &profile);
     for button in &buttons {
-        commands.entity(button).queue(set_label(&profile.name));
+        commands.entity(button).queue(set_label(&label));
     }
 }
 
@@ -1112,7 +1190,7 @@ pub(crate) fn end_revoked_session(commands: &mut Commands, id: Uuid) {
         for dialog in dialogs {
             dismiss_dialog(&mut commands, dialog);
         }
-        show_toast(&mut commands, SESSION_ENDED, ToastKind::Error, font);
+        show_toast(&mut commands, tr(SESSION_ENDED), ToastKind::Error, font);
         world.flush();
     });
 }
@@ -1158,14 +1236,7 @@ mod tests {
         assert!(check(FormKind::Create, &values("Steve", long, long)).1);
         let (errors, ok) = check(FormKind::Create, &values("St", "short", "other"));
         assert!(!ok);
-        assert_eq!(
-            errors,
-            [
-                Some("3 to 20 letters, digits or _"),
-                Some("At least 10 characters"),
-                Some("Passwords differ")
-            ]
-        );
+        assert!(errors.iter().all(Option::is_some), "{errors:?}");
         assert!(!check(FormKind::Create, &values("Steve Jobs", long, long)).1);
         assert!(!check(FormKind::Create, &values("Steve", long, "")).1);
     }
@@ -1209,13 +1280,13 @@ mod tests {
             failure(&api(ErrorCode::RateLimited), FormKind::LogIn, "h"),
             Failure::Toast("Nope.".into())
         );
-        assert_eq!(
-            failure(
-                &HubError::Unreachable("refused".into()),
-                FormKind::LogIn,
-                "hub.example"
-            ),
-            Failure::Toast("Cannot reach the Rustcraft account service at hub.example.".into())
-        );
+        let Failure::Toast(unreachable) = failure(
+            &HubError::Unreachable("refused".into()),
+            FormKind::LogIn,
+            "hub.example",
+        ) else {
+            panic!("an unreachable hub is said in a toast");
+        };
+        assert!(unreachable.contains("hub.example"), "{unreachable}");
     }
 }

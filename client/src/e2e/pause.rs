@@ -24,7 +24,8 @@ use super::multi::selected_server;
 use super::seed::GameFolder;
 use crate::constants::{INTERFACE_SETTINGS_PATH, SAVE_PATH};
 use crate::network::friends::FriendBridge;
-use crate::network::{hash_string_to_u64, LocalServerHandle};
+use crate::network::solo_player::solo_player_id;
+use crate::network::LocalServerHandle;
 use crate::state::GameState;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::{HudBottom, InventoryCell, InventoryRoot, UIMode};
@@ -319,7 +320,7 @@ fn the_pause_menu_resumes_saves_and_leaves() {
         .folder()
         .join(SAVE_PATH)
         .join("Pause/players")
-        .join(format!("{}.ron", hash_string_to_u64("Tester")));
+        .join(format!("{}.ron", solo_player_id()));
     let meta = h.folder().join(SAVE_PATH).join("Pause/world.ron");
     let written = || fs::metadata(&meta).unwrap().modified().unwrap();
     let seeded = written();

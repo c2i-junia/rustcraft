@@ -14,8 +14,9 @@ use shared::world::{ItemId, ItemStack};
 use tempfile::TempDir;
 
 use crate::constants::{INTERFACE_SETTINGS_PATH, SAVE_PATH, SERVER_LIST_SAVE_NAME};
+use crate::network::solo_player::solo_player_id;
 use crate::network::status::ServerStatus;
-use crate::network::{hash_string_to_u64, TEST_PACKS_FOLDER};
+use crate::network::TEST_PACKS_FOLDER;
 use crate::ui::menus::servers::{ServerItem, OFFICIAL_OFFERED_PATH};
 
 /// The status of the server at `ip` without the network, as tests ask it: two servers online,
@@ -160,9 +161,10 @@ impl GameFolder {
         })
     }
 
-    /// Saves `player` in `world`, at (0, 80, 0) with nothing, as `edit` changes it.
+    /// Saves `player`, the solo player of this computer, in `world`, at (0, 80, 0) with nothing,
+    /// as `edit` changes it.
     pub fn with_player(self, world: &str, player: &str, edit: impl FnOnce(&mut Player)) -> Self {
-        let id = hash_string_to_u64(player);
+        let id = solo_player_id();
         let mut saved = Player::new(
             id,
             player.to_string(),
@@ -179,9 +181,10 @@ impl GameFolder {
         self
     }
 
-    /// Saves the player `player` of `world` standing at `position`, with nothing in hand.
+    /// Saves the solo player, named `player`, of `world` standing at `position`, with nothing
+    /// in hand.
     pub fn with_player_at(self, world: &str, player: &str, position: Vec3) -> Self {
-        let id = hash_string_to_u64(player);
+        let id = solo_player_id();
         let saved = Player::new(id, player.to_string(), position, Transform::default());
         let players = self.path().join(SAVE_PATH).join(world).join("players");
         fs::create_dir_all(&players).expect("a players folder");

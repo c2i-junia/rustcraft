@@ -21,7 +21,6 @@ use crate::constants::ACCOUNT_PATH;
 use crate::network::status::InFlight;
 use crate::network::{hash_string_to_u64, CurrentPlayerProfile};
 use crate::ui::menus::account::end_revoked_session;
-use crate::ui::menus::player_name::load_player_name;
 use crate::world::GraphicsSettings;
 
 use file::{unix_now, AccountFile};
@@ -107,6 +106,9 @@ impl Account {
 /// The hub of the `--hub` flag: the one an account is made on or logged in to.
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct HubUrl(pub String);
+
+/// The name of a player without an account, in its solo worlds.
+pub const DEFAULT_PLAYER_NAME: &str = "Player";
 
 /// Present when the name of the player was given on the command line, which wins over the one
 /// of the account.
@@ -255,23 +257,15 @@ fn keep_certificate(account: &mut Account, paths: &GameFolderPaths, answer: Rene
     *file = renewed;
 }
 
-/// Makes the account the player: its username and its id. Logged out, the saved name comes
-/// back, when there is one.
-fn follow_account(
-    account: Res<Account>,
-    paths: Res<GameFolderPaths>,
-    mut profile: ResMut<CurrentPlayerProfile>,
-) {
-    let (name, id) = match account.profile() {
-        Some(identity) => identity,
-        None => match load_player_name(&paths) {
-            Some(name) => {
-                let id = hash_string_to_u64(&name);
-                (name, id)
-            }
-            None => return,
-        },
-    };
+/// Makes the account the player: its username and its id. Logged out, the player is nobody in
+/// particular again: the default name, which plays solo only.
+fn follow_account(account: Res<Account>, mut profile: ResMut<CurrentPlayerProfile>) {
+    let (name, id) = account.profile().unwrap_or_else(|| {
+        (
+            DEFAULT_PLAYER_NAME.to_string(),
+            hash_string_to_u64(DEFAULT_PLAYER_NAME),
+        )
+    });
     if profile.name != name || profile.id != id {
         *profile = CurrentPlayerProfile { id, name };
     }
@@ -375,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn the_account_becomes_the_player_and_logging_out_gives_the_name_back() {
+    fn the_account_becomes_the_player_and_logging_out_ignores_an_old_saved_name() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("player.ron"), "(name: \"Steve\")").unwrap();
         let mut app = app_with(
@@ -391,8 +385,7 @@ mod tests {
         *app.world_mut().resource_mut::<Account>() = Account::LoggedOut;
         app.update();
         let profile = app.world().resource::<CurrentPlayerProfile>();
-        assert_eq!(profile.name, "Steve");
-        assert_eq!(profile.id, hash_string_to_u64("Steve"));
+        assert_eq!(profile.name, DEFAULT_PLAYER_NAME);
     }
 
     #[test]

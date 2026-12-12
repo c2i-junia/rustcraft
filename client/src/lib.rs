@@ -99,7 +99,7 @@ struct Args {
     #[arg(
         short,
         long,
-        help = "Player name to use for the game, instead of the one saved in player.ron"
+        help = "Player name for this run, instead of the account's, to test servers of your own without one"
     )]
     player_name: Option<String>,
 

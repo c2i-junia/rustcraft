@@ -22,6 +22,7 @@ pub mod pump;
 pub mod save;
 pub mod session;
 mod setup;
+pub mod solo_player;
 pub mod status;
 pub mod transfer;
 pub mod transport;

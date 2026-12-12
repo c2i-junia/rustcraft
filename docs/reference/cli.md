@@ -18,7 +18,7 @@ a game mode). Under `cargo run`, the options go after `--`:
 | `--use-custom-textures` |  | Use custom textures instead of base textures. |
 | `-g`, `--game-folder-path <GAME_FOLDER_PATH>` |  | The game folder to use instead of the default one: several clients on one machine each need their own, as `just client 1` and `just client 2` have. |
 | `-a`, `--assets-folder-path <ASSETS_FOLDER_PATH>` |  | Allows overriding of the asset folder path, defaults to the data folder shipped with the game. |
-| `-p`, `--player-name <PLAYER_NAME>` |  | Player name to use for the game, instead of the one saved in player.ron. |
+| `-p`, `--player-name <PLAYER_NAME>` |  | Player name for this run, instead of the account's, to test servers of your own without one. |
 | `--hub <HUB>` | `https://hub.rustcraft.dev` | The hub that accounts are made on and logged in to: https://, or http:// on this computer only. |
 | `--bench <GAME>` |  | Opens a game of the official network on the bench, without the hub: the network pack GAME (games/GAME, data/network/GAME in a release), whose mod is swapped in at each build (docs/MINIGAMES.md, "The bench"); or, for a pack of the content (abyss), a new world of it, in Creative at the rim of its place. |
 | `--join <ADDRESS>` |  | Joins the server at ADDRESS (ip:port) at once, as `just bench GAME N` does for each of its clients. Not with `--bench`. |
