@@ -11,7 +11,8 @@ use shared::claude::ThreadId;
 use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT};
 use shared::players::armour::ArmourPiece;
 use shared::players::inventory::{
-    anvil_slots, chest_slots, furnace_slots, second_half_slots, ENGRAVING_SLOT, OFFHAND_SLOT,
+    anvil_slots, chest_slots, furnace_slots, second_half_slots, InventoryAction, ENGRAVING_SLOT,
+    OFFHAND_SLOT,
 };
 use shared::players::Player;
 use shared::world::raycast::raycast_colliding_face;
@@ -22,6 +23,7 @@ use shared::world::{
 };
 use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 
+use super::body::{Body, Control, Order};
 use super::furnish::Furnishing;
 use super::hands::Step;
 use super::roads::PathOrder;
@@ -173,9 +175,144 @@ pub enum Request {
     },
     /// Shows the player Claude's plan (`super::plan`): Claude's alone.
     Plan { steps: Vec<super::plan::Step> },
+    /// Takes or gives back the hand of the player, spawns or dismisses the Claude player, or
+    /// stops the order of a body (`super::body`): Claude's, as the body requests below.
+    BodyControl { body: Body, action: Control },
+    /// A body walks to `to`, its feet there.
+    BodyGo {
+        body: Body,
+        to: [f32; 3],
+        #[serde(default)]
+        sprint: bool,
+        #[serde(default)]
+        sneak: bool,
+        #[serde(default)]
+        jump: bool,
+        #[serde(default)]
+        direct: bool,
+    },
+    /// A body turns to look at a point.
+    BodyLook { body: Body, at: [f32; 3] },
+    /// A body breaks a block.
+    BodyBreak {
+        body: Body,
+        at: [i32; 3],
+        #[serde(default)]
+        slot: Option<u32>,
+    },
+    /// A body lays the block of a slot in an empty cell.
+    BodyPlace {
+        body: Body,
+        at: [i32; 3],
+        #[serde(default)]
+        slot: Option<u32>,
+    },
+    /// A body strikes a mob or a player until it dies.
+    BodyStrike {
+        body: Body,
+        #[serde(default)]
+        mob: Option<String>,
+        #[serde(default)]
+        player: Option<String>,
+        #[serde(default)]
+        slot: Option<u32>,
+    },
+    /// A body holds the button of the item in hand.
+    BodyUse {
+        body: Body,
+        #[serde(default)]
+        at: Option<[f32; 3]>,
+        #[serde(default)]
+        slot: Option<u32>,
+        #[serde(default)]
+        seconds: f32,
+    },
+    /// A body sends inventory actions, crafts, or takes a slot in hand.
+    BodyInventory {
+        body: Body,
+        #[serde(default)]
+        actions: Vec<InventoryAction>,
+        #[serde(default)]
+        craft: Option<String>,
+        #[serde(default)]
+        times: u32,
+        #[serde(default)]
+        slot: Option<u32>,
+    },
+    /// The Claude player writes in the chat.
+    BodySay { body: Body, text: String },
+    /// Where a body is and how its order goes, at once or once the order ended (`wait`).
+    BodyState {
+        body: Body,
+        #[serde(default)]
+        wait: Option<f32>,
+    },
 }
 
 impl Request {
+    /// The body and the order of a request that gives a body an order.
+    pub fn body_order(&self) -> Option<(Body, Order)> {
+        let order = match self.clone() {
+            Self::BodyGo {
+                body,
+                to,
+                sprint,
+                sneak,
+                jump,
+                direct,
+            } => (
+                body,
+                Order::Go {
+                    to,
+                    sprint,
+                    sneak,
+                    jump,
+                    direct,
+                },
+            ),
+            Self::BodyLook { body, at } => (body, Order::Look { at }),
+            Self::BodyBreak { body, at, slot } => (body, Order::Break { at, slot }),
+            Self::BodyPlace { body, at, slot } => (body, Order::Place { at, slot }),
+            Self::BodyStrike {
+                body,
+                mob,
+                player,
+                slot,
+            } => (body, Order::Strike { mob, player, slot }),
+            Self::BodyUse {
+                body,
+                at,
+                slot,
+                seconds,
+            } => (body, Order::Use { at, slot, seconds }),
+            Self::BodyInventory {
+                body,
+                actions,
+                craft,
+                times,
+                slot,
+            } => (
+                body,
+                Order::Inventory {
+                    actions,
+                    craft,
+                    times,
+                    slot,
+                },
+            ),
+            _ => return None,
+        };
+        Some(order)
+    }
+
+    /// Whether it is about the bodies Claude plays (`super::body`).
+    pub fn is_body(&self) -> bool {
+        matches!(
+            self,
+            Self::BodyControl { .. } | Self::BodySay { .. } | Self::BodyState { .. }
+        ) || self.body_order().is_some()
+    }
+
     /// Whether it only reads the world or the game, and changes nothing: what an inspector may
     /// ask.
     pub fn only_reads(&self) -> bool {

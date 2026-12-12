@@ -27,6 +27,7 @@
 
 pub mod activity;
 pub mod api;
+pub mod body;
 pub mod claude;
 pub mod errands;
 pub mod furnish;
@@ -113,6 +114,10 @@ const PICTURE_TIME: Duration = Duration::from_secs(20);
 const LOOK_AHEAD: f32 = 16.0;
 /// The longest a `wait` lasts, in seconds.
 const LONGEST_WAIT: f32 = 120.0;
+/// What Claude is told when the player takes their hand back.
+const TAKEN_BACK: &str = "[Game: the player took their hand back (a key or a click of their own): \
+    you no longer play them, and their order was stopped. Do not take it again unless they ask \
+    you to]";
 
 /// The agent bridge of the server: closed until its player types `/agent on`.
 #[derive(Resource, Default)]
@@ -142,6 +147,8 @@ pub struct AgentBridge {
     claude_host: Option<PlayerId>,
     /// What the players ordered from the threads in the tick, with their authors.
     orders: Vec<(PlayerId, ClaudeOrder)>,
+    /// The bodies Claude plays: the player, whose hand it takes, and the Claude player.
+    pub(crate) bodies: body::Bodies,
 }
 
 /// An `act` under way: what it takes to answer it.
@@ -442,6 +449,13 @@ pub fn claude_system(
                 }
             }
             ClaudeOrder::Picture { .. } => {}
+            // the player plays again: Claude lets go at once, and is told
+            ClaudeOrder::TakeBack if bridge.host() == Some(author) => {
+                if bridge.bodies.take_back(&mut world_map, author) {
+                    tell_news(&mut server, author, ClaudeNews::Piloting(false));
+                }
+            }
+            ClaudeOrder::TakeBack => {}
         }
     }
     if let Some(link) = bridge.link.as_ref() {
@@ -456,6 +470,12 @@ pub fn claude_system(
                 }
                 claude::Event::Failed(failure) => tell_lang(&mut server, host, failure.lang()),
                 _ => {}
+            }
+        }
+        if bridge.bodies.take_taken_back() {
+            let told = bridge.threads.tell_claude(TAKEN_BACK, &desk);
+            if let Err(failure) = told {
+                tell_lang(&mut server, host, failure.lang());
             }
         }
     }
@@ -539,6 +559,8 @@ pub fn agent_switch_system(
         .host()
         .is_some_and(|host| !lobby.players.contains_key(&host))
     {
+        let host = bridge.host();
+        bridge.bodies.close(&mut world_map, host);
         bridge.close();
         info!("Agent bridge closed: its player left");
     }
@@ -586,6 +608,11 @@ pub fn agent_switch_system(
                 ),
             },
             (false, true) => {
+                let (host, piloting) = (bridge.host(), bridge.bodies.piloting());
+                bridge.bodies.close(&mut world_map, host);
+                if piloting {
+                    tell_news(&mut server, author, ClaudeNews::Piloting(false));
+                }
                 bridge.close();
                 info!("Agent bridge closed");
                 tell(
@@ -690,6 +717,25 @@ pub fn agent_requests_system(
             reply.send(error(
                 "an inspector only reads, and writes to the agent it inspects",
             ));
+            continue;
+        }
+        // the bodies Claude plays, Claude's alone: the agents build, and the player's words go
+        // to Claude
+        if request.is_body() {
+            if thread != Some(MAIN_THREAD) {
+                reply.send(error(
+                    "only Claude, in the conversation of /claude, plays the bodies",
+                ));
+                continue;
+            }
+            body_request(
+                bridge,
+                &mut world_map,
+                (&mut server, &lobby, &mut chat),
+                host,
+                request,
+                reply,
+            );
             continue;
         }
         let Some(player) = world_map.players.get(&host) else {
@@ -959,6 +1005,16 @@ pub fn agent_requests_system(
                 let name = name.unwrap_or_else(|| api::DEFAULT_SAY_NAME.to_string());
                 reply.send(say(&mut server, &lobby, &mut chat, &name, text));
             }
+            Request::BodyControl { .. }
+            | Request::BodyGo { .. }
+            | Request::BodyLook { .. }
+            | Request::BodyBreak { .. }
+            | Request::BodyPlace { .. }
+            | Request::BodyStrike { .. }
+            | Request::BodyUse { .. }
+            | Request::BodyInventory { .. }
+            | Request::BodySay { .. }
+            | Request::BodyState { .. } => reply.send(error("taken above")),
             Request::Act { steps } => {
                 if steps.is_empty() || steps.len() > hands::MAX_STEPS {
                     reply.send(error(format!("an act has 1 to {} steps", hands::MAX_STEPS)));
@@ -983,6 +1039,75 @@ pub fn agent_requests_system(
                 bridge.hands.order(ticket, host, steps);
             }
         }
+    }
+}
+
+/// Does the request `request` about the bodies Claude plays (`body`), for the player `host`.
+fn body_request(
+    bridge: &mut AgentBridge,
+    world_map: &mut ServerWorldMap,
+    (server, lobby, chat): (&mut RenetServer, &ServerLobby, &mut ChatConversation),
+    host: PlayerId,
+    request: Request,
+    reply: Reply,
+) {
+    let bodies = &mut bridge.bodies;
+    if let Some((body, order)) = request.body_order() {
+        reply.send(bodies.order(world_map, host, body, order));
+        return;
+    }
+    match request {
+        Request::BodyControl { body, action } => {
+            let (answer, told) = bodies.control(world_map, host, body, action);
+            if let Some(body::Told::Piloting(on)) = told {
+                tell_news(server, host, ClaudeNews::Piloting(on));
+            }
+            reply.send(answer);
+        }
+        Request::BodyState { body, wait } => bodies.state(world_map, host, body, wait, reply),
+        Request::BodySay { body, text } => {
+            let answer = match (body, bodies.claude()) {
+                (body::Body::Player, _) => error("the player speaks for themselves"),
+                (body::Body::Claude, None) => {
+                    error("there is no Claude player: spawn it first with `body_control` `spawn`")
+                }
+                (body::Body::Claude, Some(id)) => {
+                    let name = world_map
+                        .players
+                        .get(&id)
+                        .map_or(claude::NAME.to_string(), |player| player.name.clone());
+                    let now = shared::utils::unix_time_ms();
+                    match record_chat_message(chat, &name, text, now) {
+                        Some(line) => {
+                            for &id in lobby.players.keys() {
+                                let message = ServerToClientMessage::ChatMessage(line.clone());
+                                server.send_game_message(id, message);
+                            }
+                            ok(json!({}))
+                        }
+                        None => error("the text is empty or too long for the chat"),
+                    }
+                }
+            };
+            reply.send(answer);
+        }
+        _ => reply.send(error("not about the bodies")),
+    }
+}
+
+/// Sends the game of each player Claude plays the input of its pilot (`bots::Bots::pilot`)
+/// made at this real-time tick, which it plays as its own (`ClaudeNews::Pilot`). Right after
+/// the bots made their inputs.
+pub fn pilot_frames_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    server: Option<ResMut<RenetServer>>,
+) {
+    let frames = world_map.bots.take_pilot_frames();
+    let Some(mut server) = server else {
+        return;
+    };
+    for (id, input) in frames {
+        tell_news(&mut server, id, ClaudeNews::Pilot(Box::new(input)));
     }
 }
 
@@ -1202,6 +1327,9 @@ pub fn agent_replies_system(
     mut bridge: ResMut<AgentBridge>,
     mut world_map: ResMut<ServerWorldMap>,
 ) {
+    // the orders of the bodies Claude plays, for their pilots' next inputs
+    let host = bridge.host();
+    bridge.bodies.tick(&mut world_map, host);
     for (ticket, layer, area) in std::mem::take(&mut world_map.world_edit.agent_layers) {
         if let Some(&(id, _)) = bridge.building.get(&ticket) {
             let place = activity::Place {

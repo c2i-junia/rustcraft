@@ -400,6 +400,11 @@ fn claude_directs_its_agents_and_leaves_them_the_work() {
         assert!(claude.iter().any(|name| name == directing));
         assert!(!agent.iter().any(|name| name == directing));
     }
+    // the bodies are Claude's to play
+    for playing in ["body_control", "body_state"] {
+        assert!(claude.iter().any(|name| name == playing));
+        assert!(!agent.iter().any(|name| name == playing));
+    }
     assert!(agent.iter().any(|name| name == "build"));
     let build = br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"build","arguments":{"palette":["stone"],"cells":[0,0,0,0]}}}"#;
     assert!(matches!(read(build, Some(1)), Rpc::Call { .. }));
@@ -1743,5 +1748,241 @@ mod inspection {
         assert_eq!(threads(&desk).inspector_of(builder), Some(inspector));
         assert_eq!(threads(&desk).inspector_of(other), None);
         assert!(!threads(&desk).is_inspector(MAIN_THREAD));
+    }
+}
+
+/// The bodies Claude plays (`super::body`): the Claude player, a real player under the rules,
+/// and the hand of the player.
+#[cfg(unix)]
+mod bodies {
+    use bevy::math::{IVec3, Vec3};
+    use serde_json::{json, Value};
+    use shared::claude::{ClaudeNews, ClaudeOrder, MAIN_THREAD};
+    use shared::messages::NetworkAction;
+    use shared::players::game_mode::GameMode;
+    use shared::world::BlockId;
+
+    use super::super::AgentBridge;
+    use super::at_work::{Desk, HOST};
+    use crate::bots::BotStyle;
+    use crate::ServerWorldMap;
+
+    /// A solo world in survival whose player asked Claude to play, the bodies played exactly.
+    fn desk() -> Desk {
+        let mut desk = Desk::new("play with me");
+        desk.app
+            .world_mut()
+            .resource_mut::<ServerWorldMap>()
+            .game_mode = GameMode::Survival;
+        desk.app
+            .world_mut()
+            .resource_mut::<AgentBridge>()
+            .bodies
+            .style = BotStyle::exact();
+        desk
+    }
+
+    /// `body_state` of `body` once its order is no longer working.
+    fn ended(desk: &mut Desk, body: &str) -> Value {
+        desk.done(
+            MAIN_THREAD,
+            json!({ "op": "body_state", "body": body, "wait": 30.0 }),
+        )
+    }
+
+    fn claude_player(desk: &Desk) -> shared::players::Player {
+        let bridge = desk.app.world().resource::<AgentBridge>();
+        let id = bridge.bodies.claude().expect("spawned");
+        desk.app.world().resource::<ServerWorldMap>().players[&id].clone()
+    }
+
+    /// The bug caught: the Claude player did not walk under the rules of a player, or broke a
+    /// block at once, or with nothing to pick up. Spawned by its tool, it walks to a goal, then
+    /// breaks a block in the time a hand takes in survival, which drops its item.
+    #[test]
+    fn the_claude_player_walks_to_a_goal_and_breaks_a_block_under_survival_rules() {
+        let mut desk = desk();
+        let spawned = desk.done(
+            MAIN_THREAD,
+            json!({ "op": "body_control", "body": "claude", "action": "spawn" }),
+        );
+        assert_eq!(spawned["mode"], GameMode::Survival.name());
+        let claude = claude_player(&desk);
+        assert_eq!(claude.game_mode, GameMode::Survival);
+        assert!(claude.inventory.inner.is_empty(), "its own inventory");
+
+        let goal = Vec3::new(6.5, 1.0, 3.5);
+        desk.done(
+            MAIN_THREAD,
+            json!({ "op": "body_go", "body": "claude", "to": goal.to_array() }),
+        );
+        let state = ended(&mut desk, "claude");
+        assert_eq!(state["order"]["state"], "done", "{state}");
+        let claude = claude_player(&desk);
+        let feet = claude.position - Vec3::Y * claude.height / 2.0;
+        assert!(feet.distance(goal) < 1.0, "walked to {feet}, not {goal}");
+
+        // a block of dirt in the floor, beside it
+        let cell = IVec3::new(7, 0, 4);
+        {
+            let mut world_map = desk.app.world_mut().resource_mut::<ServerWorldMap>();
+            world_map.chunks.fill_box(cell, cell, BlockId::Dirt);
+        }
+        let ordered = desk.app.world().resource::<crate::init::ServerTime>().0;
+        desk.done(
+            MAIN_THREAD,
+            json!({ "op": "body_break", "body": "claude", "at": cell.to_array() }),
+        );
+        let state = ended(&mut desk, "claude");
+        assert_eq!(state["order"]["state"], "done", "{state}");
+        assert_eq!(desk.block(cell), None, "broken");
+        let broken = desk.app.world().resource::<crate::init::ServerTime>().0;
+        assert!(
+            broken > ordered + 1,
+            "a hand takes several ticks to break dirt: {ordered} to {broken}"
+        );
+        let world_map = desk.app.world().resource::<ServerWorldMap>();
+        let held = !claude_player(&desk).inventory.inner.is_empty();
+        assert!(
+            held || !world_map.dropped_items.ids().is_empty(),
+            "the block dropped its item"
+        );
+    }
+
+    /// The `Pilot` frames and `Piloting` news the game of the player was told.
+    fn piloting(news: &[ClaudeNews]) -> (Vec<bool>, usize) {
+        let switches = news
+            .iter()
+            .filter_map(|news| match news {
+                ClaudeNews::Piloting(on) => Some(*on),
+                _ => None,
+            })
+            .collect();
+        let frames = news
+            .iter()
+            .filter(|news| matches!(news, ClaudeNews::Pilot(_)))
+            .count();
+        (switches, frames)
+    }
+
+    /// The `Pilot` frames told after the hand was let go (`Piloting(false)`): those of the tick
+    /// it was let go in may come before.
+    fn frames_after_let_go(news: &[ClaudeNews]) -> usize {
+        let after = news
+            .iter()
+            .skip_while(|news| !matches!(news, ClaudeNews::Piloting(false)));
+        after
+            .filter(|news| matches!(news, ClaudeNews::Pilot(_)))
+            .count()
+    }
+
+    /// Claude takes the hand of the player and walks it east: what its game is told.
+    fn take_and_walk(desk: &mut Desk) -> Vec<ClaudeNews> {
+        desk.done(
+            MAIN_THREAD,
+            json!({ "op": "body_control", "body": "player", "action": "take_hand" }),
+        );
+        desk.done(
+            MAIN_THREAD,
+            json!({ "op": "body_go", "body": "player", "to": [8.5, 1.0, 0.5] }),
+        );
+        let mut news = Vec::new();
+        for _ in 0..10 {
+            news.extend(desk.news());
+        }
+        news
+    }
+
+    /// The bug caught: the hand of the player was simulated on the server instead of played by
+    /// its game, or kept after the player took it back. Its game is told it is played, gets the
+    /// inputs of the pilot, walking, and none once the player took the hand back.
+    #[test]
+    fn the_hand_of_the_player_goes_to_its_game_until_it_takes_it_back() {
+        let mut desk = desk();
+        let news = take_and_walk(&mut desk);
+        let (switches, frames) = piloting(&news);
+        assert_eq!(switches, [true]);
+        assert!(frames > 0, "the inputs of the pilot go to its game");
+        let walks = news.iter().any(|news| match news {
+            ClaudeNews::Pilot(input) => input.inputs.contains(&NetworkAction::MoveForward),
+            _ => false,
+        });
+        assert!(walks, "the pilot walks the player");
+        assert!(
+            desk.player().position.x < 2.0,
+            "the server did not move it itself"
+        );
+
+        let mut bridge = desk.app.world_mut().resource_mut::<AgentBridge>();
+        bridge.orders.push((HOST, ClaudeOrder::TakeBack));
+        let mut news = Vec::new();
+        for _ in 0..10 {
+            news.extend(desk.news());
+        }
+        let (switches, _) = piloting(&news);
+        assert_eq!(switches, [false]);
+        assert_eq!(
+            frames_after_let_go(&news),
+            0,
+            "no input of Claude once taken back"
+        );
+        let refused = desk.call(
+            MAIN_THREAD,
+            json!({ "op": "body_go", "body": "player", "to": [0.5, 1.0, 0.5] }),
+        );
+        assert_eq!(refused["ok"], false, "{refused}");
+    }
+
+    /// The bug caught: a hand given back kept being played.
+    #[test]
+    fn the_hand_given_back_is_played_no_more() {
+        let mut desk = desk();
+        take_and_walk(&mut desk);
+        desk.done(
+            MAIN_THREAD,
+            json!({ "op": "body_control", "body": "player", "action": "give_back" }),
+        );
+        let mut news = Vec::new();
+        for _ in 0..10 {
+            news.extend(desk.news());
+        }
+        let (switches, _) = piloting(&news);
+        assert_eq!(switches, [false]);
+        assert_eq!(frames_after_let_go(&news), 0);
+    }
+
+    /// The bug caught: an order for a body that is not there went nowhere, or to the player.
+    /// It is refused, and the refusal names the tool that brings the body.
+    #[test]
+    fn an_order_for_a_body_not_there_is_refused() {
+        let mut desk = desk();
+        for body in ["claude", "player"] {
+            let refused = desk.call(
+                MAIN_THREAD,
+                json!({ "op": "body_go", "body": body, "to": [3.5, 1.0, 0.5] }),
+            );
+            assert_eq!(refused["ok"], false, "{refused}");
+            let why = refused["error"].as_str().unwrap_or_default();
+            assert!(why.contains("body_control"), "{why}");
+        }
+        let said = desk.call(
+            MAIN_THREAD,
+            json!({ "op": "body_say", "body": "claude", "text": "hello" }),
+        );
+        assert_eq!(said["ok"], false);
+        // an agent never plays
+        let agent = desk.start_agent();
+        let refused = desk.call(
+            agent,
+            json!({ "op": "body_control", "body": "claude", "action": "spawn" }),
+        );
+        assert_eq!(refused["ok"], false);
+        assert!(desk
+            .app
+            .world()
+            .resource::<AgentBridge>()
+            .bodies
+            .claude()
+            .is_none());
     }
 }

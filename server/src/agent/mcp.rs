@@ -135,6 +135,10 @@ pub fn tools(thread: Option<ThreadId>) -> Vec<Value> {
     if thread.is_some() {
         tools.push(teleport_tool());
     }
+    // the bodies are played by Claude, who talks with the player
+    if thread == Some(MAIN_THREAD) {
+        tools.extend(super::body::tools());
+    }
     if thread == Some(MAIN_THREAD) {
         tools.retain(|tool| !WORK.iter().any(|work| tool["name"] == *work));
         tools.extend(agent_tools());

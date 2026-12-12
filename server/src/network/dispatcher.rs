@@ -275,6 +275,8 @@ pub fn register_systems(app: &mut App) {
             crate::mods::reload_mods_system.in_set(FeatureSet::Mods),
             // the inputs of the bots, with those of the clients
             crate::bots::bots_system.in_set(FeatureSet::Bots),
+            // the inputs of the players Claude plays, to their games
+            crate::agent::pilot_frames_system.in_set(FeatureSet::Bots),
             // the round trips the blows of the inputs are judged by
             crate::mob::rewind::record_round_trips_system,
         )

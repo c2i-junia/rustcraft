@@ -390,6 +390,15 @@ impl Threads {
         self.send(MAIN_THREAD, text, desk)
     }
 
+    /// Tells Claude what happened in the game (`text`, between brackets), if it talks with the
+    /// player: it reads it between two calls of its tools, or answers it at once.
+    pub fn tell_claude(&mut self, text: &str, desk: &Desk) -> Result<(), Failure> {
+        if self.threads.is_empty() {
+            return Ok(());
+        }
+        self.send(MAIN_THREAD, text.to_string(), desk)
+    }
+
     /// The agents, for Claude: what each does, or how it ended.
     fn agents(&self) -> Vec<Value> {
         self.threads
