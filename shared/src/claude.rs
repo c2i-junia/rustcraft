@@ -44,6 +44,34 @@ pub enum ClaudeNews {
     /// builder of an agent), told as it calls a tool that names a place, and at each layer of a
     /// build it lays.
     Activity(Activity),
+    /// Claude's plan for what the player asked, told whole each time Claude writes it: the steps
+    /// in their order.
+    Plan { steps: Vec<PlanStep> },
+}
+
+/// The most steps of a plan.
+pub const PLAN_STEPS: usize = 12;
+/// The longest step of a plan, in characters.
+pub const STEP_CHARS: usize = 80;
+
+/// A step of Claude's plan.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PlanStep {
+    /// What it is, in a few words.
+    pub text: String,
+    /// The agent that does it, if one does: its state is that of the step, unless `state` says.
+    pub agent: Option<ThreadId>,
+    /// Where it is, as Claude told it; none to follow its agent, or to be done later.
+    pub state: Option<StepState>,
+}
+
+/// Where a step of the plan is.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepState {
+    Todo,
+    Doing,
+    Done,
+    Failed,
 }
 
 /// What a thread does at a place of the world.

@@ -139,6 +139,7 @@ pub fn tools(thread: Option<ThreadId>) -> Vec<Value> {
         tools.retain(|tool| !WORK.iter().any(|work| tool["name"] == *work));
         tools.extend(agent_tools());
         tools.push(remember_tool());
+        tools.push(super::plan::tool());
     }
     tools
 }

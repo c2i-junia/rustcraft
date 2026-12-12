@@ -1,7 +1,10 @@
 //! The threads of this game, as the server told them.
 
 use bevy::prelude::*;
-use shared::claude::{ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD};
+use shared::claude::{
+    Activity, ActivityKind, ClaudeNews, PlanStep, StepState, ThreadHead, ThreadId, ThreadLine,
+    ThreadState, MAIN_THREAD,
+};
 use web_time::{Duration, Instant};
 
 use crate::i18n::{tr, tr_lang, trf};
@@ -26,6 +29,16 @@ pub struct ClaudeThreads {
     pub show: Option<View>,
     /// What gets the focus back once the drawer that opens for `show` closes, if anything.
     pub opener: Option<Entity>,
+    /// Claude's plan, as it wrote it last.
+    plan: Vec<PlanEntry>,
+}
+
+/// A step of Claude's plan, with when it began and ended as far as the game saw.
+#[derive(Clone, Debug)]
+pub struct PlanEntry {
+    pub step: PlanStep,
+    began: Option<Instant>,
+    ended: Option<Instant>,
 }
 
 impl Default for ClaudeThreads {
@@ -38,6 +51,7 @@ impl Default for ClaudeThreads {
             })],
             show: None,
             opener: None,
+            plan: Vec::new(),
         }
     }
 }
@@ -52,6 +66,8 @@ pub struct Thread {
     began: Option<Instant>,
     /// When its last work ended, unless it is under way.
     ended: Option<Instant>,
+    /// How far the build it lays has risen: its box, and the part of its layers laid.
+    progress: Option<(([i32; 3], [i32; 3]), f32)>,
 }
 
 impl Thread {
@@ -62,6 +78,7 @@ impl Thread {
             dropped: 0,
             began: None,
             ended: None,
+            progress: None,
         }
     }
 
@@ -75,11 +92,40 @@ impl Thread {
         } else if !working && was_working {
             self.ended = Some(now);
         }
+        if !working {
+            self.progress = None;
+        }
         self.head = head;
     }
 
     pub fn is_working(&self) -> bool {
         self.head.state == ThreadState::Working
+    }
+
+    /// How far its work has gone, 0 to 1, when the game knows it: the layers laid of the build
+    /// under way. None rather than a guess.
+    pub fn progress(&self) -> Option<f32> {
+        self.progress.map(|(_, part)| part)
+    }
+
+    /// Takes what it does in the world: a layer of a build tells how far the build rose.
+    fn act(&mut self, activity: &Activity) {
+        let Some(area @ (low, high)) = activity.area else {
+            return;
+        };
+        if activity.kind != ActivityKind::Build || !self.is_working() {
+            return;
+        }
+        let (bottom, top) = (low[1].min(high[1]), low[1].max(high[1]));
+        let layer = activity.at[1].floor() as i32;
+        let part = (layer - bottom + 1) as f32 / (top - bottom + 1) as f32;
+        let part = part.clamp(0.0, 1.0);
+        // the layers of one build only rise
+        let before = self
+            .progress
+            .filter(|(was, _)| *was == area)
+            .map_or(0.0, |p| p.1);
+        self.progress = Some((area, part.max(before)));
     }
 
     /// The lines from the number `from` of those ever told, and the number after the last.
@@ -221,15 +267,102 @@ impl ClaudeThreads {
                 let Some(thread) = self.threads.iter_mut().find(|t| t.head.id == thread) else {
                     return;
                 };
+                if matches!(line, ThreadLine::Answered { .. }) {
+                    // the build under way, if any, is over
+                    thread.progress = None;
+                }
                 thread.lines.push(line);
                 let over = thread.lines.len().saturating_sub(MAX_LINES);
                 thread.lines.drain(..over);
                 thread.dropped += over;
             }
             ClaudeNews::Show => self.show = Some(View::List),
-            // drawn by `super::picture`, shown by `super::scene`
-            ClaudeNews::Look { .. } | ClaudeNews::Activity(_) => {}
+            ClaudeNews::Activity(activity) => {
+                if let Some(thread) = self
+                    .threads
+                    .iter_mut()
+                    .find(|t| t.head.id == activity.thread)
+                {
+                    thread.act(&activity);
+                }
+            }
+            ClaudeNews::Plan { steps } => self.replan(steps, now),
+            // drawn by `super::picture`
+            ClaudeNews::Look { .. } => {}
         }
+        self.time_steps(now);
+    }
+
+    /// Takes the plan `steps`: a step kept from the plan before, by its text, keeps its times.
+    fn replan(&mut self, steps: Vec<PlanStep>, now: Instant) {
+        let before = std::mem::take(&mut self.plan);
+        self.plan = steps
+            .into_iter()
+            .map(|step| {
+                let kept = before.iter().find(|entry| entry.step.text == step.text);
+                PlanEntry {
+                    began: kept.and_then(|entry| entry.began),
+                    ended: kept.and_then(|entry| entry.ended),
+                    step,
+                }
+            })
+            .collect();
+        self.time_steps(now);
+    }
+
+    /// Notes when the steps that no agent does began and ended, as Claude told their states.
+    fn time_steps(&mut self, now: Instant) {
+        for entry in self
+            .plan
+            .iter_mut()
+            .filter(|entry| entry.step.agent.is_none())
+        {
+            match entry.step.state {
+                Some(StepState::Doing) => {
+                    entry.began.get_or_insert(now);
+                    entry.ended = None;
+                }
+                Some(StepState::Done | StepState::Failed) => {
+                    entry.ended.get_or_insert(now);
+                }
+                Some(StepState::Todo) | None => {
+                    entry.began = None;
+                    entry.ended = None;
+                }
+            }
+        }
+    }
+
+    /// Claude's plan, in its order.
+    pub fn plan(&self) -> &[PlanEntry] {
+        &self.plan
+    }
+
+    /// Where the step `entry` is: as Claude told it, else as its agent is, else to do. An agent
+    /// stopped leaves its step failed.
+    pub fn step_state(&self, entry: &PlanEntry) -> StepState {
+        if let Some(state) = entry.step.state {
+            return state;
+        }
+        let Some(agent) = entry.step.agent.and_then(|id| self.get(id)) else {
+            return StepState::Todo;
+        };
+        match agent.head.state {
+            ThreadState::Working => StepState::Doing,
+            ThreadState::Done if agent.began.is_none() => StepState::Todo,
+            ThreadState::Done => StepState::Done,
+            ThreadState::Failed | ThreadState::Stopped => StepState::Failed,
+        }
+    }
+
+    /// How long the step `entry` took, or has taken so far: the time of its agent, else what the
+    /// game saw of it.
+    pub fn step_time(&self, entry: &PlanEntry, now: Instant) -> Option<Duration> {
+        if let Some(agent) = entry.step.agent.and_then(|id| self.get(id)) {
+            return agent.took(now);
+        }
+        let began = entry.began?;
+        Some(entry.ended.unwrap_or(now).saturating_duration_since(began))
     }
 
     pub fn get(&self, id: ThreadId) -> Option<&Thread> {
@@ -365,5 +498,109 @@ mod tests {
         // a line of a thread never told of is not kept
         threads.receive(line(9, said(0)), now);
         assert!(threads.get(9).is_none());
+    }
+
+    fn layer(thread: ThreadId, y: f32, area: ([i32; 3], [i32; 3])) -> ClaudeNews {
+        ClaudeNews::Activity(Activity {
+            thread,
+            kind: ActivityKind::Build,
+            at: [0.5, y, 0.5],
+            area: Some(area),
+        })
+    }
+
+    #[test]
+    fn a_build_rises_layer_by_layer_and_its_progress_goes_once_it_is_answered() {
+        let mut threads = ClaudeThreads::default();
+        let now = Instant::now();
+        threads.receive(head(1, ThreadState::Working), now);
+        let progress = |threads: &ClaudeThreads| threads.get(1).unwrap().progress();
+        assert_eq!(progress(&threads), None, "nothing known, no bar");
+        // a read tells no progress
+        let read = ClaudeNews::Activity(Activity {
+            thread: 1,
+            kind: ActivityKind::Read,
+            at: [0.0; 3],
+            area: Some(([0, 0, 0], [4, 4, 4])),
+        });
+        threads.receive(read, now);
+        assert_eq!(progress(&threads), None);
+
+        let area = ([0, 10, 0], [4, 19, 4]);
+        threads.receive(layer(1, 10.5, area), now);
+        let low = progress(&threads).unwrap();
+        threads.receive(layer(1, 15.5, area), now);
+        let high = progress(&threads).unwrap();
+        assert!(0.0 < low && low < high && high < 1.0, "{low} {high}");
+        // a layer told late does not take it back down
+        threads.receive(layer(1, 12.5, area), now);
+        assert_eq!(progress(&threads), Some(high));
+        threads.receive(layer(1, 19.5, area), now);
+        assert_eq!(progress(&threads), Some(1.0));
+
+        let answered = ThreadLine::Answered {
+            ok: true,
+            detail: String::new(),
+        };
+        threads.receive(line(1, answered), now);
+        assert_eq!(progress(&threads), None);
+        // nor once the thread ended
+        threads.receive(layer(1, 12.5, area), now);
+        threads.receive(head(1, ThreadState::Done), now);
+        assert_eq!(progress(&threads), None);
+    }
+
+    #[test]
+    fn a_step_of_the_plan_follows_its_agent_unless_claude_tells_its_state() {
+        let mut threads = ClaudeThreads::default();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let step = |text: &str, agent, state| PlanStep {
+            text: text.into(),
+            agent,
+            state,
+        };
+        threads.receive(head(1, ThreadState::Working), at(0));
+        let plan = ClaudeNews::Plan {
+            steps: vec![
+                step("tower", Some(1), None),
+                step("garden", None, Some(StepState::Doing)),
+                step("path", None, None),
+            ],
+        };
+        threads.receive(plan, at(2));
+        let states = |threads: &ClaudeThreads| -> Vec<StepState> {
+            let plan = threads.plan();
+            plan.iter().map(|entry| threads.step_state(entry)).collect()
+        };
+        use StepState::*;
+        assert_eq!(states(&threads), [Doing, Doing, Todo]);
+        threads.receive(head(1, ThreadState::Failed), at(5));
+        assert_eq!(states(&threads), [Failed, Doing, Todo]);
+        let times = |threads: &ClaudeThreads, now| -> Vec<Option<Duration>> {
+            let plan = threads.plan();
+            plan.iter()
+                .map(|entry| threads.step_time(entry, now))
+                .collect()
+        };
+        let seconds = Duration::from_secs;
+        assert_eq!(
+            times(&threads, at(10)),
+            [Some(seconds(5)), Some(seconds(8)), None]
+        );
+
+        // written again, a step keeps its time, and one done stands still
+        let plan = ClaudeNews::Plan {
+            steps: vec![
+                step("tower", Some(1), None),
+                step("garden", None, Some(StepState::Done)),
+                step("path", None, Some(StepState::Doing)),
+            ],
+        };
+        threads.receive(plan, at(12));
+        assert_eq!(states(&threads), [Failed, Done, Doing]);
+        let later = times(&threads, at(20));
+        assert_eq!(later[1], Some(seconds(10)));
+        assert_eq!(later[2], Some(seconds(8)));
     }
 }

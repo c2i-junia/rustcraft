@@ -38,6 +38,7 @@ pub mod land;
 mod land_tests;
 pub mod mcp;
 pub mod memory;
+pub mod plan;
 pub mod roads;
 pub mod roles;
 pub mod scatter;
@@ -886,6 +887,12 @@ pub fn agent_requests_system(
                     }
                 } else {
                     error("only Claude, in the conversation of /claude, directs agents")
+                });
+            }
+            Request::Plan { steps } => {
+                reply.send(match thread {
+                    Some(MAIN_THREAD) => bridge.threads.plan(&steps).map_or_else(error, ok),
+                    _ => error("only Claude, in the conversation of /claude, writes the plan"),
                 });
             }
             Request::Undo | Request::Redo => {

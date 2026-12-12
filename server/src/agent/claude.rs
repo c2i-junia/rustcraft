@@ -616,6 +616,11 @@ pub fn call_detail(tool: &str, input: &Value) -> String {
             (Value::Null, at) => format!("→ {at}"),
             (from, at) => format!("{from} → {at}"),
         },
+        "plan" => {
+            let steps = input["steps"].as_array().into_iter().flatten();
+            let steps: Vec<&str> = steps.filter_map(|step| step["text"].as_str()).collect();
+            steps.join(" · ")
+        }
         // the whole task is the first line of the agent's thread
         "start_agent" => input["title"].as_str().unwrap_or_default().to_string(),
         _ => match input {

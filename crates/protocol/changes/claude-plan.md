@@ -1,0 +1,1 @@
+The feature message `rustcraft:claude` gains `ClaudeNews::Plan`: the steps of the plan Claude wrote for the player's request, each with its text, the agent that does it if any, and its state (to do, under way, done, failed) when Claude tells it rather than leaving it to the agent's.

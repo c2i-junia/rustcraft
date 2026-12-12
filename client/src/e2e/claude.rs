@@ -10,7 +10,8 @@
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
 use shared::claude::{
-    Activity, ActivityKind, ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD,
+    Activity, ActivityKind, ClaudeNews, PlanStep, ThreadHead, ThreadId, ThreadLine, ThreadState,
+    MAIN_THREAD,
 };
 use shared::features::FeatureCodec;
 
@@ -25,6 +26,7 @@ use crate::ui::hud::claude::builders::{BuilderBeam, ClaudeBuilder};
 use crate::ui::hud::claude::button::ClaudeButton;
 use crate::ui::hud::claude::marks::SiteMark;
 use crate::ui::hud::claude::panel::{ClaudePanel, MessageField, StopThread, ThreadCard};
+use crate::ui::hud::claude::plan::{PlanRow, PlanView};
 use crate::ui::hud::claude::scene::ClaudeSpark;
 use crate::ui::hud::claude::threads::View;
 use crate::ui::hud::claude::transcript::{CallRow, Transcript};
@@ -46,6 +48,14 @@ fn head(id: ThreadId, title: &str, state: ThreadState) -> ClaudeNews {
         title: title.into(),
         state,
     })
+}
+
+fn step(text: &str, agent: Option<ThreadId>) -> PlanStep {
+    PlanStep {
+        text: text.into(),
+        agent,
+        state: None,
+    }
 }
 
 fn line(thread: ThreadId, line: ThreadLine) -> ClaudeNews {
@@ -160,6 +170,13 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
                 ),
             ),
             called(house, "build", "58 cells: oak_door@south, glass_pane"),
+            // its build half up
+            ClaudeNews::Activity(Activity {
+                thread: house,
+                kind: ActivityKind::Build,
+                at: [10.5, 3.5, 4.5],
+                area: Some(([7, 1, 1], [13, 6, 7])),
+            }),
             head(dome, "Glass dome", ThreadState::Working),
             called(dome, "command", "/fill -20 1 -20 -10 8 -10 glass hollow"),
             line(
@@ -184,6 +201,14 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
                     state: ThreadState::Done,
                 },
             ),
+            ClaudeNews::Plan {
+                steps: vec![
+                    step("The house by the lake", Some(house)),
+                    step("The stone tower", Some(tower)),
+                    step("The glass dome", Some(dome)),
+                    step("Light the path between them", None),
+                ],
+            },
             head(MAIN_THREAD, "Claude", ThreadState::Done),
         ],
     );
@@ -212,6 +237,9 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
         cards.into_iter().map(|(_, id)| id).collect()
     };
     assert_eq!(order(&mut h), [MAIN_THREAD, house, tower, dome]);
+    // Claude's plan heads the list, a row a step
+    assert!(h.is_visible(&L::marker::<PlanView>()));
+    assert_eq!(h.count::<PlanRow>(), 4);
     h.snapshot("claude_list");
 
     // the agent at work comes before the one that ended: one down from Claude

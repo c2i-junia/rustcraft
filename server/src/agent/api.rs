@@ -171,6 +171,8 @@ pub enum Request {
         #[serde(default)]
         forget: bool,
     },
+    /// Shows the player Claude's plan (`super::plan`): Claude's alone.
+    Plan { steps: Vec<super::plan::Step> },
 }
 
 impl Request {

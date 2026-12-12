@@ -40,6 +40,7 @@ use crate::ui::widgets::drawer::{
 use crate::ui::widgets::focus::keep_focus_inside;
 use crate::ui::widgets::hints::{hint_bar, Hint};
 use crate::ui::widgets::list::{spawn_list_card_in_slot, spawn_scroll_list, WheelStep};
+use crate::ui::widgets::progress::ProgressBar;
 use crate::ui::widgets::text_field::{self, spawn_text_field, Cancel, Submit, TextField};
 
 /// The width of the drawer, less in a window that is narrower: that of the friends, with more
@@ -78,6 +79,8 @@ struct CardParts {
     title: Entity,
     line: Entity,
     time: Entity,
+    /// How far its work has gone, when it is known.
+    bar: Entity,
 }
 
 /// The button that stops a thread, shown while it works.
@@ -141,7 +144,12 @@ pub(super) fn plugin(app: &mut App) {
         (
             panel_keys.after(GameSet::UiMode),
             show_panel,
-            (update_cards, update_texts, show_stops)
+            (
+                update_cards,
+                update_texts,
+                show_stops,
+                super::plan::update_plan,
+            )
                 .chain()
                 .run_if(any_with_component::<ClaudePanel>),
         )
@@ -475,6 +483,7 @@ fn spawn_list(
     came_from: View,
     font: &Handle<Font>,
 ) -> Entity {
+    super::plan::spawn_plan(commands, panel, font);
     let scroll = spawn_scroll_list(commands, WheelStep::Px(CARDS_STEP));
     commands.entity(scroll.frame).insert(ChildOf(panel));
     let order = threads.ordered();
@@ -551,6 +560,7 @@ fn spawn_card(
         "",
         (font, theme::font_s(), theme::muted()),
     );
+    let bar = super::plan::spawn_bar(commands, column);
     let time = commands
         .spawn((
             line("", font, theme::font_s(), theme::muted()),
@@ -568,6 +578,7 @@ fn spawn_card(
                 title,
                 line: words,
                 time,
+                bar,
             },
         ))
         .observe(
@@ -701,9 +712,10 @@ fn update_texts(
     cards: Query<(&ThreadCard, &CardParts)>,
     at_work: Query<Entity, With<AtWork>>,
     statuses: Query<(Entity, &StatusLine)>,
-    mut hints: Query<&mut Node, With<NoAgents>>,
+    mut hints: Query<&mut Node, (With<NoAgents>, Without<ProgressBar>)>,
     mut texts: Words,
     mut dots: Query<&mut BackgroundColor>,
+    mut bars: Query<(&mut ProgressBar, &mut Node)>,
 ) {
     let now = Instant::now();
     for (card, parts) in &cards {
@@ -717,6 +729,7 @@ fn update_texts(
         if let Ok(mut dot) = dots.get_mut(parts.dot) {
             dot.0 = thread.colour(now);
         }
+        super::plan::show_bar(&mut bars, parts.bar, thread.progress());
     }
     for (entity, status) in &statuses {
         if let Some(thread) = threads.get(status.0) {

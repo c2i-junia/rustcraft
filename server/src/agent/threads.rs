@@ -410,6 +410,19 @@ impl Threads {
             .collect()
     }
 
+    /// Shows the player Claude's plan `steps` (`super::plan`).
+    pub fn plan(&mut self, steps: &[super::plan::Step]) -> Result<Value, String> {
+        let agents: Vec<(ThreadId, &str)> = self
+            .threads
+            .iter()
+            .filter(|thread| thread.is_agent())
+            .map(|thread| (thread.head.id, thread.head.title.as_str()))
+            .collect();
+        let news = super::plan::news(steps, &agents)?;
+        self.news.push(news);
+        Ok(json!({}))
+    }
+
     /// Why no more agent can start or go on, if it cannot.
     fn full(&self) -> Option<String> {
         let agents = self.threads.iter().filter(|thread| thread.is_agent());

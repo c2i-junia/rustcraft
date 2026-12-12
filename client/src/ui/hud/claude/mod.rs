@@ -30,6 +30,7 @@ pub mod crew;
 pub mod marks;
 pub mod panel;
 pub mod picture;
+pub mod plan;
 pub mod scene;
 pub mod threads;
 pub mod tools;
@@ -73,6 +74,9 @@ fn receive_news(
                 pictures.asked.push_back(Look { ticket, from, at });
             }
             Ok(ClaudeNews::Activity(activity)) => {
+                // the threads take how far a build rose, `scene` where it stands
+                let news = ClaudeNews::Activity(activity.clone());
+                threads.receive(news, Instant::now());
                 activities.write(ClaudeActivity(activity));
             }
             Ok(news) => threads.receive(news, Instant::now()),

@@ -13,6 +13,7 @@ use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::corner::TopRightColumn;
 use crate::ui::theme;
+use crate::ui::widgets::progress::ProgressBar;
 
 /// How long a badge stays once its thread ended.
 const LINGER: Duration = Duration::from_secs(4);
@@ -33,6 +34,8 @@ struct BadgeParts {
     title: Entity,
     time: Entity,
     doing: Entity,
+    /// How far its work has gone, when it is known.
+    bar: Entity,
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -57,6 +60,7 @@ fn show_badges(
     badges: Query<(Entity, &ClaudeBadge, &BadgeParts)>,
     mut texts: Words,
     mut lights: Query<&mut BackgroundColor>,
+    mut bars: Query<(&mut ProgressBar, &mut Node)>,
     column: Option<Single<Entity, With<TopRightColumn>>>,
     assets: Res<AssetServer>,
     mut commands: Commands,
@@ -78,6 +82,7 @@ fn show_badges(
         if let Ok(mut light) = lights.get_mut(parts.light) {
             light.0 = thread.colour(now);
         }
+        super::plan::show_bar(&mut bars, parts.bar, thread.progress());
     }
     let Some(column) = column else {
         return;
@@ -187,10 +192,12 @@ fn spawn_badge(commands: &mut Commands, column: Entity, id: ThreadId, assets: &A
         ))
         .id();
     let doing = spawn_cut(commands, words, "", (&font, small * 0.85, theme::muted()));
+    let bar = super::plan::spawn_bar(commands, words);
     commands.entity(badge).insert(BadgeParts {
         light,
         title,
         time,
         doing,
+        bar,
     });
 }

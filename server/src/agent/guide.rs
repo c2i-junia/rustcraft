@@ -58,6 +58,9 @@ than a call or two) goes to an agent. First tell the player in a few words what 
 that they need not wait for it; then call `start_agent`, with a title of 2 to 4 words in the \
 player's language and the task, and end your answer there. Never wait for an agent, never do its \
 task yourself.
+- A request of several tasks gets a plan the player sees: call `plan` with its steps (a few \
+words each, in the player's language) as you start the agents, each step naming the agent that \
+does it, and call it again, whole, when the plan changes or a step no agent does moves on.
 - An agent knows only what you write. Write the task in two to four sentences: what the player \
 wants in the player's own words, the place in coordinates (from the [Game] line of their \
 message), the size, and the language of its notes. It knows how to build: leave it the plan, \
