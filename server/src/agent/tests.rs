@@ -1676,9 +1676,10 @@ mod inspection {
         let (_, inspector) = built_and_inspected(&mut desk);
         assert!(threads(&desk).is_inspector(inspector));
         assert!(threads(&desk).is_working(inspector));
-        // it is given the task of the agent it inspects
-        let input = read(desk.folder(), "input.log");
-        assert!(input.contains("Its task: build it"), "{input}");
+        // it is given the task of the agent it inspects, which its process logs once it has
+        // read it: wait for the log rather than read it at once
+        let folder = desk.folder().to_path_buf();
+        desk.until(|_| read(&folder, "input.log").contains("Its task: build it"));
     }
 
     /// The bugs caught: an inspector could build or run commands, write to another agent, or
