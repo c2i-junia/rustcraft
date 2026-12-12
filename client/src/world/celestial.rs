@@ -377,10 +377,22 @@ pub fn update_celestial_materials(
     }
 }
 
+/// The ticks of the world clock the light of the sky holds its direction: the sky turns at
+/// each tick, by 0.015°, and the shadow map turned with it would move all the edges of the
+/// shadows by a part of a texel 20 times a second, which reads as flickering. Held 2 s, the
+/// light turns by 0.6° at a time, a step that moves a shadow little.
+pub const LIGHT_STEP_TICKS: u64 = 40;
+
+/// Where the light of the sky comes from at the world clock `tick`: the sky's turn
+/// (`sky_rotation`) at the last step of `LIGHT_STEP_TICKS`.
+pub fn light_rotation(tick: u64) -> Quat {
+    sky_rotation(tick - tick % LIGHT_STEP_TICKS)
+}
+
 /// Lights the world from the sun while it is above the horizon, and from the moon otherwise,
 /// fading out as either nears the horizon: a light from under the ground would light the faces
 /// turned down through the ground. The clouds of the rain dim either. The shadows are drawn if
-/// the settings say so.
+/// the settings say so. The light turns by steps (`light_rotation`), its brightness at once.
 pub fn celestial_light_system(
     roots: Query<(&Transform, &Children), With<CelestialRoot>>,
     mut lights: Query<
@@ -389,9 +401,11 @@ pub fn celestial_light_system(
     >,
     graphics: Option<Res<GraphicsSettings>>,
     weather: Option<Res<ClientWeather>>,
+    (time, under_veil): (Option<Res<ClientTime>>, Option<Res<UnderVeil>>),
 ) {
     let shadows = graphics.is_none_or(|graphics| graphics.shadows);
     let through_clouds = Overcast::current(weather.as_deref()).sun();
+    let held = time.map(|time| light_rotation(sky_tick(time.0, under_veil.as_deref())));
     for (root, children) in &roots {
         for child in children {
             let Ok((mut transform, mut light)) = lights.get_mut(*child) else {
@@ -409,7 +423,9 @@ pub fn celestial_light_system(
                 )
             };
             let fade = (sun_height.abs() / HORIZON_FADE).clamp(0., 1.);
-            transform.rotation = rotation;
+            // turned back from the sky's turn of now to that of its step
+            let step = held.map_or(Quat::IDENTITY, |held| root.rotation.inverse() * held);
+            transform.rotation = step * rotation;
             light.illuminance = illuminance * fade * fade * (3. - 2. * fade) * through_clouds;
             light.color = color;
             if light.shadow_maps_enabled != shadows {
@@ -460,6 +476,26 @@ mod tests {
             light.illuminance,
             light.shadow_maps_enabled,
         )
+    }
+
+    /// The bug caught: the shadows flickered, their map turned with the sky at each tick.
+    #[test]
+    fn the_light_of_the_sky_holds_between_its_steps_and_keeps_up_with_the_sun() {
+        let start = NOON_IN_DAY - NOON_IN_DAY % LIGHT_STEP_TICKS;
+        let held = sky_light_at(start, true).0;
+        let step_angle = 2. * PI * LIGHT_STEP_TICKS as f32 / DAY_DURATION_IN_TICKS as f32;
+        for tick in start..start + 2 * LIGHT_STEP_TICKS {
+            let toward = sky_light_at(tick, true).0;
+            // a tenth of what the sky turns in a tick: far above the rounding of the floats
+            let still = toward.distance(held) < step_angle / LIGHT_STEP_TICKS as f32 / 10.;
+            assert_eq!(still, tick < start + LIGHT_STEP_TICKS, "tick {tick}");
+            // never more than a step behind the sun
+            let from_the_sun = -(sky_rotation(tick) * Vec3::Z);
+            assert!(
+                toward.angle_between(from_the_sun) <= step_angle * 1.01,
+                "tick {tick}"
+            );
+        }
     }
 
     #[test]
