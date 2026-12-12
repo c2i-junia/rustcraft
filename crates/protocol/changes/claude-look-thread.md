@@ -1,0 +1,1 @@
+`ClaudeNews::Look` of the feature message `rustcraft:claude` gains `thread`: the thread of `/claude` that asked for the picture, if any, so that the game shows the picture in that thread's transcript.

@@ -27,7 +27,9 @@ pub mod badges;
 pub mod builders;
 pub mod button;
 pub mod crew;
+pub mod gallery;
 pub mod marks;
+pub mod notices;
 pub mod panel;
 pub mod picture;
 pub mod plan;
@@ -52,6 +54,8 @@ pub fn claude_threads_plugin(app: &mut App) {
         .add_systems(Update, receive_news);
     badges::plugin(app);
     button::plugin(app);
+    gallery::plugin(app);
+    notices::plugin(app);
     panel::plugin(app);
     picture::plugin(app);
     scene::plugin(app);
@@ -70,8 +74,19 @@ fn receive_news(
             continue;
         }
         match ClaudeNews::decode(msg) {
-            Ok(ClaudeNews::Look { ticket, from, at }) => {
-                pictures.asked.push_back(Look { ticket, from, at });
+            Ok(ClaudeNews::Look {
+                ticket,
+                from,
+                at,
+                thread,
+            }) => {
+                let look = Look {
+                    ticket,
+                    from,
+                    at,
+                    thread,
+                };
+                pictures.asked.push_back(look);
             }
             Ok(ClaudeNews::Activity(activity)) => {
                 // the threads take how far a build rose, `scene` where it stands

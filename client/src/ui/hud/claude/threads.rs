@@ -62,12 +62,16 @@ pub struct Thread {
     lines: Vec<ThreadLine>,
     /// The lines dropped from the front, past `MAX_LINES`: the number of the first kept.
     dropped: usize,
+    /// How many of those were calls of `look`.
+    looks_dropped: usize,
     /// When its last work began.
     began: Option<Instant>,
     /// When its last work ended, unless it is under way.
     ended: Option<Instant>,
     /// How far the build it lays has risen: its box, and the part of its layers laid.
     progress: Option<(([i32; 3], [i32; 3]), f32)>,
+    /// Where it worked last: the middle of the box it worked on, else the point.
+    site: Option<Vec3>,
 }
 
 impl Thread {
@@ -76,9 +80,11 @@ impl Thread {
             head,
             lines: Vec::new(),
             dropped: 0,
+            looks_dropped: 0,
             began: None,
             ended: None,
             progress: None,
+            site: None,
         }
     }
 
@@ -102,6 +108,11 @@ impl Thread {
         self.head.state == ThreadState::Working
     }
 
+    /// Where it worked last, if the game was told.
+    pub fn site(&self) -> Option<Vec3> {
+        self.site
+    }
+
     /// How far its work has gone, 0 to 1, when the game knows it: the layers laid of the build
     /// under way. None rather than a guess.
     pub fn progress(&self) -> Option<f32> {
@@ -110,6 +121,12 @@ impl Thread {
 
     /// Takes what it does in the world: a layer of a build tells how far the build rose.
     fn act(&mut self, activity: &Activity) {
+        self.site = Some(match activity.area {
+            Some((low, high)) => {
+                (IVec3::from(low).as_vec3() + IVec3::from(high).as_vec3()) / 2.0 + Vec3::splat(0.5)
+            }
+            None => Vec3::from(activity.at),
+        });
         let Some(area @ (low, high)) = activity.area else {
             return;
         };
@@ -132,6 +149,17 @@ impl Thread {
     pub fn lines_from(&self, from: usize) -> (&[ThreadLine], usize) {
         let kept = from.saturating_sub(self.dropped).min(self.lines.len());
         (&self.lines[kept..], self.dropped + self.lines.len())
+    }
+
+    /// The number of the call of `look` at the line `number` of those ever told, from 0: what its
+    /// picture is kept as (`super::picture::Gallery`).
+    pub fn look_number(&self, number: usize) -> usize {
+        let kept = number.saturating_sub(self.dropped).min(self.lines.len());
+        let looks = self.lines[..kept]
+            .iter()
+            .filter(|line| is_look(line))
+            .count();
+        self.looks_dropped + looks
     }
 
     /// How long its last work took, or has taken so far.
@@ -214,6 +242,14 @@ impl Thread {
     }
 }
 
+/// Whether `line` is a call of `look`, which takes a picture.
+pub fn is_look(line: &ThreadLine) -> bool {
+    matches!(line, ThreadLine::Called { tool, .. } if tool == LOOK)
+}
+
+/// The tool that takes a picture.
+pub const LOOK: &str = "look";
+
 /// The colour of a state.
 pub fn colour_of(state: ThreadState) -> Color {
     match state {
@@ -273,6 +309,8 @@ impl ClaudeThreads {
                 }
                 thread.lines.push(line);
                 let over = thread.lines.len().saturating_sub(MAX_LINES);
+                let looks = thread.lines[..over].iter().filter(|line| is_look(line));
+                thread.looks_dropped += looks.count();
                 thread.lines.drain(..over);
                 thread.dropped += over;
             }
@@ -602,5 +640,36 @@ mod tests {
         let later = times(&threads, at(20));
         assert_eq!(later[1], Some(seconds(10)));
         assert_eq!(later[2], Some(seconds(8)));
+    }
+
+    #[test]
+    fn a_call_of_look_keeps_its_number_as_the_oldest_lines_go() {
+        let mut threads = ClaudeThreads::default();
+        let now = Instant::now();
+        let look = || {
+            line(
+                MAIN_THREAD,
+                ThreadLine::Called {
+                    tool: LOOK.into(),
+                    detail: String::new(),
+                },
+            )
+        };
+        threads.receive(look(), now);
+        threads.receive(line(MAIN_THREAD, ThreadLine::Said("a".into())), now);
+        threads.receive(look(), now);
+        let claude = threads.get(MAIN_THREAD).unwrap();
+        assert_eq!((claude.look_number(0), claude.look_number(2)), (0, 1));
+        for _ in 0..MAX_LINES {
+            threads.receive(line(MAIN_THREAD, ThreadLine::Said("b".into())), now);
+        }
+        threads.receive(look(), now);
+        let claude = threads.get(MAIN_THREAD).unwrap();
+        let (_, end) = claude.lines_from(0);
+        assert_eq!(
+            claude.look_number(end - 1),
+            2,
+            "counted with the looks dropped"
+        );
     }
 }

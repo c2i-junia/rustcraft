@@ -1146,7 +1146,10 @@ fn the_picture_an_agent_asks_for_is_drawn_by_the_game_of_its_player() {
         // the game of the player, told what to draw, sends it
         let result = mcp_feeding(&mut app, &config, "tools/call", params, |app| {
             for news in news(app, &mut host) {
-                if let ClaudeNews::Look { ticket, from, at } = news {
+                if let ClaudeNews::Look {
+                    ticket, from, at, ..
+                } = news
+                {
                     asked += 1;
                     assert_eq!((from, at), (Some([9.0; 3]), Some([0.0, 1.0, 0.0])));
                     let jpeg = drawn.clone();

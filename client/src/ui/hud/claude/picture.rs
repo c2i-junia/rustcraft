@@ -1,17 +1,23 @@
 //! The pictures Claude and its agents look at (`ClaudeNews::Look`): the world drawn by a camera of
 //! its own into an image, from where they ask, while the player plays on; sent back as a JPEG
 //! (`ClaudeOrder::Picture`). One at a time, the others wait.
+//!
+//! The game keeps a smaller copy of the last pictures of each thread (`Gallery`), which its
+//! transcript shows in place of the call of `look`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::tasks::{futures::check_ready, AsyncComputeTaskPool, Task};
 use bevy_renet::RenetClient;
-use shared::claude::{ClaudeOrder, PICTURE_BYTES};
+use image::RgbaImage;
+use shared::claude::{ClaudeOrder, ThreadId, PICTURE_BYTES};
 
 use crate::camera::{world_camera, CameraController, ViewSettings};
 use crate::photo::capture::encode;
@@ -29,6 +35,11 @@ const SETTLING: u32 = 12;
 const LATE: u32 = 240;
 /// Before the cameras of the portals, which come before the player's.
 const ORDER: isize = -64;
+/// The size of the copy the game keeps of a picture.
+const KEPT_SIZE: UVec2 = UVec2::new(512, 320);
+/// The most pictures kept of a thread, and of all of them: about 650 KB each.
+const KEPT_A_THREAD: usize = 6;
+const KEPT: usize = 24;
 
 /// A picture to draw: the ticket of the request, and where it is seen from and toward.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +47,62 @@ pub struct Look {
     pub ticket: u32,
     pub from: Option<[f32; 3]>,
     pub at: Option<[f32; 3]>,
+    pub thread: Option<ThreadId>,
+}
+
+/// The last pictures the threads looked at, oldest first, as the game keeps them to show.
+#[derive(Resource, Default)]
+pub struct Gallery {
+    shots: VecDeque<Shot>,
+    /// How many pictures each thread asked for: the number of the next.
+    asked: HashMap<ThreadId, usize>,
+}
+
+/// A picture of a thread: the `number`th it asked for, from 0; none when the game could not draw
+/// it.
+pub struct Shot {
+    pub thread: ThreadId,
+    pub number: usize,
+    pub image: Option<Handle<Image>>,
+}
+
+impl Gallery {
+    /// Keeps the next picture of `thread`, letting the oldest go past `KEPT_A_THREAD` of the
+    /// thread and `KEPT` in all.
+    pub fn keep(&mut self, thread: ThreadId, image: Option<Handle<Image>>) {
+        let number = self.asked.entry(thread).or_default();
+        self.shots.push_back(Shot {
+            thread,
+            number: *number,
+            image,
+        });
+        *number += 1;
+        let of_thread = self
+            .shots
+            .iter()
+            .filter(|shot| shot.thread == thread)
+            .count();
+        if of_thread > KEPT_A_THREAD {
+            let oldest = self.shots.iter().position(|shot| shot.thread == thread);
+            if let Some(oldest) = oldest {
+                self.shots.remove(oldest);
+            }
+        }
+        while self.shots.len() > KEPT {
+            self.shots.pop_front();
+        }
+    }
+
+    /// The `number`th picture `thread` asked for, if it is kept.
+    pub fn get(&self, thread: ThreadId, number: usize) -> Option<&Shot> {
+        let mut shots = self.shots.iter();
+        shots.find(|shot| shot.thread == thread && shot.number == number)
+    }
+
+    /// How many pictures `thread` asked for.
+    pub fn asked(&self, thread: ThreadId) -> usize {
+        self.asked.get(&thread).copied().unwrap_or_default()
+    }
 }
 
 /// The pictures on their way.
@@ -43,12 +110,16 @@ pub struct Look {
 pub struct Pictures {
     pub asked: VecDeque<Look>,
     drawing: Option<Drawing>,
-    written: Option<(u32, Task<Option<Vec<u8>>>)>,
+    written: Option<(u32, Option<ThreadId>, Task<Written>)>,
 }
+
+/// What a picture comes back as: the JPEG sent, and the copy kept.
+type Written = (Option<Vec<u8>>, Option<RgbaImage>);
 
 /// The picture being drawn.
 struct Drawing {
     ticket: u32,
+    thread: Option<ThreadId>,
     camera: Entity,
     image: Handle<Image>,
     frames: u32,
@@ -57,6 +128,7 @@ struct Drawing {
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Pictures>()
+        .init_resource::<Gallery>()
         .add_systems(
             Update,
             (start, draw, send)
@@ -66,6 +138,7 @@ pub(super) fn plugin(app: &mut App) {
         // its camera goes with the game (`DespawnOnExit`)
         .add_systems(OnExit(GameState::Game), |mut commands: Commands| {
             commands.insert_resource(Pictures::default());
+            commands.insert_resource(Gallery::default());
         });
 }
 
@@ -95,6 +168,7 @@ fn start(
     settings: Res<ViewSettings>,
     mut images: ResMut<Assets<Image>>,
     mut client: Option<ResMut<RenetClient>>,
+    mut gallery: ResMut<Gallery>,
     mut commands: Commands,
 ) {
     if pictures.drawing.is_some() || pictures.written.is_some() {
@@ -108,6 +182,9 @@ fn start(
         Some((view, fog.cloned(), camera.clear_color))
     });
     let Some((view, fog, sky)) = view else {
+        if let Some(thread) = look.thread {
+            gallery.keep(thread, None);
+        }
         let picture = ClaudeOrder::Picture {
             ticket: look.ticket,
             jpeg: None,
@@ -136,6 +213,7 @@ fn start(
         .id();
     pictures.drawing = Some(Drawing {
         ticket: look.ticket,
+        thread: look.thread,
         camera,
         image,
         frames: 0,
@@ -167,40 +245,72 @@ fn draw(mut pictures: ResMut<Pictures>, mut commands: Commands) {
     if shot.is_none() && drawing.frames < SETTLING + LATE {
         return;
     }
-    let (ticket, camera) = (drawing.ticket, drawing.camera);
+    let (ticket, thread, camera) = (drawing.ticket, drawing.thread, drawing.camera);
     commands.entity(camera).despawn();
     pictures.drawing = None;
-    let writing = async move { shot.and_then(jpeg_of) };
-    pictures.written = Some((ticket, AsyncComputeTaskPool::get().spawn(writing)));
+    let writing = async move { shot.map_or((None, None), written) };
+    pictures.written = Some((ticket, thread, AsyncComputeTaskPool::get().spawn(writing)));
 }
 
-/// `shot` as a JPEG.
-fn jpeg_of(shot: Image) -> Option<Vec<u8>> {
+/// `shot` as a JPEG, and the smaller copy the game keeps.
+fn written(shot: Image) -> Written {
     let rgba = match shot.try_into_dynamic() {
         Ok(picture) => picture.to_rgba8(),
         Err(err) => {
             warn!("Could not read a picture for Claude: {err}");
-            return None;
+            return (None, None);
         }
     };
-    encode(&Picture {
+    let kept = image::imageops::resize(
+        &rgba,
+        KEPT_SIZE.x,
+        KEPT_SIZE.y,
+        image::imageops::FilterType::Triangle,
+    );
+    let jpeg = encode(&Picture {
         width: rgba.width(),
         height: rgba.height(),
         pixels: rgba.into_raw(),
     })
-    .filter(|jpeg| jpeg.len() <= PICTURE_BYTES)
+    .filter(|jpeg| jpeg.len() <= PICTURE_BYTES);
+    (jpeg, Some(kept))
 }
 
-/// Sends the picture once written.
-fn send(mut pictures: ResMut<Pictures>, mut client: Option<ResMut<RenetClient>>) {
-    let Some((ticket, writing)) = pictures.written.as_mut() else {
+/// The copy of a picture as an image the UI draws.
+fn image_of(kept: RgbaImage) -> Image {
+    let size = Extent3d {
+        width: kept.width(),
+        height: kept.height(),
+        depth_or_array_layers: 1,
+    };
+    Image::new(
+        size,
+        TextureDimension::D2,
+        kept.into_raw(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// Sends the picture once written, and keeps its copy.
+fn send(
+    mut pictures: ResMut<Pictures>,
+    mut client: Option<ResMut<RenetClient>>,
+    mut gallery: ResMut<Gallery>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let Some((ticket, thread, writing)) = pictures.written.as_mut() else {
         return;
     };
-    let ticket = *ticket;
-    let Some(jpeg) = check_ready(writing) else {
+    let (ticket, thread) = (*ticket, *thread);
+    let Some((jpeg, kept)) = check_ready(writing) else {
         return;
     };
     pictures.written = None;
+    if let Some(thread) = thread {
+        let image = kept.map(|kept| images.add(image_of(kept)));
+        gallery.keep(thread, image);
+    }
     let picture = ClaudeOrder::Picture { ticket, jpeg };
     super::send_order(client.as_deref_mut(), &picture);
 }
@@ -214,7 +324,26 @@ mod tests {
             ticket: 1,
             from,
             at,
+            thread: None,
         }
+    }
+
+    #[test]
+    fn the_gallery_keeps_the_last_pictures_of_each_thread_and_finds_them_by_number() {
+        let mut gallery = Gallery::default();
+        for _ in 0..KEPT_A_THREAD + 2 {
+            gallery.keep(1, None);
+        }
+        gallery.keep(2, None);
+        assert_eq!(gallery.asked(1), KEPT_A_THREAD + 2);
+        assert!(gallery.get(1, 0).is_none(), "the oldest went");
+        assert!(gallery.get(1, KEPT_A_THREAD + 1).is_some());
+        assert!(gallery.get(2, 0).is_some(), "another thread keeps its own");
+        for thread in 10..10 + KEPT as ThreadId {
+            gallery.keep(thread, None);
+        }
+        assert!(gallery.shots.len() <= KEPT);
+        assert!(gallery.get(2, 0).is_none(), "the oldest of all went");
     }
 
     #[test]

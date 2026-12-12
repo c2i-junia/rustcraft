@@ -826,7 +826,12 @@ pub fn agent_requests_system(
                 }
                 let ticket = bridge.ticket();
                 bridge.looks.insert(ticket, (reply, Instant::now()));
-                let look = ClaudeNews::Look { ticket, from, at };
+                let look = ClaudeNews::Look {
+                    ticket,
+                    from,
+                    at,
+                    thread,
+                };
                 tell_news(&mut server, host, look);
             }
             Request::Build {

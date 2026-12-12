@@ -39,6 +39,9 @@ pub enum ClaudeNews {
         ticket: u32,
         from: Option<[f32; 3]>,
         at: Option<[f32; 3]>,
+        /// The thread that asked, whose transcript shows the picture; none for an agent the
+        /// player runs itself (`/agent on`).
+        thread: Option<ThreadId>,
     },
     /// A thread works at a place of the world: the game shows it there (Claude's spark, the
     /// builder of an agent), told as it calls a tool that names a place, and at each layer of a

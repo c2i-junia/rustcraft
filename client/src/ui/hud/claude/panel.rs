@@ -20,6 +20,7 @@ use bevy_renet::RenetClient;
 use shared::claude::{ClaudeOrder, ThreadId, MAIN_THREAD, MESSAGE_CHARS};
 use web_time::Instant;
 
+use super::gallery::PictureView;
 use super::threads::{time_text, ClaudeThreads, Thread, View};
 use super::transcript::{Transcript, TranscriptEmpty};
 use super::{send_order, spawn_cut, text, Words};
@@ -194,13 +195,14 @@ fn panel_keys(
     ui_mode: Option<Res<UIMode>>,
     origin: Option<Res<SessionOrigin>>,
     typing: Query<(), With<EditableText>>,
+    pictures: Query<(), With<PictureView>>,
     pause: Query<(), With<PauseMenu>>,
     parents: Query<&ChildOf>,
     focus: Res<InputFocus>,
     mut leaving: Leaving,
 ) {
-    // a field takes its keys, Escape included (`Cancel`)
-    if focus.get().is_some_and(|entity| typing.contains(entity)) {
+    // a field takes its keys, Escape included (`Cancel`), and so does a picture shown large
+    if focus.get().is_some_and(|entity| typing.contains(entity)) || !pictures.is_empty() {
         return;
     }
     let key = is_action_just_pressed(GameAction::OpenThreads, &keys, &key_map);

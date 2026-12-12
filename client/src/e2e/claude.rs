@@ -24,7 +24,9 @@ use crate::player::CurrentPlayerMarker;
 use crate::ui::hud::claude::badges::ClaudeBadge;
 use crate::ui::hud::claude::builders::{BuilderBeam, ClaudeBuilder};
 use crate::ui::hud::claude::button::ClaudeButton;
+use crate::ui::hud::claude::gallery::{LookThumb, PictureView};
 use crate::ui::hud::claude::marks::SiteMark;
+use crate::ui::hud::claude::notices::AgentEndedToast;
 use crate::ui::hud::claude::panel::{ClaudePanel, MessageField, StopThread, ThreadCard};
 use crate::ui::hud::claude::plan::{PlanRow, PlanView};
 use crate::ui::hud::claude::scene::ClaudeSpark;
@@ -129,6 +131,21 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
                 ThreadLine::Asked("Build a house of 7 x 7 at 10 1 4, its door to the east.".into()),
             ),
             line(house, ThreadLine::Said("The walls first.".into())),
+            // it looks at the place: the game draws the picture, shown in its transcript
+            called(house, "look", ""),
+            ClaudeNews::Look {
+                ticket: 1,
+                from: None,
+                at: None,
+                thread: Some(house),
+            },
+            line(
+                house,
+                ThreadLine::Answered {
+                    ok: true,
+                    detail: String::new(),
+                },
+            ),
             called(house, "command", "/fill 2 1 2 6 4 6 oak_planks hollow"),
             line(
                 house,
@@ -251,7 +268,21 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
         h.is_visible(&L::marker::<StopThread>()),
         "it works: it can be stopped"
     );
+    h.wait_until("the picture in its thumbnail", SCREEN, |w| {
+        w.try_query_filtered::<(), (With<LookThumb>, With<ImageNode>)>()
+            .is_some_and(|mut thumbs| thumbs.iter(w).next().is_some())
+    });
+    h.frames(2);
     h.snapshot("claude_thread");
+    // a click shows it large, and Escape closes it, back to the thread
+    h.click(&L::marker::<LookThumb>());
+    h.wait_for(&L::marker::<PictureView>(), SCREEN);
+    h.frames(3);
+    h.snapshot("claude_picture");
+    h.press(KeyCode::Escape);
+    h.frames(3);
+    assert_eq!(h.count::<PictureView>(), 0);
+    wait_for_view(&mut h, View::Thread(house));
     // a call of a tool unfolds under a click, whole, with its answer
     let calls = h.find(&L::marker::<CallRow>());
     let call = calls[0];
@@ -292,6 +323,10 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
             ThreadState::Stopped,
         )],
     );
+    h.wait_until("a toast of the agent that ended", SCREEN, |w| {
+        w.try_query::<&AgentEndedToast>()
+            .is_some_and(|mut toasts| toasts.iter(w).any(|toast| toast.0 == house))
+    });
     h.wait_until("no Stop on a thread that ended", SCREEN, |w| {
         w.try_query::<(&StopThread, &Node)>()
             .is_some_and(|mut stops| stops.iter(w).all(|(_, node)| node.display == Display::None))

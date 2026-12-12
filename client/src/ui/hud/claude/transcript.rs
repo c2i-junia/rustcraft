@@ -11,7 +11,7 @@ use bevy::ui::UiSystems;
 use shared::claude::{ThreadId, ThreadLine, ThreadState};
 
 use super::panel::show_panel;
-use super::threads::{colour_of, time_text, ClaudeThreads};
+use super::threads::{colour_of, is_look, time_text, ClaudeThreads};
 use super::{spawn_cut, text, tools};
 use crate::i18n::{tr, tr_lang, trf};
 use crate::ui::assets::MONO_FONT_PATH;
@@ -85,9 +85,12 @@ fn fill_transcripts(
             continue;
         }
         let fonts = Fonts::load(&assets);
-        for line in lines {
+        let first = end - lines.len();
+        for (index, line) in lines.iter().enumerate() {
             let open = transcript.open_call.take();
-            transcript.open_call = spawn_line(&mut commands, list, line, open, &fonts);
+            // a picture is shown in place of the call that takes it
+            let look = is_look(line).then(|| (thread.head.id, thread.look_number(first + index)));
+            transcript.open_call = spawn_line(&mut commands, list, line, (open, look), &fonts);
         }
         transcript.shown = end;
         if transcript.at_end {
@@ -209,12 +212,13 @@ fn spawn_words(
 }
 
 /// Spawns the row of `line` at the end of `list`; `open` is the call shown last that waits for
-/// its answer. Returns the call that waits now.
+/// its answer, `look` the thread and the number of the picture a call of `look` takes. Returns
+/// the call that waits now.
 fn spawn_line(
     commands: &mut Commands,
     list: Entity,
     line: &ThreadLine,
-    open: Option<CallRow>,
+    (open, look): (Option<CallRow>, Option<(ThreadId, usize)>),
     fonts: &Fonts,
 ) -> Option<CallRow> {
     let size = theme::font_s();
@@ -254,7 +258,25 @@ fn spawn_line(
             spawn_words(commands, row, words);
         }
         ThreadLine::Called { tool, detail } => {
-            return Some(spawn_call(commands, row, tool, detail, fonts));
+            let call = spawn_call(commands, row, tool, detail, fonts);
+            if let Some((thread, number)) = look {
+                // the picture rather than where it was taken from, which it shows
+                commands.entity(call.folded).despawn_related::<Children>();
+                commands.entity(call.folded).insert(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(theme::space_xs()),
+                    ..default()
+                });
+                let name = tools::label(tool);
+                let font = fonts.prose(&name);
+                commands.spawn((
+                    Pickable::IGNORE,
+                    text(name, font, size * 0.85, theme::muted()),
+                    ChildOf(call.folded),
+                ));
+                super::gallery::spawn_thumb(commands, call.folded, thread, number);
+            }
+            return Some(call);
         }
         ThreadLine::Answered { .. } => unreachable!("answered above"),
         ThreadLine::Ended { ms, turns } => {
