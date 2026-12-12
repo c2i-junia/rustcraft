@@ -11,6 +11,7 @@ mod bench;
 #[cfg(feature = "brp")]
 mod brp;
 mod camera;
+mod cloud;
 mod constants;
 mod dropped_items;
 #[cfg(test)]

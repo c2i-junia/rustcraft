@@ -151,6 +151,7 @@ pub fn add_client(app: &mut App, settings: ClientSettings) {
             audio::audio_plugin,
             quit_plugin,
             account_plugin,
+            crate::cloud::cloud_plugin,
             rebuild_plugin,
             crate::perf_report::plugin,
             crate::friends::plugin,

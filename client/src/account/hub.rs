@@ -17,6 +17,7 @@ use rustcraft_protocol::api::{
     SetMemberRequest, SignUpRequest, StartRealmResponse, StartUpdateResponse, UpdateStatus,
     WellKnown, GAME_HEADER,
 };
+use rustcraft_protocol::cloud::{CloudUpload, CloudWorld, CloudWorldList};
 use rustcraft_protocol::friends::{
     FriendRequestOutcome, FriendSettings, FriendsSync, FriendsView, JoinTicket, SendFriendRequest,
 };
@@ -32,6 +33,8 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the start of a world may take: the hub waits up to 3 minutes for its agent to start
 /// the container, so a slow start is not taken for a hub that cannot be reached.
 pub const START_CALL_TIMEOUT: Duration = Duration::from_secs(200);
+/// How long sending or taking a world of the cloud may take: tens of megabytes.
+pub const CLOUD_CALL_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Why a call to the hub failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,8 +149,10 @@ struct HubRequest {
     path: String,
     /// The bearer token of the session, for the calls of an account.
     session: Option<String>,
-    /// A JSON body.
+    /// A body, JSON unless `binary`.
     body: Option<Vec<u8>>,
+    /// Whether the body is bytes (`application/octet-stream`) rather than JSON.
+    binary: bool,
     /// How long the call may take in all.
     timeout: Duration,
 }
@@ -184,6 +189,7 @@ impl<R> HubCall<R> {
                 path: path.into(),
                 session: None,
                 body: None,
+                binary: false,
                 timeout: TIMEOUT,
             },
             read,
@@ -200,6 +206,13 @@ impl<R> HubCall<R> {
     fn json(mut self, body: &impl Serialize) -> Self {
         self.request.body =
             Some(serde_json::to_vec(body).expect("the requests of the hub's API are JSON"));
+        self
+    }
+
+    /// The call with `bytes` as its body, `application/octet-stream`.
+    fn bytes(mut self, bytes: Vec<u8>) -> Self {
+        self.request.body = Some(bytes);
+        self.request.binary = true;
         self
     }
 
@@ -298,22 +311,21 @@ impl HubClient {
     fn send(&self, request: &HubRequest) -> Result<HubResponse, HubError> {
         fn with_body(
             builder: ureq::RequestBuilder<ureq::typestate::WithBody>,
-            body: Option<&Vec<u8>>,
+            request: &HubRequest,
         ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
-            match body {
+            match &request.body {
                 Some(body) => builder
-                    .content_type("application/json; charset=utf-8")
+                    .content_type(content_type(request.binary))
                     .send(&body[..]),
                 None => builder.send_empty(),
             }
         }
         let url = self.url(&request.path);
-        let body = request.body.as_ref();
         let response = match request.method {
             Method::Get => prepare(self.agent.get(&url), request).call(),
             Method::Delete => prepare(self.agent.delete(&url), request).call(),
-            Method::Post => with_body(prepare(self.agent.post(&url), request), body),
-            Method::Put => with_body(prepare(self.agent.put(&url), request), body),
+            Method::Post => with_body(prepare(self.agent.post(&url), request), request),
+            Method::Put => with_body(prepare(self.agent.put(&url), request), request),
         };
         let mut response = response.map_err(|e| HubError::Unreachable(e.to_string()))?;
         let retry_after = response
@@ -323,8 +335,14 @@ impl HubClient {
             .map(str::to_string);
         Ok(HubResponse {
             status: response.status().as_u16(),
-            // a body cut short reads as an answer that makes no sense
-            body: response.body_mut().read_to_vec().unwrap_or_default(),
+            // a body cut short reads as an answer that makes no sense; a world of the cloud may
+            // be larger than ureq reads by default
+            body: response
+                .body_mut()
+                .with_config()
+                .limit(rustcraft_protocol::cloud::MAX_ARCHIVE_BYTES)
+                .read_to_vec()
+                .unwrap_or_default(),
             retry_after,
         })
     }
@@ -623,6 +641,34 @@ impl HubClient {
         HubCall::new(self, Method::Post, path, json).session(session)
     }
 
+    /// `GET /v1/cloud/worlds`: the worlds the account keeps in the cloud.
+    pub fn cloud_worlds(&self, session: &str) -> HubCall<Result<CloudWorldList, HubError>> {
+        HubCall::new(self, Method::Get, "/v1/cloud/worlds", json).session(session)
+    }
+
+    /// `PUT /v1/cloud/worlds/{id}`: the archive of a world, over the revision `upload.base`.
+    pub fn upload_world(
+        &self,
+        session: &str,
+        id: Uuid,
+        upload: &CloudUpload,
+        archive: Vec<u8>,
+    ) -> HubCall<Result<CloudWorld, HubError>> {
+        let path = format!("/v1/cloud/worlds/{id}{}", upload.query());
+        HubCall::new(self, Method::Put, path, json)
+            .session(session)
+            .bytes(archive)
+            .timeout(CLOUD_CALL_TIMEOUT)
+    }
+
+    /// `GET /v1/cloud/worlds/{id}/archive`: the archive of a world.
+    pub fn download_world(&self, session: &str, id: Uuid) -> HubCall<Result<Vec<u8>, HubError>> {
+        let path = format!("/v1/cloud/worlds/{id}/archive");
+        HubCall::new(self, Method::Get, path, raw_bytes)
+            .session(session)
+            .timeout(CLOUD_CALL_TIMEOUT)
+    }
+
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.base)
     }
@@ -675,9 +721,13 @@ mod fetch {
         init.set_method(request.method.as_str());
         if let Some(body) = &request.body {
             headers
-                .set("Content-Type", "application/json; charset=utf-8")
+                .set("Content-Type", content_type(request.binary))
                 .map_err(unreachable)?;
-            init.set_body(&JsValue::from_str(&String::from_utf8_lossy(body)));
+            if request.binary {
+                init.set_body(&js_sys::Uint8Array::from(&body[..]));
+            } else {
+                init.set_body(&JsValue::from_str(&String::from_utf8_lossy(body)));
+            }
         }
         init.set_headers(&headers);
         let millis = u32::try_from(request.timeout.as_millis()).unwrap_or(u32::MAX);
@@ -687,18 +737,17 @@ mod fetch {
             .map_err(unreachable)?;
         let response: web_sys::Response = response.dyn_into().map_err(unreachable)?;
         let retry_after = response.headers().get("retry-after").ok().flatten();
-        let body = match response.text() {
+        let body = match response.array_buffer() {
             // a body cut short reads as an answer that makes no sense
-            Ok(text) => JsFuture::from(text)
+            Ok(buffer) => JsFuture::from(buffer)
                 .await
-                .ok()
-                .and_then(|text| text.as_string())
+                .map(|buffer| js_sys::Uint8Array::new(&buffer).to_vec())
                 .unwrap_or_default(),
-            Err(_) => String::new(),
+            Err(_) => Vec::new(),
         };
         Ok(HubResponse {
             status: response.status(),
-            body: body.into_bytes(),
+            body,
             retry_after,
         })
     }
@@ -710,6 +759,20 @@ mod fetch {
             None => format!("{error:?}"),
         }
     }
+}
+
+/// The type of a body: bytes, or JSON.
+fn content_type(binary: bool) -> &'static str {
+    if binary {
+        "application/octet-stream"
+    } else {
+        "application/json; charset=utf-8"
+    }
+}
+
+/// The body of a success, as bytes.
+fn raw_bytes(response: Result<HubResponse, HubError>) -> Result<Vec<u8>, HubError> {
+    checked(response).map(|response| response.body)
 }
 
 /// The answer when its status is a success, the hub's error otherwise.

@@ -60,6 +60,10 @@ winit.workspace = true
 # The calls to the hub: rustls with the bundled roots of webpki, no native-tls and no gzip
 ureq = { workspace = true, features = ["rustls", "json"] }
 serde_json.workspace = true
+# The archives of the worlds in the cloud (`cloud::archive`): gzip, and their SHA-256.
+flate2.workspace = true
+hex.workspace = true
+sha2 = "0.10"
 # std::time on the desktop, the clock of the page in a browser (where std's `Instant::now` panics)
 web-time.workspace = true
 uuid = { workspace = true, features = ["serde"] }

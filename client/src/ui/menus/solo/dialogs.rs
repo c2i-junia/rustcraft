@@ -17,8 +17,8 @@ use shared::world::{hostiles::Difficulty, WorldPreset};
 use shared::GameFolderPaths;
 
 use super::super::worlds::{
-    check_world_name, create_world, delete_world, format_size, free_world_name, parse_seed,
-    rename_world, NewWorldOptions, WorldSummary, MAX_WORLD_NAME_LENGTH,
+    check_world_name, create_world, delete_world, elapsed_since, format_size, free_world_name,
+    parse_seed, played_ago, rename_world, NewWorldOptions, WorldSummary, MAX_WORLD_NAME_LENGTH,
 };
 use super::super::MenuState;
 use super::WorldCard;
@@ -606,6 +606,57 @@ pub fn open_delete_world_dialog(
                 }
             };
             commands.trigger(changed);
+        },
+    );
+    root
+}
+
+/// Asks which copy of a world to keep when it changed on this device and in the cloud since
+/// they were last synced: this device's goes to the cloud, or the cloud's replaces it (this
+/// device's kept aside). Closing the dialog keeps both as they are, for the next time.
+pub fn open_cloud_conflict_dialog(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    focus: &InputFocus,
+    conflict: &crate::cloud::Conflict,
+) -> Entity {
+    let title = trf("cloud.conflict_title", &[("world", &conflict.name)]);
+    let body = trf(
+        "cloud.conflict_body",
+        &[
+            (
+                "when",
+                &played_ago(elapsed_since(
+                    std::time::SystemTime::UNIX_EPOCH
+                        + std::time::Duration::from_secs(conflict.cloud.uploaded_at),
+                )),
+            ),
+            ("size", &format_size(conflict.cloud.size)),
+        ],
+    );
+    let dialog = Dialog {
+        title: &title,
+        body: &body,
+        actions: &[
+            (tr("common.cancel"), ButtonVariant::Default),
+            (tr("cloud.keep_cloud"), ButtonVariant::Default),
+            (tr("cloud.keep_local"), ButtonVariant::Primary),
+        ],
+        focused: 0,
+    };
+    let root = spawn_dialog(commands, &dialog, assets.load(FONT_PATH), focus);
+    let name = conflict.name.clone();
+    commands.entity(root).observe(
+        move |closed: On<DialogClosed>, mut jobs: ResMut<crate::cloud::CloudJobs>| {
+            let keep_local = match closed.action {
+                Some(1) => false,
+                Some(2) => true,
+                _ => return,
+            };
+            jobs.push(crate::cloud::CloudJob::Settle {
+                name: name.clone(),
+                keep_local,
+            });
         },
     );
     root
