@@ -73,7 +73,9 @@ impl GameFolder {
 
     /// Adds a file to the game folder, such as a settings file.
     pub fn with_file(self, name: &str, contents: &str) -> Self {
-        fs::write(self.path().join(name), contents).expect("a file in the game folder");
+        let path = self.path().join(name);
+        fs::create_dir_all(path.parent().expect("a folder")).expect("its folder");
+        fs::write(path, contents).expect("a file in the game folder");
         self
     }
 

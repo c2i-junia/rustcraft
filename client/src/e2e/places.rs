@@ -659,7 +659,7 @@ pub(super) fn enter_as_with(
 /// folder of packs of the solo server of a test: its mods run, and the content stays the game's.
 /// Each pack is checked first (`server::mods::testing::assert_built`): a stale `.wasm`, built for
 /// another mod API, gave pictures without the pack and no failure.
-fn copy_mods(packs: &[String], content: &std::path::Path) {
+pub(super) fn copy_mods(packs: &[String], content: &std::path::Path) {
     let source = shared::paths::source_assets().join("content");
     for pack in packs {
         server::mods::testing::assert_built(source.join(pack));

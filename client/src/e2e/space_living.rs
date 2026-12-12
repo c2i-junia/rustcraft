@@ -61,7 +61,7 @@ fn feet(w: &World) -> Vec3 {
 }
 
 /// The vehicles drawn on the client.
-fn drawn(w: &World) -> Vec<VehicleId> {
+pub(super) fn drawn(w: &World) -> Vec<VehicleId> {
     let meshes = w.resource::<VehicleMeshes>();
     let world = w.resource::<ClientWorldMap>();
     world
@@ -470,7 +470,7 @@ pub(super) fn cockpit(w: &World, id: VehicleId) -> (Vec3, Vec3) {
 
 /// Seats the player in the cockpit of the vehicle `id` as a player does: standing on it, looking
 /// down at it, a right click.
-fn take_the_cockpit(h: &mut Harness, id: VehicleId) {
+pub(super) fn take_the_cockpit(h: &mut Harness, id: VehicleId) {
     for attempt in 0..5 {
         let (top, _) = cockpit(h.world(), id);
         // a little off the centre of a block, which `/tp` reads as a whole number
