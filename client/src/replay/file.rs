@@ -30,7 +30,7 @@ const MARK: &[u8; 8] = b"RCREPLAY";
 /// The version of the format this game writes and reads. It follows the protocol: a file
 /// written by another protocol is not read.
 pub fn version() -> u64 {
-    u64::from(rustcraft_protocol::PROTOCOL_ID)
+    rustcraft_protocol::PROTOCOL_ID
 }
 
 /// A replay as a file holds it: what the server said of it, its reel, and the chunks around

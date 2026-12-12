@@ -635,10 +635,10 @@ mod tests {
             own: Some(1),
             ..Default::default()
         };
-        tape.record(&snapshot(10, vec![posed.clone()]));
+        tape.record(&snapshot(10, vec![posed]));
         tape.end_frame(Vec::new(), |_| None);
         // this client's own roll, as its prediction drew it
-        tape.record_own(own.clone());
+        tape.record_own(own);
         tape.end_frame(Vec::new(), |_| None);
         let reel = tape.reel(10, 10).expect("the window is on the tape");
         let poses: Vec<(PlayerId, shared::messages::RemotePose)> = (reel.frames.iter())

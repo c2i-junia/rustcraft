@@ -274,7 +274,6 @@ fn a_replay_draws_at_each_tick_what_the_game_drew_at_that_tick() {
         keys: vec![NetworkAction::RightClick],
         camera: looking(eye, Vec3::X),
         hotbar_slot: 0,
-        ..Default::default()
     });
     scene.frames(40);
     scene.friend.act(Acts {
