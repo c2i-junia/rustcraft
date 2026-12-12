@@ -1364,4 +1364,52 @@ mod landscape {
             }
         }
     }
+
+    /// The bug caught: the tools of the landscape did not chain: a road over a flattened
+    /// ground, trees beside it, each its own step of the undo, every one taken back in turn.
+    #[test]
+    fn a_flattened_place_its_road_and_its_trees_are_three_steps_of_the_undo() {
+        let mut desk = Desk::new("a little park");
+        let agent = desk.start_agent();
+        let flatten = json!({ "op": "terraform", "brush": "raise", "min": [-20, -12],
+            "max": [20, 12], "amount": 2, "soft": 0 });
+        desk.done(agent, flatten);
+        assert_eq!(
+            desk.block(IVec3::new(0, 2, 6)),
+            Some(BlockId::Stone),
+            "raised"
+        );
+        let road = json!({ "op": "path", "points": [[-18, 0], [18, 0]], "width": 3 });
+        let route = desk.done(agent, road);
+        let on_top = route["route"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|at| at[1] == 2);
+        assert!(on_top, "the road runs on the raised ground: {route}");
+        let trees = json!({ "op": "scatter", "min": [-18, 4], "max": [18, 10],
+            "kinds": ["oak"], "density": 0.2 });
+        let grown = desk.done(agent, trees);
+        let placed = grown["placed"].as_array().unwrap();
+        assert!(!placed.is_empty(), "{grown}");
+        assert!(
+            placed.iter().all(|one| one["at"][1] == 3),
+            "on the raised ground: {grown}"
+        );
+        let gravel = BlockId::from_name("gravel");
+        assert_eq!(desk.block(IVec3::new(0, 2, 0)), gravel);
+        // the trees go first, then the road, then the ground
+        desk.done(agent, json!({ "op": "undo" }));
+        let first: [i32; 3] = serde_json::from_value(placed[0]["at"].clone()).unwrap();
+        assert_eq!(desk.block(IVec3::from(first)), None, "the trees are gone");
+        assert_eq!(desk.block(IVec3::new(0, 2, 0)), gravel, "the road stays");
+        desk.done(agent, json!({ "op": "undo" }));
+        assert_eq!(desk.block(IVec3::new(0, 2, 0)), Some(BlockId::Stone));
+        desk.done(agent, json!({ "op": "undo" }));
+        assert_eq!(
+            desk.block(IVec3::new(0, 2, 6)),
+            None,
+            "the ground back down"
+        );
+    }
 }

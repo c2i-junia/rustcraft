@@ -38,6 +38,7 @@ pub mod land;
 mod land_tests;
 pub mod mcp;
 pub mod roads;
+pub mod scatter;
 pub mod shapes;
 pub mod survey;
 pub mod terraform;
@@ -819,6 +820,14 @@ pub fn agent_requests_system(
                 let nature = sky.nature();
                 let mut land = land::Land::new(chunks);
                 match roads::path(&mut land, &nature, &order, origin) {
+                    Ok(done) => order_edit(bridge, &mut world_map, (host, thread), reply, done),
+                    Err(why) => reply.send(error(why)),
+                }
+            }
+            Request::Scatter(order) => {
+                let nature = sky.nature();
+                let mut land = land::Land::new(chunks);
+                match scatter::scatter(&mut land, &nature, &order, origin) {
                     Ok(done) => order_edit(bridge, &mut world_map, (host, thread), reply, done),
                     Err(why) => reply.send(error(why)),
                 }

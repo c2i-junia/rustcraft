@@ -454,3 +454,112 @@ mod roads {
         assert_eq!(ground(&after, IVec2::new(0, 0)).0, 30, "{middle}");
     }
 }
+
+mod scatter {
+    use bevy::math::{IVec2, IVec3};
+    use serde_json::{json, Value};
+    use shared::world::{BlockId, ChunkMap};
+
+    use super::super::land::{is_crown, is_wood, Land};
+    use super::super::scatter::{scatter, ScatterOrder};
+    use super::{apply, block, hill, hills, nature};
+
+    fn grown(chunks: &ChunkMap, value: Value) -> (ChunkMap, Value) {
+        let order: ScatterOrder = serde_json::from_value(value).expect("a scatter");
+        let mut land = Land::new(chunks);
+        let (edit, told) = scatter(&mut land, &nature(), &order, IVec3::ZERO)
+            .unwrap_or_else(|why| panic!("{why}"));
+        (apply(chunks, &edit), told)
+    }
+
+    fn placed(told: &Value) -> Vec<(String, IVec3)> {
+        told["placed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| {
+                let at: IVec3 = serde_json::from_value(one["at"].clone()).unwrap();
+                (one["kind"].as_str().unwrap().to_string(), at)
+            })
+            .collect()
+    }
+
+    /// The bug caught: trees grown into each other, closer than the spacing asked.
+    #[test]
+    fn trees_scattered_keep_their_spacing_and_stand_on_the_ground() {
+        let chunks = hills();
+        let spacing = 6.0;
+        let (after, told) = grown(
+            &chunks,
+            json!({ "min": [-30, -30], "max": [30, 30], "kinds": ["oak", "spruce", "rock"],
+                    "density": 0.3, "spacing": spacing }),
+        );
+        let placed = placed(&told);
+        assert!(placed.len() > 3, "{told}");
+        for (index, (_, a)) in placed.iter().enumerate() {
+            for (_, b) in &placed[index + 1..] {
+                let flat = IVec2::new(a.x - b.x, a.z - b.z).as_vec2().length();
+                assert!(flat >= spacing, "{a} {b}: {flat}");
+            }
+        }
+        for (kind, at) in &placed {
+            // rooted on the ground of its column
+            assert_eq!(at.y, hill(at.x, at.z) + 1, "{kind} at {at}");
+            let there = after.get_block(*at).map(|b| b.id);
+            assert!(there.is_some(), "{kind} at {at}");
+            if kind != "rock" {
+                assert!(
+                    there.is_some_and(|id| is_wood(id)),
+                    "the trunk of {kind} at {at}"
+                );
+                let crown = (1..12).any(|dy| {
+                    after
+                        .get_block(*at + IVec3::Y * dy)
+                        .is_some_and(|b| is_crown(b.id))
+                });
+                assert!(crown, "{kind} at {at} has its crown");
+            }
+        }
+    }
+
+    /// The bug caught: a plant grew on a floor a player laid, or in place of what stood there.
+    #[test]
+    fn nothing_grows_on_a_built_block_nor_into_what_stands() {
+        let mut chunks = hills();
+        let floor: Vec<IVec3> = (-5..=5)
+            .flat_map(|x| (-5..=5).map(move |z| IVec3::new(x, hill(x, z), z)))
+            .collect();
+        for at in &floor {
+            chunks.set_block(*at, block("oak_planks"));
+        }
+        let lamp = IVec3::new(8, hill(8, 8) + 1, 8);
+        chunks.set_block(lamp, block("lantern"));
+        let (after, told) = grown(
+            &chunks,
+            json!({ "center": [0, 0], "radius": 12.0, "kinds": ["poppy", "rock"],
+                    "density": 1.0, "spacing": 0 }),
+        );
+        assert!(!placed(&told).is_empty());
+        for at in &floor {
+            assert_eq!(
+                after.get_block(*at + IVec3::Y),
+                None,
+                "on the floor at {at}"
+            );
+        }
+        assert_eq!(
+            after.get_block(lamp).map(|b| b.id),
+            BlockId::from_name("lantern")
+        );
+    }
+
+    /// The bug caught: a kind that is no plant (a wall) was scattered.
+    #[test]
+    fn only_plants_trees_and_rocks_are_scattered() {
+        let chunks = hills();
+        let order: ScatterOrder =
+            serde_json::from_value(json!({ "radius": 4.0, "kinds": ["oak_planks"] })).unwrap();
+        let mut land = Land::new(&chunks);
+        assert!(scatter(&mut land, &nature(), &order, IVec3::ZERO).is_err());
+    }
+}

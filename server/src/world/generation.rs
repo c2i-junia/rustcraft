@@ -725,6 +725,53 @@ pub(super) fn sapling_tree(
     blocks
 }
 
+/// The kinds of things `grown` grows, as the agents name them (`crate::agent`).
+pub(crate) const GROWN: [&str; 12] = [
+    "oak",
+    "big_oak",
+    "spruce",
+    "willow",
+    "acacia",
+    "apple",
+    "jungle",
+    "giant_jungle",
+    "bush",
+    "bounce_mushroom",
+    "cactus",
+    "ice_spike",
+];
+
+/// Every block of the tree, bush or spike of `kind` (one of `GROWN`) that the generator grows
+/// rooted at `root`, the cell above the ground; none for a kind it does not grow.
+pub(crate) fn grown(
+    kind: &str,
+    root: IVec3,
+    seed: u32,
+) -> Option<Vec<(IVec3, BlockId, BlockDirection)>> {
+    let decoration = match kind {
+        "oak" => Decoration::Tree,
+        "big_oak" => Decoration::BigTree,
+        "willow" => Decoration::Willow,
+        "acacia" => Decoration::Acacia,
+        "jungle" => Decoration::JungleTree,
+        "giant_jungle" => Decoration::GiantTree,
+        "bush" => Decoration::Bush,
+        "bounce_mushroom" => Decoration::BounceMushroom,
+        "cactus" => Decoration::Cactus,
+        "ice_spike" => Decoration::IceSpike,
+        "spruce" => return Some(sapling_tree(BlockId::SpruceSapling, root, seed)),
+        "apple" => return Some(sapling_tree(BlockId::AppleSapling, root, seed)),
+        _ => return None,
+    };
+    let random = PositionRandom {
+        seed,
+        coords: [root.x, root.z],
+    };
+    let mut blocks = Blocks::new();
+    decoration_blocks(decoration, root, &random, &mut blocks);
+    Some(blocks)
+}
+
 /// The highest an ice spike rises above the snow.
 const ICE_SPIKE_HEIGHT: i32 = 10;
 

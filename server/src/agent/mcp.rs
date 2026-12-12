@@ -117,7 +117,7 @@ fn no_arguments() -> Value {
 
 /// The tools that change the world or the player piece by piece: the work of the agents, which
 /// Claude hands them.
-const WORK: [&str; 5] = ["build", "terraform", "path", "furnish", "act"];
+const WORK: [&str; 6] = ["build", "terraform", "path", "scatter", "furnish", "act"];
 
 /// The tools of the thread `thread` of `/claude`: those that act in the world, but for Claude,
 /// who directs, the tools of the agents instead of their work. Without a thread, for an agent
@@ -527,6 +527,46 @@ fn path_tool() -> Value {
     })
 }
 
+fn scatter_tool() -> Value {
+    let mut properties = zone_properties();
+    properties.extend(
+        json!({
+            "kinds": { "type": "array", "items": { "type": "string" } },
+            "weights": { "type": "array", "items": { "type": "number" } },
+            "density": { "type": "number" },
+            "spacing": { "type": "number" },
+            "on": { "type": "array", "items": { "type": "string" } },
+            "seed": { "type": "integer" },
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    );
+    let grown = crate::world::generation::GROWN.join(", ");
+    json!({
+        "name": "scatter",
+        "description": format!("Peoples a zone with trees, bushes, rocks and plants, as one \
+            edit of the player, which `undo` takes back. The zone: `min` and `max` [x, z], or a \
+            `radius` around `center` (where the player stood as they asked by default). \
+            `kinds`: what grows, each taken as often as its `weights` (alike by default): the \
+            trees and the like the world grows ({grown}), `rock` and `boulder`, or a plant, by \
+            the name of its block (poppy, dandelion, tall_grass, fern, mushroom...). \
+            `density`: the share of the columns something is tried on (0.05 by default: a \
+            wood; 0.01 a few trees in a meadow, 0.3 a field of flowers). `spacing`: the fewest \
+            blocks between two things grown (by default 5 between trees, 1 between plants). \
+            Everything grows on natural ground only (grass, dirt, sand, snow, stone...), or \
+            only on the grounds named in `on`: never on a block a player laid, in water, nor \
+            into anything standing there. `seed` gives another draw. The answer tells how many \
+            of each kind `grown` and where each was `placed`."),
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": ["kinds"],
+            "additionalProperties": false,
+        },
+    })
+}
+
 /// The tools that change the world or the player.
 fn acting_tools() -> Vec<Value> {
     vec![
@@ -561,6 +601,7 @@ fn acting_tools() -> Vec<Value> {
         }),
         terraform_tool(),
         path_tool(),
+        scatter_tool(),
         json!({
             "name": "furnish",
             "description": "Does at a distance what hands do to the block `at`: puts `items` in a \

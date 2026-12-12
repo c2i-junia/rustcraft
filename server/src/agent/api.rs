@@ -25,6 +25,7 @@ use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 use super::furnish::Furnishing;
 use super::hands::Step;
 use super::roads::PathOrder;
+use super::scatter::ScatterOrder;
 use super::shapes::{self, ShapeOrder};
 use super::survey::{mobs_around, Catalogue};
 use super::terraform::Terraform;
@@ -72,6 +73,8 @@ pub enum Request {
     Terraform(Terraform),
     /// Lays a road, a bridge or a tunnel between points, as one edit (`super::roads`).
     Path(PathOrder),
+    /// Grows trees, rocks and plants over a zone, as one edit (`super::scatter`).
+    Scatter(ScatterOrder),
     /// Takes back the player's last edit, the agent's or its own.
     Undo,
     /// Does again the last edit the player took back.
