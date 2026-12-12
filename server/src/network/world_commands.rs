@@ -27,7 +27,7 @@ use shared::world::world_edit::{
 };
 use shared::world::{
     global_block_to_chunk_pos, to_global_pos, BlockId, ChunkMap, Enchantment, ItemId, ItemType,
-    MobKind, ServerMob, WorldRules,
+    MobId, MobKind, ServerMob, WorldRules,
 };
 use shared::TICKS_PER_SECOND;
 
@@ -68,6 +68,8 @@ pub enum Victims {
     Animals,
     Items,
     Kind(MobKind),
+    /// The mob of this id, wherever it is.
+    One(MobId),
 }
 
 /// What a mob of `/summon` is (`shared::commands::MOB_TRAITS`).
@@ -98,9 +100,13 @@ pub enum WorldCommand {
         at: Option<Point>,
         traits: Traits,
     },
-    /// `/kill <all|hostiles|animals|items|mob> [radius]`: never a mob that has an owner or a
-    /// rider.
-    Kill { victims: Victims, radius: u32 },
+    /// `/kill <all|hostiles|animals|items|mob|id> [radius] [tame]`: never a boss, a mob that has
+    /// a rider or one tamed, but those of its author with `tame`, for a kind or an id only.
+    Kill {
+        victims: Victims,
+        radius: u32,
+        tame: bool,
+    },
     /// `/effect <effect> [seconds] [level] [player]`, `/effect clear [player]` (no `effect`).
     Effect {
         effect: Option<EffectKind>,
@@ -327,6 +333,10 @@ fn kill_of(args: &[&str]) -> Result<WorldCommand, String> {
     let [who, rest @ ..] = args else {
         return Err(usage("kill"));
     };
+    let (rest, tame) = match rest {
+        [rest @ .., "tame"] => (rest, true),
+        rest => (rest, false),
+    };
     if rest.len() > 1 {
         return Err(usage("kill"));
     }
@@ -335,10 +345,28 @@ fn kill_of(args: &[&str]) -> Result<WorldCommand, String> {
         "hostiles" => Victims::Hostiles,
         "animals" => Victims::Animals,
         "items" => Victims::Items,
-        kind => Victims::Kind(names::mob(kind)?),
+        word => match word.parse() {
+            Ok(id) => Victims::One(id),
+            Err(_) => Victims::Kind(names::mob(word)?),
+        },
     };
+    match victims {
+        // an id says which mob, wherever it is
+        Victims::One(_) if !rest.is_empty() => return Err(usage("kill")),
+        Victims::Kind(_) | Victims::One(_) => {}
+        _ if tame => {
+            return Err(format!(
+                "/kill {who} always spares the tamed mobs: name a kind or an id with tame"
+            ))
+        }
+        _ => {}
+    }
     let radius = amount(rest.first(), "radius", KILL_RADIUS)?;
-    Ok(WorldCommand::Kill { victims, radius })
+    Ok(WorldCommand::Kill {
+        victims,
+        radius,
+        tame,
+    })
 }
 
 fn effect_of(args: &[&str]) -> Result<WorldCommand, String> {
@@ -571,9 +599,22 @@ fn answer(
             at,
             traits,
         } => summon(place.world_map, author, feet, (kind, count), at, traits),
-        WorldCommand::Kill { victims, radius } => {
-            Ok(kill(place.world_map, feet, victims, radius as f32))
-        }
+        WorldCommand::Kill {
+            victims: Victims::Items,
+            radius,
+            ..
+        } => Ok(kill_items(place.world_map, feet, radius as f32)),
+        WorldCommand::Kill {
+            victims,
+            radius,
+            tame,
+        } => kill(
+            place.world_map,
+            author,
+            feet,
+            (victims, radius as f32),
+            tame,
+        ),
         WorldCommand::Effect {
             effect,
             seconds,
@@ -991,50 +1032,96 @@ fn ahead(chunks: &ChunkMap, eyes: Vec3, look: Vec3, feet: Vec3) -> Vec3 {
     }
 }
 
-/// Takes away the `victims` within `radius` of `from`, without what they would leave: never a
-/// boss, nor a mob that has an owner or a rider.
-fn kill(world_map: &mut ServerWorldMap, from: Vec3, victims: Victims, radius: f32) -> String {
-    if victims == Victims::Items {
-        let items = &mut world_map.dropped_items;
-        let near: Vec<_> = items
-            .ids()
-            .into_iter()
-            .filter(|id| {
-                items
-                    .get(*id)
-                    .is_some_and(|item| item.position.distance(from) <= radius)
-            })
-            .collect();
-        for &id in &near {
-            items.remove(id, ItemRemoval::Gone);
-        }
-        return format!("Took away {} items on the ground", near.len());
-    }
-    let near: Vec<_> = world_map
-        .mobs
-        .iter()
-        .filter(|(_, mob)| {
-            let kind = mob.kind;
-            mob.position.distance(from) <= radius
-                && mob.owner.is_none()
-                && mob.riders.iter().all(Option::is_none)
-                && !kind.is_boss()
-                && match victims {
-                    Victims::All => !kind.is_vehicle() && !kind.is_dummy(),
-                    Victims::Hostiles => kind.is_hostile(),
-                    Victims::Animals => kind.is_animal(),
-                    Victims::Kind(wanted) => kind == wanted,
-                    Victims::Items => false,
-                }
+/// Takes away the items on the ground within `radius` of `from`.
+fn kill_items(world_map: &mut ServerWorldMap, from: Vec3, radius: f32) -> String {
+    let items = &mut world_map.dropped_items;
+    let near: Vec<_> = items
+        .ids()
+        .into_iter()
+        .filter(|id| {
+            items
+                .get(*id)
+                .is_some_and(|item| item.position.distance(from) <= radius)
         })
-        .map(|(id, _)| *id)
         .collect();
-    for id in &near {
+    for &id in &near {
+        items.remove(id, ItemRemoval::Gone);
+    }
+    format!("Took away {} items on the ground", near.len())
+}
+
+/// Takes away the `victims` within `radius` of `from`, without what they would leave: never a
+/// boss, nor a mob that has a rider or an owner, but those of `author` when `tame`. The answer
+/// counts those it spared, and says why.
+fn kill(
+    world_map: &mut ServerWorldMap,
+    author: PlayerId,
+    from: Vec3,
+    (victims, radius): (Victims, f32),
+    tame: bool,
+) -> Result<String, String> {
+    if let Victims::One(id) = victims {
+        if !world_map.mobs.contains_key(&id) {
+            return Err(format!("No mob has the id {id}"));
+        }
+    }
+    let author = world_map.players.get(&author).map(|player| &player.name);
+    let mut taken = Vec::new();
+    let (mut bosses, mut ridden, mut mine, mut others) = (0, 0, 0, 0);
+    for (&id, mob) in &world_map.mobs {
+        let kind = mob.kind;
+        let wanted = match victims {
+            Victims::All => !kind.is_vehicle() && !kind.is_dummy(),
+            Victims::Hostiles => kind.is_hostile(),
+            Victims::Animals => kind.is_animal(),
+            Victims::Kind(wanted) => kind == wanted,
+            Victims::One(wanted) => id == wanted,
+            Victims::Items => false,
+        };
+        let near = matches!(victims, Victims::One(_)) || mob.position.distance(from) <= radius;
+        // what a player shot or cast is its own without being tamed: left to its flight
+        let shot = kind.is_projectile() && mob.owner.is_some();
+        if !wanted || !near || shot {
+            continue;
+        }
+        let owned = mob.owner.as_ref().map(|owner| Some(owner) == author);
+        if kind.is_boss() {
+            bosses += 1;
+        } else if mob.riders.iter().any(Option::is_some) {
+            ridden += 1;
+        } else if owned == Some(false) {
+            others += 1;
+        } else if owned == Some(true) && !tame {
+            mine += 1;
+        } else {
+            taken.push(id);
+        }
+    }
+    for id in &taken {
         world_map.mobs.remove(id);
         world_map.changed_mobs.remove(id);
         world_map.fireball_bursts.remove(id);
     }
-    format!("Took away {} mobs", near.len())
+    let hint = match victims {
+        Victims::Kind(_) | Victims::One(_) => "add tame to take yours",
+        _ => "/kill <mob> tame takes yours",
+    };
+    let spared: Vec<String> = [
+        (mine, format!("tamed by you ({hint})")),
+        (others, "tamed by other players".to_string()),
+        (ridden, "with a rider".to_string()),
+        (bosses, "boss".to_string()),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, why)| format!("{count} {why}"))
+    .collect();
+    let mut answer = format!("Took away {} mobs", taken.len());
+    if !spared.is_empty() {
+        let count = mine + others + ridden + bosses;
+        answer.push_str(&format!(", spared {count}: {}", spared.join(", ")));
+    }
+    Ok(answer)
 }
 
 /// How `/enchant` names the enchantments that `item` takes.

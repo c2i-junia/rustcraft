@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::players::effects::EffectKind;
 use crate::vehicles::blueprint::block_of_name;
 use crate::world::world_edit::{may_put, Fill, Mask, Material, Shape, MAX_MATERIAL_BLOCKS};
-use crate::world::{Biomes, BlockId, Enchantment, ItemId, MobKind, BASE_NAMESPACE};
+use crate::world::{Biomes, BlockId, Enchantment, ItemId, MobId, MobKind, BASE_NAMESPACE};
 
 /// The two corners of a box, both included.
 macro_rules! box_then {
@@ -131,7 +131,7 @@ pub enum Arg {
     Effect,
     /// An enchantment of `/enchant`, such as `bow_power`.
     Enchantment,
-    /// What `/kill` takes away: one of these words, or the kind of a mob.
+    /// What `/kill` takes away: one of these words, the kind of a mob, or the id of one.
     Victims(&'static [&'static str]),
     /// What `/clear` takes from a player: an item as `Item`, or `all`.
     AllOrItem,
@@ -278,7 +278,7 @@ impl Arg {
             Arg::Mob => "<mob>".into(),
             Arg::Effect => "<effect|clear>".into(),
             Arg::Enchantment => "<enchantment>".into(),
-            Arg::Victims(words) => format!("<{}|mob>", words.join("|")),
+            Arg::Victims(words) => format!("<{}|mob|id>", words.join("|")),
             Arg::AllOrItem => "<all|item>".into(),
             Arg::WordOr([], number) => format!("<{number}>"),
             Arg::WordOr(words, number) => format!("<{}|{number}>", words.join("|")),
@@ -375,7 +375,11 @@ impl Arg {
             Arg::Material => material_named(word).is_ok(),
             Arg::AllOrItem => word == "all" || ItemId::from_name(word).is_some(),
             Arg::Mob => MobKind::named(word).is_some_and(may_summon),
-            Arg::Victims(words) => words.contains(&word) || MobKind::named(word).is_some(),
+            Arg::Victims(words) => {
+                words.contains(&word)
+                    || MobKind::named(word).is_some()
+                    || word.parse::<MobId>().is_ok()
+            }
             Arg::WordOr(words, _) => {
                 words.contains(&word)
                     || word
@@ -608,6 +612,7 @@ pub const COMMANDS: &[CommandSyntax] = &[
         args: &[
             Arg::Victims(&VICTIMS),
             Arg::Optional(&Arg::Amount("radius")),
+            Arg::Optional(&Arg::Word(&["tame"])),
         ],
     },
     CommandSyntax {

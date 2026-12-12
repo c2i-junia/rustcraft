@@ -216,6 +216,66 @@ fn kill_takes_the_mobs_it_names_and_never_a_pet_or_a_boss() {
     assert_eq!(world.mobs().len(), 2);
 }
 
+/// Puts a mob of `kind` beside Ada, of the owner `owner`: its id.
+fn put(world: &mut World, kind: MobKind, owner: Option<&str>) -> MobId {
+    let mut mob = ServerMob::new(kind, FEET + Vec3::Y);
+    mob.owner = owner.map(str::to_string);
+    let map = &mut world.world_map;
+    crate::mob::add_mob(&mut map.mobs, &mut map.changed_mobs, mob)
+}
+
+#[test]
+fn kill_takes_the_pets_of_its_author_only_when_told_and_never_those_of_another() {
+    let mut world = World::new();
+    let wild = put(&mut world, MobKind::Wolf, None);
+    let mine = put(&mut world, MobKind::Wolf, Some("Ada"));
+    let other = put(&mut world, MobKind::Wolf, Some("Bob Lee"));
+    let cat = put(&mut world, MobKind::Cat, Some("Ada"));
+    let there = |world: &World, id| world.world_map.mobs.contains_key(&id);
+
+    let answer = world.run("kill wolf 8").unwrap();
+    assert!(!there(&world, wild));
+    assert!(there(&world, mine) && there(&world, other) && there(&world, cat));
+    // the two wolves spared are told, not the cat, which was not asked for
+    assert!(answer.contains("spared 2"), "{answer}");
+
+    // the words for many kinds never take a pet, whoever its owner is
+    for who in ["all", "animals", "hostiles", "items"] {
+        assert!(world.run(&format!("kill {who} 8 tame")).is_err(), "{who}");
+        world.run(&format!("kill {who} 8")).unwrap();
+    }
+    assert!(there(&world, mine) && there(&world, other) && there(&world, cat));
+
+    let answer = world.run("kill wolf 8 tame").unwrap();
+    assert!(!there(&world, mine));
+    assert!(there(&world, other) && there(&world, cat));
+    assert!(answer.contains("spared 1"), "{answer}");
+}
+
+#[test]
+fn kill_takes_the_one_mob_of_an_id_under_the_same_protections() {
+    let mut world = World::new();
+    let [wild, neighbour] = [None, None].map(|owner| put(&mut world, MobKind::Wolf, owner));
+    let mine = put(&mut world, MobKind::Wolf, Some("Ada"));
+    let other = put(&mut world, MobKind::Wolf, Some("Bob Lee"));
+    let ridden = put(&mut world, MobKind::Horse, Some("Ada"));
+    world.world_map.mobs.get_mut(&ridden).unwrap().riders[0] = Some(ADA);
+    let there = |world: &World, id| world.world_map.mobs.contains_key(&id);
+
+    world.run(&format!("kill {wild}")).unwrap();
+    assert!(!there(&world, wild) && there(&world, neighbour));
+    world.run(&format!("kill {mine}")).unwrap();
+    assert!(there(&world, mine));
+    for id in [mine, other, ridden] {
+        world.run(&format!("kill {id} tame")).unwrap();
+    }
+    assert!(!there(&world, mine));
+    assert!(there(&world, other) && there(&world, ridden) && there(&world, neighbour));
+    // an id takes no radius
+    assert!(world.run(&format!("kill {neighbour} 8")).is_err());
+    assert!(there(&world, neighbour));
+}
+
 #[test]
 fn effects_and_healing_go_to_their_author_or_to_the_player_named() {
     let mut world = World::new();

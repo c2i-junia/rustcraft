@@ -22,7 +22,7 @@ Les commandes se tapent dans le chat : appuie sur **T**, ou sur **/** pour ouvr
 - */giant <titan|wyrm|behemoth> [taille]* : fait venir un géant devant vous ; */giant kill* abat le plus proche. Voir [[guide:giants|les géants]].
 - */fill <x1> <y1> <z1> <x2> <y2> <z2> <bloc> [remplissage] [forme] [cases]* : remplit la zone entre deux coins d’un bloc, ou d’*air* ; */undo* et */redo* annulent votre dernière édition et la refont. Voir [[guide:architect|le mode Architecte]].
 - */setblock*, */replace*, */copy*, */cut*, */paste*, */stack*, */blueprint* : changent les blocs sans tes mains (voir Construire, plus bas).
-- */summon <créature> [quantité] [x] [y] [z] [baby|tame|still]* : fait venir des créatures ; */kill <all|hostiles|animals|items|créature> [rayon]* les fait disparaître (voir Les créatures, plus bas).
+- */summon <créature> [quantité] [x] [y] [z] [baby|tame|still]* : fait venir des créatures ; */kill <all|hostiles|animals|items|créature|id> [rayon] [tame]* les fait disparaître (voir Les créatures, plus bas).
 - */effect*, */heal*, */clear*, */enchant*, */spawnpoint* : agissent sur toi, ou sur un joueur (voir Les joueurs, plus bas).
 - */explode*, */lightning*, */sound*, */title* : pour le spectacle (voir plus bas).
 - */find <bloc> [rayon]* : donne le bloc d’une sorte le plus proche, jusqu’à 128 blocs ; */seed* donne la graine du monde.
@@ -156,7 +156,7 @@ Un bloc se nomme comme dans */give*, avec son orientation après un *@* s’il e
 ## Les créatures
 
 - */summon sheep* : un mouton là où tu vises, ou juste devant toi. */summon wolf 3 ~ ~ ~10 tame* : trois loups apprivoisés dix blocs au sud. *baby* en fait un petit, et *still* le garde où il est. Jusqu’à 64 à la fois ; les boss viennent à leur façon, et les géants avec */giant*.
-- */kill hostiles* : fait disparaître les créatures hostiles à moins de 64 blocs, ou du rayon que tu donnes : */kill sheep 20*. *items* enlève ce qui traîne par terre. Les créatures apprivoisées, les montures qui ont un cavalier et les boss restent toujours.
+- */kill hostiles* : fait disparaître les créatures hostiles à moins de 64 blocs, ou du rayon que tu donnes : */kill sheep 20*. *items* enlève ce qui traîne par terre. Les boss, les montures qui ont un cavalier et les créatures apprivoisées restent, et la réponse dit combien ont été épargnés et pourquoi. Pour faire aussi disparaître tes propres créatures apprivoisées, nomme leur espèce et ajoute *tame* : */kill wolf 8 tame*. Celles des autres joueurs restent toujours. L’id d’une créature, que Claude peut lire, ne fait disparaître que celle-là.
 
 ## Les joueurs
 

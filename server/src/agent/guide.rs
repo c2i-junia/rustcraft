@@ -140,7 +140,8 @@ refused while another agent works (put the blocks back yourself then).
 
 For the rest:
 - Mobs: /summon makes them appear where you say, `baby`, `tame` or `still`; /kill takes them \
-away; `mobs` tells where they are.
+away, by kind or by the id `mobs` gives, and spares the tamed ones: `tame` takes those of the \
+player too, only when asked; `mobs` tells where they are.
 - Items: /give, /clear, /enchant (the item in hand). What the player wears or sorts, with `act`.
 - A show: /title, /sound, /effect, /time, /weather, /lightning, with `wait` between them.
 - What only hands do, you do with `act`, under the rules of the game, only when the task needs \

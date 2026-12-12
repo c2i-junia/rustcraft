@@ -22,7 +22,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 - */giant <titan|wyrm|behemoth> [size]*: brings a giant in front of you; */giant kill* fells the nearest. See [[guide:giants|the giants]].
 - */fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [fill] [shape] [cells]*: fills the box between two corners with a block, or *air*; */undo* and */redo* take back your last edit and do it again. See [[guide:architect|the Architect mode]].
 - */setblock*, */replace*, */copy*, */cut*, */paste*, */stack*, */blueprint*: change the blocks without your hands (see Building, below).
-- */summon <mob> [count] [x] [y] [z] [baby|tame|still]*: brings creatures; */kill <all|hostiles|animals|items|mob> [radius]* takes them away (see Creatures, below).
+- */summon <mob> [count] [x] [y] [z] [baby|tame|still]*: brings creatures; */kill <all|hostiles|animals|items|mob|id> [radius] [tame]* takes them away (see Creatures, below).
 - */effect*, */heal*, */clear*, */enchant*, */spawnpoint*: act on you, or on a player (see Players, below).
 - */explode*, */lightning*, */sound*, */title*: for a show (see below).
 - */find <block> [radius]*: tells the nearest block of a kind, up to 128 blocks away; */seed* tells the seed of the world.
@@ -156,7 +156,7 @@ A block is named as in */give*, with its facing after an *@* if it has one: *oak
 ## Creatures
 
 - */summon sheep*: a sheep where you aim, or just ahead. */summon wolf 3 ~ ~ ~10 tame*: three tame wolves ten blocks south. *baby* makes it young, and *still* keeps it where it stands. Up to 64 at once; the bosses come their own way, and the giants with */giant*.
-- */kill hostiles*: takes away the hostile creatures within 64 blocks, or the radius you give: */kill sheep 20*. *items* clears what lies on the ground. Tame creatures, mounts with a rider and bosses always stay.
+- */kill hostiles*: takes away the hostile creatures within 64 blocks, or the radius you give: */kill sheep 20*. *items* clears what lies on the ground. Bosses, mounts with a rider and tame creatures stay, and the answer says how many were spared and why. To take away your own tame creatures too, name their kind and add *tame*: */kill wolf 8 tame*. Those of other players always stay. The id of a creature, which Claude can read, takes away that one alone.
 
 ## Players
 

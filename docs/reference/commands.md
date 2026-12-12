@@ -31,7 +31,7 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/give` | `/give <item> <count> [player]` | operators |
 | `/heal` | `/heal [player]` | operators |
 | `/kick` | `/kick <player> [reason]` | operators |
-| `/kill` | `/kill <all\|hostiles\|animals\|items\|mob> [radius]` | operators |
+| `/kill` | `/kill <all\|hostiles\|animals\|items\|mob\|id> [radius] [tame]` | operators |
 | `/lightning` | `/lightning <x> <z>` | operators |
 | `/list` | `/list` | every player |
 | `/locate` | `/locate <biome\|village\|ruin\|crypt\|sanctuary\|temple\|fortress\|sunken_city\|shipwreck\|lush_caves\|crystal_caves\|basalt_galleries> <biome>` | operators |
