@@ -1164,13 +1164,12 @@ pub(super) fn feature_message(commands: &mut Commands, client_id: ClientId, msg:
 }
 
 pub(super) fn exit(
-    clients: Clients,
+    server: &mut RenetServer,
     client_id: ClientId,
     config: &GameServerConfig,
     ev_save_request: &mut MessageWriter<SaveRequestEvent>,
     ev_app_exit: &mut MessageWriter<AppExit>,
 ) {
-    let Clients { server, lobby } = clients;
     debug!("Received shutdown order...");
 
     // Save player data on exit
@@ -1182,11 +1181,9 @@ pub(super) fn exit(
         info!("Server is going down...");
         ev_app_exit.write(AppExit::Success);
     } else {
+        // the player stays in the lobby until `client_disconnected`, which tells the mods and
+        // the other players that it left
         server.disconnect(client_id);
-        if let Some(left) = lobby.players.remove(&client_id) {
-            tell_players(server, lobby, &system_line("left", &[&left.name]), &[]);
-        }
-        info!("Player {:?} disconnected", client_id);
     }
 }
 

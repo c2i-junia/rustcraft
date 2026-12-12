@@ -898,7 +898,7 @@ fn handle_client_messages_system(
                 }
                 ClientToServerMessage::Exit => {
                     handlers::exit(
-                        clients,
+                        &mut server,
                         client_id,
                         &config,
                         &mut ev_save_request,

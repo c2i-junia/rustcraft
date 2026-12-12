@@ -3269,6 +3269,11 @@ fn every_player_is_told_in_the_chat_who_joins_and_who_leaves() {
     bob.send(ClientToServerMessage::Exit);
     bob.send_packets();
     received_system_line(&mut alice, "left", &["bob"]);
+    let bob_id = bob.id;
+    alice.wait_for("bob gone", |m| match m {
+        ServerToClientMessage::PlayerLeft(id) if *id == bob_id => Some(()),
+        _ => None,
+    });
     let mut carol = TestClient::connect(server.addr, PLAYER_ID + 2);
     join(&mut carol, "carol");
     received_system_line(&mut alice, "joined", &["carol"]);

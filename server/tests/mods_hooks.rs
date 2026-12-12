@@ -2000,6 +2000,56 @@ fn a_player_who_is_no_operator_runs_the_commands_for_all_only() {
     drop(server);
 }
 
+/// A player who leaves with `Exit`, as the game does for `/lobby` and `/play`, has left for the
+/// mods too: a mini-game that still counts it deals it no waiting room when it comes back.
+#[test]
+fn a_mod_is_told_of_a_player_who_leaves_a_dedicated_server_with_exit() {
+    let (_tmp, paths) = game_folder();
+    std::fs::write(
+        paths.game_folder_path.join(server::OPS_FILE),
+        r#"["prober"]"#,
+    )
+    .unwrap();
+    let socket =
+        server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
+    let addr = socket.local_addr().unwrap();
+    let config = GameServerConfig {
+        world_name: "hooked".to_string(),
+        is_solo: false,
+        solo_host: None,
+        saves: None,
+        max_render_distance: 2,
+        max_players: shared::MAX_PLAYERS,
+        new_world: Default::default(),
+        auth: Default::default(),
+        content: ContentSource::Files,
+        mods: ModSource::Packs,
+    };
+    let server = thread::spawn(move || server::init(socket, config, paths).unwrap());
+    let mut prober = TestClient::join(addr, "prober");
+    let mut visitor = TestClient::join_as(addr, "visitor", 8);
+    assert_eq!(prober.ask("/probe events"), "joined 7, joined 8");
+
+    visitor.send(ClientToServerMessage::Exit);
+    let start = Instant::now();
+    while !visitor.client.is_disconnected() {
+        assert!(start.elapsed() < WAIT_TIMEOUT, "the visitor never left");
+        visitor.pump();
+    }
+    // the mods hear of it within a few ticks
+    let start = Instant::now();
+    loop {
+        let told = prober.ask("/probe events");
+        if told == "joined 7, joined 8, left 8" {
+            break;
+        }
+        assert!(start.elapsed() < WAIT_TIMEOUT, "{told}");
+    }
+    // a dedicated server does not stop when its last player leaves
+    drop(prober);
+    drop(server);
+}
+
 /// The hub's answer to a request of the network for the probe's tests: the first place asked
 /// is starting (202), then given, with a connect token; the results credit 10 coins.
 fn network_hub() -> testing::FakeHub {
