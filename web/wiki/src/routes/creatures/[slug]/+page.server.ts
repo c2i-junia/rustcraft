@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { biomeName, biomeSlug, creatures, factsOf, game, lootOf, slugOf, withRefs } from '#lib/server/game.ts';
+import { hasPortrait, biomeName, biomeSlug, creatures, factsOf, game, lootOf, slugOf, withRefs } from '#lib/server/game.ts';
 import type { EntryGenerator } from './$types';
 
 const bySlug = new Map(creatures.map((m) => [slugOf(m.id), m]));
@@ -17,6 +17,7 @@ export function load({ params }) {
 	return withRefs(
 		{
 			mob,
+			portrait: hasPortrait(mob.id),
 			facts: factsOf(mob),
 			loot: lootOf(mob.id),
 			habitats

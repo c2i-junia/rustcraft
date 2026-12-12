@@ -198,6 +198,16 @@ export function itemRef(item: Item): Ref {
 	};
 }
 
+// The creatures whose portrait Blender has rendered (web/wiki/README.md): a creature added since
+// has none until they are rendered again, and its pages show its egg instead.
+const PORTRAITS = new Set(
+	Object.keys(import.meta.glob('../../../../../assets/graphics/creatures/*.png')).map((path) =>
+		path.slice(path.lastIndexOf('/') + 1, -'.png'.length)
+	)
+);
+
+export const hasPortrait = (id: string) => PORTRAITS.has(id);
+
 export function mobRef(mob: Mob): Ref {
 	const egg = mob.egg ? items.get(mob.egg) : undefined;
 	return {
@@ -210,7 +220,7 @@ export function mobRef(mob: Mob): Ref {
 		tint: null,
 		cube: false,
 		potion: null,
-		picture: `/creatures/${mob.id}.png`
+		picture: hasPortrait(mob.id) ? `/creatures/${mob.id}.png` : undefined
 	};
 }
 

@@ -33,7 +33,7 @@
 	{#snippet icon()}<Slot id="mob:{mob.id}" big link={false} />{/snippet}
 
 	<Infobox title={name}>
-		{#snippet picture()}<img class="portrait" src="/creatures/{mob.id}.png" alt="A {name.toLowerCase()}, as the game draws it" width="220" height="220" />{/snippet}
+		{#snippet picture()}{#if data.portrait}<img class="portrait" src="/creatures/{mob.id}.png" alt="A {name.toLowerCase()}, as the game draws it" width="220" height="220" />{:else}<Slot id="mob:{mob.id}" big link={false} size={48} />{/if}{/snippet}
 		<dt>Kind</dt>
 		<dd>{kind}</dd>
 		<dt>Health</dt>
