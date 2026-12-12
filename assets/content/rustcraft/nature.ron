@@ -10,14 +10,15 @@
         "dandelion": (look: Decoration, hardness: 0.0, collision: None, outline: Aabb((min: (0.19999999, 0, 0.19999999), max: (0.8, 0.6, 0.8))), shape: Flora, sway: Top),
         "poppy": (look: Decoration, hardness: 0.0, collision: None, outline: Aabb((min: (0.19999999, 0, 0.19999999), max: (0.8, 0.6, 0.8))), shape: Flora, sway: Top),
         "tall_grass": (look: Decoration, hardness: 0.0, drops: [(24, "tall_grass", 1), (16, "fiber", 1), (8, "rye", 1), (1, "carrot", 1), (1, "potato", 1)], collision: None, outline: Aabb((min: (0.19999999, 0, 0.19999999), max: (0.8, 0.6, 0.8))), shape: Flora, tint: Grass, sway: Top),
-        "spruce_leaves": (look: Transparent, hardness: 0.2, tools: [Hoe], drops: [], sapling: "spruce_sapling", tint: Green, sway: Whole),
+        "spruce_leaves": (look: Transparent, hardness: 0.2, tools: [Hoe], drops: [], sapling: "spruce_sapling", sway: Whole),
         "jungle_leaves": (look: Transparent, hardness: 0.2, tools: [Hoe], drops: [], sapling: "jungle_sapling", tint: Foliage, sway: Whole),
         "fern": (look: Decoration, hardness: 0.0, collision: None, outline: Aabb((min: (0.19999999, 0, 0.19999999), max: (0.8, 0.6, 0.8))), shape: Flora, tint: Grass, sway: Top),
         "vine": (look: Decoration, hardness: 0.2, collision: None, outline: Aabb((min: (0, 0, 0.03125), max: (1, 1, 0.09375))), shape: Plate, tint: Foliage),
         "willow_leaves": (look: Transparent, hardness: 0.2, tools: [Hoe], drops: [], sapling: "willow_sapling", tint: Foliage, sway: Whole),
         "acacia_leaves": (look: Transparent, hardness: 0.2, tools: [Hoe], drops: [], sapling: "acacia_sapling", tint: Foliage, sway: Whole),
-        // the birch's leaves take the colour of the climate as the oak's; the dark oak's, the maple's
-        // and the larch's are drawn in their own colours: dark green, autumn red, autumn gold
+        // the birch's leaves take the colour of the climate as the oak's; the spruce's, the dark oak's,
+        // the maple's and the larch's are drawn in their own colours: cold green, dark green, autumn
+        // red, autumn gold
         "birch_leaves": (look: Transparent, hardness: 0.2, tools: [Hoe], drops: [], sapling: "birch_sapling", tint: Foliage, sway: Whole),
         "dark_oak_leaves": (look: Transparent, hardness: 0.2, tools: [Hoe], drops: [], sapling: "dark_oak_sapling", sway: Whole),
         "maple_leaves": (look: Transparent, hardness: 0.2, tools: [Hoe], drops: [], sapling: "maple_sapling", sway: Whole),

@@ -1546,6 +1546,7 @@ outputs = [
 kind = "texture"
 note = "run it before `palette` and `furniture`, which draw the maple's and the larch's doors and icons from its planks"
 outputs = [
+    "assets/graphics/base_textures/blocks/BirchLeaves.png",
     "assets/graphics/base_textures/blocks/LarchLeaves.png",
     "assets/graphics/base_textures/blocks/LarchLog.png",
     "assets/graphics/base_textures/blocks/LarchLogTop.png",

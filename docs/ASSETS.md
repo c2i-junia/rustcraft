@@ -475,7 +475,8 @@ compared with CE: as B until they are (CE has textures of its own for both, its 
 autumn colours). blocks/BirchLog, BirchLogTop, BirchPlanks, BirchLeaves, BirchSapling, BirchDoor,
 BirchDoorTop, BirchTrapdoor and items/BirchDoor (`block/birch_log`, `birch_log_top`,
 `birch_planks`, `birch_leaves`, `birch_sapling`, `birch_door_bottom`, `birch_door_top`,
-`birch_trapdoor`, `item/birch_door`); the same nine of DarkOak (`dark_oak_...`).
+`birch_trapdoor`, `item/birch_door`); the same nine of DarkOak (`dark_oak_...`). The colours of
+BirchLeaves are ours since: `generate_woods.py` gives its greys a warm, lighter ramp.
 
 Recoloured, as C, by `tools/assetgen/generate_woods.py` (10): the maple's log, log top, planks,
 leaves and sapling (blocks/Maple*), of our OakLog, OakLogTop, OakPlanks, OakLeaves and OakSapling;

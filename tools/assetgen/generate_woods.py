@@ -7,7 +7,10 @@ pixel given the colour of the same rank of lightness along a ramp of the new woo
 - the larch: a reddish bark close to the spruce's, warm honey planks (from the spruce's), pale
   golden needles (from the spruce's) and its sapling (the spruce's).
 
-Their leaves are drawn in their colours, not tinted by the climate (`tint: None` in
+It also warms and lightens the leaves of the birch, which the pack draws in a bluish grey that the
+colours of the climate turn dull (drawn over themselves: the shades keep their ranks).
+
+The leaves of the two woods are drawn in their colours, not tinted by the climate (`tint: None` in
 `assets/content/rustcraft/nature.ron`). Their doors and trapdoors, and the icons of their slabs,
 stairs, fence gates, tables and chairs, are drawn after these from their planks: run this one,
 then `palette` and `furniture`.
@@ -25,6 +28,7 @@ BLOCKS = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_tex
 MAPLE_BARK = [(50, 26, 22), (82, 44, 34), (112, 62, 46), (140, 84, 62), (164, 106, 80)]
 MAPLE_WOOD = [(92, 44, 32), (124, 62, 44), (152, 82, 58), (176, 104, 76), (198, 128, 96)]
 MAPLE_LEAVES = [(98, 20, 14), (152, 32, 18), (196, 56, 22), (224, 94, 30), (236, 140, 46)]
+BIRCH_LEAVES = [(112, 112, 78), (140, 140, 98), (168, 168, 118), (186, 186, 134), (206, 206, 152)]
 LARCH_BARK = [(34, 20, 18), (56, 32, 26), (80, 46, 34), (104, 62, 44), (126, 80, 58)]
 LARCH_WOOD = [(122, 74, 44), (152, 96, 58), (178, 120, 76), (200, 144, 96), (220, 168, 118)]
 LARCH_NEEDLES = [(80, 90, 32), (120, 128, 42), (160, 160, 56), (196, 188, 80), (222, 212, 116)]
@@ -85,6 +89,7 @@ def leaves(name, leaves_from, sapling_from, leaf, bark):
 
 def main():
     wood("Maple", "OakLog", "OakLogTop", "OakPlanks", MAPLE_BARK, MAPLE_WOOD)
+    ramped(load("BirchLeaves"), BIRCH_LEAVES).save(BLOCKS / "BirchLeaves.png")
     leaves("Maple", "OakLeaves", "OakSapling", MAPLE_LEAVES, MAPLE_BARK)
     wood("Larch", "SpruceLog", "SpruceLogTop", "SprucePlanks", LARCH_BARK, LARCH_WOOD)
     leaves("Larch", "SpruceLeaves", "SpruceSapling", LARCH_NEEDLES, LARCH_BARK)

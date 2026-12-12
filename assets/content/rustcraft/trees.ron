@@ -5,7 +5,8 @@
 // `docs/reference/content-format.md` (Trees). The largest tree of a shape must stay within 3
 // columns of its root and 27 blocks above the ground: the check refuses one that does not.
 //
-// No biome grows these yet: the waves of the Atlas give them their woods and their biomes.
+// A sapling grows the first of the shapes whose leaves drop it that has room: the everyday tree
+// of a wood comes first, and a wood of trees 2 logs wide also has one that stands on 1.
 (
     trees: {
         "spruce": (
@@ -14,19 +15,78 @@
             trunk: (6, 9),
             crown: Layers(radius: 2, height: 6),
         ),
+        "young_spruce": (
+            log: "spruce_log",
+            leaves: "spruce_leaves",
+            trunk: (3, 4),
+            crown: Layers(radius: 2, height: 4),
+        ),
+        "tall_spruce": (
+            log: "spruce_log",
+            leaves: "spruce_leaves",
+            trunk: (10, 14),
+            crown: Layers(radius: 3, height: 8),
+        ),
+        // the giants of the old taiga
         "big_spruce": (
             log: "spruce_log",
             leaves: "spruce_leaves",
-            trunk: (12, 18),
+            trunk: (15, 22),
             wide: true,
+            branches: (count: (5, 8), length: (1, 1), height: (8, 18), tip: 1),
             crown: Layers(radius: 2, height: 11),
         ),
-        // of oak until the birch wood exists
-        "birch": (
-            log: "oak_log",
-            leaves: "oak_leaves",
+        // tall and thin, its trunk bare under a narrow crown
+        "larch": (
+            log: "larch_log",
+            leaves: "larch_leaves",
+            trunk: (9, 13),
+            crown: Layers(radius: 2, height: 7),
+        ),
+        "young_larch": (
+            log: "larch_log",
+            leaves: "larch_leaves",
             trunk: (5, 7),
+            crown: Layers(radius: 1, height: 5),
+        ),
+        "birch": (
+            log: "birch_log",
+            leaves: "birch_leaves",
+            trunk: (6, 8),
             crown: Blob(radius: 2, height: 4),
+        ),
+        "tall_birch": (
+            log: "birch_log",
+            leaves: "birch_leaves",
+            trunk: (9, 12),
+            crown: Blob(radius: 2, height: 5),
+        ),
+        "maple": (
+            log: "maple_log",
+            leaves: "maple_leaves",
+            trunk: (6, 8),
+            crown: Blob(radius: 3, height: 5),
+        ),
+        "young_maple": (
+            log: "maple_log",
+            leaves: "maple_leaves",
+            trunk: (4, 5),
+            crown: Blob(radius: 2, height: 4),
+        ),
+        // low, on a trunk of 4 logs, its boughs holding up a roof of leaves
+        "dark_oak": (
+            log: "dark_oak_log",
+            leaves: "dark_oak_leaves",
+            trunk: (5, 7),
+            wide: true,
+            branches: (count: (2, 4), length: (1, 1), height: (3, 5), tip: 1),
+            crown: Flat(radius: 2, height: 2),
+        ),
+        "young_dark_oak": (
+            log: "dark_oak_log",
+            leaves: "dark_oak_leaves",
+            trunk: (4, 5),
+            crown: Blob(radius: 3, height: 3),
         ),
         "willow": (
             log: "willow_log",

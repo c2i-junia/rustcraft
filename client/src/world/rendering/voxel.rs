@@ -1591,7 +1591,6 @@ mod tests {
         for (id, biome_tint) in [
             (BlockId::OakLeaves, BiomeTint::Foliage),
             (BlockId::TallGrass, BiomeTint::Grass),
-            (BlockId::SpruceLeaves, BiomeTint::None),
         ] {
             for face in shape_of(id).faces {
                 assert_eq!(face.color, FaceColor::Grass, "{id:?}");
