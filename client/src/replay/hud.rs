@@ -5,7 +5,8 @@
 //! the command `/replayed`) and Save (`file`).
 //!
 //! The panel is a dialog: the cursor is free while it shows, and the game's keys are not the
-//! player's.
+//! player's. The chat opens over it (`ChatOpensOver`), and its keys are letters while the chat
+//! has the focus.
 
 use bevy::prelude::*;
 use bevy::ui_widgets::{observe, Activate};
@@ -20,9 +21,10 @@ use crate::input::keyboard::is_action_just_pressed;
 use crate::player::CurrentPlayerMarker;
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::chat::ChatOpensOver;
 use crate::ui::hud::health::{HEART_CONTAINER_PATH, HEART_FULL_PATH, HEART_HALF_PATH};
 use crate::ui::hud::waiting_room::{with_key, WaitingRoomCommand};
-use crate::ui::hud::UiDialog;
+use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::theme;
 use crate::ui::widgets::button::{small_button, ButtonVariant};
 
@@ -143,6 +145,7 @@ pub fn draw_the_panel(
         .spawn((
             ReplayPanel,
             UiDialog,
+            ChatOpensOver,
             Visibility::Visible,
             Name::new("Replay"),
             Node {
@@ -344,9 +347,11 @@ pub fn replay_keys(
     replays: Res<Replays>,
     keys: Res<ButtonInput<KeyCode>>,
     key_map: Res<KeyMap>,
+    ui_mode: Res<UIMode>,
     mut asks: MessageWriter<ReplayAsk>,
 ) {
-    if !replays.plays() {
+    // a letter typed in the chat is not a key of the panel
+    if !replays.plays() || *ui_mode == UIMode::Typing {
         return;
     }
     for (action, button) in [

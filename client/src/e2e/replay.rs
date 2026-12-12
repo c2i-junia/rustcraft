@@ -34,6 +34,7 @@ use crate::replay::hud::{ReplayAsk, ReplayButton, ReplayPanel};
 use crate::replay::tape::DOUBLE;
 use crate::replay::{Eyes, ReplaySent, Replays, Stage};
 use crate::state::{GameState, KeyMap};
+use crate::ui::hud::chat::ChatRoot;
 use crate::world::ClientWorldMap;
 
 /// What a player drawn is, as the messages told it: where it last was and its pose (its roll,
@@ -478,6 +479,16 @@ fn a_replay_draws_at_each_tick_what_the_game_drew_at_that_tick() {
         before,
         "the key of the view turns it"
     );
+    // The chat opens over the panel, and its keys are not the panel's while it is typed in
+    let chat = scene.h.world().resource::<KeyMap>().map[&GameAction::OpenChat][0];
+    scene.h.press(chat);
+    scene.h.wait_for(&L::marker::<ChatRoot>(), SERVER);
+    let before = eyes(scene.h.world());
+    scene.h.press(key);
+    scene.h.frames(2);
+    assert_eq!(eyes(scene.h.world()), before, "typed in the chat");
+    scene.h.press(KeyCode::Escape);
+    scene.h.frames(2);
     // Save writes it to the game folder, where the Replays screen reads it back whole
     scene
         .h
