@@ -1,36 +1,47 @@
 //! The vehicles of a world on disk: `<world>/vehicles.bin`, every vehicle with its blocks (in
 //! the numbers of the world, `SavedBlocks`), its pose, how it moves, its fuel, its ergol, the
-//! state of its landing gear and parachutes, and the states of its electrical devices (a
-//! battery's charge, `docs/rfcs/electricity-aboard.md`, A2). Written whole at each save of the
+//! state of its landing gear and parachutes, the states of its electrical devices (a battery's
+//! charge, `docs/rfcs/electricity-aboard.md`, A2), and its Earth (`Vehicle::sky_anchor`). Written whole at each save of the
 //! world, before its metadata, which lists the numbers of the blocks. The file starts with
-//! `VERSION`; those written before it (`StoredVehiclesV2`, then `SavedVehicles`) are still
-//! read, their devices empty.
+//! `VERSION`; those written before it (`StoredVehiclesV3`, `StoredVehiclesV2`, then
+//! `SavedVehicles`) are still read, their devices empty before the third.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use bevy::log::error;
-use bevy::math::{IVec3, Vec3};
+use bevy::math::{IVec2, IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 use shared::vehicles::{Vehicle, VehicleId, VehiclePose};
 use shared::world::power::PowerCell;
-use shared::world::{Chunk, ChunkMap};
+use shared::world::{Chunk, ChunkMap, Solar};
 
 use crate::world::block_numbers::SavedBlocks;
 
 /// The file of the vehicles in the folder of a world.
 pub const VEHICLES_FILE: &str = "vehicles.bin";
 
-/// The first number of the file since the devices' cells: never a count of vehicles of the
+/// The first number of the file since the solar system: never a count of vehicles of the
 /// first version, which starts with it, as there are far fewer
 /// (`shared::vehicles::MAX_VEHICLES`).
-const VERSION: u64 = 0x5645_4849_0003;
+const VERSION: u64 = 0x5645_4849_0004;
+/// The first number of the file from the devices' cells to the solar system.
+const VERSION_3: u64 = 0x5645_4849_0003;
 /// The first number of the file from the ergol to the devices' cells.
 const VERSION_2: u64 = 0x5645_4849_0002;
 
 /// The file as written now.
 #[derive(Serialize, Deserialize)]
 struct StoredVehicles {
+    version: u64,
+    vehicles: Vec<StoredVehicle>,
+    /// The Earth of each of `vehicles`, in their order.
+    sky_anchors: Vec<IVec2>,
+}
+
+/// The file as written from the devices' cells to the solar system (`VERSION_3`).
+#[derive(Serialize, Deserialize)]
+struct StoredVehiclesV3 {
     version: u64,
     vehicles: Vec<StoredVehicle>,
 }
@@ -114,6 +125,11 @@ pub fn save_vehicles(dir: Option<&Path>, chunks: &ChunkMap, blocks: &SavedBlocks
                 power_cells: power_cells(vehicle),
             })
             .collect(),
+        sky_anchors: chunks
+            .vehicles()
+            .iter()
+            .map(|(_, vehicle)| vehicle.sky_anchor)
+            .collect(),
     };
     let part = dir.join(format!("{VEHICLES_FILE}.part"));
     let written = std::fs::create_dir_all(dir)
@@ -136,6 +152,61 @@ fn power_cells(vehicle: &Vehicle) -> Vec<(IVec3, PowerCell)> {
     cells
 }
 
+/// The vehicles of a file of any version, each with its Earth: the land it is over, in a file
+/// that does not tell it.
+fn read_stored(bytes: &[u8]) -> Option<Vec<(StoredVehicle, IVec2)>> {
+    if let Ok(stored) = shared::decode_stored::<StoredVehicles>(bytes) {
+        if stored.version == VERSION {
+            return Some(
+                stored
+                    .vehicles
+                    .into_iter()
+                    .zip(stored.sky_anchors)
+                    .collect(),
+            );
+        }
+    }
+    let third = shared::decode_stored::<StoredVehiclesV3>(bytes)
+        .ok()
+        .filter(|stored| stored.version == VERSION_3);
+    let second = || {
+        let stored = shared::decode_stored::<StoredVehiclesV2>(bytes).ok()?;
+        (stored.version == VERSION_2).then_some(stored.vehicles)
+    };
+    let vehicles: Vec<StoredVehicle> = if let Some(stored) = third {
+        stored.vehicles
+    } else if let Some(vehicles) = second() {
+        vehicles
+            .into_iter()
+            .map(|stored| StoredVehicle {
+                saved: stored.saved,
+                ergol: stored.ergol,
+                gear_held: stored.gear_held,
+                chute_open: stored.chute_open,
+                power_cells: Vec::new(),
+            })
+            .collect()
+    } else {
+        shared::decode_stored::<SavedVehicles>(bytes)
+            .ok()?
+            .vehicles
+            .into_iter()
+            .map(|saved| StoredVehicle {
+                saved,
+                ergol: 0.0,
+                gear_held: false,
+                chute_open: false,
+                power_cells: Vec::new(),
+            })
+            .collect()
+    };
+    let with_earth = |vehicle: StoredVehicle| {
+        let at = vehicle.saved.pose.translation;
+        (vehicle, Solar::anchor_of(at.x, at.z))
+    };
+    Some(vehicles.into_iter().map(with_earth).collect())
+}
+
 /// Reads the vehicles of the world in `dir` into `chunks`, their blocks saved in the numbers of
 /// the world `blocks`.
 pub fn load_vehicles(dir: &Path, chunks: &mut ChunkMap, blocks: &SavedBlocks) {
@@ -143,47 +214,18 @@ pub fn load_vehicles(dir: &Path, chunks: &mut ChunkMap, blocks: &SavedBlocks) {
     let Ok(bytes) = std::fs::read(&path) else {
         return;
     };
-    let stored = match shared::decode_stored::<StoredVehicles>(&bytes) {
-        Ok(stored) if stored.version == VERSION => stored.vehicles,
-        _ => match shared::decode_stored::<StoredVehiclesV2>(&bytes) {
-            Ok(stored) if stored.version == VERSION_2 => stored
-                .vehicles
-                .into_iter()
-                .map(|stored| StoredVehicle {
-                    saved: stored.saved,
-                    ergol: stored.ergol,
-                    gear_held: stored.gear_held,
-                    chute_open: stored.chute_open,
-                    power_cells: Vec::new(),
-                })
-                .collect(),
-            _ => match shared::decode_stored::<SavedVehicles>(&bytes) {
-                Ok(saved) => saved
-                    .vehicles
-                    .into_iter()
-                    .map(|saved| StoredVehicle {
-                        saved,
-                        ergol: 0.0,
-                        gear_held: false,
-                        chute_open: false,
-                        power_cells: Vec::new(),
-                    })
-                    .collect(),
-                Err(err) => {
-                    error!("Could not read the vehicles of {}: {err}", path.display());
-                    return;
-                }
-            },
-        },
+    let Some(stored) = read_stored(&bytes) else {
+        error!("Could not read the vehicles of {}", path.display());
+        return;
     };
-    for StoredVehicle {
-        saved,
-        ergol,
-        gear_held,
-        chute_open,
-        power_cells,
-    } in stored
-    {
+    for (stored, sky_anchor) in stored {
+        let StoredVehicle {
+            saved,
+            ergol,
+            gear_held,
+            chute_open,
+            power_cells,
+        } = stored;
         let mut vehicle = Vehicle::from_chunks(
             saved
                 .chunks
@@ -198,6 +240,7 @@ pub fn load_vehicles(dir: &Path, chunks: &mut ChunkMap, blocks: &SavedBlocks) {
         vehicle.set_ergol(ergol);
         vehicle.gear_held = gear_held;
         vehicle.chute_open = chute_open;
+        vehicle.sky_anchor = sky_anchor;
         // a cell where its device no longer stands is not taken
         for (cell, state) in power_cells {
             vehicle.grid.insert_power_cell(cell, state);
@@ -248,6 +291,7 @@ mod tests {
         vehicle.fuel = 1600.0;
         let ergol = shared::vehicles::ergol::capacity(&vehicle) / 2.0;
         vehicle.set_ergol(ergol);
+        vehicle.sky_anchor = IVec2::new(-3, 7);
         world.vehicles_mut().insert(VehicleId(42), vehicle);
         let numbers = SavedNumbers::open(None, None);
         save_vehicles(Some(tmp.path()), &world, &numbers.blocks);
@@ -259,6 +303,7 @@ mod tests {
         assert!(vehicle.anchored && vehicle.gear_held && vehicle.chute_open);
         assert_eq!(vehicle.fuel, 1600.0);
         assert_eq!(vehicle.ergol(), ergol);
+        assert_eq!(vehicle.sky_anchor, IVec2::new(-3, 7));
         assert_eq!(vehicle.blocks().collect::<Vec<_>>().len(), blocks.len());
         for (cell, block) in blocks {
             assert_eq!(vehicle.block(cell), Some(&block));
@@ -357,6 +402,50 @@ mod tests {
         assert!(vehicle.anchored && vehicle.gear_held);
         assert_eq!(vehicle.fuel, 800.0);
         assert_eq!(vehicle.block(IVec3::ZERO), Some(&planks));
+    }
+
+    /// The bug caught: the vehicles of a world saved before the solar system lost at its first
+    /// load, or with their batteries empty, or under the Earth of another land.
+    #[test]
+    fn the_vehicles_of_a_file_saved_before_the_solar_system_are_still_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let numbers = SavedNumbers::open(None, None);
+        let battery = BlockData::new(BlockId::Battery, BlockDirection::Front);
+        let pose = VehiclePose::at(Vec3::new(5000.0, 80.0, -9000.0));
+        let vehicle = Vehicle::from_blocks([(IVec3::ZERO, battery)], pose);
+        let charge = PowerCell {
+            energy: 1234,
+            ..PowerCell::default()
+        };
+        let old = StoredVehiclesV3 {
+            version: VERSION_3,
+            vehicles: vec![StoredVehicle {
+                saved: SavedVehicle {
+                    id: VehicleId(3),
+                    chunks: vehicle
+                        .chunks()
+                        .into_iter()
+                        .map(|(pos, chunk)| (pos, numbers.blocks.write(&chunk)))
+                        .collect(),
+                    pose,
+                    velocity: Vec3::ZERO,
+                    spin: Vec3::ZERO,
+                    anchored: true,
+                    fuel: 800.0,
+                },
+                ergol: 0.0,
+                gear_held: true,
+                chute_open: false,
+                power_cells: vec![(IVec3::ZERO, charge)],
+            }],
+        };
+        std::fs::write(tmp.path().join(VEHICLES_FILE), shared::encode_stored(&old)).unwrap();
+        let mut loaded = ChunkMap::default();
+        load_vehicles(tmp.path(), &mut loaded, &numbers.blocks);
+        let vehicle = loaded.vehicles().get(VehicleId(3)).expect("loaded");
+        assert!(vehicle.anchored && vehicle.gear_held);
+        assert_eq!(vehicle.grid.power_cell(IVec3::ZERO), Some(&charge));
+        assert_eq!(vehicle.sky_anchor, Solar::anchor_of(5000.0, -9000.0));
     }
 
     /// The bug caught: the vehicles of a world saved before the ergol lost at its first load.

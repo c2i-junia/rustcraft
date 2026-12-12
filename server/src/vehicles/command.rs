@@ -100,6 +100,7 @@ pub fn run(
     };
     let feet = player.position - Vec3::Y * PLAYER_HEIGHT / 2.0;
     let look = player.camera_transform.forward().as_vec3();
+    let sky_anchor = player.sky_anchor;
     match command {
         VehicleCommand::Spawn(name) => {
             if world_map.chunks.vehicles().len() >= MAX_VEHICLES {
@@ -120,6 +121,7 @@ pub fn run(
             if overlaps_vehicles(&world_map.chunks, &vehicle) {
                 return format!("Another vehicle is in the way of the {name}: turn away from it");
             }
+            vehicle.sky_anchor = sky_anchor;
             // a prefab is launched ready to go, its fuel and its ergol full
             vehicle.fuel = shared::vehicles::fuel::MAX_FUEL;
             vehicle.set_ergol(shared::vehicles::ergol::capacity(&vehicle));
