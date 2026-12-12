@@ -1,11 +1,16 @@
 //! The sidebar and the six screens.
 
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Layout, Margin, Pos2, Rect, RichText, Sense,
-    Stroke, UiBuilder, Vec2,
+    Align, Align2, Color32, FontId, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, UiBuilder,
+    Vec2,
 };
 
-use super::{assets, theme, App, Dialog, Screen};
+use super::{
+    assets,
+    theme::{self, tokens},
+    widgets::{self, Button, TagKind},
+    App, Dialog, Screen,
+};
 use crate::{
     config::{Image, Track, Worlds},
     i18n::{self, fill},
@@ -64,7 +69,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
         .resizable(false)
         .frame(
             egui::Frame::new()
-                .fill(theme::SIDEBAR)
+                .fill(theme::tokens().slot)
                 .inner_margin(Margin::symmetric(14, 18)),
         )
         .show(ui, |ui| {
@@ -86,12 +91,12 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                 let selected = app.screen == screen;
                 let button =
                     egui::Button::new(RichText::new(label).size(15.0).color(if selected {
-                        theme::ACCENT_HI
+                        theme::tokens().accent_hi
                     } else {
-                        theme::DIM
+                        theme::tokens().muted
                     }))
                     .fill(if selected {
-                        theme::RAISED
+                        theme::tokens().raise
                     } else {
                         Color32::TRANSPARENT
                     })
@@ -113,12 +118,15 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                     selfupdate::VERSION
                 )));
                 if app.updated {
-                    if ui.add(theme::primary(t.restart_to_update)).clicked() {
+                    if ui
+                        .add(widgets::Button::accent(t.restart_to_update))
+                        .clicked()
+                    {
                         let _ = selfupdate::restart();
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 } else if let Some((progress, _)) = &app.update {
-                    ui.add(egui::ProgressBar::new(progress.fraction()).desired_width(184.0));
+                    widgets::gauge(ui, progress.fraction(), Vec2::new(184.0, 12.0));
                 } else if let Some(entry) = app
                     .index
                     .as_ref()
@@ -126,12 +134,16 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                     .and_then(selfupdate::newer)
                 {
                     let label = fill(t.launcher_update, &[&entry.version]);
-                    if ui.add(theme::primary(&label)).clicked() {
+                    if ui.add(widgets::Button::accent(&label)).clicked() {
                         app.start_update(&ctx);
                     }
                 }
                 if app.index_offline || (app.index.is_none() && app.index_error.is_some()) {
-                    ui.label(RichText::new(t.offline).color(theme::ERR).size(12.5));
+                    ui.label(
+                        RichText::new(t.offline)
+                            .color(theme::tokens().danger)
+                            .size(12.5),
+                    );
                 }
                 for game in &app.games {
                     let name = app
@@ -141,16 +153,13 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
                         .unwrap_or_default();
                     ui.label(
                         RichText::new(fill(t.in_game, &[&name]))
-                            .color(theme::OK)
+                            .color(theme::tokens().ok)
                             .size(12.5),
                     );
                 }
                 for download in &app.downloads {
-                    ui.add(
-                        egui::ProgressBar::new(download.progress.fraction())
-                            .desired_width(184.0)
-                            .text(RichText::new(&download.version).size(11.0)),
-                    );
+                    widgets::gauge(ui, download.progress.fraction(), Vec2::new(184.0, 12.0));
+                    ui.label(theme::faint(&download.version));
                 }
             });
         });
@@ -158,7 +167,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui) {
 
 pub fn main(app: &mut App, ui: &mut egui::Ui) {
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(theme::PANEL))
+        .frame(egui::Frame::new().fill(theme::tokens().panel))
         .show(ui, |ui| match app.screen {
             Screen::Play => play(app, ui),
             Screen::Installations => padded(ui, |ui| installations(app, ui)),
@@ -252,9 +261,12 @@ fn play(app: &mut App, ui: &mut egui::Ui) {
 
     // The bar: the installation, its state, Play
     let bar = Rect::from_min_max(Pos2::new(full.min.x, full.max.y - bar_height), full.max);
-    ui.painter().rect_filled(bar, 0.0, theme::PANEL);
-    ui.painter()
-        .hline(bar.x_range(), bar.top(), Stroke::new(1.0, theme::LINE));
+    ui.painter().rect_filled(bar, 0.0, theme::tokens().panel);
+    ui.painter().hline(
+        bar.x_range(),
+        bar.top(),
+        Stroke::new(1.0, theme::tokens().bevel_lo),
+    );
     ui.scope_builder(
         UiBuilder::new().max_rect(bar.shrink2(Vec2::new(28.0, 20.0))),
         |ui| {
@@ -312,13 +324,13 @@ fn play(app: &mut App, ui: &mut egui::Ui) {
                         t.play
                     };
                     let button =
-                        egui::Button::new(theme::pixel_text(label, 30.0).color(theme::ON_ACCENT))
+                        egui::Button::new(theme::pixel_text(label, 30.0).color(theme::on_accent()))
                             .fill(if running || downloading {
-                                theme::ACCENT_LO
+                                theme::tokens().accent_lo
                             } else {
-                                theme::ACCENT
+                                theme::tokens().accent
                             })
-                            .stroke(Stroke::new(2.0, theme::ACCENT_HI))
+                            .stroke(Stroke::new(2.0, theme::tokens().accent_hi))
                             .corner_radius(6)
                             .min_size(Vec2::new(230.0, 62.0));
                     if ui.add_enabled(!running && !downloading, button).clicked() {
@@ -333,20 +345,21 @@ fn play(app: &mut App, ui: &mut egui::Ui) {
 fn headlines(app: &mut App, ui: &mut egui::Ui, build: &Build) {
     let t = app.t;
     let ctx = ui.ctx().clone();
-    theme::channel_badge(
-        ui,
-        build.channel == Channel::Nightly,
-        if build.channel == Channel::Nightly {
-            "NIGHTLY"
-        } else {
-            "STABLE"
-        },
-    );
+    if build.channel == Channel::Nightly {
+        widgets::kind_tag(ui, "NIGHTLY", TagKind::Nightly);
+    } else {
+        widgets::kind_tag(ui, "STABLE", TagKind::Stable);
+    }
     let title = match build.channel {
         Channel::Nightly => fill(t.news_of_nightly, &[&build.day()]),
         Channel::Stable => fill(t.news_of_version, &[&build.version]),
     };
-    ui.label(RichText::new(title).size(28.0).strong().color(theme::INK));
+    ui.label(
+        RichText::new(title)
+            .size(28.0)
+            .strong()
+            .color(theme::tokens().text),
+    );
     if let Some(Ok(notes)) = app.notes_of(&ctx, build) {
         let items: Vec<String> = notes
             .sections
@@ -361,7 +374,7 @@ fn headlines(app: &mut App, ui: &mut egui::Ui, build: &Build) {
         }
     }
     if ui
-        .link(RichText::new(t.all_news).color(theme::ACCENT_HI))
+        .link(RichText::new(t.all_news).color(theme::tokens().accent_hi))
         .clicked()
     {
         app.news_version = Some(build.version.clone());
@@ -391,7 +404,7 @@ fn download_card(app: &mut App, ui: &mut egui::Ui, version: String) {
     let mut cancel = false;
     egui::Frame::new()
         .fill(Color32::from_rgba_unmultiplied(0x11, 0x13, 0x18, 235))
-        .stroke(Stroke::new(1.0, theme::LINE_HI))
+        .stroke(Stroke::new(1.0, theme::tokens().bevel_hi))
         .corner_radius(12)
         .inner_margin(Margin::same(20))
         .show(ui, |ui| {
@@ -399,12 +412,7 @@ fn download_card(app: &mut App, ui: &mut egui::Ui, version: String) {
             ui.label(theme::faint(t.installing_now));
             ui.label(RichText::new(&version).size(20.0).strong());
             ui.add_space(6.0);
-            ui.add(
-                egui::ProgressBar::new(fraction)
-                    .fill(theme::ACCENT)
-                    .desired_height(10.0)
-                    .corner_radius(CornerRadius::same(5)),
-            );
+            widgets::gauge(ui, fraction, Vec2::new(ui.available_width(), 14.0));
             let left = if speed > 1.0 && total > done {
                 let seconds = ((total - done) as f64 / speed) as u64;
                 fill(
@@ -433,15 +441,15 @@ fn download_card(app: &mut App, ui: &mut egui::Ui, version: String) {
             .enumerate()
             {
                 let (mark, color) = match now {
-                    Some(at) if n < at => ("✔", theme::OK),
-                    Some(at) if n == at => ("●", theme::ACCENT_HI),
-                    _ => ("○", theme::FAINT),
+                    Some(at) if n < at => ("✔", theme::tokens().ok),
+                    Some(at) if n == at => ("●", theme::tokens().accent_hi),
+                    _ => ("○", theme::tokens().muted),
                 };
                 ui.label(RichText::new(format!("{mark}  {label}")).color(color));
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button(t.cancel).clicked() {
+                if ui.add(widgets::Button::new(t.cancel)).clicked() {
                     cancel = true;
                 }
                 ui.label(theme::faint(t.resumes_later));
@@ -458,7 +466,10 @@ fn installations(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.label(theme::heading(t.nav_installations));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add(theme::primary(t.new_installation)).clicked() {
+            if ui
+                .add(widgets::Button::accent(t.new_installation))
+                .clicked()
+            {
                 app.dialog = Some(Dialog::Edit(super::dialogs::Draft::new(app)));
             }
         });
@@ -470,7 +481,7 @@ fn installations(app: &mut App, ui: &mut egui::Ui) {
         let version = app.version_of(&installation.id);
         let folder = app.config.game_folder(&app.layout, &installation);
         let worlds = crate::worlds::scan(&folder).len();
-        theme::card().show(ui, |ui| {
+        widgets::surface(ui, widgets::Surface::Card, 14.0, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(128.0, 72.0), Sense::hover());
@@ -480,7 +491,15 @@ fn installations(app: &mut App, ui: &mut egui::Ui) {
                         ui.label(RichText::new(&installation.name).size(17.0).strong());
                         let nightly = matches!(installation.track, Track::Nightly)
                             || version.as_deref().is_some_and(|v| v.contains("nightly"));
-                        theme::channel_badge(ui, nightly, &track_label(app, &installation.track));
+                        widgets::kind_tag(
+                            ui,
+                            track_label(app, &installation.track),
+                            if nightly {
+                                TagKind::Nightly
+                            } else {
+                                TagKind::Stable
+                            },
+                        );
                     });
                     let state = version
                         .as_deref()
@@ -511,17 +530,17 @@ fn installations(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.menu_button(RichText::new("⋯").size(18.0), |ui| {
-                        if ui.button(t.modify).clicked() {
+                        if ui.add(widgets::Button::new(t.modify)).clicked() {
                             app.dialog = Some(Dialog::Edit(super::dialogs::Draft::edit(
                                 app,
                                 &installation,
                             )));
                         }
-                        if ui.button(t.open_folder).clicked() {
+                        if ui.add(widgets::Button::new(t.open_folder)).clicked() {
                             let _ = std::fs::create_dir_all(&folder);
                             let _ = open::that(&folder);
                         }
-                        if ui.button(t.duplicate).clicked() {
+                        if ui.add(widgets::Button::new(t.duplicate)).clicked() {
                             let mut copy = installation.clone();
                             copy.name = fill(t.copy_of, &[&installation.name]);
                             copy.id = app.config.new_id(&copy.name);
@@ -533,7 +552,9 @@ fn installations(app: &mut App, ui: &mut egui::Ui) {
                             app.save();
                         }
                         if let Some(v) = &version {
-                            if app.installed.contains(v) && ui.button(t.repair).clicked() {
+                            if app.installed.contains(v)
+                                && ui.add(widgets::Button::new(t.repair)).clicked()
+                            {
                                 if app.games.iter().any(|g| &g.version == v) {
                                     app.error(t.close_game_first);
                                 } else {
@@ -545,7 +566,9 @@ fn installations(app: &mut App, ui: &mut egui::Ui) {
                         }
                         if app.config.installations.len() > 1
                             && ui
-                                .button(RichText::new(t.delete_ellipsis).color(theme::ERR))
+                                .button(
+                                    RichText::new(t.delete_ellipsis).color(theme::tokens().danger),
+                                )
                                 .clicked()
                         {
                             app.dialog = Some(Dialog::Delete(super::dialogs::Delete {
@@ -558,7 +581,7 @@ fn installations(app: &mut App, ui: &mut egui::Ui) {
                     if ui
                         .add_enabled(
                             !running,
-                            theme::primary(if running {
+                            widgets::Button::accent(if running {
                                 t.playing_short
                             } else {
                                 t.play_short
@@ -608,20 +631,23 @@ fn versions(app: &mut App, ui: &mut egui::Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if app.index_loading() {
                 ui.spinner();
-            } else if ui.button(t.refresh).clicked() {
+            } else if ui.add(widgets::Button::new(t.refresh)).clicked() {
                 app.refresh_index(&ctx);
             }
         });
     });
     ui.label(theme::dim(t.versions_intro));
     if let Some(error) = &app.index_error {
-        ui.label(RichText::new(format!("{}: {error}", t.index_unreachable)).color(theme::ERR));
+        ui.label(
+            RichText::new(format!("{}: {error}", t.index_unreachable))
+                .color(theme::tokens().danger),
+        );
     }
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.selectable_value(&mut app.versions_tab, Channel::Nightly, t.tab_nightly);
         ui.selectable_value(&mut app.versions_tab, Channel::Stable, t.tab_stable);
-        ui.checkbox(&mut app.versions_installed_only, t.installed_only);
+        widgets::check(ui, &mut app.versions_installed_only, t.installed_only);
     });
     ui.add_space(8.0);
 
@@ -650,13 +676,17 @@ fn versions(app: &mut App, ui: &mut egui::Ui) {
         for build in &builds {
             let chosen = selected.as_deref() == Some(build.version.as_str());
             let frame = egui::Frame::new()
-                .fill(if chosen { theme::RAISED } else { theme::CARD })
+                .fill(if chosen {
+                    theme::tokens().raise
+                } else {
+                    theme::tokens().slot
+                })
                 .stroke(Stroke::new(
                     1.0,
                     if chosen {
-                        theme::ACCENT_LO
+                        theme::tokens().accent_lo
                     } else {
-                        theme::LINE
+                        theme::tokens().bevel_lo
                     },
                 ))
                 .corner_radius(8)
@@ -691,7 +721,7 @@ fn versions(app: &mut App, ui: &mut egui::Ui) {
             return;
         };
         let ui = &mut columns[1];
-        theme::card().show(ui, |ui| {
+        widgets::surface(ui, widgets::Surface::Card, 14.0, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(&build.version).size(20.0).strong());
             egui::Grid::new("details")
@@ -730,10 +760,10 @@ fn versions(app: &mut App, ui: &mut egui::Ui) {
                         build.protocol.as_ref().and_then(|p| p.hash_value()),
                     ) {
                         (Some(server), Some(own)) if server == own => {
-                            RichText::new(t.joins_official).color(theme::OK)
+                            RichText::new(t.joins_official).color(theme::tokens().ok)
                         }
-                        (Some(_), _) => RichText::new(t.not_official).color(theme::DIM),
-                        _ => RichText::new(t.official_unknown).color(theme::FAINT),
+                        (Some(_), _) => RichText::new(t.not_official).color(theme::tokens().muted),
+                        _ => RichText::new(t.official_unknown).color(theme::tokens().muted),
                     };
                     ui.label(speaks);
                     ui.end_row();
@@ -742,7 +772,7 @@ fn versions(app: &mut App, ui: &mut egui::Ui) {
             ui.horizontal_wrapped(|ui| {
                 let installed = app.installed.contains(&build.version);
                 if app.download_of(&build.version).is_some() {
-                    if ui.button(t.cancel).clicked() {
+                    if ui.add(widgets::Button::new(t.cancel)).clicked() {
                         app.cancel_download(&build.version);
                     }
                 } else if installed {
@@ -751,10 +781,12 @@ fn versions(app: &mut App, ui: &mut egui::Ui) {
                         let _ = install::remove(&app.layout, &build.version);
                         app.installed = install::installed(&app.layout);
                     }
-                } else if build.file().is_some() && ui.add(theme::primary(t.install)).clicked() {
+                } else if build.file().is_some()
+                    && ui.add(widgets::Button::accent(t.install)).clicked()
+                {
                     app.download(&ctx, &build.version, None, false);
                 }
-                if ui.button(t.pin).clicked() {
+                if ui.add(widgets::Button::new(t.pin)).clicked() {
                     let name = build.version.clone();
                     let id = app.config.new_id(&name);
                     app.config.installations.push(crate::config::Installation {
@@ -772,12 +804,14 @@ fn versions(app: &mut App, ui: &mut egui::Ui) {
                     app.save();
                     app.info(t.pinned);
                 }
-                if build.notes_url.is_some() && ui.button(t.notes_of_version).clicked() {
+                if build.notes_url.is_some()
+                    && ui.add(widgets::Button::new(t.notes_of_version)).clicked()
+                {
                     app.news_version = Some(build.version.clone());
                     app.screen = Screen::News;
                 }
                 if let Some(page) = &build.page_url {
-                    if ui.button(t.github_page).clicked() {
+                    if ui.add(widgets::Button::new(t.github_page)).clicked() {
                         let _ = open::that(page);
                     }
                 }
@@ -868,12 +902,12 @@ fn news(app: &mut App, ui: &mut egui::Ui) {
             .is_some_and(|p| p.hash != protocol.hash)
         {
             egui::Frame::new()
-                .fill(theme::ERR_BG)
+                .fill(theme::danger_surface())
                 .corner_radius(8)
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(t.protocol_changed).color(theme::ERR));
+                    ui.label(RichText::new(t.protocol_changed).color(theme::tokens().danger));
                 });
         }
     }
@@ -884,7 +918,10 @@ fn news(app: &mut App, ui: &mut egui::Ui) {
             ui.spinner();
         }
         Some(Err(e)) => {
-            ui.label(RichText::new(format!("{}: {e}", t.notes_unreachable)).color(theme::ERR));
+            ui.label(
+                RichText::new(format!("{}: {e}", t.notes_unreachable))
+                    .color(theme::tokens().danger),
+            );
         }
         Some(Ok(notes)) => {
             if !notes.introduction.is_empty() {
@@ -918,14 +955,14 @@ fn news(app: &mut App, ui: &mut egui::Ui) {
                 }
                 for area in &section.areas {
                     for item in &area.items {
-                        theme::card().show(ui, |ui| {
+                        widgets::surface(ui, widgets::Surface::Card, 14.0, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                theme::badge(
+                                widgets::tag(
                                     ui,
                                     &section.kind.to_uppercase(),
-                                    theme::RAISED,
-                                    theme::ACCENT_HI,
+                                    theme::tokens().raise,
+                                    theme::tokens().accent_hi,
                                 );
                                 if !area.name.is_empty() {
                                     ui.label(theme::faint(&area.name));
@@ -947,13 +984,21 @@ fn official(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         let (text, fill_color, ink) = match app.official.as_ref().map(|o| o.network.lobby.as_str())
         {
-            Some("open") => (t.lobby_open, theme::OK_BG, theme::OK),
-            Some("starting") => (t.lobby_starting, theme::RAISED, theme::ACCENT_HI),
-            Some(_) => (t.lobby_asleep, theme::RAISED, theme::DIM),
-            None if app.official_error => (t.hub_unreachable, theme::ERR_BG, theme::ERR),
-            None => ("…", theme::RAISED, theme::DIM),
+            Some("open") => (t.lobby_open, theme::tokens().raise, theme::tokens().ok),
+            Some("starting") => (
+                t.lobby_starting,
+                theme::tokens().raise,
+                theme::tokens().accent_hi,
+            ),
+            Some(_) => (t.lobby_asleep, theme::tokens().raise, theme::tokens().muted),
+            None if app.official_error => (
+                t.hub_unreachable,
+                theme::danger_surface(),
+                theme::tokens().danger,
+            ),
+            None => ("…", theme::tokens().raise, theme::tokens().muted),
         };
-        theme::badge(ui, text, fill_color, ink);
+        widgets::tag(ui, text, fill_color, ink);
     });
     ui.label(theme::heading(t.official_title));
     let commit = app
@@ -975,7 +1020,7 @@ fn official(app: &mut App, ui: &mut egui::Ui) {
 
     let hash = app.official_hash();
     let matching = hash.and_then(|h| app.index.as_ref().and_then(|i| i.speaking(h)).cloned());
-    theme::card().show(ui, |ui| {
+    widgets::surface(ui, widgets::Surface::Card, 14.0, |ui| {
         ui.set_width(ui.available_width());
         match (&app.official, hash, &matching) {
             (Some(_), Some(_), Some(build)) => {
@@ -987,7 +1032,7 @@ fn official(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(theme::dim(state_of(app, &build.version)));
             }
             (Some(_), Some(_), None) => {
-                ui.label(RichText::new(t.no_build_for_official).color(theme::ERR));
+                ui.label(RichText::new(t.no_build_for_official).color(theme::tokens().danger));
             }
             (Some(_), None, _) => {
                 ui.label(theme::dim(t.official_version_unknown));
@@ -1010,12 +1055,15 @@ fn official(app: &mut App, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             match &official_id {
                 Some(id) => {
-                    if ui.add(theme::primary(t.join_official)).clicked() {
+                    if ui.add(widgets::Button::accent(t.join_official)).clicked() {
                         app.play(&ctx, id);
                     }
                 }
                 None => {
-                    if ui.button(t.add_official_installation).clicked() {
+                    if ui
+                        .add(widgets::Button::new(t.add_official_installation))
+                        .clicked()
+                    {
                         let defaults = crate::config::Config::default();
                         if let Some(official) = defaults
                             .installations
@@ -1028,7 +1076,7 @@ fn official(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             }
-            if ui.button(t.refresh).clicked() {
+            if ui.add(widgets::Button::new(t.refresh)).clicked() {
                 app.refresh_official(&ctx);
             }
         });
@@ -1052,9 +1100,11 @@ fn official(app: &mut App, ui: &mut egui::Ui) {
             .and_then(|b| b.protocol.as_ref())
             .and_then(|p| p.hash_value());
         let (mark, color, why) = match (hash, own) {
-            (Some(server), Some(own)) if server == own => ("✔", theme::OK, t.same_protocol),
-            (Some(_), Some(_)) => ("✖", theme::ERR, t.other_protocol),
-            _ => ("?", theme::FAINT, t.official_unknown),
+            (Some(server), Some(own)) if server == own => {
+                ("✔", theme::tokens().ok, t.same_protocol)
+            }
+            (Some(_), Some(_)) => ("✖", theme::tokens().danger, t.other_protocol),
+            _ => ("?", theme::tokens().muted, t.official_unknown),
         };
         ui.horizontal(|ui| {
             ui.label(RichText::new(mark).color(color).strong());
@@ -1072,7 +1122,7 @@ fn settings(app: &mut App, ui: &mut egui::Ui) {
     let before = app.config.settings.clone();
     let s = &mut app.config.settings;
 
-    theme::card().show(ui, |ui| {
+    widgets::surface(ui, widgets::Surface::Card, 14.0, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(t.group_general).size(16.0).strong());
         ui.horizontal(|ui| {
@@ -1106,35 +1156,38 @@ fn settings(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     ui.add_space(6.0);
-    theme::card().show(ui, |ui| {
+    widgets::surface(ui, widgets::Surface::Card, 14.0, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(t.group_installations).size(16.0).strong());
-        ui.checkbox(&mut s.share_settings, t.share_settings);
+        widgets::check(ui, &mut s.share_settings, t.share_settings);
         ui.label(theme::faint(t.share_settings_hint));
     });
     ui.add_space(6.0);
-    theme::card().show(ui, |ui| {
+    widgets::surface(ui, widgets::Surface::Card, 14.0, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(t.group_updates).size(16.0).strong());
-        ui.checkbox(&mut s.check_updates, t.check_updates);
-        ui.checkbox(&mut s.prefetch_nightly, t.prefetch_nightly);
+        widgets::check(ui, &mut s.check_updates, t.check_updates);
+        widgets::check(ui, &mut s.prefetch_nightly, t.prefetch_nightly);
         ui.label(theme::faint(t.prefetch_nightly_hint));
-        ui.checkbox(&mut s.prune_unused, t.prune_unused);
+        widgets::check(ui, &mut s.prune_unused, t.prune_unused);
     });
     ui.add_space(6.0);
-    theme::card().show(ui, |ui| {
+    widgets::surface(ui, widgets::Surface::Card, 14.0, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(t.group_folders).size(16.0).strong());
         ui.horizontal(|ui| {
-            if ui.button(t.open_launcher_folder).clicked() {
+            if ui
+                .add(widgets::Button::new(t.open_launcher_folder))
+                .clicked()
+            {
                 let _ = std::fs::create_dir_all(&app.layout.home);
                 let _ = open::that(&app.layout.home);
             }
-            if ui.button(t.open_logs).clicked() {
+            if ui.add(widgets::Button::new(t.open_logs)).clicked() {
                 let _ = std::fs::create_dir_all(app.layout.logs());
                 let _ = open::that(app.layout.logs());
             }
-            if ui.button(t.open_backups).clicked() {
+            if ui.add(widgets::Button::new(t.open_backups)).clicked() {
                 let _ = std::fs::create_dir_all(app.layout.backups());
                 let _ = open::that(app.layout.backups());
             }
@@ -1179,20 +1232,39 @@ pub fn toast(app: &mut App, ctx: &egui::Context) {
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(if toast.error {
-                    theme::ERR_BG
+                    theme::danger_surface()
                 } else {
-                    theme::RAISED
+                    theme::tokens().raise
                 })
-                .stroke(Stroke::new(1.0, theme::LINE_HI))
+                .stroke(Stroke::new(1.0, theme::tokens().bevel_hi))
                 .corner_radius(8)
                 .inner_margin(Margin::symmetric(16, 10))
                 .show(ui, |ui| {
                     ui.label(
                         RichText::new(&toast.text)
-                            .color(if toast.error { theme::ERR } else { theme::INK })
+                            .color(if toast.error {
+                                theme::tokens().danger
+                            } else {
+                                theme::tokens().text
+                            })
                             .font(FontId::proportional(14.0)),
                     );
                 });
         });
     ctx.request_repaint_after(std::time::Duration::from_millis(500));
+}
+
+/// What the official server needs: the version of the index that speaks its protocol, or why
+/// none is known.
+pub fn official_build_line(app: &App) -> String {
+    let t = app.t;
+    let hash = app.official_hash();
+    let matching = hash.and_then(|h| app.index.as_ref().and_then(|i| i.speaking(h)));
+    match (&app.official, hash, matching) {
+        (Some(_), Some(_), Some(build)) => fill(t.official_plays_with, &[&build.version]),
+        (Some(_), Some(_), None) => t.no_build_for_official.into(),
+        (Some(_), None, _) => t.official_version_unknown.into(),
+        (None, _, _) if app.official_error => t.hub_unreachable.into(),
+        (None, _, _) => "…".into(),
+    }
 }

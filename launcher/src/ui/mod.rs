@@ -6,6 +6,7 @@ mod dialogs;
 mod screens;
 mod snapshots;
 pub mod theme;
+mod widgets;
 
 use std::{
     collections::{HashMap, VecDeque},

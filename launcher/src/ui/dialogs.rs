@@ -3,7 +3,12 @@
 
 use egui::{Align, Layout, RichText, Sense, Stroke, Vec2};
 
-use super::{screens::cover, theme, App, Dialog};
+use super::{
+    screens::cover,
+    theme::{self, tokens},
+    widgets::{self, Button},
+    App, Dialog,
+};
 use crate::{
     config::{Image, Installation, Track, WorldPolicy, Worlds},
     i18n::fill,
@@ -151,17 +156,27 @@ fn modal(
     width: f32,
     content: impl FnOnce(&mut egui::Ui) -> bool,
 ) -> bool {
+    let margin = 24.0;
     let response = egui::Modal::new(egui::Id::unique(id))
+        .backdrop_color(theme::alpha(theme::night(), 0.75))
         .frame(
             egui::Frame::new()
-                .fill(theme::PANEL)
-                .stroke(Stroke::new(1.0, theme::LINE_HI))
-                .corner_radius(12)
-                .inner_margin(24),
+                .fill(tokens().panel)
+                .inner_margin(margin)
+                .shadow(egui::epaint::Shadow {
+                    offset: [6, 6],
+                    blur: 0,
+                    spread: 0,
+                    color: egui::Color32::from_black_alpha(170),
+                }),
         )
         .show(ctx, |ui| {
             ui.set_width(width);
-            content(ui)
+            let keep = content(ui);
+            // The window's bevel, over the edges of its frame
+            let rect = ui.min_rect().expand(margin);
+            widgets::bevel_over(ui.ctx(), ui.layer_id(), rect);
+            keep
         });
     response.inner && !response.should_close()
 }
@@ -183,15 +198,21 @@ fn edit(app: &mut App, ctx: &egui::Context, draft: &mut Draft) -> bool {
             for image in Image::ALL {
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(96.0, 54.0), Sense::click());
-                cover(ui, image, rect, 6);
-                if draft.image == image {
-                    ui.painter().rect_stroke(
-                        rect,
-                        6.0,
-                        Stroke::new(2.0, theme::ACCENT),
-                        egui::StrokeKind::Outside,
-                    );
-                }
+                cover(ui, image, rect, 0);
+                let k = tokens();
+                let (width, color) = if draft.image == image {
+                    (3.0, k.accent)
+                } else if response.hovered() {
+                    (2.0, k.bevel_hi)
+                } else {
+                    (2.0, k.bevel_lo)
+                };
+                ui.painter().rect_stroke(
+                    rect,
+                    0.0,
+                    Stroke::new(width, color),
+                    egui::StrokeKind::Inside,
+                );
                 if response.clicked() {
                     draft.image = image;
                 }
@@ -199,54 +220,51 @@ fn edit(app: &mut App, ctx: &egui::Context, draft: &mut Draft) -> bool {
         });
         ui.add_space(4.0);
         ui.label(theme::faint(t.version));
-        ui.radio_value(&mut draft.track, TrackKind::Nightly, t.track_nightly_hint);
-        ui.radio_value(&mut draft.track, TrackKind::Stable, t.track_stable_hint);
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut draft.track, TrackKind::Fixed, t.track_fixed_hint);
-            if draft.track == TrackKind::Fixed {
-                egui::ComboBox::from_id_salt("fixed")
-                    .selected_text(&draft.fixed)
-                    .width(260.0)
-                    .show_ui(ui, |ui| {
-                        let versions: Vec<(String, Channel, String)> = app
-                            .index
-                            .as_ref()
-                            .map(|i| {
-                                i.versions
-                                    .iter()
-                                    .filter(|b| b.file().is_some())
-                                    .map(|b| (b.version.clone(), b.channel, b.day()))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        for (version, _, day) in versions {
-                            let installed = if app.installed.contains(&version) {
-                                format!(" · {}", t.installed)
-                            } else {
-                                String::new()
-                            };
-                            ui.selectable_value(
-                                &mut draft.fixed,
-                                version.clone(),
-                                format!("{version} · {day}{installed}"),
-                            );
-                        }
-                    });
+        for (kind, hint) in [
+            (TrackKind::Nightly, t.track_nightly_hint),
+            (TrackKind::Stable, t.track_stable_hint),
+            (TrackKind::Fixed, t.track_fixed_hint),
+        ] {
+            if widgets::choice(ui, draft.track == kind, hint).clicked() {
+                draft.track = kind;
             }
-        });
-        ui.radio_value(&mut draft.track, TrackKind::Official, t.track_official_hint);
+        }
+        if draft.track == TrackKind::Fixed {
+            fixed_versions(app, ui, draft);
+        }
+        if widgets::choice(
+            ui,
+            draft.track == TrackKind::Official,
+            t.track_official_hint,
+        )
+        .clicked()
+        {
+            draft.track = TrackKind::Official;
+        }
+        if draft.track == TrackKind::Official {
+            ui.label(theme::faint(super::screens::official_build_line(app)));
+        }
         ui.add_space(4.0);
         ui.label(theme::faint(t.worlds));
-        ui.radio_value(&mut draft.worlds, WorldsKind::Own, t.worlds_own_hint);
-        if draft.editing.is_none() {
-            ui.radio_value(
-                &mut draft.worlds,
-                WorldsKind::CopyFromStable,
-                t.worlds_copy_hint,
-            );
+        if widgets::choice(ui, draft.worlds == WorldsKind::Own, t.worlds_own_hint).clicked() {
+            draft.worlds = WorldsKind::Own;
         }
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut draft.worlds, WorldsKind::Share, t.worlds_share_hint);
+        if draft.editing.is_none() {
+            if widgets::choice(
+                ui,
+                draft.worlds == WorldsKind::CopyFromStable,
+                t.worlds_copy_hint,
+            )
+            .clicked()
+            {
+                draft.worlds = WorldsKind::CopyFromStable;
+            }
+        }
+        ui.vertical(|ui| {
+            if widgets::choice(ui, draft.worlds == WorldsKind::Share, t.worlds_share_hint).clicked()
+            {
+                draft.worlds = WorldsKind::Share;
+            }
             if draft.worlds == WorldsKind::Share {
                 let others: Vec<(String, String)> = app
                     .config
@@ -255,25 +273,25 @@ fn edit(app: &mut App, ctx: &egui::Context, draft: &mut Draft) -> bool {
                     .filter(|i| Some(&i.id) != draft.editing.as_ref())
                     .map(|i| (i.id.clone(), i.name.clone()))
                     .collect();
-                let current = others
-                    .iter()
-                    .find(|(id, _)| *id == draft.share_with)
-                    .map(|(_, n)| n.clone())
-                    .unwrap_or_default();
-                egui::ComboBox::from_id_salt("share")
-                    .selected_text(current)
-                    .show_ui(ui, |ui| {
-                        for (id, name) in others {
-                            ui.selectable_value(&mut draft.share_with, id, name);
+                ui.horizontal_wrapped(|ui| {
+                    for (id, name) in others {
+                        let chosen = draft.share_with == id;
+                        if ui.add(Button::new(name).small().selected(chosen)).clicked() {
+                            draft.share_with = id;
                         }
-                    });
+                    }
+                });
             }
         });
-        ui.radio_value(
-            &mut draft.worlds,
-            WorldsKind::Default,
+        if widgets::choice(
+            ui,
+            draft.worlds == WorldsKind::Default,
             t.worlds_default_hint,
-        );
+        )
+        .clicked()
+        {
+            draft.worlds = WorldsKind::Default;
+        }
         ui.collapsing(t.advanced, |ui| {
             ui.label(theme::faint(t.game_arguments));
             ui.add(
@@ -283,9 +301,17 @@ fn edit(app: &mut App, ctx: &egui::Context, draft: &mut Draft) -> bool {
             );
             ui.label(theme::faint(t.before_older_worlds));
             ui.horizontal(|ui| {
-                ui.radio_value(&mut draft.policy, WorldPolicy::Ask, t.policy_ask);
-                ui.radio_value(&mut draft.policy, WorldPolicy::Backup, t.policy_backup);
-                ui.radio_value(&mut draft.policy, WorldPolicy::Play, t.policy_play);
+                if widgets::choice(ui, draft.policy == WorldPolicy::Ask, t.policy_ask).clicked() {
+                    draft.policy = WorldPolicy::Ask;
+                }
+                if widgets::choice(ui, draft.policy == WorldPolicy::Backup, t.policy_backup)
+                    .clicked()
+                {
+                    draft.policy = WorldPolicy::Backup;
+                }
+                if widgets::choice(ui, draft.policy == WorldPolicy::Play, t.policy_play).clicked() {
+                    draft.policy = WorldPolicy::Play;
+                }
             });
         });
         ui.add_space(12.0);
@@ -298,16 +324,63 @@ fn edit(app: &mut App, ctx: &egui::Context, draft: &mut Draft) -> bool {
             };
             let valid = !draft.name.trim().is_empty()
                 && (draft.track != TrackKind::Fixed || !draft.fixed.is_empty());
-            if ui.add_enabled(valid, theme::primary(confirm)).clicked() {
+            if ui
+                .add_enabled(valid, widgets::Button::accent(confirm))
+                .clicked()
+            {
                 apply(app, ui.ctx(), draft);
                 keep = false;
             }
-            if ui.button(t.cancel).clicked() {
+            if ui.add(widgets::Button::new(t.cancel)).clicked() {
                 keep = false;
             }
         });
         keep
     })
+}
+
+/// The versions a fixed installation may run, in a list: a click chooses one.
+fn fixed_versions(app: &App, ui: &mut egui::Ui, draft: &mut Draft) {
+    let t = app.t;
+    let versions: Vec<(String, Channel, String)> = app
+        .index
+        .as_ref()
+        .map(|i| {
+            i.versions
+                .iter()
+                .filter(|b| b.file().is_some())
+                .map(|b| (b.version.clone(), b.channel, b.day()))
+                .collect()
+        })
+        .unwrap_or_default();
+    widgets::surface(ui, widgets::Surface::Card, 4.0, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(112.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for (version, channel, day) in versions {
+                    let installed = if app.installed.contains(&version) {
+                        format!(" · {}", t.installed)
+                    } else {
+                        String::new()
+                    };
+                    let channel = match channel {
+                        Channel::Stable => t.track_stable,
+                        Channel::Nightly => t.track_nightly,
+                    };
+                    let chosen = draft.fixed == version;
+                    let row = Button::new(format!("{version} · {channel} · {day}{installed}"))
+                        .small()
+                        .left()
+                        .selected(chosen)
+                        .min_size(Vec2::new(ui.available_width(), 24.0));
+                    if ui.add(row).clicked() {
+                        draft.fixed = version;
+                    }
+                }
+            });
+    });
 }
 
 fn apply(app: &mut App, ctx: &egui::Context, draft: &Draft) {
@@ -400,15 +473,19 @@ fn worlds(app: &mut App, ctx: &egui::Context, check: &mut WorldsCheck) -> bool {
         ui.add_space(6.0);
         ui.label(theme::dim(fill(t.older_worlds_explain, &[&check.version])));
         ui.add_space(6.0);
-        ui.radio_value(&mut check.backup, true, t.backup_then_play);
-        ui.radio_value(&mut check.backup, false, t.play_without_backup);
-        ui.checkbox(&mut check.remember, t.always_for_installation);
+        if widgets::choice(ui, check.backup == true, t.backup_then_play).clicked() {
+            check.backup = true;
+        }
+        if widgets::choice(ui, check.backup == false, t.play_without_backup).clicked() {
+            check.backup = false;
+        }
+        widgets::check(ui, &mut check.remember, t.always_for_installation);
         ui.label(theme::faint(t.backups_kept));
         ui.add_space(10.0);
         let mut keep = true;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui
-                .add(theme::primary(if check.backup {
+                .add(widgets::Button::accent(if check.backup {
                     t.backup_and_play
                 } else {
                     t.play_short
@@ -433,7 +510,7 @@ fn worlds(app: &mut App, ctx: &egui::Context, check: &mut WorldsCheck) -> bool {
                 app.launch_now(ui.ctx(), &id, &version);
                 keep = false;
             }
-            if ui.button(t.cancel).clicked() {
+            if ui.add(widgets::Button::new(t.cancel)).clicked() {
                 keep = false;
             }
         });
@@ -449,12 +526,7 @@ fn crashed(app: &mut App, ctx: &egui::Context, crash: &mut Crash) -> bool {
         .map(|i| i.name.clone())
         .unwrap_or_default();
     modal(ctx, "crash", 680.0, |ui| {
-        ui.label(
-            RichText::new(t.game_stopped)
-                .size(24.0)
-                .strong()
-                .color(theme::ERR),
-        );
+        ui.label(theme::heading(t.game_stopped).color(theme::tokens().danger));
         let code = crash
             .exit
             .code
@@ -470,34 +542,29 @@ fn crashed(app: &mut App, ctx: &egui::Context, crash: &mut Crash) -> bool {
             t.end_of_log,
             &[&crash.exit.log.display().to_string()],
         )));
-        egui::Frame::new()
-            .fill(theme::SIDEBAR)
-            .corner_radius(8)
-            .inner_margin(10)
-            .show(ui, |ui| {
-                egui::ScrollArea::both()
-                    .max_height(220.0)
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| {
-                        for line in &crash.tail {
-                            let color = if line.contains("panicked") || line.contains("ERROR") {
-                                theme::ERR
-                            } else if line.contains("WARN") {
-                                theme::ACCENT_HI
-                            } else {
-                                theme::DIM
-                            };
-                            ui.label(RichText::new(line).monospace().color(color));
-                        }
-                    });
-            });
+        widgets::surface(ui, widgets::Surface::Card, 10.0, |ui| {
+            egui::ScrollArea::both()
+                .max_height(220.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for line in &crash.tail {
+                        let color = if line.contains("panicked") || line.contains("ERROR") {
+                            theme::tokens().danger
+                        } else if line.contains("WARN") {
+                            theme::tokens().accent_hi
+                        } else {
+                            theme::tokens().muted
+                        };
+                        ui.label(RichText::new(line).monospace().color(color));
+                    }
+                });
+        });
         ui.add_space(10.0);
         let mut keep = true;
         ui.horizontal(|ui| {
-            let relaunch =
-                egui::Button::new(theme::pixel_text(t.relaunch, 22.0).color(theme::ON_ACCENT))
-                    .fill(theme::ACCENT)
-                    .min_size(Vec2::new(170.0, 44.0));
+            let relaunch = Button::accent(t.relaunch)
+                .pixel(22.0)
+                .min_size(Vec2::new(170.0, 44.0));
             if ui.add(relaunch).clicked() {
                 let (id, version) = (crash.installation.clone(), crash.version.clone());
                 app.launch_now(ui.ctx(), &id, &version);
@@ -525,11 +592,11 @@ fn crashed(app: &mut App, ctx: &egui::Context, crash: &mut Crash) -> bool {
                 ui.ctx().copy_text(app.crash_report(crash));
                 app.copied = Some(std::time::Instant::now());
             }
-            if ui.button(t.open_log).clicked() {
+            if ui.add(widgets::Button::new(t.open_log)).clicked() {
                 let _ = open::that(&crash.exit.log);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(t.close).clicked() {
+                if ui.add(widgets::Button::new(t.close)).clicked() {
                     keep = false;
                 }
             });
@@ -554,24 +621,21 @@ fn remove(app: &mut App, ctx: &egui::Context, delete: &mut Delete) -> bool {
     modal(ctx, "delete", 460.0, |ui| {
         ui.label(theme::heading(&fill(t.delete_title, &[&installation.name])));
         if blocked {
-            ui.label(
-                RichText::new(fill(t.delete_blocked, &[&sharers.to_string()])).color(theme::ERR),
-            );
+            ui.label(theme::danger(fill(
+                t.delete_blocked,
+                &[&sharers.to_string()],
+            )));
         } else {
             ui.label(theme::dim(t.delete_explain));
         }
         let own = installation.worlds == Worlds::Own && !blocked;
         if own {
-            ui.checkbox(
-                &mut delete.worlds_too,
-                RichText::new(t.delete_worlds_too).color(theme::ERR),
-            );
+            widgets::check(ui, &mut delete.worlds_too, t.delete_worlds_too);
         }
         ui.add_space(10.0);
         let mut keep = true;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let button =
-                egui::Button::new(RichText::new(t.delete).color(theme::ERR)).fill(theme::ERR_BG);
+            let button = Button::danger(t.delete);
             if ui.add_enabled(!blocked, button).clicked() {
                 if own && delete.worlds_too {
                     let _ = std::fs::remove_dir_all(app.layout.profile(&installation.id));
@@ -589,7 +653,7 @@ fn remove(app: &mut App, ctx: &egui::Context, delete: &mut Delete) -> bool {
                 app.save();
                 keep = false;
             }
-            if ui.button(t.cancel).clicked() {
+            if ui.add(widgets::Button::new(t.cancel)).clicked() {
                 keep = false;
             }
         });

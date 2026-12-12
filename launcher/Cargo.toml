@@ -22,6 +22,8 @@ egui_extras = { version = "0.38", features = ["image"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Reads the game's theme (`assets/ui/theme.ron`), as the client does
+ron = "0.12"
 ureq = "3"
 sha2 = "0.10"
 hex = "0.4"
@@ -31,6 +33,10 @@ zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 self-replace = "1"
 sys-locale = "0.3"
 open = "5"
+
+# The local hour, for the evening veil of the home screen (already in the tree through eframe)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
