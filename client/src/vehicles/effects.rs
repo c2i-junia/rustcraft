@@ -33,6 +33,9 @@ const PLUME_SCALE: f32 = 2.0;
 const ION_SCALE: f32 = 0.6;
 /// And that of a maneuvering thruster.
 const PUFF_SCALE: f32 = 0.6;
+/// How near the camera a flame may go, in blocks, over the size of its specks: nearer, a jet beside
+/// a cockpit would cover the view of its pilot.
+const CLEAR_OF_THE_EYE: f32 = 1.2;
 /// Specks a second of spray, and of dust, at `FULL_SPEED` and over.
 const SPRAY_RATE: f32 = 40.0;
 const DUST_RATE: f32 = 20.0;
@@ -236,6 +239,9 @@ pub fn throw_particles(
             let flame = looks.material(&mut materials, colour, true);
             let out = pose.dir_to_world(jet.facing.as_vec3());
             let nozzle = pose.to_world(jet.centre()) + out * 0.6;
+            if passes_by(eye, nozzle, out * 2.0 * scale) < CLEAR_OF_THE_EYE + 0.3 * scale {
+                continue;
+            }
             for _ in 0..count(FLAME_RATE * scale * push, secs, &mut rng) {
                 let spread = Vec3::new(
                     rng.gen_range(-1.0..1.0),
@@ -315,6 +321,12 @@ pub fn throw_particles(
     }
 }
 
+/// How near `eye` a flame goes that comes out at `from` and goes `along`.
+fn passes_by(eye: Vec3, from: Vec3, along: Vec3) -> f32 {
+    let share = (eye - from).dot(along) / along.length_squared().max(1e-6);
+    eye.distance(from + along * share.clamp(0.0, 1.0))
+}
+
 /// How hard `jet` pushes, `axes` being the vehicle's: as its group does (`Vehicle::throttles`),
 /// but in a turn in the air, where only those that yaw the vehicle that way push, as the server
 /// has it (`server::vehicles::forces`); an ion thruster only on the power aboard.
@@ -382,6 +394,16 @@ mod tests {
     use rand::SeedableRng;
 
     use super::*;
+
+    /// The bug caught: a pilot who sees nothing but the flames of the nozzles beside its cockpit.
+    #[test]
+    fn a_flame_is_near_the_eye_along_its_whole_way_and_not_behind_it() {
+        let eye = Vec3::new(1.0, 2.0, 0.0);
+        let up = Vec3::Y * 4.0;
+        assert!((passes_by(eye, Vec3::ZERO, up) - 1.0).abs() < 1e-5);
+        assert!((passes_by(eye, Vec3::Y * 4.0, up) - eye.distance(Vec3::Y * 4.0)).abs() < 1e-5);
+        assert!((passes_by(eye, Vec3::ZERO, -up) - eye.length()).abs() < 1e-5);
+    }
 
     #[test]
     fn a_rate_throws_as_many_particles_as_it_says_over_time() {
