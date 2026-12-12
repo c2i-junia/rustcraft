@@ -3,16 +3,16 @@
 	import '@fontsource/pixelify-sans/700.css';
 	import favicon from '#lib/assets/favicon.svg';
 	// The digits of the display font: those of Pixelify Sans are hard to tell apart (5 and 6, 0
-	// and 8), so the figures of titles and numbers come from Jersey 15, pixel too but plainer.
-	import digits from '@fontsource/jersey-15/files/jersey-15-latin-400-normal.woff2?url';
+	// and 8), so the figures of titles and numbers come from Press Start 2P, pixel too but plainer.
+	import digits from '@fontsource/press-start-2p/files/press-start-2p-latin-400-normal.woff2?url';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
 	const DIGITS = 'U+0025, U+002B-002E, U+0030-003A, U+2212';
 	// One weight for all of them (100 900): the browser draws no fake bold over the pixels.
-	// Scaled to stand as tall as the letters of Pixelify Sans.
-	const digitFaces = `@font-face{font-family:'Display Digits';font-style:normal;font-display:swap;font-weight:100 900;src:url(${digits}) format('woff2');unicode-range:${DIGITS};size-adjust:118%}`;
+	// Scaled down to the height of the letters of Pixelify Sans: its glyphs are much larger.
+	const digitFaces = `@font-face{font-family:'Display Digits';font-style:normal;font-display:swap;font-weight:100 900;src:url(${digits}) format('woff2');unicode-range:${DIGITS};size-adjust:72%}`;
 </script>
 
 <svelte:head>

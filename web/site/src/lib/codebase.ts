@@ -119,6 +119,12 @@ export function num(n: number): string {
 		.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
+/** As `num`, with a whole space between thousands: the digits of the display font have no
+ * thin space, and the one of the fallback is too narrow to read between them. */
+export function big(n: number): string {
+	return num(n).replace(/\u202f/g, '\u00a0');
+}
+
 /** `883k`, `1.2M`. */
 export function short(n: number): string {
 	const a = Math.abs(n);

@@ -2,7 +2,7 @@
 	// The state of the codebase, read from /codebase.json (#lib/codebase.ts) and again each minute.
 	import { onMount } from 'svelte';
 	import TimeChart from '#lib/TimeChart.svelte';
-	import { ago, fetchCodebase, num, short, type Codebase, type Day } from '#lib/codebase.ts';
+	import { ago, big, fetchCodebase, num, short, type Codebase, type Day } from '#lib/codebase.ts';
 
 	const REFRESH_MS = 60_000;
 
@@ -115,15 +115,15 @@
 
 		<section class="tiles" aria-label="Totals">
 			<div class="tile">
-				<span class="label">Lines</span><span class="value">{num(data.totals.lines)}</span>
+				<span class="label">Lines</span><span class="value">{big(data.totals.lines)}</span>
 				<span class="sub">{num(data.totals.code)} of code</span>
 			</div>
 			<div class="tile">
-				<span class="label">Files</span><span class="value">{num(data.totals.files)}</span>
+				<span class="label">Files</span><span class="value">{big(data.totals.files)}</span>
 				<span class="sub">{data.languages.length} languages</span>
 			</div>
 			<div class="tile">
-				<span class="label">Commits</span><span class="value">{num(data.totals.commits)}</span>
+				<span class="label">Commits</span><span class="value">{big(data.totals.commits)}</span>
 				<span class="sub">since {since}</span>
 			</div>
 			<div class="tile">
@@ -137,13 +137,16 @@
 		<section class="windows" aria-label="Recent activity">
 			{#each windows as [label, w] (label)}
 				<div class="window">
-					<span class="label">{label}</span>
-					<span class="value">{num(w.commits)} <small>commits</small></span>
+					<span class="label">Commits · {label}</span>
+					<span class="value">{big(w.commits)}</span>
+					<span class="sub">{w.authors} {w.authors === 1 ? 'person' : 'people'}</span>
+				</div>
+				<div class="window">
+					<span class="label">Lines of code · {label}</span>
 					{#if w.code_added !== undefined && w.code_removed !== undefined}
-						<span class="delta"
-							><span class="plus">+{num(w.code_added)}</span>
-							<span class="minus">−{num(w.code_removed)}</span>
-							<small>lines of code</small></span
+						<span class="value"
+							><span class="plus">+{big(w.code_added)}</span>
+							<span class="minus">−{big(w.code_removed)}</span></span
 						>
 					{/if}
 					<span class="sub"
@@ -320,8 +323,17 @@
 	.tiles {
 		grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
 	}
+	/* each period on a row: its commits, and beside them its lines of code */
 	.windows {
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+		grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+	}
+	@media (max-width: 560px) {
+		.windows {
+			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+		}
+		.windows .value {
+			font-size: 1.05rem;
+		}
 	}
 	.tile,
 	.window {
@@ -343,22 +355,11 @@
 		line-height: 1.2;
 		font-variant-numeric: tabular-nums;
 	}
-	.value small {
-		font-family: var(--body);
-		font-size: 0.85rem;
-		color: var(--muted);
-	}
 	.sub {
 		color: var(--muted);
 		font-size: 0.85rem;
 	}
-	.delta {
-		font-variant-numeric: tabular-nums;
-	}
-	.delta small {
-		color: var(--muted);
-		font-size: 0.85rem;
-	}
+
 	.plus {
 		color: #8fc27a;
 	}
