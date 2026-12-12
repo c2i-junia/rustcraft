@@ -32,6 +32,9 @@
 //! shots after it upside down, as a player's where the gravity pulls up (`up 1` back). Blank
 //! lines and lines starting with `#` are left out.
 //!
+//! A line `biomes atlas` makes the world with the biomes of the new worlds (`biomes.ron`) instead
+//! of the Classic ones, which the worlds of the files written before it have.
+//!
 //! A line `vault 400 1500` gives the client the vault of the world, its fade and its void
 //! (`docs/rfcs/space-rising.md`), as a pack that declares one would: to look at the Voûte
 //! without the pack.
@@ -46,7 +49,7 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use shared::players::game_mode::GameMode;
 use shared::players::Player;
-use shared::world::{Vault, WeatherKind};
+use shared::world::{BiomeSet, Vault, WeatherKind};
 use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
 
 use super::game::enter_world_with;
@@ -89,6 +92,7 @@ struct Stand {
 struct Places {
     seed: u32,
     packs: Vec<String>,
+    biomes: BiomeSet,
     centre: Vec3,
     /// The render distance, in chunks.
     render: u32,
@@ -101,6 +105,7 @@ struct Places {
 fn parse(text: &str) -> Result<Places, String> {
     let (mut seed, mut centre, mut stands) = (None, None, Vec::<Stand>::new());
     let mut packs = Vec::new();
+    let mut biomes = BiomeSet::Classic;
     let mut render = 16;
     let mut vault = None;
     let mut hour = None;
@@ -136,6 +141,13 @@ fn parse(text: &str) -> Result<Places, String> {
                 );
             }
             "pack" if words.len() == 2 => packs.push(words[1].to_string()),
+            "biomes" if words.len() == 2 => {
+                biomes = match words[1] {
+                    "classic" => BiomeSet::Classic,
+                    "atlas" => BiomeSet::Atlas,
+                    other => return Err(format!("line {}: what biomes are {other}?", number + 1)),
+                };
+            }
             "render" if words.len() == 2 => {
                 render = words[1]
                     .parse()
@@ -236,6 +248,7 @@ fn parse(text: &str) -> Result<Places, String> {
     Ok(Places {
         seed: seed.ok_or("no seed")?,
         packs,
+        biomes,
         centre: centre.ok_or("no centre")?,
         render,
         vault,
@@ -256,6 +269,7 @@ fn snapshot_the_places_of_a_file() {
             &format!("Places{i}"),
             places.seed,
             &places.packs,
+            places.biomes,
             places.render,
             from_centre(stand.at),
             stand.hour,
@@ -310,6 +324,7 @@ fn take_panoramas_at_the_places_of_a_file() {
             &format!("Panoramas{i}"),
             places.seed,
             &places.packs,
+            places.biomes,
             places.render,
             from_centre(stand.at),
             stand.hour,
@@ -366,6 +381,7 @@ fn bench_the_passes_at_the_places_of_a_file() {
             &format!("Bench{i}"),
             places.seed,
             &places.packs,
+            places.biomes,
             places.render,
             from_centre(stand.at),
             stand.hour,
@@ -585,11 +601,12 @@ pub(super) fn enter_at(
     name: &str,
     seed: u32,
     packs: &[String],
+    biomes: BiomeSet,
     render: u32,
     stand: Vec3,
     hour: Option<f32>,
 ) -> Harness {
-    let mut h = enter_as(name, seed, packs, render, hour, move |player| {
+    let mut h = enter_as(name, seed, packs, biomes, render, hour, move |player| {
         player.position = stand;
         player.game_mode = GameMode::Creative;
         player.is_flying = true;
@@ -610,6 +627,7 @@ pub(super) fn enter_as(
     name: &str,
     seed: u32,
     packs: &[String],
+    biomes: BiomeSet,
     render: u32,
     hour: Option<f32>,
     edit: impl FnOnce(&mut Player),
@@ -643,7 +661,8 @@ pub(super) fn enter_as_with(
     let meta = format!(
         "(format_version: 5, name: {name:?}, seed: ({seed}), time: {start}, mobs: {{}}, \
          weather: Some((kind: Clear, ticks_left: 4000000000)), \
-         generation: (preset: Default, villages: true, dungeons: true, deep: true))"
+         generation: (preset: Default, villages: true, dungeons: true, deep: true, \
+         biomes: {biomes:?}))"
     );
     let world = folder.path().join(SAVE_PATH).join(name);
     std::fs::write(world.join("world.ron"), meta).unwrap();

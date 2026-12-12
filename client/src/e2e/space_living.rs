@@ -17,7 +17,7 @@ use shared::players::game_mode::GameMode;
 use shared::players::inventory::{FURNACE_FUEL_SLOT, FURNACE_INPUT_SLOT};
 use shared::players::{Player, ViewMode, PLAYER_HEIGHT};
 use shared::vehicles::VehicleId;
-use shared::world::{BlockId, ItemId, ItemStack};
+use shared::world::{BiomeSet, BlockId, ItemId, ItemStack};
 
 use super::game::{hold_click, place_ahead};
 use super::harness::{Harness, SCREEN, SERVER};
@@ -140,10 +140,18 @@ pub(super) fn until_within(
 #[test]
 #[ignore = "review pictures: UI_SNAPSHOTS=1 cargo test --release -p client --lib e2e::space_living -- --ignored"]
 fn the_sparrow_on_the_ground_and_under_its_parachutes() {
-    let mut h = enter_as("SparrowGround", SEED, &packs(), RENDER, None, |player| {
-        player.game_mode = GameMode::Creative;
-        player.is_flying = false;
-    });
+    let mut h = enter_as(
+        "SparrowGround",
+        SEED,
+        &packs(),
+        BiomeSet::Classic,
+        RENDER,
+        None,
+        |player| {
+            player.game_mode = GameMode::Creative;
+            player.is_flying = false;
+        },
+    );
     settle(&mut h);
     h.wait_until("the player on the ground", SERVER, |w| {
         local_player(w).on_ground
@@ -207,28 +215,36 @@ fn the_sparrow_on_the_ground_and_under_its_parachutes() {
 #[test]
 #[ignore = "review pictures: UI_SNAPSHOTS=1 cargo test --release -p client --lib e2e::space_living -- --ignored"]
 fn a_suited_player_and_the_sparrow_in_the_void() {
-    let mut h = enter_as("SuitVoid", SEED, &packs(), RENDER, None, |player| {
-        player.position = Vec3::new(0.5, 1700.0, 0.5);
-        player.game_mode = GameMode::Survival;
-        player.is_flying = false;
-        player.bottle = MAX_BOTTLE * 55 / 100;
-        let suit = [
-            ItemId::SpaceHelmet,
-            ItemId::SpaceSuit,
-            ItemId::SpaceTrousers,
-            ItemId::SpaceBoots,
-        ];
-        for (piece, item_id) in ArmourPiece::ALL.into_iter().zip(suit) {
-            player.inventory.inner.insert(
-                piece.slot(),
-                ItemStack {
-                    item_id,
-                    item_type: item_id.get_default_type(),
-                    nb: 1,
-                },
-            );
-        }
-    });
+    let mut h = enter_as(
+        "SuitVoid",
+        SEED,
+        &packs(),
+        BiomeSet::Classic,
+        RENDER,
+        None,
+        |player| {
+            player.position = Vec3::new(0.5, 1700.0, 0.5);
+            player.game_mode = GameMode::Survival;
+            player.is_flying = false;
+            player.bottle = MAX_BOTTLE * 55 / 100;
+            let suit = [
+                ItemId::SpaceHelmet,
+                ItemId::SpaceSuit,
+                ItemId::SpaceTrousers,
+                ItemId::SpaceBoots,
+            ];
+            for (piece, item_id) in ArmourPiece::ALL.into_iter().zip(suit) {
+                player.inventory.inner.insert(
+                    piece.slot(),
+                    ItemStack {
+                        item_id,
+                        item_type: item_id.get_default_type(),
+                        nb: 1,
+                    },
+                );
+            }
+        },
+    );
     settle(&mut h);
     h.wait_for(&L::marker::<BottleGauge>(), SERVER);
     let sparrow_id = launch_sparrow(&mut h);
@@ -279,21 +295,29 @@ fn a_suited_player_and_the_sparrow_in_the_void() {
 #[test]
 #[ignore = "review pictures: UI_SNAPSHOTS=1 cargo test --release -p client --lib e2e::space_living -- --ignored"]
 fn a_lit_air_generator_in_a_room_on_the_pale() {
-    let mut h = enter_as("PaleRoom", SEED, &packs(), RENDER, None, |player| {
-        player.position = PALE_TOP;
-        player.game_mode = GameMode::Creative;
-        player.is_flying = false;
-        for (slot, item_id, nb) in [(0, ItemId::AirGenerator, 1), (9, ItemId::Ice, 16)] {
-            player.inventory.inner.insert(
-                slot,
-                ItemStack {
-                    item_id,
-                    item_type: item_id.get_default_type(),
-                    nb,
-                },
-            );
-        }
-    });
+    let mut h = enter_as(
+        "PaleRoom",
+        SEED,
+        &packs(),
+        BiomeSet::Classic,
+        RENDER,
+        None,
+        |player| {
+            player.position = PALE_TOP;
+            player.game_mode = GameMode::Creative;
+            player.is_flying = false;
+            for (slot, item_id, nb) in [(0, ItemId::AirGenerator, 1), (9, ItemId::Ice, 16)] {
+                player.inventory.inner.insert(
+                    slot,
+                    ItemStack {
+                        item_id,
+                        item_type: item_id.get_default_type(),
+                        nb,
+                    },
+                );
+            }
+        },
+    );
     settle(&mut h);
     h.wait_until("the player on the Pâle", SERVER, |w| {
         local_player(w).on_ground

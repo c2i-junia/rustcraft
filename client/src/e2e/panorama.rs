@@ -28,6 +28,7 @@ use accesskit::Role;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use image::{imageops, Rgb, RgbImage};
+use shared::world::BiomeSet;
 
 use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
 use super::locator::Locator as L;
@@ -106,6 +107,7 @@ fn render_the_abyss_panorama() {
         "Panorama",
         ABYSS_SEED,
         &["abyss".to_string()],
+        BiomeSet::Classic,
         ABYSS_RENDER_DISTANCE,
         eye,
         Some(ABYSS_HOUR),

@@ -12,7 +12,7 @@ use shared::players::game_mode::GameMode;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::vehicles::{Vehicle, VehicleId};
 use shared::world::power::{state, PowerStatus};
-use shared::world::{BlockId, ItemId, ItemStack};
+use shared::world::{BiomeSet, BlockId, ItemId, ItemStack};
 
 use super::game::hold_click;
 use super::harness::{Harness, SCREEN, SERVER};
@@ -317,11 +317,19 @@ fn reading(w: &World, vehicle: Option<VehicleId>, at: IVec3) -> Option<PowerStat
 #[test]
 #[ignore = "review pictures: UI_SNAPSHOTS=1 cargo test --release -p client --lib e2e::power_aboard -- --ignored"]
 fn a_solar_car_on_grass_and_the_multimeter_on_its_battery() {
-    let mut h = enter_as("SolarCar", SEED, &[], RENDER, None, |player| {
-        player.game_mode = GameMode::Creative;
-        player.is_flying = false;
-        give(player, 1, ItemId::Multimeter, 1);
-    });
+    let mut h = enter_as(
+        "SolarCar",
+        SEED,
+        &[],
+        BiomeSet::Classic,
+        RENDER,
+        None,
+        |player| {
+            player.game_mode = GameMode::Creative;
+            player.is_flying = false;
+            give(player, 1, ItemId::Multimeter, 1);
+        },
+    );
     h.command("/gamerule mob_spawning false");
     settle(&mut h);
     h.wait_until("the player on the ground", SERVER, |w| {
@@ -427,11 +435,19 @@ fn a_solar_car_on_grass_and_the_multimeter_on_its_battery() {
 #[test]
 #[ignore = "review pictures: UI_SNAPSHOTS=1 cargo test --release -p client --lib e2e::power_aboard -- --ignored"]
 fn a_ship_of_ion_thrusters_in_the_void() {
-    let mut h = enter_as("IonVoid", SEED, &space(), RENDER, None, |player| {
-        player.position = Vec3::new(0.5, 1700.0, 0.5);
-        player.game_mode = GameMode::Creative;
-        player.is_flying = false;
-    });
+    let mut h = enter_as(
+        "IonVoid",
+        SEED,
+        &space(),
+        BiomeSet::Classic,
+        RENDER,
+        None,
+        |player| {
+            player.position = Vec3::new(0.5, 1700.0, 0.5);
+            player.game_mode = GameMode::Creative;
+            player.is_flying = false;
+        },
+    );
     settle(&mut h);
     write_blueprint(&h, "volt", VOLT);
     face_north(&mut h);
@@ -482,12 +498,20 @@ fn a_ship_of_ion_thrusters_in_the_void() {
 #[test]
 #[ignore = "review pictures: UI_SNAPSHOTS=1 cargo test --release -p client --lib e2e::power_aboard -- --ignored"]
 fn a_ship_plugged_in_at_a_dock() {
-    let mut h = enter_as("ShorePlug", SEED, &[], RENDER, None, |player| {
-        player.game_mode = GameMode::Creative;
-        player.is_flying = false;
-        give(player, 1, ItemId::Multimeter, 1);
-        give(player, 9, ItemId::Coal, 16);
-    });
+    let mut h = enter_as(
+        "ShorePlug",
+        SEED,
+        &[],
+        BiomeSet::Classic,
+        RENDER,
+        None,
+        |player| {
+            player.game_mode = GameMode::Creative;
+            player.is_flying = false;
+            give(player, 1, ItemId::Multimeter, 1);
+            give(player, 9, ItemId::Coal, 16);
+        },
+    );
     h.command("/gamerule mob_spawning false");
     settle(&mut h);
     h.wait_until("the player on the ground", SERVER, |w| {
@@ -632,12 +656,20 @@ fn a_ship_plugged_in_at_a_dock() {
 #[test]
 #[ignore = "review pictures: UI_SNAPSHOTS=1 cargo test --release -p client --lib e2e::power_aboard -- --ignored"]
 fn an_air_regenerator_breathing_a_room_on_the_pale() {
-    let mut h = enter_as("RegenRoom", SEED, &space(), RENDER, None, |player| {
-        player.position = PALE_TOP;
-        player.game_mode = GameMode::Creative;
-        player.is_flying = false;
-        give(player, 1, ItemId::Multimeter, 1);
-    });
+    let mut h = enter_as(
+        "RegenRoom",
+        SEED,
+        &space(),
+        BiomeSet::Classic,
+        RENDER,
+        None,
+        |player| {
+            player.position = PALE_TOP;
+            player.game_mode = GameMode::Creative;
+            player.is_flying = false;
+            give(player, 1, ItemId::Multimeter, 1);
+        },
+    );
     settle(&mut h);
     h.wait_until("the player on the Pâle", SERVER, |w| {
         local_player(w).on_ground
