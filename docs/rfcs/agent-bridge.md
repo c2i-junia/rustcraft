@@ -128,11 +128,31 @@ most:
 | `terrain` | `Read` | the middle, on the ground there (else at the feet of the anchor) | the columns, at that height |
 | `find`, `mobs` | `Read` | `near`, else where the search starts | |
 | `inspect` | `Read` | the block | |
-| `build` | `Build` | the middle of the top of the build | the box of its cells |
+| `build` | `Build`, at each layer laid | the middle of the layer | the box of the whole build |
 | `furnish` | `Furnish` | the block | |
 | `act` | `Hands` | the first block or mob a step aims at | |
 
 An outside agent (`/agent on`) tells none.
+
+### A build rises layer by layer
+
+A `build` of a thread of `/claude` does not appear at once: the server lays it a layer of y at a
+time, from the bottom up (`CellEdit::rising`, `world_edit::Rise`), so that what stands is real
+(it collides) while it rises. The first layer is laid as the edit starts, the next ones
+`layer_ticks` world ticks apart: `RISE_TICKS / (layers - 1)`, at most `LAYER_TICKS`, at least one,
+so that a build rises in about 1 to 3 seconds and a very tall one a layer each tick. A build of
+one layer is laid at once.
+
+- It stays one edit and one step of the undo; its answer comes once its last layer is laid; each
+  layer laid is told as an `Activity` (`WorldEdits::agent_layers`). It sends no progress news
+  (`EditNews::Working`): it shows itself.
+- Its tasks are a layer within a chunk each, so a chunk changed in `RESEND_AT` cells of a layer
+  or more is sent again whole at that layer: at most once per chunk and per tick.
+- The next orders of the player (an `undo`, a `/fill`) wait behind it, as behind any edit.
+- Stopping its thread does not stop it: it rises to its end, a whole step of the undo. A layer in
+  a chunk that is no longer loaded is skipped, and the undo takes back what was laid.
+- The builds of an outside agent (`/agent on`), the edits of the operators and `/fill` are laid at
+  once, as before.
 
 ### On the screen
 

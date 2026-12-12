@@ -259,6 +259,95 @@ fn an_agents_build_is_one_step_its_undo_takes_back_whole() {
     assert_eq!(blocks_of(&chunks, area), before);
 }
 
+/// A tower of glass from y 8 up, `height` cells tall, in two chunks side by side.
+fn tower(height: i32) -> (CellEdit, Vec<IVec3>) {
+    let mut edit = CellEdit::default();
+    let mut cells = Vec::new();
+    for x in [-1, 0, 20] {
+        for y in 8..8 + height {
+            let at = IVec3::new(x, y, 3);
+            edit.put(at, Some(block("glass")));
+            cells.push(at);
+        }
+    }
+    (edit, cells)
+}
+
+/// The bug caught: a rising build laid an upper layer before a lower one, never ended, or came
+/// out as several steps of the undo.
+#[test]
+fn a_rising_build_lays_its_layers_from_the_bottom_up_and_one_undo_takes_it_back() {
+    let mut chunks = world();
+    let mut edits = WorldEdits::default();
+    let height = 12;
+    let (edit, cells) = tower(height);
+    let area = EditBox::new(IVec3::new(-1, 8, 3), IVec3::new(20, 7 + height, 3));
+    let before = blocks_of(&chunks, area);
+    edits.order_cells(ALICE, edit.rising(), Origin::Agent(1));
+    let mut layers = Vec::new();
+    let mut news = Vec::new();
+    let mut ticks = 0;
+    let mut seen_half_built = false;
+    while !edits.is_idle() {
+        ticks += 1;
+        assert!(ticks <= RISE_TICKS + 2, "rises within its time");
+        let outcome = edits.tick(&mut chunks, everyone, u64::MAX, never);
+        news.extend(outcome.news.into_iter().map(|(_, news, _)| news));
+        layers.extend(outcome.layers.iter().map(|(_, layer, _)| layer.min.y));
+        let laid = |at: &IVec3| chunks.get_block(*at).is_some();
+        // whatever is laid stands on what is below it
+        for at in cells.iter().filter(|at| laid(at)) {
+            let below = cells
+                .iter()
+                .filter(|other| other.x == at.x && other.y < at.y);
+            assert!(below.clone().all(laid), "{at} laid before what is below it");
+        }
+        seen_half_built |= cells.iter().any(laid) && !cells.iter().all(laid);
+    }
+    assert!(seen_half_built, "it rose over several ticks");
+    assert!(cells.iter().all(|at| chunks.get_block(*at).is_some()));
+    assert!(
+        layers.windows(2).all(|pair| pair[0] < pair[1]),
+        "{layers:?}"
+    );
+    assert_eq!(layers.len(), height as usize, "each layer told once");
+    assert_eq!(done(&news), vec![(EditKind::Paste, cells.len() as u64)]);
+    assert!(
+        !news
+            .iter()
+            .any(|news| matches!(news, EditNews::Working { .. })),
+        "it shows itself rather than a progress"
+    );
+    edits.order(ALICE, EditOrder::Undo, Origin::Chat);
+    run(&mut edits, &mut chunks);
+    assert_eq!(
+        blocks_of(&chunks, area),
+        before,
+        "one undo takes it all back"
+    );
+}
+
+/// The bug caught: a rising build of one layer waited, or a tall one took longer than its bound.
+#[test]
+fn a_rising_build_of_one_layer_is_laid_at_once_and_a_tall_one_in_bounded_time() {
+    let (edit, cells) = tower(1);
+    let mut chunks = world();
+    let mut edits = WorldEdits::default();
+    edits.order_cells(ALICE, edit.rising(), Origin::Agent(1));
+    edits.tick(&mut chunks, everyone, u64::MAX, never);
+    assert!(cells.iter().all(|at| chunks.get_block(*at).is_some()));
+    assert!(edits.is_idle());
+    // the layers come closer the more there are, a tick apart at least
+    for layers in [2, 5, 40, 400] {
+        let gap = layer_ticks(layers);
+        assert!(gap >= 1 && gap <= LAYER_TICKS);
+        assert!(
+            gap == 1 || gap * (layers as u32 - 1) <= RISE_TICKS,
+            "{layers} layers"
+        );
+    }
+}
+
 #[test]
 fn an_agents_build_with_a_cell_out_of_the_world_or_an_unknown_block_changes_nothing() {
     let mut chunks = world();

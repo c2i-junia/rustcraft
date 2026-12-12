@@ -110,6 +110,8 @@ pub struct AgentBridge {
     link: Option<Link>,
     /// The requests waiting for their edits to end, by the tickets of their orders.
     edits: HashMap<u32, Reply>,
+    /// The threads whose builds rise, by the tickets of their orders.
+    building: HashMap<u32, ThreadId>,
     /// The requests of commands under way.
     errands: Errands,
     /// The `act`s under way, done by the hands of the player.
@@ -267,6 +269,7 @@ impl AgentBridge {
         self.threads.stop_all();
         self.link = None;
         self.edits.clear();
+        self.building.clear();
         self.errands = Errands::default();
         self.hands.clear();
         self.acts.clear();
@@ -779,16 +782,16 @@ pub fn agent_requests_system(
                     reply.send(ok(json!({ "changed": 0 })));
                 }
                 Ok(edit) => {
-                    if let (Some(id), Some(area)) = (thread, edit.area()) {
-                        let place = activity::Place {
-                            kind: ActivityKind::Build,
-                            at: activity::top_of(area),
-                            area: Some((area.min, area.max)),
-                        };
-                        bridge.threads.activity(id, place);
-                    }
                     let ticket = bridge.ticket();
                     bridge.edits.insert(ticket, reply);
+                    // the build of a thread rises layer by layer, each told as it is laid
+                    let edit = match thread {
+                        Some(id) => {
+                            bridge.building.insert(ticket, id);
+                            edit.rising()
+                        }
+                        None => edit,
+                    };
                     world_map
                         .world_edit
                         .order_cells(host, edit, Origin::Agent(ticket));
@@ -1056,7 +1059,18 @@ pub fn agent_replies_system(
     mut bridge: ResMut<AgentBridge>,
     mut world_map: ResMut<ServerWorldMap>,
 ) {
+    for (ticket, layer, area) in std::mem::take(&mut world_map.world_edit.agent_layers) {
+        if let Some(&id) = bridge.building.get(&ticket) {
+            let place = activity::Place {
+                kind: ActivityKind::Build,
+                at: activity::middle_of(layer.min, layer.max),
+                area: Some((area.min, area.max)),
+            };
+            bridge.threads.activity(id, place);
+        }
+    }
     for (ticket, news) in std::mem::take(&mut world_map.world_edit.agent_news) {
+        bridge.building.remove(&ticket);
         match bridge.edits.remove(&ticket) {
             Some(reply) => reply.send(api::edit_answer(&news)),
             None => {

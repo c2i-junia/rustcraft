@@ -3,7 +3,6 @@
 //! for each call at most; a build tells one for each layer it lays (`crate::world_edit`).
 
 use bevy::math::{IVec3, Vec3};
-use shared::world::world_edit::EditBox;
 use shared::world::ChunkMap;
 use shared::world::{MobId, ServerMob};
 
@@ -28,12 +27,6 @@ fn middle(at: IVec3) -> Vec3 {
 /// The middle of the box between `a` and `b`, both included.
 pub fn middle_of(a: IVec3, b: IVec3) -> Vec3 {
     (a.min(b).as_vec3() + b.max(a).as_vec3() + 1.0) / 2.0
-}
-
-/// The middle of the top of the box `area`: where its builder stands.
-pub fn top_of(area: EditBox) -> Vec3 {
-    let middle = middle_of(area.min, area.max);
-    Vec3::new(middle.x, area.max.y as f32 + 1.0, middle.z)
 }
 
 /// What the world holds that tells where a call works.

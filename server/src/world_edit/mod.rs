@@ -60,6 +60,19 @@ const MOST_WAITING: usize = 8;
 pub const HISTORY_STEPS: usize = 32;
 /// The most cells the edits an author may undo and redo hold, together.
 pub const HISTORY_CELLS: usize = 1 << 22;
+/// The longest a build that rises layer by layer takes from its first layer to its last, in
+/// world ticks, whatever its height: past it, the layers come closer.
+pub const RISE_TICKS: u32 = 3 * shared::TICKS_PER_SECOND as u32;
+/// The most world ticks between two layers of a rising build: a low one takes less.
+pub const LAYER_TICKS: u32 = shared::TICKS_PER_SECOND as u32 / 2;
+
+/// The world ticks between two layers of a rising build of `layers` layers: at least one, so that
+/// a very tall one rises a layer each tick.
+pub fn layer_ticks(layers: usize) -> u32 {
+    let gaps = layers.saturating_sub(1).max(1) as u32;
+    (RISE_TICKS / gaps).clamp(1, LAYER_TICKS)
+}
+
 /// The world ticks between two news of an edit under way.
 const PROGRESS_TICKS: u32 = 10;
 /// The world ticks between two reminders of their access to the operators, should one have
@@ -85,9 +98,18 @@ enum Order {
 #[derive(Debug, Clone, Default)]
 pub struct CellEdit {
     cells: HashMap<IVec3, Option<BlockData>>,
+    /// Whether it rises layer by layer, from the bottom up (`rising`).
+    rises: bool,
 }
 
 impl CellEdit {
+    /// The same cells, laid layer by layer from the bottom up rather than at once: a layer of y
+    /// each `layer_ticks` world ticks, over `RISE_TICKS` at most, still one step of the undo.
+    pub fn rising(mut self) -> Self {
+        self.rises = true;
+        self
+    }
+
     /// Puts `block` at `at` (air for `None`), in place of what the edit put there before.
     pub fn put(&mut self, at: IVec3, block: Option<BlockData>) {
         self.cells.insert(at, block);
@@ -189,6 +211,19 @@ struct Job {
     ticks: u32,
     /// The box it changes, for the log.
     area: Option<EditBox>,
+    /// How it rises, for a build that rises layer by layer.
+    rise: Option<Rise>,
+}
+
+/// How an edit rises layer by layer: its tasks come layer by layer from the bottom, each of one
+/// layer of y within a chunk.
+struct Rise {
+    /// The world ticks between two layers.
+    layer_ticks: u32,
+    /// The ticks it still waits before its next layer.
+    wait: u32,
+    /// The box of the cells of each layer, by its y.
+    layers: HashMap<i32, EditBox>,
 }
 
 impl Job {
@@ -212,6 +247,21 @@ impl Job {
             record: Vec::new(),
             ticks: 0,
             area: None,
+            rise: None,
+        }
+    }
+
+    /// Whether it does a task this tick: not while it waits between two layers.
+    fn is_ready(&self) -> bool {
+        self.rise.as_ref().is_none_or(|rise| rise.wait == 0)
+    }
+
+    /// The layer of y of its next task, when it rises.
+    fn next_layer(&self) -> Option<i32> {
+        self.rise.as_ref()?;
+        match self.tasks.front()? {
+            Task::Cells { low, .. } => Some(low.y),
+            Task::Record(_) => None,
         }
     }
 
@@ -311,6 +361,9 @@ pub struct WorldEdits {
     /// The outcomes of the agent's orders, by ticket, for the agent bridge to take
     /// (`crate::agent`): each order's last news, done or refused.
     pub agent_news: Vec<(u32, EditNews)>,
+    /// The layers of the agent's rising builds laid, by ticket, for the agent bridge to take:
+    /// the box of the layer and that of the whole build.
+    pub agent_layers: Vec<(u32, EditBox, EditBox)>,
 }
 
 /// A blueprint coming in parts (`EditOrder::LoadBlueprint`): its name, the parts it comes in,
@@ -340,6 +393,9 @@ pub struct TickOutcome {
     /// The chunks to send again whole to the clients that have them.
     pub resend: HashSet<IVec3>,
     pub finished: Vec<Finished>,
+    /// The layers of the rising builds laid, in order: their origins, the boxes of the layers and
+    /// of the whole builds.
+    pub layers: Vec<(Origin, EditBox, EditBox)>,
 }
 
 /// The chunks the box meets, each with the part of the box within it.
@@ -528,18 +584,37 @@ impl WorldEdits {
             // one task of each edit under way in turn, so that a large one does not hold the
             // others back
             let mut index = 0;
+            let mut progressed = false;
             while index < self.jobs.len() && !spent(stepped, left) {
                 let job = &mut self.jobs[index];
+                if !job.is_ready() {
+                    index += 1;
+                    continue;
+                }
+                let layer = job.next_layer();
                 let (work, resend) = job.step(chunks);
                 stepped = true;
+                progressed = true;
                 left = left.saturating_sub(work.max(1));
                 outcome.resend.extend(resend);
+                // a layer laid whole: told, and the next one waits its turn
+                let laid = layer.filter(|y| job.next_layer() != Some(*y));
+                if let (Some(rise), Some(y)) = (job.rise.as_mut(), laid) {
+                    rise.wait = rise.layer_ticks;
+                    if let (Some(laid), Some(area)) = (rise.layers.get(&y), job.area) {
+                        outcome.layers.push((job.origin, *laid, area));
+                    }
+                }
                 if job.tasks.is_empty() {
                     let job = self.jobs.remove(index).expect("an edit at the index");
                     self.finish(job, &mut outcome);
                 } else {
                     index += 1;
                 }
+            }
+            // every edit left waits between two layers
+            if !progressed {
+                break;
             }
         }
         // the next tick starts with the next edit, should time run short before the others
@@ -548,8 +623,12 @@ impl WorldEdits {
         }
         for job in &mut self.jobs {
             job.ticks += 1;
-            // at once, so that the author sees a long edit start, then now and then
-            if job.ticks % PROGRESS_TICKS == 1 {
+            if let Some(rise) = job.rise.as_mut() {
+                rise.wait = rise.wait.saturating_sub(1);
+            }
+            // at once, so that the author sees a long edit start, then now and then; a rising
+            // build shows itself
+            if job.ticks % PROGRESS_TICKS == 1 && job.rise.is_none() {
                 let news = EditNews::Working {
                     done: job.done,
                     total: job.total,
@@ -886,23 +965,34 @@ fn start_cells(
     if !edit.cells.values().flatten().all(may_put) {
         return Err(EditRefusal::WrongBlock);
     }
-    // each chunk met, with the box of its cells
-    let mut parts: HashMap<IVec3, (IVec3, IVec3)> = HashMap::default();
+    // each chunk met, with the box of its cells; and each layer of each chunk when it rises
+    let rises = edit.rises;
+    let mut parts: HashMap<(IVec3, i32), (IVec3, IVec3)> = HashMap::default();
     for at in edit.cells.keys() {
+        let layer = if rises { at.y } else { 0 };
         let part = parts
-            .entry(global_block_to_chunk_pos(at))
+            .entry((global_block_to_chunk_pos(at), layer))
             .or_insert((*at, *at));
         *part = (part.0.min(*at), part.1.max(*at));
     }
-    if !parts.keys().all(|chunk| chunks.is_chunk_loaded(*chunk)) {
+    if !parts
+        .keys()
+        .all(|(chunk, _)| chunks.is_chunk_loaded(*chunk))
+    {
         return Err(EditRefusal::NotLoaded);
     }
-    let mut parts: Vec<(IVec3, IVec3)> = parts.into_values().collect();
-    // in the order of the chunks, so that an edit runs the same each time
-    parts.sort_unstable_by_key(|(low, _)| global_block_to_chunk_pos(low).to_array());
+    let mut parts: Vec<((IVec3, i32), (IVec3, IVec3))> = parts.into_iter().collect();
+    // layer by layer from the bottom, in the order of the chunks, so that an edit runs the same
+    // each time
+    parts.sort_unstable_by_key(|((chunk, layer), _)| (*layer, chunk.to_array()));
+    let mut layers: HashMap<i32, EditBox> = HashMap::default();
+    for (_, (low, high)) in parts.iter().filter(|_| rises) {
+        let layer = layers.entry(low.y).or_insert(EditBox::new(*low, *high));
+        *layer = EditBox::new(layer.min.min(*low), layer.max.max(*high));
+    }
     let tasks = parts
         .into_iter()
-        .map(|(low, high)| Task::Cells { low, high, copy: 0 })
+        .map(|(_, (low, high))| Task::Cells { low, high, copy: 0 })
         .collect();
     let area = edit.area();
     let mut job = Job::new(
@@ -913,6 +1003,13 @@ fn start_cells(
         tasks,
     );
     job.area = area;
+    if rises {
+        job.rise = Some(Rise {
+            layer_ticks: layer_ticks(layers.len()),
+            wait: 0,
+            layers,
+        });
+    }
     Ok(job)
 }
 
@@ -1065,6 +1162,11 @@ pub fn world_edit_system(
                 };
                 server.send_game_message(*id, ServerToClientMessage::ChatMessage(line));
             }
+        }
+    }
+    for (origin, layer, area) in &outcome.layers {
+        if let Origin::Agent(ticket) = origin {
+            edits.agent_layers.push((*ticket, *layer, *area));
         }
     }
     for done in &outcome.finished {

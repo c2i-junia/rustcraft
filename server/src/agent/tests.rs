@@ -1245,14 +1245,25 @@ mod activity {
             agent,
             json!({ "op": "build", "palette": ["glass"], "cells": flat }),
         );
+        // answered once it stands whole
+        let glass = shared::world::BlockId::from_name("glass");
+        assert!(cells.iter().all(|at| desk.block(*at) == glass));
         let builds = desk.activities(agent, ActivityKind::Build);
-        assert!(!builds.is_empty(), "the build is told");
         for at in cells {
             assert!(
                 builds.iter().all(|build| holds(build, at)),
                 "{at} in {builds:?}"
             );
         }
+        // told at each layer it laid, from the bottom up
+        let mut layers: Vec<i32> = cells.iter().map(|at| at.y).collect();
+        layers.sort_unstable();
+        layers.dedup();
+        let told: Vec<i32> = builds
+            .iter()
+            .map(|build| build.at[1].floor() as i32)
+            .collect();
+        assert_eq!(told, layers, "{builds:?}");
     }
 
     /// The bug caught: a read was told several times, or not at all, or without its box.
