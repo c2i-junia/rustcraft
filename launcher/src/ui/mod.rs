@@ -1,16 +1,20 @@
-//! The launcher's window: its state, and what its buttons do. The screens are drawn in the
-//! modules beside this one.
+//! The launcher's window: its state, and what its buttons do. The pages are drawn in the
+//! modules beside this one: the frame (side bar, header, tabs) in `shell.rs`, then a module per
+//! tab or page.
 
 pub mod assets;
 mod dialogs;
-mod home;
-mod screens;
+mod installations;
+mod news;
+mod play;
+mod settings;
+mod shell;
 mod snapshots;
 pub mod theme;
 mod widgets;
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     path::PathBuf,
     sync::{atomic::Ordering, mpsc, Arc},
     thread,
@@ -50,13 +54,28 @@ impl<T: Send + 'static> Job<T> {
     }
 }
 
+/// The pages of the side bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Screen {
-    Play,
-    Installations,
-    Versions,
+pub enum Page {
+    /// The game, with its tabs.
+    Game,
     News,
     Settings,
+}
+
+/// The tabs of the game's page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Play,
+    Installations,
+    PatchNotes,
+}
+
+/// How the installations are listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    LastPlayed,
+    Name,
 }
 
 /// A download under way.
@@ -67,19 +86,6 @@ pub struct Download {
     job: Job<Result<PathBuf, String>>,
     /// Launch this installation once installed.
     launch: bool,
-    samples: VecDeque<(Instant, u64)>,
-}
-
-impl Download {
-    /// Bytes per second over the last seconds.
-    pub fn speed(&self) -> f64 {
-        match (self.samples.front(), self.samples.back()) {
-            (Some(first), Some(last)) if last.0 > first.0 => {
-                (last.1 - first.1) as f64 / (last.0 - first.0).as_secs_f64()
-            }
-            _ => 0.0,
-        }
-    }
 }
 
 /// A game that runs.
@@ -102,7 +108,6 @@ pub struct JoinFriend {
 }
 
 pub enum Dialog {
-    Edit(dialogs::Draft),
     Worlds(dialogs::WorldsCheck),
     Crash(dialogs::Crash),
     Delete(dialogs::Delete),
@@ -121,7 +126,10 @@ pub struct App {
     pub layout: Layout,
     pub config: Config,
     pub t: &'static Texts,
-    pub screen: Screen,
+    pub page: Page,
+    pub tab: Tab,
+    /// The installation being made or changed, in place of the list.
+    pub form: Option<installations::Draft>,
     pub dialog: Option<Dialog>,
     pub index: Option<Index>,
     pub index_offline: bool,
@@ -140,11 +148,13 @@ pub struct App {
     pub installed: Vec<String>,
     pub update: Option<Update>,
     pub updated: bool,
-    /// The state of the screens.
-    pub versions_installed_only: bool,
-    pub versions_selected: Option<String>,
-    pub news_version: Option<String>,
-    pub news_kind: Option<String>,
+    /// The list of installations: what is searched, its order, and the channels shown.
+    pub search: String,
+    pub sort: Sort,
+    pub list_stable: bool,
+    pub list_nightly: bool,
+    /// The version whose notes are open in the Patch notes tab.
+    pub notes_open: Option<String>,
     pub copied: Option<Instant>,
     /// The friends, read from the hub with the game's session.
     pub friends: friends::FriendsFeed,
@@ -168,7 +178,9 @@ impl App {
             installed: install::installed(&layout),
             layout,
             config,
-            screen: Screen::Play,
+            page: Page::Game,
+            tab: Tab::Play,
+            form: None,
             dialog: None,
             index: None,
             index_offline: false,
@@ -186,15 +198,19 @@ impl App {
             toast: None,
             update: None,
             updated: false,
-            versions_installed_only: false,
-            versions_selected: None,
-            news_version: None,
-            news_kind: None,
+            search: String::new(),
+            sort: Sort::LastPlayed,
+            list_stable: true,
+            list_nightly: true,
+            notes_open: None,
             copied: None,
             friends: friends::FriendsFeed::new(),
             join_friend: None,
             snapshots: snapshots::Snapshots::from_env(),
         };
+        if app.snapshots.is_some() {
+            snapshots::sample_account(&mut app);
+        }
         app.refresh_index(&cc.egui_ctx);
         app.refresh_official(&cc.egui_ctx);
         app
@@ -277,6 +293,34 @@ impl App {
             .or_else(|| install::build_of(&self.layout, version))
     }
 
+    /// Every build the launcher knows, newest first: those of the index, and those installed it
+    /// no longer lists. The nightlies only while the settings show them.
+    pub fn builds(&self) -> Vec<Build> {
+        let mut builds: Vec<Build> = self
+            .index
+            .as_ref()
+            .map(|i| i.versions.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .chain(
+                self.installed
+                    .iter()
+                    .filter(|v| self.index.as_ref().is_none_or(|i| i.find(v).is_none()))
+                    .filter_map(|v| install::build_of(&self.layout, v)),
+            )
+            .filter(|b| self.config.settings.show_nightly || b.channel == Channel::Stable)
+            .collect();
+        builds.sort_by(|a, b| crate::index::compare_versions(&b.version, &a.version));
+        builds
+    }
+
+    /// Opens the notes of `version` in the Patch notes tab.
+    pub fn open_notes(&mut self, version: &str) {
+        self.page = Page::Game;
+        self.tab = Tab::PatchNotes;
+        self.notes_open = Some(version.to_string());
+    }
+
     pub fn official_hash(&self) -> Option<u64> {
         self.official.as_ref().and_then(Official::protocol_hash)
     }
@@ -340,7 +384,6 @@ impl App {
             progress,
             job,
             launch,
-            samples: VecDeque::new(),
         });
     }
 
@@ -559,15 +602,6 @@ impl App {
         self.play(ctx, &id);
     }
 
-    pub fn unused_versions(&self) -> Vec<String> {
-        let keep = self.config.versions_in_use(self.index.as_ref());
-        self.installed
-            .iter()
-            .filter(|v| !keep.contains(v))
-            .cloned()
-            .collect()
-    }
-
     pub fn start_update(&mut self, ctx: &egui::Context) {
         let Some(entry) = self.index.as_ref().and_then(selfupdate::newer).cloned() else {
             return;
@@ -621,19 +655,8 @@ impl App {
             self.notes_jobs.remove(&version);
         }
 
-        let now = Instant::now();
         let mut done = Vec::new();
-        for (n, download) in self.downloads.iter_mut().enumerate() {
-            download
-                .samples
-                .push_back((now, download.progress.done.load(Ordering::Relaxed)));
-            while download
-                .samples
-                .front()
-                .is_some_and(|s| now - s.0 > Duration::from_secs(3))
-            {
-                download.samples.pop_front();
-            }
+        for (n, download) in self.downloads.iter().enumerate() {
             if let Some(result) = download.job.poll() {
                 done.push((n, result));
             }
@@ -683,17 +706,16 @@ impl App {
             }
         }
 
-        // The index every half hour, the official server every minute
+        // The index every half hour, the official server's version every ten minutes
         if self
             .index_read
             .is_some_and(|t| t.elapsed() > Duration::from_secs(1800))
         {
             self.refresh_index(ctx);
         }
-        // The bar at the top shows the official server on every screen
         if self
             .official_read
-            .is_some_and(|t| t.elapsed() > Duration::from_secs(60))
+            .is_some_and(|t| t.elapsed() > Duration::from_secs(600))
         {
             self.refresh_official(ctx);
         }
@@ -770,9 +792,9 @@ impl eframe::App for App {
         } else {
             ctx.request_repaint_after(Duration::from_secs(5));
         }
-        home::window(self, ui);
+        shell::window(self, ui);
         dialogs::show(self, &ctx);
-        home::toast(self, &ctx);
+        shell::toast(self, &ctx);
         snapshots::run(self, &ctx);
     }
 }

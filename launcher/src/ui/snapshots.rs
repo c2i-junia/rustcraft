@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{dialogs, App, Dialog, Download, Job, Screen};
+use super::{dialogs, installations, App, Dialog, Download, Job, Page, Tab};
 use crate::install::{Progress, Stage};
 
 pub const VARIABLE: &str = "RUSTCRAFT_LAUNCHER_SNAPSHOTS";
@@ -22,9 +22,12 @@ const STEPS: &[&str] = &[
     "download-elsewhere",
     "installations",
     "edit",
-    "versions",
+    "new",
+    "patch-notes",
+    "notes-open",
     "news",
     "settings",
+    "signed-out",
     "worlds",
     "crash",
 ];
@@ -100,7 +103,7 @@ pub fn run(app: &mut App, ctx: &egui::Context) {
 }
 
 /// A download that only pretends, at a steady pace from a third of the way: the pictures show a
-/// chunk half built whatever the network does.
+/// bar part filled whatever the network does.
 fn simulate_download(app: &mut App, ctx: &egui::Context, version: &str, installation: &str) {
     const TOTAL: u64 = 212_000_000;
     let progress = Arc::new(Progress::default());
@@ -125,8 +128,28 @@ fn simulate_download(app: &mut App, ctx: &egui::Context, version: &str, installa
         progress,
         job,
         launch: false,
-        samples: Default::default(),
     });
+}
+
+/// A sample player and friends, for the side bar to show its list.
+pub fn sample_account(app: &mut App) {
+    use crate::friends::{Friend, Friends};
+    let friend = |name: &str, activity: Option<&str>, joinable| Friend {
+        account: name.to_lowercase(),
+        name: name.into(),
+        online: activity.is_some(),
+        activity: activity.map(str::to_string),
+        joinable,
+    };
+    app.friends.show(
+        Friends::Ready(vec![
+            friend("Alder", Some("Bed Wars"), true),
+            friend("Brindle", Some("Skyblock"), true),
+            friend("Corvid", Some("Lobby"), false),
+            friend("Dunmore", None, false),
+        ]),
+        Some("Emberline".into()),
+    );
 }
 
 fn enter(app: &mut App, ctx: &egui::Context, step: &str) {
@@ -136,27 +159,54 @@ fn enter(app: &mut App, ctx: &egui::Context, step: &str) {
         .and_then(|i| i.latest(crate::index::Channel::Nightly))
         .map(|b| b.version.clone())
         .unwrap_or_default();
+    app.form = None;
+    app.page = Page::Game;
     match step {
-        "play" => app.screen = Screen::Play,
+        "play" => app.tab = Tab::Play,
         "download" => {
-            app.screen = Screen::Play;
+            app.tab = Tab::Play;
             app.config.selected = Some("nightly".into());
             simulate_download(app, ctx, &nightly, "nightly");
         }
-        // The same download, seen from another screen: the small chunk in the corner
+        // The same download, seen from another tab: the foot of the side bar
         "download-elsewhere" => {
-            app.screen = Screen::Versions;
+            app.tab = Tab::Installations;
             app.config.selected = Some("nightly".into());
             simulate_download(app, ctx, &nightly, "nightly");
         }
-        "installations" => app.screen = Screen::Installations,
-        "edit" => app.dialog = Some(Dialog::Edit(dialogs::Draft::new(app))),
-        "versions" => app.screen = Screen::Versions,
-        "news" => app.screen = Screen::News,
-        "settings" => app.screen = Screen::Settings,
+        "installations" => app.tab = Tab::Installations,
+        "edit" => {
+            app.tab = Tab::Installations;
+            if let Some(installation) = app.config.installations.first().cloned() {
+                app.form = Some(installations::Draft::edit(app, &installation));
+            }
+        }
+        "new" => {
+            app.tab = Tab::Installations;
+            let mut draft = installations::Draft::new(app);
+            draft.track = installations::TrackKind::Fixed;
+            draft.more = true;
+            app.form = Some(draft);
+        }
+        "patch-notes" => {
+            app.tab = Tab::PatchNotes;
+            app.notes_open = None;
+        }
+        "notes-open" => {
+            let newest = app.builds().into_iter().find(|b| b.notes_url.is_some());
+            if let Some(build) = newest {
+                app.open_notes(&build.version);
+            }
+        }
+        "news" => app.page = Page::News,
+        "settings" => app.page = Page::Settings,
+        "signed-out" => {
+            app.tab = Tab::Play;
+            app.friends.show(crate::friends::Friends::NoAccount, None);
+        }
         // Sample worlds and a sample crash, to see the windows
         "worlds" => {
-            app.screen = Screen::Play;
+            app.tab = Tab::Play;
             let sample = |name: &str, format| crate::worlds::World {
                 name: name.into(),
                 path: PathBuf::new(),

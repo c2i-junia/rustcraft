@@ -1,5 +1,5 @@
-//! The official server: whether it is up, and which protocol it speaks, from the hub's public
-//! `GET /v1/status` (no session needed). The launcher runs the build of that protocol.
+//! The official server: which protocol it speaks, from the hub's public `GET /v1/status` (no
+//! session needed). The launcher runs the build of that protocol.
 
 use serde::Deserialize;
 
@@ -9,29 +9,16 @@ pub const HUB_URL: &str = "https://hub.rustcraft.dev";
 /// Reads the status of another hub: a test, or a hub of one's own.
 pub const HUB_VARIABLE: &str = "RUSTCRAFT_LAUNCHER_HUB";
 
+/// What the launcher reads of the status: the rest (players, games, season) is the site's.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Official {
-    pub network: Network,
     /// Missing from a hub older than the launcher: the version is then unknown.
     #[serde(default)]
     pub version: Option<Version>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
-pub struct Network {
-    /// `asleep`, `starting` or `open`.
-    #[serde(default)]
-    pub lobby: String,
-    #[serde(default)]
-    pub players: u32,
-    #[serde(default)]
-    pub games: u32,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Version {
-    #[serde(default)]
-    pub commit: Option<String>,
     pub protocol: Protocol,
 }
 
@@ -62,7 +49,6 @@ mod tests {
             r#"{"network":{"lobby":"asleep","players":0,"games":0},"season":{"number":1}}"#,
         )
         .unwrap();
-        assert_eq!(old.network.lobby, "asleep");
         assert_eq!(old.protocol_hash(), None);
     }
 
@@ -73,7 +59,6 @@ mod tests {
                 "version":{"commit":"ba8bab002","protocol":{"id":166,"hash":"0x1b9bec6e9ab5d655"}}}"#,
         )
         .unwrap();
-        assert_eq!(new.network.players, 4);
         assert_eq!(new.protocol_hash(), Some(0x1b9bec6e9ab5d655));
     }
 }

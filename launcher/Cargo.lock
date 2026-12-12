@@ -2824,7 +2824,6 @@ dependencies = [
  "flate2",
  "hex",
  "image",
- "libc",
  "open",
  "ron",
  "self-replace",

@@ -1,117 +1,77 @@
-//! The look of the launcher: the game's own design tokens (`assets/ui/theme.ron`, built into the
-//! launcher), the game's pixel font for titles and verbs, and egui's stock widgets restyled to
-//! match (square corners, the game's surfaces). The widgets drawn by hand are in `widgets.rs`.
+//! The look of the launcher: the "Brasier" palette of the web admin (`web/admin/src/app.css`),
+//! its fonts (Pixelify Sans for titles, tabs and buttons, Rubik for the rest), square corners
+//! everywhere, and egui's stock widgets restyled to match. The widgets drawn by hand are in
+//! `widgets.rs`.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use egui::{
     epaint::Shadow, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin,
     RichText, Stroke, Vec2,
 };
-use serde::{de::Error as _, Deserialize, Deserializer};
 
-/// The game's theme, as the client reads it. The launcher is built from the same tree.
-const SOURCE: &str = include_str!("../../../assets/ui/theme.ron");
+/// The admin's tokens, under the names of its CSS (`--surface-2` is `SURFACE_2`).
+pub mod c {
+    use egui::Color32;
 
-/// The tokens of `theme.ron` the launcher uses. Other tokens are left out (no
-/// `deny_unknown_fields`): the game may add some without breaking the launcher.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Tokens {
-    #[serde(deserialize_with = "hex")]
-    pub panel: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub raise: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub raise_hover: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub bevel_hi: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub bevel_lo: Color32,
-    pub bevel_width: f32,
-    #[serde(deserialize_with = "hex")]
-    pub slot: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub accent: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub accent_hi: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub accent_lo: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub experience: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub experience_hi: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub experience_lo: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub ok_hover: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub ok: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub danger_hover: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub danger: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub text: Color32,
-    #[serde(deserialize_with = "hex")]
-    pub muted: Color32,
-    /// Grass, dirt, sand, stone, clay and pine: what the chunk of a download and the strata of
-    /// the versions are made of.
-    #[serde(deserialize_with = "hexes")]
-    pub thumbnail_colors: Vec<Color32>,
-    pub disabled_alpha: f32,
-    pub font_xl: f32,
-}
-
-impl Tokens {
-    /// The `n`th earthy colour, the first when the theme has fewer.
-    pub fn earth(&self, n: usize) -> Color32 {
-        self.thumbnail_colors
-            .get(n)
-            .or(self.thumbnail_colors.first())
-            .copied()
-            .unwrap_or(self.raise)
+    const fn hex(value: u32) -> Color32 {
+        Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8)
     }
-}
 
-fn color(text: &str) -> Option<Color32> {
-    let hex = text.strip_prefix('#')?;
-    if hex.len() != 6 {
-        return None;
-    }
-    let value = u32::from_str_radix(hex, 16).ok()?;
-    Some(Color32::from_rgb(
-        (value >> 16) as u8,
-        (value >> 8) as u8,
-        value as u8,
-    ))
-}
+    // Grounds, from the darkest
+    pub const SIDE: Color32 = hex(0x100d0b);
+    pub const BG: Color32 = hex(0x15110f);
+    pub const SURFACE: Color32 = hex(0x231b17);
+    pub const SURFACE_2: Color32 = hex(0x2c221d);
+    pub const SURFACE_HOVER: Color32 = hex(0x281f1a);
+    pub const SURFACE_2_HOVER: Color32 = hex(0x352a24);
+    pub const INSET: Color32 = hex(0x15110f);
 
-/// Reads a colour written `"#RRGGBB"`.
-fn hex<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Color32, D::Error> {
-    let text = String::deserialize(deserializer)?;
-    color(&text).ok_or_else(|| D::Error::custom(format!("{text:?} is not a colour")))
-}
+    // Lines
+    pub const LINE_SOFT: Color32 = hex(0x30261f);
+    pub const LINE: Color32 = hex(0x4f3f34);
+    pub const LINE_STRONG: Color32 = hex(0x5a4636);
 
-/// Reads a list of colours written `"#RRGGBB"`.
-fn hexes<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Color32>, D::Error> {
-    Vec::<String>::deserialize(deserializer)?
-        .iter()
-        .map(|text| {
-            color(text).ok_or_else(|| D::Error::custom(format!("{text:?} is not a colour")))
-        })
-        .collect()
-}
+    // Text
+    pub const FG_STRONG: Color32 = hex(0xfff7ea);
+    pub const FG: Color32 = hex(0xf3e9dc);
+    pub const FG_2: Color32 = hex(0xd8ccbd);
+    pub const MUTED: Color32 = hex(0xb9ac9e);
+    pub const FAINT: Color32 = hex(0x9c9085);
 
-pub fn parse(source: &str) -> Result<Tokens, String> {
-    ron::from_str(source).map_err(|e| e.to_string())
-}
+    pub const LINK: Color32 = hex(0x7fe6ff);
+    pub const FOCUS: Color32 = hex(0x7fe6ff);
 
-static TOKENS: LazyLock<Tokens> =
-    LazyLock::new(|| parse(SOURCE).expect("assets/ui/theme.ron is built in and must read"));
+    // The primary action: ember orange, with its bevel
+    pub const ACCENT: Color32 = hex(0xff6a1a);
+    pub const ACCENT_FG: Color32 = hex(0x1a0c04);
+    pub const ACCENT_EDGE: Color32 = hex(0xb8440a);
+    pub const ACCENT_HI: Color32 = hex(0xff9552);
+    pub const ACCENT_HOVER: Color32 = hex(0xff7d36);
 
-/// The tokens in use.
-pub fn tokens() -> &'static Tokens {
-    &TOKENS
+    // The bevel of a plain button
+    pub const BEVEL_LO: Color32 = hex(0x1b1513);
+    pub const BEVEL_HI: Color32 = hex(0x3d3028);
+
+    // The colour of the nightlies: the admin's "realms" mode
+    pub const MODE: Color32 = hex(0xb48cff);
+    pub const MODE_BG: Color32 = hex(0x261c38);
+
+    // States: a ground, a text on it, and a dot
+    pub const OK: Color32 = hex(0x9af0a4);
+    pub const OK_BG: Color32 = hex(0x17361d);
+    pub const OK_DOT: Color32 = hex(0x6be27a);
+    pub const WARN: Color32 = hex(0xffb27a);
+    pub const WARN_BG: Color32 = hex(0x4a210c);
+    pub const WARN_DOT: Color32 = hex(0xff6a1a);
+    pub const INFO: Color32 = hex(0x9fe9ff);
+    pub const INFO_BG: Color32 = hex(0x14283c);
+    pub const INFO_DOT: Color32 = hex(0x5fe1ff);
+    pub const DANGER: Color32 = hex(0xff9a86);
+    pub const DANGER_BG: Color32 = hex(0x2c1a15);
+    pub const DANGER_LINE: Color32 = hex(0x7a2f22);
+    pub const DANGER_LO: Color32 = hex(0x1d100c);
+    pub const DANGER_HOVER: Color32 = hex(0x3a2019);
 }
 
 /// `color` at `alpha` (0 to 1) of its opacity.
@@ -119,69 +79,69 @@ pub fn alpha(color: Color32, alpha: f32) -> Color32 {
     color.gamma_multiply(alpha.clamp(0.0, 1.0))
 }
 
-/// `a` mixed with `b`, `t` of the way to `b`.
-pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let channel = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(
-        channel(a.r(), b.r()),
-        channel(a.g(), b.g()),
-        channel(a.b(), b.b()),
-    )
+/// Pixelify Sans: titles, tabs, buttons.
+pub fn display() -> FontFamily {
+    FontFamily::Name("display".into())
 }
 
-/// The text over the accent colour: the darkest of the accent's shades.
-pub fn on_accent() -> Color32 {
-    mix(tokens().accent_lo, Color32::BLACK, 0.8)
+/// Rubik Medium: names and labels that stand out.
+pub fn medium() -> FontFamily {
+    FontFamily::Name("medium".into())
 }
 
-/// The night behind everything: the panel, darker.
-pub fn night() -> Color32 {
-    mix(tokens().panel, Color32::BLACK, 0.35)
+pub fn display_font(size: f32) -> FontId {
+    FontId::new(size, display())
 }
 
-/// The surface of a message about something wrong.
-pub fn danger_surface() -> Color32 {
-    mix(tokens().panel, tokens().danger, 0.22)
+pub fn medium_font(size: f32) -> FontId {
+    FontId::new(size, medium())
 }
 
-pub fn pixel() -> FontFamily {
-    FontFamily::Name("pixel".into())
-}
-
-/// The game's pixel font, for titles and verbs.
-pub fn pixel_font(size: f32) -> FontId {
-    FontId::new(size, pixel())
+pub fn body_font(size: f32) -> FontId {
+    FontId::proportional(size)
 }
 
 pub fn install(ctx: &egui::Context) {
-    let k = tokens();
+    use super::assets;
     let mut fonts = FontDefinitions::default();
-    fonts.font_data.insert(
-        "rustcraft".into(),
-        Arc::new(FontData::from_static(super::assets::PIXEL_FONT)),
-    );
-    // Hack has the arrows and dots Ubuntu lacks
-    if let Some(proportional) = fonts.families.get_mut(&FontFamily::Proportional) {
-        proportional.insert(1, "Hack".into());
+    for (name, bytes) in [
+        ("pixelify", assets::DISPLAY_FONT),
+        ("rubik", assets::BODY_FONT),
+        ("rubik-medium", assets::MEDIUM_FONT),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), Arc::new(FontData::from_static(bytes)));
     }
-    let mut pixel_fonts = vec!["rustcraft".to_string()];
-    pixel_fonts.extend(fonts.families[&FontFamily::Proportional].iter().cloned());
-    fonts.families.insert(pixel(), pixel_fonts);
+    // egui's own fonts stay behind ours, for the arrows, symbols and emoji Rubik lacks
+    let mut fallback = fonts.families[&FontFamily::Proportional].clone();
+    // Hack has the arrows and triangles the others lack
+    fallback.insert(1.min(fallback.len()), "Hack".into());
+    let family = |first: &str| {
+        let mut list = vec![first.to_string()];
+        list.extend(fallback.iter().cloned());
+        list
+    };
+    fonts
+        .families
+        .insert(FontFamily::Proportional, family("rubik"));
+    fonts.families.insert(display(), family("pixelify"));
+    fonts.families.insert(medium(), family("rubik-medium"));
     ctx.set_fonts(fonts);
 
     ctx.all_styles_mut(|style| {
         let v = &mut style.visuals;
         *v = egui::Visuals::dark();
-        v.panel_fill = k.panel;
-        v.window_fill = k.panel;
-        v.extreme_bg_color = k.slot;
-        v.faint_bg_color = k.raise;
-        v.override_text_color = Some(k.text);
-        v.hyperlink_color = k.accent_hi;
-        v.selection.bg_fill = k.accent_lo;
-        v.selection.stroke = Stroke::new(1.0, k.accent_hi);
-        v.window_stroke = Stroke::new(k.bevel_width, k.bevel_hi);
+        v.panel_fill = c::BG;
+        v.window_fill = c::SURFACE;
+        v.extreme_bg_color = c::INSET;
+        v.text_edit_bg_color = Some(c::INSET);
+        v.faint_bg_color = c::SURFACE_2;
+        v.override_text_color = Some(c::FG);
+        v.hyperlink_color = c::LINK;
+        v.selection.bg_fill = alpha(c::FOCUS, 0.35);
+        v.selection.stroke = Stroke::new(2.0, c::FOCUS);
+        v.window_stroke = Stroke::new(2.0, c::LINE);
         v.window_corner_radius = CornerRadius::ZERO;
         v.menu_corner_radius = CornerRadius::ZERO;
         v.window_shadow = Shadow {
@@ -191,74 +151,74 @@ pub fn install(ctx: &egui::Context) {
             color: Color32::from_black_alpha(150),
         };
         v.popup_shadow = Shadow {
-            offset: [4, 4],
-            blur: 0,
+            offset: [0, 6],
+            blur: 16,
             spread: 0,
-            color: Color32::from_black_alpha(160),
+            color: Color32::from_black_alpha(150),
         };
-        v.text_cursor.stroke = Stroke::new(2.0, k.accent);
+        v.text_cursor.stroke = Stroke::new(2.0, c::FG);
         let w = &mut v.widgets;
         for (state, fill, stroke) in [
-            (&mut w.noninteractive, k.slot, k.bevel_lo),
-            (&mut w.inactive, k.raise, k.bevel_lo),
-            (&mut w.hovered, k.raise_hover, k.bevel_hi),
-            (&mut w.active, k.raise_hover, k.accent_lo),
-            (&mut w.open, k.raise, k.bevel_hi),
+            (&mut w.noninteractive, c::SURFACE, c::LINE),
+            (&mut w.inactive, c::SURFACE_2, c::LINE_STRONG),
+            (&mut w.hovered, c::SURFACE_2_HOVER, c::LINE_STRONG),
+            (&mut w.active, c::SURFACE_2_HOVER, c::FOCUS),
+            (&mut w.open, c::SURFACE_2, c::LINE_STRONG),
         ] {
             state.bg_fill = fill;
             state.weak_bg_fill = fill;
-            state.bg_stroke = Stroke::new(1.0, stroke);
+            state.bg_stroke = Stroke::new(2.0, stroke);
             state.corner_radius = CornerRadius::ZERO;
-            state.fg_stroke.color = k.text;
+            state.fg_stroke.color = c::FG;
             state.expansion = 0.0;
         }
-        w.noninteractive.fg_stroke.color = k.muted;
+        w.noninteractive.fg_stroke.color = c::MUTED;
+        w.noninteractive.bg_stroke = Stroke::new(1.0, c::LINE);
         style.spacing.item_spacing = Vec2::new(8.0, 8.0);
         style.spacing.button_padding = Vec2::new(12.0, 6.0);
-        style.spacing.interact_size.y = 30.0;
+        style.spacing.interact_size.y = 32.0;
         style.spacing.window_margin = Margin::same(20);
+        style.spacing.menu_margin = Margin::same(6);
         style.spacing.scroll.bar_width = 8.0;
         style.spacing.scroll.floating = false;
-        // The handle in the colour of a raised surface, not of the text
         style.spacing.scroll.foreground_color = false;
         for (text, size) in [
-            (egui::TextStyle::Body, 14.5),
-            (egui::TextStyle::Button, 14.5),
+            (egui::TextStyle::Body, 14.0),
+            (egui::TextStyle::Button, 14.0),
             (egui::TextStyle::Small, 12.0),
-            (egui::TextStyle::Heading, 24.0),
+            (egui::TextStyle::Heading, 22.0),
             (egui::TextStyle::Monospace, 12.5),
         ] {
             if let Some(font) = style.text_styles.get_mut(&text) {
                 font.size = size;
             }
         }
+        if let Some(heading) = style.text_styles.get_mut(&egui::TextStyle::Heading) {
+            heading.family = display();
+        }
     });
 }
 
-/// The title of a screen, in the pixel font.
+/// The title of a page, in the display font.
 pub fn heading(text: &str) -> RichText {
     RichText::new(text)
-        .font(pixel_font(tokens().font_xl - 4.0))
-        .color(tokens().text)
+        .font(display_font(22.0))
+        .color(c::FG_STRONG)
 }
 
-pub fn dim(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).color(mix(tokens().muted, tokens().text, 0.4))
+pub fn muted(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).color(c::MUTED)
 }
 
 pub fn faint(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).color(tokens().muted).size(12.5)
+    RichText::new(text.into()).color(c::FAINT).size(12.5)
 }
 
 pub fn danger(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).color(mix(tokens().danger, tokens().text, 0.35))
+    RichText::new(text.into()).color(c::DANGER)
 }
 
-pub fn pixel_text(text: &str, size: f32) -> RichText {
-    RichText::new(text).font(pixel_font(size))
-}
-
-/// `bytes` in Mo or Go, as people read them.
+/// `bytes` in MB or GB, as people read them.
 pub fn size(bytes: u64, french: bool) -> String {
     let (mega, giga) = if french { ("Mo", "Go") } else { ("MB", "GB") };
     let value = bytes as f64 / 1_000_000.0;
@@ -279,17 +239,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_games_theme_reads_into_the_launchers_tokens() {
-        // A token renamed or removed in the game's theme would stop the launcher at start-up
-        let tokens = parse(SOURCE).unwrap();
-        assert!(!tokens.thumbnail_colors.is_empty());
-    }
-
-    #[test]
-    fn a_colour_that_is_not_hex_is_refused() {
-        assert!(color("#12345").is_none());
-        assert!(color("123456").is_none());
-        assert!(color("#GG0000").is_none());
-        assert!(color("#a0b1c2").is_some());
+    fn sizes_read_in_the_units_and_the_decimal_mark_of_the_language() {
+        assert!(size(60_000_000, false).ends_with("MB"));
+        assert!(size(2_500_000_000, false).ends_with("GB"));
+        assert!(size(2_500_000_000, true).contains(','));
+        assert!(!size(2_500_000_000, false).contains(','));
     }
 }

@@ -1,5 +1,5 @@
-//! The friends of the account the game is logged in to, and where each one is, for the home
-//! screen's panel: the hub's `GET /v1/friends`, with the session the game keeps in
+//! The friends of the account the game is logged in to, and where each one is, for the side
+//! bar's list: the hub's `GET /v1/friends`, with the session the game keeps in
 //! `account.ron` of its folder. The launcher only reads: it never logs in, never writes the
 //! file, and never tells the hub where its player is (`POST /v1/friends/sync` is the game's),
 //! so it shows nobody online who is not.
@@ -106,9 +106,13 @@ impl Source {
 /// The friends' list, asked in the background and kept fresh.
 pub struct FriendsFeed {
     state: Friends,
-    job: Option<mpsc::Receiver<Friends>>,
+    /// The name of the account the game is logged in to.
+    player: Option<String>,
+    job: Option<mpsc::Receiver<(Friends, Option<String>)>>,
     /// When the last answer came.
     read: Option<Instant>,
+    /// Shows what [`show`](Self::show) gave and asks nothing: the review snapshots.
+    frozen: bool,
 }
 
 impl Default for FriendsFeed {
@@ -121,8 +125,10 @@ impl FriendsFeed {
     pub fn new() -> Self {
         Self {
             state: Friends::Loading,
+            player: None,
             job: None,
             read: None,
+            frozen: false,
         }
     }
 
@@ -130,13 +136,34 @@ impl FriendsFeed {
         &self.state
     }
 
+    /// The name of the account the game is logged in to, `None` without one.
+    pub fn player(&self) -> Option<&str> {
+        self.player.as_deref()
+    }
+
+    /// Shows `state` and `player` from now on, without asking the hub: the review snapshots.
+    pub fn show(&mut self, state: Friends, player: Option<String>) {
+        self.state = state;
+        self.player = player;
+        self.job = None;
+        self.frozen = true;
+    }
+
     /// To call each frame: takes the answer that came, and asks again when the list is
     /// [`REFRESH`] old (at once the first time). `source` is called only when a request goes.
     pub fn update(&mut self, ctx: &egui::Context, source: impl FnOnce() -> Source) {
-        if let Some(answer) = self.job.as_ref().and_then(|job| job.try_recv().ok()) {
+        if self.frozen {
+            return;
+        }
+        if let Some((answer, player)) = self.job.as_ref().and_then(|job| job.try_recv().ok()) {
             self.job = None;
             self.read = Some(Instant::now());
             self.state = next_state(&self.state, answer);
+            // A session the hub no longer knows signs the player out, whatever the file says
+            self.player = match self.state {
+                Friends::NoAccount => None,
+                _ => player,
+            };
         }
         let due = self.read.is_none_or(|read| read.elapsed() >= REFRESH);
         if self.job.is_none() && due {
@@ -144,7 +171,8 @@ impl FriendsFeed {
             let (sender, receiver) = mpsc::channel();
             let ctx = ctx.clone();
             thread::spawn(move || {
-                let _ = sender.send(fetch(&source));
+                let player = read_account(&source.folders).map(|a| a.username);
+                let _ = sender.send((fetch(&source), player));
                 ctx.request_repaint();
             });
             self.job = Some(receiver);

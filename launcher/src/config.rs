@@ -51,24 +51,34 @@ pub enum WorldPolicy {
     Play,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+/// The block an installation shows in its slot.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum Image {
-    #[default]
-    Terrain,
-    Village,
-    Caves,
-    Multiplayer,
-    Abyss,
+pub enum BlockIcon {
+    Grass,
+    Dirt,
+    Stone,
+    Sand,
+    Planks,
+    Brick,
+    Leaves,
+    Ice,
+    Ember,
+    Crystal,
 }
 
-impl Image {
-    pub const ALL: [Image; 5] = [
-        Image::Terrain,
-        Image::Village,
-        Image::Caves,
-        Image::Multiplayer,
-        Image::Abyss,
+impl BlockIcon {
+    pub const ALL: [BlockIcon; 10] = [
+        BlockIcon::Grass,
+        BlockIcon::Dirt,
+        BlockIcon::Stone,
+        BlockIcon::Sand,
+        BlockIcon::Planks,
+        BlockIcon::Brick,
+        BlockIcon::Leaves,
+        BlockIcon::Ice,
+        BlockIcon::Ember,
+        BlockIcon::Crystal,
     ];
 }
 
@@ -76,8 +86,9 @@ impl Image {
 pub struct Installation {
     pub id: String,
     pub name: String,
+    /// `None` in a file of a launcher older than the icons: the icon of its track.
     #[serde(default)]
-    pub image: Image,
+    pub icon: Option<BlockIcon>,
     pub track: Track,
     pub worlds: Worlds,
     /// Seconds since 1970.
@@ -123,8 +134,8 @@ pub struct Settings {
     pub after_launch: AfterLaunch,
     /// `None` follows the system.
     pub language: Option<Language>,
-    /// A dark veil over the home screen's picture in the evening, from the local hour.
-    pub evening_veil: bool,
+    /// Nightlies are listed in the patch notes and offered in the installation form.
+    pub show_nightly: bool,
 }
 
 impl Default for Settings {
@@ -136,7 +147,7 @@ impl Default for Settings {
             prune_unused: true,
             after_launch: AfterLaunch::KeepOpen,
             language: None,
-            evening_veil: true,
+            show_nightly: true,
         }
     }
 }
@@ -150,14 +161,35 @@ pub struct Config {
     pub settings: Settings,
 }
 
+impl Installation {
+    /// Its icon: the one chosen, else the one of its track.
+    pub fn icon(&self) -> BlockIcon {
+        self.icon.unwrap_or(match self.track {
+            Track::Stable => BlockIcon::Grass,
+            Track::Nightly => BlockIcon::Ember,
+            Track::Official => BlockIcon::Brick,
+            Track::Fixed(_) => BlockIcon::Stone,
+        })
+    }
+
+    /// Whether it runs nightlies: its track, or the version it is fixed on.
+    pub fn is_nightly(&self) -> bool {
+        match &self.track {
+            Track::Stable => false,
+            Track::Nightly | Track::Official => true,
+            Track::Fixed(version) => version.contains("nightly"),
+        }
+    }
+}
+
 impl Default for Config {
     /// Stable on the game's own folder, so that nothing changes for a player who had the game;
     /// Nightly beside it; and the build of the official server.
     fn default() -> Self {
-        let installation = |id: &str, name: &str, image, track, worlds| Installation {
+        let installation = |id: &str, name: &str, icon, track, worlds| Installation {
             id: id.into(),
             name: name.into(),
-            image,
+            icon: Some(icon),
             track,
             worlds,
             last_played: None,
@@ -170,21 +202,21 @@ impl Default for Config {
                 installation(
                     "stable",
                     "Stable",
-                    Image::Terrain,
+                    BlockIcon::Grass,
                     Track::Stable,
                     Worlds::Default,
                 ),
                 installation(
                     "nightly",
                     "Nightly",
-                    Image::Abyss,
+                    BlockIcon::Ember,
                     Track::Nightly,
                     Worlds::Own,
                 ),
                 installation(
                     "official",
                     "Serveur officiel",
-                    Image::Multiplayer,
+                    BlockIcon::Brick,
                     Track::Official,
                     Worlds::Own,
                 ),
@@ -314,7 +346,7 @@ mod tests {
         config.installations.push(Installation {
             id: id.clone(),
             name: "My modded 0.26!".into(),
-            image: Image::Caves,
+            icon: Some(BlockIcon::Sand),
             track: Track::Fixed("0.26.0".into()),
             worlds: Worlds::SharedWith("nightly".into()),
             last_played: Some(5),
@@ -328,6 +360,28 @@ mod tests {
         assert_eq!(installation.track, Track::Fixed("0.26.0".into()));
         assert_eq!(installation.worlds, Worlds::SharedWith("nightly".into()));
         assert_eq!(loaded.new_id("Stable"), "stable-2");
+    }
+
+    #[test]
+    fn a_file_of_the_previous_launcher_keeps_its_installations_and_settings() {
+        // Written before the icons: a picture per installation, and the evening veil
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        std::fs::write(
+            layout.config(),
+            r#"{"installations":[{"id":"mine","name":"Mine","image":"caves",
+                "track":{"fixed":"0.26.0-nightly.20261201"},"worlds":"own"}],
+               "selected":"mine",
+               "settings":{"share_settings":false,"evening_veil":true,"after_launch":"close"}}"#,
+        )
+        .unwrap();
+        let config = Config::load(&layout);
+        let mine = config.get("mine").unwrap();
+        assert_eq!(mine.icon, None);
+        assert!(mine.is_nightly());
+        assert!(!config.settings.share_settings);
+        assert_eq!(config.settings.after_launch, AfterLaunch::Close);
+        assert_eq!(config.selected.as_deref(), Some("mine"));
     }
 
     #[test]

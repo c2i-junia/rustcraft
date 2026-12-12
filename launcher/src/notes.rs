@@ -85,6 +85,7 @@ fn plain(markdown: &str) -> String {
     out.replace("**", "").replace('`', "")
 }
 
+#[cfg(test)]
 impl Notes {
     pub fn items(&self) -> usize {
         self.sections

@@ -95,9 +95,6 @@ impl Build {
         }
         self.built_at.chars().take(10).collect()
     }
-    pub fn short_commit(&self) -> &str {
-        &self.commit[..self.commit.len().min(7)]
-    }
 }
 
 impl Index {

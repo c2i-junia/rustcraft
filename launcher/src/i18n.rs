@@ -1,613 +1,177 @@
-//! The launcher's texts, in English and French. `Texts` has a field per text: a language
-//! that lacks one does not compile.
+//! The launcher's texts, in English and French, side by side. `Texts` has a field per text:
+//! each is written once with both its languages, so neither can lack one.
 
 use crate::config::Language;
 
-pub struct Texts {
-    pub launcher: &'static str,
-    pub nav_play: &'static str,
-    pub nav_installations: &'static str,
-    pub nav_versions: &'static str,
-    pub nav_news: &'static str,
-    pub nav_official: &'static str,
-    pub nav_settings: &'static str,
-    pub play: &'static str,
-    pub playing: &'static str,
-    pub installing: &'static str,
-    pub play_short: &'static str,
-    pub playing_short: &'static str,
-    pub relaunch: &'static str,
-    pub reading_index: &'static str,
-    pub installed: &'static str,
-    pub downloading: &'static str,
-    pub to_download: &'static str,
-    pub not_for_this_system: &'static str,
-    pub track_stable: &'static str,
-    pub track_nightly: &'static str,
-    pub track_fixed: &'static str,
-    pub track_official: &'static str,
-    pub all_news: &'static str,
-    pub news_of_nightly: &'static str,
-    pub news_of_version: &'static str,
-    pub installing_now: &'static str,
-    pub time_left: &'static str,
-    pub stage_verify: &'static str,
-    pub stage_unpack: &'static str,
-    pub cancel: &'static str,
-    pub resumes_later: &'static str,
-    pub new_installation: &'static str,
-    pub new_installation_name: &'static str,
-    pub modify_installation: &'static str,
-    pub installations_intro: &'static str,
-    pub worlds_default: &'static str,
-    pub worlds_own: &'static str,
-    pub worlds_shared_with: &'static str,
-    pub worlds_in: &'static str,
-    pub worlds_count: &'static str,
-    pub last_played: &'static str,
-    pub never_played: &'static str,
-    pub modify: &'static str,
-    pub open_folder: &'static str,
-    pub duplicate: &'static str,
-    pub copy_of: &'static str,
-    pub repair: &'static str,
-    pub close_game_first: &'static str,
-    pub delete_ellipsis: &'static str,
-    pub delete: &'static str,
-    pub versions_on_disk: &'static str,
-    pub remove_unused: &'static str,
-    pub removed_versions: &'static str,
-    pub refresh: &'static str,
-    pub versions_intro: &'static str,
-    pub index_unreachable: &'static str,
-    pub tab_nightly: &'static str,
-    pub tab_stable: &'static str,
-    pub installed_only: &'static str,
-    pub no_versions: &'static str,
-    pub built: &'static str,
-    pub commit: &'static str,
-    pub protocol: &'static str,
-    pub joins_official: &'static str,
-    pub not_official: &'static str,
-    pub official_unknown: &'static str,
-    pub install: &'static str,
-    pub pin: &'static str,
-    pub pinned: &'static str,
-    pub notes_of_version: &'static str,
-    pub github_page: &'static str,
-    pub no_notes: &'static str,
-    pub protocol_changed: &'static str,
-    pub notes_unreachable: &'static str,
-    pub all_count: &'static str,
-    pub hub_unreachable: &'static str,
-    pub official_runs: &'static str,
-    pub players_games: &'static str,
-    pub official_plays_with: &'static str,
-    pub no_build_for_official: &'static str,
-    pub official_version_unknown: &'static str,
-    pub add_official_installation: &'static str,
-    pub group_general: &'static str,
-    pub language: &'static str,
-    pub language_system: &'static str,
-    pub after_launch: &'static str,
-    pub keep_open: &'static str,
-    pub minimize: &'static str,
-    pub close: &'static str,
-    pub share_settings: &'static str,
-    pub share_settings_hint: &'static str,
-    pub group_updates: &'static str,
-    pub check_updates: &'static str,
-    pub prefetch_nightly: &'static str,
-    pub prefetch_nightly_hint: &'static str,
-    pub prune_unused: &'static str,
-    pub group_folders: &'static str,
-    pub open_launcher_folder: &'static str,
-    pub open_logs: &'static str,
-    pub open_backups: &'static str,
-    pub index_read_ago: &'static str,
-    pub launcher_update: &'static str,
-    pub restart_to_update: &'static str,
-    pub offline: &'static str,
-    pub in_game: &'static str,
-    pub name: &'static str,
-    pub image: &'static str,
-    pub version: &'static str,
-    pub track_nightly_hint: &'static str,
-    pub track_stable_hint: &'static str,
-    pub track_fixed_hint: &'static str,
-    pub track_official_hint: &'static str,
-    pub worlds: &'static str,
-    pub worlds_own_hint: &'static str,
-    pub worlds_copy_hint: &'static str,
-    pub worlds_share_hint: &'static str,
-    pub worlds_default_hint: &'static str,
-    pub advanced: &'static str,
-    pub game_arguments: &'static str,
-    pub before_older_worlds: &'static str,
-    pub policy_ask: &'static str,
-    pub policy_backup: &'static str,
-    pub policy_play: &'static str,
-    pub save: &'static str,
-    pub create_and_install: &'static str,
-    pub worlds_copied: &'static str,
-    pub copy_failed: &'static str,
-    pub older_worlds_title: &'static str,
-    pub format_n: &'static str,
-    pub format_unknown: &'static str,
-    pub older_worlds_explain: &'static str,
-    pub backup_then_play: &'static str,
-    pub play_without_backup: &'static str,
-    pub always_for_installation: &'static str,
-    pub backups_kept: &'static str,
-    pub backup_and_play: &'static str,
-    pub game_stopped: &'static str,
-    pub exit_code: &'static str,
-    pub killed: &'static str,
-    pub after_minutes: &'static str,
-    pub end_of_log: &'static str,
-    pub play_previous: &'static str,
-    pub same_worlds: &'static str,
-    pub copy_report: &'static str,
-    pub copied: &'static str,
-    pub copy_report_hint: &'static str,
-    pub open_log: &'static str,
-    pub delete_title: &'static str,
-    pub delete_explain: &'static str,
-    pub delete_blocked: &'static str,
-    pub delete_worlds_too: &'static str,
-    pub save_failed: &'static str,
-    pub unknown_version: &'static str,
-    pub no_build_for_system: &'static str,
-    pub already_running: &'static str,
-    pub no_index_yet: &'static str,
-    pub no_version_for_installation: &'static str,
-    pub worlds_too_new: &'static str,
-    pub backup_failed: &'static str,
-    pub settings_sync_failed: &'static str,
-    pub launch_failed: &'static str,
-    pub install_failed: &'static str,
-    pub update_failed: &'static str,
-    pub just_now: &'static str,
-    pub minutes_ago: &'static str,
-    pub hours_ago: &'static str,
-    pub days_ago: &'static str,
-    pub official_chip_players: &'static str,
-    pub official_chip_starting: &'static str,
-    pub official_chip_asleep: &'static str,
-    pub official_chip_offline: &'static str,
-    pub official_chip_join: &'static str,
-    pub official_chip_add: &'static str,
-    pub install_big: &'static str,
-    pub size_to_download: &'static str,
-    pub to_install: &'static str,
-    pub evening_veil: &'static str,
-    pub evening_veil_hint: &'static str,
-    pub friends_online: &'static str,
-    pub join: &'static str,
-    pub join_needs_newer: &'static str,
-    pub downloads_under_way: &'static str,
-    pub reading_notes: &'static str,
-    pub all_versions: &'static str,
-    pub newer_notes: &'static str,
-    pub older_notes: &'static str,
-    pub strata_hint: &'static str,
-    pub download_state: &'static str,
-    pub world_format_older: &'static str,
-    pub world_format_same: &'static str,
-    pub world_format_newer: &'static str,
-    pub world_format: &'static str,
-    pub size: &'static str,
-    pub official_short: &'static str,
-    pub choose_and_open: &'static str,
-    pub new_installation_hint: &'static str,
-    pub new_installation_card: &'static str,
-    pub more: &'static str,
-    pub installing_version: &'static str,
+macro_rules! texts {
+    ($($key:ident: $en:literal, $fr:literal;)*) => {
+        pub struct Texts {
+            $(pub $key: &'static str,)*
+        }
+
+        pub static EN: Texts = Texts { $($key: $en,)* };
+        pub static FR: Texts = Texts { $($key: $fr,)* };
+
+        /// Every text in both languages: for the tests.
+        #[cfg(test)]
+        pub fn pairs() -> Vec<(&'static str, &'static str, &'static str)> {
+            vec![$((stringify!($key), $en, $fr),)*]
+        }
+    };
 }
 
-pub static EN: Texts = Texts {
-    launcher: "Launcher",
-    nav_play: "Play",
-    nav_installations: "Installations",
-    nav_versions: "Versions",
-    nav_news: "What's new",
-    nav_official: "Official server",
-    nav_settings: "Settings",
-    play: "PLAY",
-    playing: "IN GAME",
-    installing: "INSTALLING",
-    play_short: "Play",
-    playing_short: "In game",
-    relaunch: "RELAUNCH",
-    reading_index: "Reading the list of versions…",
-    installed: "installed",
-    downloading: "downloading",
-    to_download: "to download · {}",
-    not_for_this_system: "no build for this system",
-    track_stable: "Stable",
-    track_nightly: "Nightly",
-    track_fixed: "Fixed · {}",
-    track_official: "Official server",
-    all_news: "All that's new →",
-    news_of_nightly: "What's new in the nightly of {}",
-    news_of_version: "What's new in {}",
-    installing_now: "Installing",
-    time_left: "{} left",
-    stage_verify: "Check the SHA-256",
-    stage_unpack: "Unpack",
-    cancel: "Cancel",
-    resumes_later: "Cut off, the download resumes where it stopped.",
-    new_installation: "+ New installation",
-    new_installation_name: "My installation",
-    modify_installation: "Edit the installation",
-    installations_intro: "An installation is a version (following a channel or fixed) and a folder of worlds. They live side by side.",
-    worlds_default: "the game's folder",
-    worlds_own: "its own folder",
-    worlds_shared_with: "{}'s folder",
-    worlds_in: "Worlds: {}",
-    worlds_count: "{} worlds",
-    last_played: "played {}",
-    never_played: "never played",
-    modify: "Edit",
-    open_folder: "Open the worlds folder",
-    duplicate: "Duplicate",
-    copy_of: "{} (copy)",
-    repair: "Repair (download again)",
-    close_game_first: "Close the game of this version first.",
-    delete_ellipsis: "Delete…",
-    delete: "Delete",
-    versions_on_disk: "{} versions on disk · {}",
-    remove_unused: "Remove the {} unused",
-    removed_versions: "{} versions removed",
-    refresh: "Refresh",
-    versions_intro: "All the CI built, ready to download.",
-    index_unreachable: "The list of versions cannot be read",
-    tab_nightly: "Nightly",
-    tab_stable: "Stable",
-    installed_only: "Installed only",
-    no_versions: "No version here yet.",
-    built: "Built",
-    commit: "Commit",
-    protocol: "Protocol",
-    joins_official: "✔ joins it",
-    not_official: "another protocol",
-    official_unknown: "unknown",
-    install: "Install",
-    pin: "Pin in an installation",
-    pinned: "Installation made, on this version.",
-    notes_of_version: "Notes of this version",
-    github_page: "GitHub page",
-    no_notes: "No notes to read yet.",
-    protocol_changed: "This version changes the network protocol: it only joins servers that speak it too.",
-    notes_unreachable: "The notes cannot be read",
-    all_count: "All ({})",
-    hub_unreachable: "The hub does not answer",
-    official_runs: "rustcraft.dev · runs main@{}",
-    players_games: "{} players · {} games under way",
-    official_plays_with: "Plays with {}",
-    no_build_for_official: "No build of the index speaks the official server's protocol yet.",
-    official_version_unknown: "The hub does not say its version yet: the newest nightly is used, as the server follows main.",
-    add_official_installation: "Add the official server installation",
-    group_general: "General",
-    language: "Language",
-    language_system: "The system's",
-    after_launch: "Once the game started",
-    keep_open: "Stay open",
-    minimize: "Minimize",
-    close: "Close",
-    share_settings: "Share account, keys, video, sound and skin between installations",
-    share_settings_hint: "Worlds stay apart; only these settings are copied before and after each game.",
-    group_updates: "Updates",
-    check_updates: "Offer a new launcher when there is one",
-    prefetch_nightly: "Download each new nightly in advance",
-    prefetch_nightly_hint: "Play starts at once the morning after.",
-    prune_unused: "Remove the versions no installation uses any more",
-    group_folders: "Folders",
-    open_launcher_folder: "Launcher folder",
-    open_logs: "Game logs",
-    open_backups: "World backups",
-    index_read_ago: "list of versions read {} min ago",
-    launcher_update: "Launcher {}: update",
-    restart_to_update: "Restart the launcher",
-    offline: "Offline: last known versions",
-    in_game: "{} in game",
-    name: "Name",
-    image: "Picture",
-    version: "Version",
-    track_nightly_hint: "Nightly · the build of last night, updated each day",
-    track_stable_hint: "Stable · the last release",
-    track_fixed_hint: "Fixed · this version, never updated",
-    track_official_hint: "Official server · the build its protocol needs",
-    worlds: "Worlds",
-    worlds_own_hint: "A folder of its own · the safest: no other version touches it",
-    worlds_copy_hint: "Copy the worlds of the game's folder · the originals do not move",
-    worlds_share_hint: "Share the folder of",
-    worlds_default_hint: "The game's folder · the one the game used before the launcher",
-    advanced: "Advanced",
-    game_arguments: "Arguments of the game",
-    before_older_worlds: "Before this version opens older worlds",
-    policy_ask: "Ask",
-    policy_backup: "Back up",
-    policy_play: "Play",
-    save: "Save",
-    create_and_install: "Create and install",
-    worlds_copied: "{} worlds copied",
-    copy_failed: "Copy failed",
-    older_worlds_title: "{} worlds come from an older version",
-    format_n: "format {}",
-    format_unknown: "format unknown",
-    older_worlds_explain: "Before {} opens this folder: the game saves these worlds in its own format as soon as you open them, and older versions then refuse them.",
-    backup_then_play: "Back them up, then play (recommended)",
-    play_without_backup: "Play without a backup",
-    always_for_installation: "Always do so for this installation",
-    backups_kept: "Backups kept: the last 3 of each world, in backups/.",
-    backup_and_play: "Back up and play",
-    game_stopped: "Rustcraft stopped",
-    exit_code: "exit code {}",
-    killed: "killed",
-    after_minutes: "after {} min of play",
-    end_of_log: "End of the log · {}",
-    play_previous: "Play {}",
-    same_worlds: "Installed already, same worlds",
-    copy_report: "Copy the report",
-    copied: "Copied ✔",
-    copy_report_hint: "Version, commit, system and end of the log, ready to paste in an issue",
-    open_log: "Open the whole log",
-    delete_title: "Delete {}?",
-    delete_explain: "The installation goes; its version stays on disk until no installation uses it.",
-    delete_blocked: "{} installations share its folder: point them elsewhere first.",
-    delete_worlds_too: "Delete its worlds too",
-    save_failed: "The settings cannot be saved",
-    unknown_version: "Unknown version",
-    no_build_for_system: "This version has no build for this system.",
-    already_running: "This installation is in game already.",
-    no_index_yet: "The list of versions is not read yet: check the connection.",
-    no_version_for_installation: "No version to play for this installation.",
-    worlds_too_new: "{} worlds come from a newer version: this one will not open them.",
-    backup_failed: "Backup failed for",
-    settings_sync_failed: "The shared settings could not be copied",
-    launch_failed: "The game cannot start",
-    install_failed: "Installation failed for",
-    update_failed: "The launcher update failed",
-    just_now: "just now",
-    minutes_ago: "{} min ago",
-    hours_ago: "{} h ago",
-    days_ago: "{} days ago",
-    official_chip_players: "Official server · {} players",
-    official_chip_starting: "Official server · starting",
-    official_chip_asleep: "Official server · asleep",
-    official_chip_offline: "Official server · unreachable",
-    official_chip_join: "Click: choose the official server's installation",
-    official_chip_add: "Click: add the official server's installation",
-    install_big: "INSTALL",
-    size_to_download: "{} to download",
-    to_install: "to install",
-    evening_veil: "Darker in the evening",
-    evening_veil_hint: "A dark veil over the home picture after 7 pm, as night falls in the game.",
-    friends_online: "Friends online · {}",
-    join: "Join",
-    join_needs_newer: "This version of the game cannot join a friend at start: it opens on the official server.",
-    downloads_under_way: "{} · {} %",
-    reading_notes: "Reading the notes…",
-    all_versions: "All versions",
-    newer_notes: "Newer →",
-    older_notes: "← Older",
-    strata_hint: "Stable releases are thick layers of rock; each night lays a thin layer of dirt over them.",
-    download_state: "Download",
-    world_format_older: "{}: older than the worlds of {}, it cannot open them",
-    world_format_same: "{}: the same as the worlds of {}",
-    world_format_newer: "{}: newer than the worlds of {}, saved before it opens them",
-    world_format: "Worlds",
-    size: "Size",
-    official_short: "official server",
-    choose_and_open: "Choose it and open home",
-    new_installation_hint: "A version to follow, a folder of worlds",
-    new_installation_card: "New installation",
-    more: "More…",
-    installing_version: "Installing {}: open its installation",
-};
-
-pub static FR: Texts = Texts {
-    launcher: "Launcher",
-    nav_play: "Jouer",
-    nav_installations: "Installations",
-    nav_versions: "Versions",
-    nav_news: "Nouveautés",
-    nav_official: "Serveur officiel",
-    nav_settings: "Paramètres",
-    play: "JOUER",
-    playing: "EN JEU",
-    installing: "INSTALLATION",
-    play_short: "Jouer",
-    playing_short: "En jeu",
-    relaunch: "RELANCER",
-    reading_index: "Lecture de la liste des versions…",
-    installed: "installée",
-    downloading: "téléchargement",
-    to_download: "à télécharger · {}",
-    not_for_this_system: "pas de build pour ce système",
-    track_stable: "Stable",
-    track_nightly: "Nightly",
-    track_fixed: "Fixe · {}",
-    track_official: "Serveur officiel",
-    all_news: "Toutes les nouveautés →",
-    news_of_nightly: "Nouveautés de la nightly du {}",
-    news_of_version: "Nouveautés de la {}",
-    installing_now: "Installation en cours",
-    time_left: "encore {}",
-    stage_verify: "Vérifier le SHA-256",
-    stage_unpack: "Décompresser",
-    cancel: "Annuler",
-    resumes_later: "Coupé en route, le téléchargement reprend où il s'était arrêté.",
-    new_installation: "+ Nouvelle installation",
-    new_installation_name: "Mon installation",
-    modify_installation: "Modifier l'installation",
-    installations_intro: "Une installation, c'est une version (qui suit un canal ou reste fixe) et un dossier de mondes. Elles cohabitent sans se gêner.",
-    worlds_default: "le dossier du jeu",
-    worlds_own: "un dossier à elle",
-    worlds_shared_with: "le dossier de {}",
-    worlds_in: "Mondes : {}",
-    worlds_count: "{} mondes",
-    last_played: "jouée {}",
-    never_played: "jamais lancée",
-    modify: "Modifier",
-    open_folder: "Ouvrir le dossier des mondes",
-    duplicate: "Dupliquer",
-    copy_of: "{} (copie)",
-    repair: "Réparer (retélécharger)",
-    close_game_first: "Fermez d'abord le jeu de cette version.",
-    delete_ellipsis: "Supprimer…",
-    delete: "Supprimer",
-    versions_on_disk: "{} versions sur le disque · {}",
-    remove_unused: "Supprimer les {} inutilisées",
-    removed_versions: "{} versions supprimées",
-    refresh: "Actualiser",
-    versions_intro: "Tout ce que la CI a construit, prêt à télécharger.",
-    index_unreachable: "La liste des versions est illisible",
-    tab_nightly: "Nightly",
-    tab_stable: "Stable",
-    installed_only: "Installées seulement",
-    no_versions: "Aucune version ici pour l'instant.",
-    built: "Construite",
-    commit: "Commit",
-    protocol: "Protocole",
-    joins_official: "✔ le rejoint",
-    not_official: "un autre protocole",
-    official_unknown: "inconnu",
-    install: "Installer",
-    pin: "Épingler dans une installation",
-    pinned: "Installation créée, sur cette version.",
-    notes_of_version: "Notes de cette version",
-    github_page: "Page GitHub",
-    no_notes: "Pas encore de notes à lire.",
-    protocol_changed: "Cette version change le protocole réseau : elle ne rejoint que les serveurs qui le parlent aussi.",
-    notes_unreachable: "Les notes sont illisibles",
-    all_count: "Tout ({})",
-    hub_unreachable: "Le hub ne répond pas",
-    official_runs: "rustcraft.dev · tourne sur main@{}",
-    players_games: "{} joueurs · {} parties en cours",
-    official_plays_with: "Se joue avec {}",
-    no_build_for_official: "Aucune version de l'index ne parle encore le protocole du serveur officiel.",
-    official_version_unknown: "Le hub ne donne pas encore sa version : la nightly la plus récente est prise, car le serveur suit main.",
-    add_official_installation: "Ajouter l'installation du serveur officiel",
-    group_general: "Général",
-    language: "Langue",
-    language_system: "Celle du système",
-    after_launch: "Une fois le jeu lancé",
-    keep_open: "Rester ouvert",
-    minimize: "Réduire",
-    close: "Fermer",
-    share_settings: "Partager compte, touches, vidéo, son et skin entre les installations",
-    share_settings_hint: "Les mondes restent séparés ; seuls ces réglages sont copiés avant et après chaque partie.",
-    group_updates: "Mises à jour",
-    check_updates: "Proposer un nouveau launcher quand il y en a un",
-    prefetch_nightly: "Télécharger chaque nouvelle nightly à l'avance",
-    prefetch_nightly_hint: "Le lendemain matin, Jouer démarre tout de suite.",
-    prune_unused: "Supprimer les versions qu'aucune installation n'utilise plus",
-    group_folders: "Dossiers",
-    open_launcher_folder: "Dossier du launcher",
-    open_logs: "Journaux du jeu",
-    open_backups: "Sauvegardes des mondes",
-    index_read_ago: "liste des versions lue il y a {} min",
-    launcher_update: "Launcher {} : mettre à jour",
-    restart_to_update: "Redémarrer le launcher",
-    offline: "Hors ligne : dernières versions connues",
-    in_game: "{} en jeu",
-    name: "Nom",
-    image: "Image",
-    version: "Version",
-    track_nightly_hint: "Nightly · le build de la nuit, mis à jour chaque jour",
-    track_stable_hint: "Stable · la dernière release",
-    track_fixed_hint: "Fixe · cette version, jamais mise à jour",
-    track_official_hint: "Serveur officiel · le build que son protocole demande",
-    worlds: "Mondes",
-    worlds_own_hint: "Un dossier à elle · le plus sûr : aucune autre version n'y touche",
-    worlds_copy_hint: "Copier les mondes du dossier du jeu · les originaux ne bougent pas",
-    worlds_share_hint: "Partager le dossier de",
-    worlds_default_hint: "Le dossier du jeu · celui qu'il utilisait avant le launcher",
-    advanced: "Avancé",
-    game_arguments: "Arguments du jeu",
-    before_older_worlds: "Avant que cette version ouvre des mondes plus anciens",
-    policy_ask: "Demander",
-    policy_backup: "Sauvegarder",
-    policy_play: "Jouer",
-    save: "Enregistrer",
-    create_and_install: "Créer et installer",
-    worlds_copied: "{} mondes copiés",
-    copy_failed: "La copie a échoué",
-    older_worlds_title: "{} mondes viennent d'une version plus ancienne",
-    format_n: "format {}",
-    format_unknown: "format inconnu",
-    older_worlds_explain: "Avant de lancer {} sur ce dossier : le jeu enregistrera ces mondes dans son format dès que vous les ouvrirez, et les versions plus anciennes les refuseront ensuite.",
-    backup_then_play: "Les sauvegarder, puis jouer (recommandé)",
-    play_without_backup: "Jouer sans sauvegarde",
-    always_for_installation: "Toujours faire ainsi pour cette installation",
-    backups_kept: "Sauvegardes gardées : les 3 dernières par monde, dans backups/.",
-    backup_and_play: "Sauvegarder et jouer",
-    game_stopped: "Rustcraft s'est arrêté",
-    exit_code: "code {}",
-    killed: "tué",
-    after_minutes: "après {} min de jeu",
-    end_of_log: "Fin du journal · {}",
-    play_previous: "Jouer la {}",
-    same_worlds: "Déjà installée, mêmes mondes",
-    copy_report: "Copier le rapport",
-    copied: "Copié ✔",
-    copy_report_hint: "Version, commit, système et fin du journal, prêts à coller dans une issue",
-    open_log: "Ouvrir le journal complet",
-    delete_title: "Supprimer {} ?",
-    delete_explain: "L'installation disparaît ; sa version reste sur le disque tant qu'une autre l'utilise.",
-    delete_blocked: "{} installations partagent son dossier : changez-les d'abord.",
-    delete_worlds_too: "Supprimer aussi ses mondes",
-    save_failed: "Impossible d'enregistrer les réglages",
-    unknown_version: "Version inconnue",
-    no_build_for_system: "Cette version n'a pas de build pour ce système.",
-    already_running: "Cette installation est déjà en jeu.",
-    no_index_yet: "La liste des versions n'est pas encore lue : vérifiez la connexion.",
-    no_version_for_installation: "Aucune version à jouer pour cette installation.",
-    worlds_too_new: "{} mondes viennent d'une version plus récente : celle-ci ne les ouvrira pas.",
-    backup_failed: "Sauvegarde impossible pour",
-    settings_sync_failed: "Les réglages partagés n'ont pas pu être copiés",
-    launch_failed: "Le jeu ne peut pas démarrer",
-    install_failed: "Installation impossible pour",
-    update_failed: "La mise à jour du launcher a échoué",
-    just_now: "à l'instant",
-    minutes_ago: "il y a {} min",
-    hours_ago: "il y a {} h",
-    days_ago: "il y a {} jours",
-    official_chip_players: "Serveur officiel · {} joueurs",
-    official_chip_starting: "Serveur officiel · démarre",
-    official_chip_asleep: "Serveur officiel · en veille",
-    official_chip_offline: "Serveur officiel · injoignable",
-    official_chip_join: "Clic : choisir l'installation du serveur officiel",
-    official_chip_add: "Clic : ajouter l'installation du serveur officiel",
-    install_big: "INSTALLER",
-    size_to_download: "{} à télécharger",
-    to_install: "à installer",
-    evening_veil: "Lumière selon l'heure",
-    evening_veil_hint: "Un voile sombre sur l'image d'accueil après 19 h, comme la nuit tombe en jeu.",
-    friends_online: "Amis en ligne · {}",
-    join: "Rejoindre",
-    join_needs_newer: "Cette version du jeu ne sait pas rejoindre un ami au lancement : elle ouvre le serveur officiel.",
-    downloads_under_way: "{} · {} %",
-    reading_notes: "Lecture des notes…",
-    all_versions: "Toutes les versions",
-    newer_notes: "Plus récente →",
-    older_notes: "← Plus ancienne",
-    strata_hint: "Les stables sont des couches de roche épaisses ; chaque nuit dépose une fine couche de terre au-dessus.",
-    download_state: "Téléchargement",
-    world_format_older: "{} : plus ancien que les mondes de « {} », elle ne peut pas les ouvrir",
-    world_format_same: "{} : le même que les mondes de « {} »",
-    world_format_newer: "{} : plus récent que les mondes de « {} », sauvegardés avant d'être ouverts",
-    world_format: "Mondes",
-    size: "Taille",
-    official_short: "serveur officiel",
-    choose_and_open: "La choisir et ouvrir l'accueil",
-    new_installation_hint: "Une version à suivre, un dossier de mondes",
-    new_installation_card: "Nouvelle installation",
-    more: "Plus…",
-    installing_version: "Installation de {} : ouvrir son installation",
-};
+texts! {
+    launcher: "Launcher", "Launcher";
+    nav_game: "Rustcraft", "Rustcraft";
+    nav_news: "What's new", "Nouveautés";
+    nav_settings: "Settings", "Réglages";
+    tab_play: "Play", "Jouer";
+    tab_installations: "Installations", "Installations";
+    tab_patch_notes: "Patch notes", "Notes de version";
+    account_signed_in: "Rustcraft account", "Compte Rustcraft";
+    not_signed_in: "Not signed in", "Non connecté";
+    sign_in_from_game: "Sign in from the game", "Connexion depuis le jeu";
+    player: "Player", "Joueur";
+    friends_online: "Friends online · {}", "Amis en ligne · {}";
+    join: "Join", "Rejoindre";
+    join_hint: "Play the official server and join {}", "Jouer au serveur officiel et rejoindre {}";
+    downloading_version: "{} · {} %", "{} · {} %";
+    show_download: "Show this download", "Voir ce téléchargement";
+    launcher_update: "Update the launcher to {}", "Mettre à jour le launcher en {}";
+    restart_to_update: "Restart the launcher", "Redémarrer le launcher";
+    offline: "Offline: last known versions", "Hors ligne : dernières versions connues";
+    play: "PLAY", "JOUER";
+    install: "INSTALL", "INSTALLER";
+    update: "UPDATE", "METTRE À JOUR";
+    playing: "PLAYING", "EN JEU";
+    size_to_download: "{} to download", "{} à télécharger";
+    downloading_progress: "Downloading {} % · {} / {}", "Téléchargement {} % · {} / {}";
+    stage_verify: "Checking the SHA-256", "Vérification du SHA-256";
+    stage_unpack: "Unpacking", "Décompression";
+    cancel: "Cancel", "Annuler";
+    resumes_later: "An interrupted download resumes where it stopped.", "Un téléchargement interrompu reprend où il s'était arrêté.";
+    read_patch_notes: "Read the patch notes", "Lire les notes de version";
+    manage_installations: "Manage installations", "Gérer les installations";
+    channel_stable: "Stable", "Stable";
+    channel_nightly: "Nightly", "Nightly";
+    channel_official: "Official server", "Serveur officiel";
+    reading_index: "Reading the list of versions…", "Lecture de la liste des versions…";
+    no_version_for_installation: "No version to play for this installation.", "Aucune version à jouer pour cette installation.";
+    search_installations: "Search installations", "Chercher une installation";
+    sort_by: "Sort by", "Trier par";
+    sort_last_played: "Last played", "Dernière partie";
+    sort_name: "Name", "Nom";
+    new_installation: "New installation", "Nouvelle installation";
+    no_installation_found: "No installation matches.", "Aucune installation ne correspond.";
+    versions_on_disk: "{} versions on disk · {}", "{} versions sur le disque · {}";
+    downloading_percent: "downloading {} %", "téléchargement {} %";
+    last_played: "played {}", "jouée {}";
+    never_played: "never played", "jamais lancée";
+    no_version_yet: "no version yet", "pas encore de version";
+    play_short: "Play", "Jouer";
+    playing_short: "Playing", "En jeu";
+    open_folder: "Open the game folder", "Ouvrir le dossier du jeu";
+    more_actions: "More actions", "Plus d'actions";
+    edit: "Edit", "Modifier";
+    duplicate: "Duplicate", "Dupliquer";
+    copy_of: "{} (copy)", "{} (copie)";
+    delete: "Delete", "Supprimer";
+    edit_installation: "Edit installation", "Modifier l'installation";
+    new_installation_name: "My installation", "Mon installation";
+    icon: "Icon", "Icône";
+    name: "Name", "Nom";
+    version: "Version", "Version";
+    latest_stable: "Latest release · {}", "Dernière version stable · {}";
+    latest_nightly: "Latest nightly · {}", "Dernière nightly · {}";
+    official_version: "The official server's version · {}", "La version du serveur officiel · {}";
+    official_no_build: "no build speaks its protocol yet", "aucune version ne parle encore son protocole";
+    hub_unreachable: "the hub does not answer", "le hub ne répond pas";
+    fixed_version: "A fixed version", "Une version fixe";
+    choose_version: "Choose a version", "Choisir une version";
+    installed: "installed", "installée";
+    game_folder: "Game folder", "Dossier du jeu";
+    folder_own: "Its own folder", "Un dossier à elle";
+    folder_copy: "Its own folder, with a copy of the game folder's worlds", "Un dossier à elle, avec une copie des mondes du dossier du jeu";
+    folder_share: "The folder of another installation", "Le dossier d'une autre installation";
+    folder_default: "The game's default folder", "Le dossier par défaut du jeu";
+    more_options: "More options", "Plus d'options";
+    game_arguments: "Game arguments", "Arguments du jeu";
+    before_older_worlds: "Before this version opens older worlds", "Avant que cette version ouvre des mondes plus anciens";
+    policy_ask: "Ask", "Demander";
+    policy_backup: "Back them up", "Les sauvegarder";
+    policy_play: "Play without a backup", "Jouer sans sauvegarde";
+    save: "Save", "Enregistrer";
+    create: "Create", "Créer";
+    worlds_copied: "{} worlds copied", "{} mondes copiés";
+    copy_failed: "Copy failed", "La copie a échoué";
+    all_patch_notes: "← All patch notes", "← Toutes les notes";
+    newer: "Newer →", "Plus récente →";
+    older: "← Older", "← Plus ancienne";
+    news_of_nightly: "What's new in the nightly of {}", "Nouveautés de la nightly du {}";
+    news_of_version: "What's new in {}", "Nouveautés de la {}";
+    release_page: "Release page", "Page de la version";
+    reading_notes: "Reading the notes…", "Lecture des notes…";
+    notes_unreachable: "The notes cannot be read", "Les notes sont illisibles";
+    no_notes: "No notes to read yet.", "Pas encore de notes à lire.";
+    index_unreachable: "The list of versions cannot be read", "La liste des versions est illisible";
+    protocol_changed: "This version changes the network protocol: it only joins servers that speak it too.", "Cette version change le protocole réseau : elle ne rejoint que les serveurs qui le parlent aussi.";
+    settings_launcher: "Launcher", "Launcher";
+    settings_folder: "Files", "Fichiers";
+    settings_about: "About", "À propos";
+    language: "Language", "Langue";
+    language_system: "System", "Système";
+    keep_open: "Keep the launcher open while playing", "Garder le launcher ouvert pendant la partie";
+    keep_open_hint: "Otherwise it is minimized when the game starts.", "Sinon, il est réduit au lancement du jeu.";
+    show_nightly: "Show nightly builds", "Afficher les nightlies";
+    show_nightly_hint: "In the patch notes and the versions of an installation.", "Dans les notes de version et les versions d'une installation.";
+    launcher_folder: "Launcher folder", "Dossier du launcher";
+    open: "Open", "Ouvrir";
+    index_read_ago: "List of versions read {} min ago", "Liste des versions lue il y a {} min";
+    fonts_credit: "Fonts: Pixelify Sans and Rubik, under the SIL Open Font License.", "Polices : Pixelify Sans et Rubik, sous licence SIL Open Font License.";
+    older_worlds_title: "{} worlds come from an older version", "{} mondes viennent d'une version plus ancienne";
+    older_worlds_explain: "Before {} opens this folder: the game saves these worlds in its own format as soon as you open them, and older versions then refuse them.", "Avant que {} ouvre ce dossier : le jeu enregistre ces mondes dans son format dès que vous les ouvrez, et les versions plus anciennes les refusent ensuite.";
+    format_n: "format {}", "format {}";
+    format_unknown: "format unknown", "format inconnu";
+    backup_then_play: "Back them up, then play (recommended)", "Les sauvegarder, puis jouer (recommandé)";
+    play_without_backup: "Play without a backup", "Jouer sans sauvegarde";
+    always_for_installation: "Always do so for this installation", "Toujours faire ainsi pour cette installation";
+    backups_kept: "Backups kept: the last 3 of each world, in backups/.", "Sauvegardes gardées : les 3 dernières par monde, dans backups/.";
+    backup_and_play: "Back up and play", "Sauvegarder et jouer";
+    game_stopped: "Rustcraft stopped", "Rustcraft s'est arrêté";
+    exit_code: "exit code {}", "code {}";
+    killed: "killed", "tué";
+    after_minutes: "after {} min of play", "après {} min de jeu";
+    end_of_log: "End of the log · {}", "Fin du journal · {}";
+    relaunch: "Relaunch", "Relancer";
+    play_previous: "Play {}", "Jouer la {}";
+    same_worlds: "Installed already, same worlds", "Déjà installée, mêmes mondes";
+    copy_report: "Copy the report", "Copier le rapport";
+    copied: "Copied", "Copié";
+    copy_report_hint: "Version, commit, system and end of the log, ready to paste in an issue", "Version, commit, système et fin du journal, prêts à coller dans une issue";
+    open_log: "Open the whole log", "Ouvrir le journal complet";
+    close: "Close", "Fermer";
+    delete_title: "Delete {}?", "Supprimer {} ?";
+    delete_explain: "The installation goes; its version stays on disk until no installation uses it.", "L'installation disparaît ; sa version reste sur le disque tant qu'une autre l'utilise.";
+    delete_blocked: "{} installations share its folder: point them elsewhere first.", "{} installations partagent son dossier : changez-les d'abord.";
+    delete_worlds_too: "Delete its worlds too", "Supprimer aussi ses mondes";
+    save_failed: "The settings cannot be saved", "Impossible d'enregistrer les réglages";
+    unknown_version: "Unknown version", "Version inconnue";
+    no_build_for_system: "This version has no build for this system.", "Cette version n'a pas de build pour ce système.";
+    already_running: "This installation is in game already.", "Cette installation est déjà en jeu.";
+    no_index_yet: "The list of versions is not read yet: check the connection.", "La liste des versions n'est pas encore lue : vérifiez la connexion.";
+    no_build_for_official: "No build of the index speaks the official server's protocol yet.", "Aucune version de l'index ne parle encore le protocole du serveur officiel.";
+    worlds_too_new: "{} worlds come from a newer version: this one will not open them.", "{} mondes viennent d'une version plus récente : celle-ci ne les ouvrira pas.";
+    backup_failed: "Backup failed for", "Sauvegarde impossible pour";
+    settings_sync_failed: "The shared settings could not be copied", "Les réglages partagés n'ont pas pu être copiés";
+    launch_failed: "The game cannot start", "Le jeu ne peut pas démarrer";
+    install_failed: "Installation failed for", "Installation impossible pour";
+    update_failed: "The launcher update failed", "La mise à jour du launcher a échoué";
+    join_needs_newer: "This version of the game cannot join a friend at start: it opens on the official server.", "Cette version du jeu ne sait pas rejoindre un ami au lancement : elle ouvre le serveur officiel.";
+    just_now: "just now", "à l'instant";
+    minutes_ago: "{} min ago", "il y a {} min";
+    hours_ago: "{} h ago", "il y a {} h";
+    days_ago: "{} days ago", "il y a {} jours";
+}
 
 /// The texts of `language`, or of the system's when `None`: French for a French system,
 /// English for any other.
@@ -662,216 +226,19 @@ mod tests {
     #[test]
     fn both_languages_have_the_same_places_in_each_text() {
         // A text whose translation lost or gained a `{}` would show a value in the wrong place
-        let (en, fr) = (&EN, &FR);
-        for (a, b) in [
-            (en.launcher, fr.launcher),
-            (en.nav_play, fr.nav_play),
-            (en.nav_installations, fr.nav_installations),
-            (en.nav_versions, fr.nav_versions),
-            (en.nav_news, fr.nav_news),
-            (en.nav_official, fr.nav_official),
-            (en.nav_settings, fr.nav_settings),
-            (en.play, fr.play),
-            (en.playing, fr.playing),
-            (en.installing, fr.installing),
-            (en.play_short, fr.play_short),
-            (en.playing_short, fr.playing_short),
-            (en.relaunch, fr.relaunch),
-            (en.reading_index, fr.reading_index),
-            (en.installed, fr.installed),
-            (en.downloading, fr.downloading),
-            (en.to_download, fr.to_download),
-            (en.not_for_this_system, fr.not_for_this_system),
-            (en.track_stable, fr.track_stable),
-            (en.track_nightly, fr.track_nightly),
-            (en.track_fixed, fr.track_fixed),
-            (en.track_official, fr.track_official),
-            (en.all_news, fr.all_news),
-            (en.news_of_nightly, fr.news_of_nightly),
-            (en.news_of_version, fr.news_of_version),
-            (en.installing_now, fr.installing_now),
-            (en.time_left, fr.time_left),
-            (en.stage_verify, fr.stage_verify),
-            (en.stage_unpack, fr.stage_unpack),
-            (en.cancel, fr.cancel),
-            (en.resumes_later, fr.resumes_later),
-            (en.new_installation, fr.new_installation),
-            (en.new_installation_name, fr.new_installation_name),
-            (en.modify_installation, fr.modify_installation),
-            (en.installations_intro, fr.installations_intro),
-            (en.worlds_default, fr.worlds_default),
-            (en.worlds_own, fr.worlds_own),
-            (en.worlds_shared_with, fr.worlds_shared_with),
-            (en.worlds_in, fr.worlds_in),
-            (en.worlds_count, fr.worlds_count),
-            (en.last_played, fr.last_played),
-            (en.never_played, fr.never_played),
-            (en.modify, fr.modify),
-            (en.open_folder, fr.open_folder),
-            (en.duplicate, fr.duplicate),
-            (en.copy_of, fr.copy_of),
-            (en.repair, fr.repair),
-            (en.close_game_first, fr.close_game_first),
-            (en.delete_ellipsis, fr.delete_ellipsis),
-            (en.delete, fr.delete),
-            (en.versions_on_disk, fr.versions_on_disk),
-            (en.remove_unused, fr.remove_unused),
-            (en.removed_versions, fr.removed_versions),
-            (en.refresh, fr.refresh),
-            (en.versions_intro, fr.versions_intro),
-            (en.index_unreachable, fr.index_unreachable),
-            (en.tab_nightly, fr.tab_nightly),
-            (en.tab_stable, fr.tab_stable),
-            (en.installed_only, fr.installed_only),
-            (en.no_versions, fr.no_versions),
-            (en.built, fr.built),
-            (en.commit, fr.commit),
-            (en.protocol, fr.protocol),
-            (en.joins_official, fr.joins_official),
-            (en.not_official, fr.not_official),
-            (en.official_unknown, fr.official_unknown),
-            (en.install, fr.install),
-            (en.pin, fr.pin),
-            (en.pinned, fr.pinned),
-            (en.notes_of_version, fr.notes_of_version),
-            (en.github_page, fr.github_page),
-            (en.no_notes, fr.no_notes),
-            (en.protocol_changed, fr.protocol_changed),
-            (en.notes_unreachable, fr.notes_unreachable),
-            (en.all_count, fr.all_count),
-            (en.hub_unreachable, fr.hub_unreachable),
-            (en.official_runs, fr.official_runs),
-            (en.players_games, fr.players_games),
-            (en.official_plays_with, fr.official_plays_with),
-            (en.no_build_for_official, fr.no_build_for_official),
-            (en.official_version_unknown, fr.official_version_unknown),
-            (en.add_official_installation, fr.add_official_installation),
-            (en.group_general, fr.group_general),
-            (en.language, fr.language),
-            (en.language_system, fr.language_system),
-            (en.after_launch, fr.after_launch),
-            (en.keep_open, fr.keep_open),
-            (en.minimize, fr.minimize),
-            (en.close, fr.close),
-            (en.share_settings, fr.share_settings),
-            (en.share_settings_hint, fr.share_settings_hint),
-            (en.group_updates, fr.group_updates),
-            (en.check_updates, fr.check_updates),
-            (en.prefetch_nightly, fr.prefetch_nightly),
-            (en.prefetch_nightly_hint, fr.prefetch_nightly_hint),
-            (en.prune_unused, fr.prune_unused),
-            (en.group_folders, fr.group_folders),
-            (en.open_launcher_folder, fr.open_launcher_folder),
-            (en.open_logs, fr.open_logs),
-            (en.open_backups, fr.open_backups),
-            (en.index_read_ago, fr.index_read_ago),
-            (en.launcher_update, fr.launcher_update),
-            (en.restart_to_update, fr.restart_to_update),
-            (en.offline, fr.offline),
-            (en.in_game, fr.in_game),
-            (en.name, fr.name),
-            (en.image, fr.image),
-            (en.version, fr.version),
-            (en.track_nightly_hint, fr.track_nightly_hint),
-            (en.track_stable_hint, fr.track_stable_hint),
-            (en.track_fixed_hint, fr.track_fixed_hint),
-            (en.track_official_hint, fr.track_official_hint),
-            (en.worlds, fr.worlds),
-            (en.worlds_own_hint, fr.worlds_own_hint),
-            (en.worlds_copy_hint, fr.worlds_copy_hint),
-            (en.worlds_share_hint, fr.worlds_share_hint),
-            (en.worlds_default_hint, fr.worlds_default_hint),
-            (en.advanced, fr.advanced),
-            (en.game_arguments, fr.game_arguments),
-            (en.before_older_worlds, fr.before_older_worlds),
-            (en.policy_ask, fr.policy_ask),
-            (en.policy_backup, fr.policy_backup),
-            (en.policy_play, fr.policy_play),
-            (en.save, fr.save),
-            (en.create_and_install, fr.create_and_install),
-            (en.worlds_copied, fr.worlds_copied),
-            (en.copy_failed, fr.copy_failed),
-            (en.older_worlds_title, fr.older_worlds_title),
-            (en.format_n, fr.format_n),
-            (en.format_unknown, fr.format_unknown),
-            (en.older_worlds_explain, fr.older_worlds_explain),
-            (en.backup_then_play, fr.backup_then_play),
-            (en.play_without_backup, fr.play_without_backup),
-            (en.always_for_installation, fr.always_for_installation),
-            (en.backups_kept, fr.backups_kept),
-            (en.backup_and_play, fr.backup_and_play),
-            (en.game_stopped, fr.game_stopped),
-            (en.exit_code, fr.exit_code),
-            (en.killed, fr.killed),
-            (en.after_minutes, fr.after_minutes),
-            (en.end_of_log, fr.end_of_log),
-            (en.play_previous, fr.play_previous),
-            (en.same_worlds, fr.same_worlds),
-            (en.copy_report, fr.copy_report),
-            (en.copied, fr.copied),
-            (en.copy_report_hint, fr.copy_report_hint),
-            (en.open_log, fr.open_log),
-            (en.delete_title, fr.delete_title),
-            (en.delete_explain, fr.delete_explain),
-            (en.delete_blocked, fr.delete_blocked),
-            (en.delete_worlds_too, fr.delete_worlds_too),
-            (en.save_failed, fr.save_failed),
-            (en.unknown_version, fr.unknown_version),
-            (en.no_build_for_system, fr.no_build_for_system),
-            (en.already_running, fr.already_running),
-            (en.no_index_yet, fr.no_index_yet),
-            (
-                en.no_version_for_installation,
-                fr.no_version_for_installation,
-            ),
-            (en.worlds_too_new, fr.worlds_too_new),
-            (en.backup_failed, fr.backup_failed),
-            (en.settings_sync_failed, fr.settings_sync_failed),
-            (en.launch_failed, fr.launch_failed),
-            (en.install_failed, fr.install_failed),
-            (en.update_failed, fr.update_failed),
-            (en.just_now, fr.just_now),
-            (en.minutes_ago, fr.minutes_ago),
-            (en.hours_ago, fr.hours_ago),
-            (en.days_ago, fr.days_ago),
-            (en.official_chip_players, fr.official_chip_players),
-            (en.official_chip_starting, fr.official_chip_starting),
-            (en.official_chip_asleep, fr.official_chip_asleep),
-            (en.official_chip_offline, fr.official_chip_offline),
-            (en.official_chip_join, fr.official_chip_join),
-            (en.official_chip_add, fr.official_chip_add),
-            (en.install_big, fr.install_big),
-            (en.size_to_download, fr.size_to_download),
-            (en.to_install, fr.to_install),
-            (en.evening_veil, fr.evening_veil),
-            (en.evening_veil_hint, fr.evening_veil_hint),
-            (en.friends_online, fr.friends_online),
-            (en.join, fr.join),
-            (en.join_needs_newer, fr.join_needs_newer),
-            (en.downloads_under_way, fr.downloads_under_way),
-            (en.reading_notes, fr.reading_notes),
-            (en.all_versions, fr.all_versions),
-            (en.newer_notes, fr.newer_notes),
-            (en.older_notes, fr.older_notes),
-            (en.strata_hint, fr.strata_hint),
-            (en.download_state, fr.download_state),
-            (en.world_format_older, fr.world_format_older),
-            (en.world_format_same, fr.world_format_same),
-            (en.world_format_newer, fr.world_format_newer),
-            (en.world_format, fr.world_format),
-            (en.size, fr.size),
-            (en.official_short, fr.official_short),
-            (en.choose_and_open, fr.choose_and_open),
-            (en.new_installation_hint, fr.new_installation_hint),
-            (en.new_installation_card, fr.new_installation_card),
-            (en.more, fr.more),
-            (en.installing_version, fr.installing_version),
-        ] {
-            assert_eq!(
-                a.matches("{}").count(),
-                b.matches("{}").count(),
-                "{a} / {b}"
-            );
+        for (key, en, fr) in pairs() {
+            assert_eq!(en.matches("{}").count(), fr.matches("{}").count(), "{key}");
+        }
+    }
+
+    #[test]
+    fn no_text_is_empty_or_shouts() {
+        // The interface is sober: no empty label, no exclamation mark
+        for (key, en, fr) in pairs() {
+            for text in [en, fr] {
+                assert!(!text.trim().is_empty(), "{key}");
+                assert!(!text.contains('!'), "{key}: {text}");
+            }
         }
     }
 }
