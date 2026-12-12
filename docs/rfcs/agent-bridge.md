@@ -48,6 +48,41 @@ tells the player, or goes on with the next task.
 4. The conversation goes on until the world closes, and after (below). `/agent off` stops every
    thread at once and closes the bridge.
 
+### The parts and their models
+
+Each thread plays a part (`agent::roles::Role`): Claude, an agent, or an inspector.
+`<game folder>/agent/claude.json`, written with its defaults the first time the bridge opens for
+Claude and read again as each thread starts, sets what the player may change without building
+the game again:
+
+```json
+{ "models": { "claude": null, "agents": "sonnet", "inspector": "haiku" }, "inspection": true }
+```
+
+A model is what `claude --model` takes (`opus`, `sonnet`, `haiku` or a full name), passed as
+`--model`; `null`, a missing field or a value that is no name of a model (told in the log) leaves
+the default of the CLI. A file that cannot be read gives the defaults.
+
+### The inspector
+
+When an agent that edited the world (at least one `build`, `terraform`, `path` or `scatter`
+ended) is done, and `inspection` is on, an inspector starts (`Threads::inspect`): a thread titled
+"Inspection: <title>", given the task of the agent, its report and the box of its edits, with the
+agent's anchor and `[Game]` line. Its guide (`guide::inspector`) tells it to look at the work
+from 2 or 3 points, to compare it with the task, and to look for holes, floating blocks, stairs
+the wrong way, doors, light and proportions.
+
+- Its tools (`/mcp/<id>/inspect`, `mcp::inspector_tools`) are those that read, and `tell_agent`
+  to the agent it inspects only; the server refuses it anything else (`Request::only_reads`).
+- Its corrections resume the agent (`[The inspector of your work: ...]`); once the agent ends
+  again, the same inspector is told to look again. Two rounds at most (`MAX_CORRECTIONS`): the
+  third `tell_agent` is refused, and it ends with its verdict.
+- Claude is told the agent's report with a word that an inspector looks, then the verdict
+  (`[Inspection ...]`) when the inspector ends without sending corrections.
+- It does not count in `MAX_AGENTS`: it changes nothing in the world and uses no hands, there is
+  one per agent at most, and a builder never waits behind a check. It does not refuse `undo` to
+  the others either.
+
 ### The memory of a world
 
 What Claude remembers of a world stays in the folder of the world (`agent::memory`):
@@ -385,7 +420,7 @@ not loaded, or when it holds more than `MAX_EDIT_CELLS`.
   lays it, `scatter.rs` grows the trees of the world's generator (`world::generation::grown`),
   rocks and plants: each makes a `CellEdit`, ordered as a `build` is. `style.rs` reads the
   palette of a building.
-- `memory.rs` reads and writes the memory of the world and the conversation Claude resumes.
+- `roles.rs` reads the settings of the parts; `memory.rs` reads and writes the memory of the world and the conversation Claude resumes.
 - `hands.rs` holds the steps of the `act`s and lends them to the player's inputs; their answer
   is written by `agent_replies_system`, from the slots before and after.
 - `mcp.rs` reads the JSON-RPC of `/mcp` into the same requests, with the tools of each thread;

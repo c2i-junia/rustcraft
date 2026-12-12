@@ -20,6 +20,7 @@ use shared::claude::{
 use super::activity::Place;
 use super::claude::{answer_detail, call_detail, Event, Failure, Launch, Talk, NAME};
 use super::memory::{self, Section, Store};
+use super::roles::{Role, Settings};
 use super::{guide, http};
 
 /// The most agents at work at once.
@@ -30,6 +31,8 @@ const TITLE_CHARS: usize = 40;
 const REPORT: &str = "[Agent ";
 /// The longest report of an agent Claude is told, in characters.
 const REPORT_CHARS: usize = 4000;
+/// The rounds of corrections an inspector may send its agent.
+pub const MAX_CORRECTIONS: u32 = 2;
 
 /// Where the threads run and for whom: what starting one takes.
 pub struct Desk<'a> {
@@ -85,8 +88,12 @@ pub fn mcp_config_of(dir: &Path, id: ThreadId) -> PathBuf {
 }
 
 impl Desk<'_> {
-    fn write_mcp_config(&self, id: ThreadId) -> std::io::Result<()> {
-        let url = format!("{}{}/{id}", self.url, http::MCP_PATH);
+    fn write_mcp_config(&self, id: ThreadId, role: Role) -> std::io::Result<()> {
+        let part = match role {
+            Role::Inspector => http::INSPECTOR_PATH,
+            Role::Claude | Role::Agent => "",
+        };
+        let url = format!("{}{}/{id}{part}", self.url, http::MCP_PATH);
         let config = super::mcp_config(&url, self.token).to_string();
         super::write_private(&mcp_config_of(self.dir, id), &config)
     }
@@ -119,6 +126,21 @@ struct Thread {
     anchor: Option<Anchor>,
     /// What its edits laid in the world.
     built: Built,
+    /// The part it plays.
+    role: Role,
+    /// The task it was given, for an agent.
+    task: String,
+    /// For an agent: the inspector of its work, once one started.
+    inspector: Option<ThreadId>,
+    /// For an agent: the rounds of corrections its inspector sent it.
+    corrections: u32,
+    /// For an agent: whether its inspector looks again once it ends.
+    recheck: bool,
+    /// For an inspector: the agent whose work it looks at.
+    inspects: Option<ThreadId>,
+    /// For an inspector: whether it sent corrections in the answer under way, its verdict
+    /// waiting for them.
+    corrected: bool,
 }
 
 /// What the edits of a thread laid in the world.
@@ -156,7 +178,7 @@ fn words(text: &str) -> String {
 
 impl Thread {
     fn is_agent(&self) -> bool {
-        self.head.id != MAIN_THREAD
+        self.role == Role::Agent
     }
 
     /// Keeps `message`, which the player wrote to it.
@@ -265,7 +287,7 @@ impl Threads {
 
     fn add(
         &mut self,
-        title: String,
+        (title, role): (String, Role),
         system: String,
         session: Option<String>,
         desk: &Desk,
@@ -287,13 +309,20 @@ impl Threads {
                 // Claude answers at once; the agents that ended give their memory back
                 stays: id == MAIN_THREAD,
                 session,
-                model: None,
+                model: Settings::load(desk.dir).model(role),
             }),
             since: Instant::now(),
             doing: String::new(),
             asked: VecDeque::new(),
             anchor: None,
             built: Built::default(),
+            role,
+            task: String::new(),
+            inspector: None,
+            corrections: 0,
+            recheck: false,
+            inspects: None,
+            corrected: false,
         });
         id
     }
@@ -305,7 +334,7 @@ impl Threads {
             return Ok(());
         };
         let sent = desk
-            .write_mcp_config(id)
+            .write_mcp_config(id, thread.role)
             .map_err(Failure::from)
             .and_then(|()| thread.talk.say(message));
         match &sent {
@@ -345,7 +374,7 @@ impl Threads {
                         .to_string(),
                 );
             }
-            self.add(NAME.to_string(), system, session, desk);
+            self.add((NAME.to_string(), Role::Claude), system, session, desk);
         }
         self.tell(MAIN_THREAD, ThreadLine::Asked(message.to_string()));
         self.threads[MAIN_THREAD as usize].keep_asked(message);
@@ -406,7 +435,9 @@ impl Threads {
         }
         // the agent works from where the player was as they wrote to Claude
         let anchor = self.anchor(MAIN_THREAD).cloned();
-        let id = self.add(title, guide::agent(desk.player, desk.world), None, desk);
+        let system = guide::agent(desk.player, desk.world);
+        let id = self.add((title, Role::Agent), system, None, desk);
+        self.threads[id as usize].task = task.to_string();
         self.tell(id, ThreadLine::Asked(task.to_string()));
         let here = anchor.as_ref().map(|anchor| anchor.here.clone());
         let mut game = json!({ "here": here.unwrap_or_default() });
@@ -504,7 +535,7 @@ impl Threads {
         let mut reports = Vec::new();
         for index in 0..self.threads.len() {
             let thread = &mut self.threads[index];
-            let id = thread.head.id;
+            let (id, role) = (thread.head.id, thread.role);
             let was_busy = thread.talk.is_busy();
             let events = thread.talk.events();
             let ended = was_busy && !thread.talk.is_busy();
@@ -539,7 +570,7 @@ impl Threads {
                 self.set_state(id, state);
                 let report = failure.map_or(words, |why| format!("{why:?}"));
                 reports.push((id, state, report));
-                if id != MAIN_THREAD {
+                if role == Role::Agent {
                     self.journal.push(id);
                 }
             }
@@ -549,15 +580,35 @@ impl Threads {
         }
         self.write_journal(desk);
         for (id, state, report) in reports {
-            let Some(thread) = self.get(id).filter(|thread| thread.is_agent()) else {
+            let Some(thread) = self.threads.get_mut(id as usize) else {
                 continue;
             };
             let title = thread.head.title.clone();
-            let text = format!(
-                "{REPORT}{id} \"{title}\" is {}. Its report: {}]",
-                state_name(state),
-                cut(&report, REPORT_CHARS)
-            );
+            let report = cut(&report, REPORT_CHARS);
+            let text = match thread.role {
+                Role::Claude => continue,
+                // its agent makes its corrections: it looks again once they are made
+                Role::Inspector if std::mem::take(&mut thread.corrected) => continue,
+                Role::Inspector => format!(
+                    "[Inspection {id} \"{title}\" of agent {} is {}. Its verdict: {report}]",
+                    thread.inspects.unwrap_or_default(),
+                    state_name(state),
+                ),
+                Role::Agent => {
+                    let inspected = state == ThreadState::Done && self.inspect(id, &report, desk);
+                    let mut text = format!(
+                        "{REPORT}{id} \"{title}\" is {}. Its report: {report}]",
+                        state_name(state),
+                    );
+                    if inspected {
+                        text.push_str(
+                            " [An inspector looks at its work and has it corrected: tell the \
+                             player it is done once its verdict comes]",
+                        );
+                    }
+                    text
+                }
+            };
             self.tell(MAIN_THREAD, ThreadLine::AgentEnded { title, state });
             if let Err(failure) = self.send(MAIN_THREAD, text, desk) {
                 claude.push(Event::Failed(failure));
@@ -568,6 +619,105 @@ impl Threads {
 }
 
 impl Threads {
+    /// Whether the thread `id` is an inspector.
+    pub fn is_inspector(&self, id: ThreadId) -> bool {
+        self.get(id)
+            .is_some_and(|thread| thread.role == Role::Inspector)
+    }
+
+    /// The inspector of the work of the agent `id`, once one started.
+    pub fn inspector_of(&self, id: ThreadId) -> Option<ThreadId> {
+        self.get(id)?.inspector
+    }
+
+    /// Sends an inspector to the work of the agent `id`, which ended with `report`, when it
+    /// built and the player wants it; or has its inspector look again once it made the
+    /// corrections asked. Whether one looks.
+    fn inspect(&mut self, id: ThreadId, report: &str, desk: &Desk) -> bool {
+        let Some(agent) = self.threads.get_mut(id as usize) else {
+            return false;
+        };
+        let built = agent.built;
+        let area = match built.area {
+            Some((min, max)) => format!(
+                "the box from [{}, {}, {}] to [{}, {}, {}], {} blocks changed",
+                min.x, min.y, min.z, max.x, max.y, max.z, built.blocks
+            ),
+            None => "a box the game does not know".to_string(),
+        };
+        if let Some(inspector) = agent.inspector {
+            if !std::mem::take(&mut agent.recheck) {
+                return false;
+            }
+            let left = MAX_CORRECTIONS.saturating_sub(agent.corrections);
+            let text = format!(
+                "[Agent {id} made your corrections. Its report: {report}. Its edits: {area}. Look \
+                 again; {left} rounds of corrections are left, then end with your verdict]"
+            );
+            return self.send(inspector, text, desk).is_ok();
+        }
+        if built.edits == 0 || !Settings::load(desk.dir).inspection {
+            return false;
+        }
+        let title = format!("Inspection: {}", agent.head.title);
+        let message = format!(
+            "Inspect the work of agent {id} \"{}\".\nIts task: {}\nIts report: {report}\nIts \
+             edits: {area}.",
+            agent.head.title, agent.task
+        );
+        let anchor = agent.anchor.clone();
+        let system = guide::inspector(desk.player, desk.world);
+        let inspector = self.add((title, Role::Inspector), system, None, desk);
+        self.threads[id as usize].inspector = Some(inspector);
+        let mut game = json!({ "here": anchor.as_ref().map(|anchor| anchor.here.clone()) });
+        let remembered = desk.memory.map(Store::load).unwrap_or_default();
+        if let Some(memory) = remembered.for_agents() {
+            game["memory"] = memory;
+        }
+        let thread = &mut self.threads[inspector as usize];
+        thread.inspects = Some(id);
+        thread.anchor = anchor;
+        self.tell(inspector, ThreadLine::Asked(message.clone()));
+        self.send(inspector, format!("{message}\n[Game: {game}]"), desk)
+            .is_ok()
+    }
+
+    /// Sends the corrections `message` of the inspector `inspector` to the agent `agent`, which
+    /// must be the one it inspects, `MAX_CORRECTIONS` times at most.
+    pub fn inspector_tells(
+        &mut self,
+        inspector: ThreadId,
+        agent: ThreadId,
+        message: &str,
+        desk: &Desk,
+    ) -> Result<Value, String> {
+        let inspects = self
+            .get(inspector)
+            .filter(|thread| thread.role == Role::Inspector)
+            .and_then(|thread| thread.inspects);
+        if inspects != Some(agent) {
+            return Err(match inspects {
+                Some(inspects) => format!("you inspect agent {inspects} only"),
+                None => "only Claude and the inspectors write to agents".to_string(),
+            });
+        }
+        let corrections = self.get(agent).map_or(0, |thread| thread.corrections);
+        if corrections >= MAX_CORRECTIONS {
+            return Err(format!(
+                "{MAX_CORRECTIONS} rounds of corrections were sent already: end with your \
+                 verdict for Claude, with what is still wrong"
+            ));
+        }
+        let text = format!("[The inspector of your work: {}]", message.trim());
+        self.tell_agent(agent, &text, None, desk)?;
+        let thread = &mut self.threads[agent as usize];
+        thread.corrections += 1;
+        thread.recheck = true;
+        self.threads[inspector as usize].corrected = true;
+        let left = MAX_CORRECTIONS - corrections - 1;
+        Ok(json!({ "corrections_left": left }))
+    }
+
     /// Tells the thread `id` that one of its edits ended, in `area`, changing `blocks` blocks.
     pub fn built(&mut self, id: ThreadId, area: Option<(IVec3, IVec3)>, blocks: u64) {
         if let Some(thread) = self.threads.get_mut(id as usize) {

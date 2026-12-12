@@ -31,6 +31,9 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The path of the MCP endpoint; that of a thread of `/claude` has its id after it, `/mcp/2`.
 pub const MCP_PATH: &str = "/mcp";
+/// What follows the id of a thread in the path of an inspector, `/mcp/3/inspect`: it has the
+/// tools that read, and none that act (`mcp::inspector_tools`).
+pub const INSPECTOR_PATH: &str = "/inspect";
 
 /// A request handed to the server's systems, with where to send the answer.
 pub struct Call {
@@ -199,9 +202,12 @@ fn read_head(reader: &mut impl BufRead) -> Result<Option<Head>, String> {
 /// body (202, to an MCP notification).
 pub fn answer(head: &Head, body: &[u8], token: &str, calls: &Sender<Call>) -> (u16, Value) {
     let path = head.path.as_str();
-    let thread = path
+    let rest = path
         .strip_prefix(MCP_PATH)
-        .and_then(|rest| rest.strip_prefix('/'))
+        .and_then(|rest| rest.strip_prefix('/'));
+    let inspector = rest.is_some_and(|rest| rest.ends_with(INSPECTOR_PATH));
+    let thread = rest
+        .map(|rest| rest.strip_suffix(INSPECTOR_PATH).unwrap_or(rest))
         .and_then(|id| id.parse::<ThreadId>().ok());
     let is_mcp = path == MCP_PATH || thread.is_some();
     if !is_mcp && path != "/" {
@@ -218,7 +224,7 @@ pub fn answer(head: &Head, body: &[u8], token: &str, calls: &Sender<Call>) -> (u
         return (401, error("wrong token: read it in agent/session.json"));
     }
     if is_mcp {
-        return match mcp::read(body, thread) {
+        return match mcp::read_as(body, thread, inspector) {
             Rpc::Nothing => (202, Value::Null),
             Rpc::Answer(value) => (200, value),
             Rpc::Call { id, request } => {

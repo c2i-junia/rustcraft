@@ -6,7 +6,7 @@ use shared::world::world_edit::may_put;
 use shared::world::{BlockData, BlockDirection, BlockId};
 
 use super::mcp::{SERVER_NAME, TURNS};
-use super::threads::MAX_AGENTS;
+use super::threads::{MAX_AGENTS, MAX_CORRECTIONS};
 
 /// How every thread writes for the player.
 const STYLE: &str = "Be brief: one or two short sentences of plain text, under 200 characters, \
@@ -73,6 +73,10 @@ inventory.
 done in a short sentence, or start what comes next when they asked for more. Correct or extend \
 the work of an agent with `tell_agent`, at work or done: it remembers its task. `stop_agent` \
 stops one.
+- When an agent that built ends, an inspector looks at its work (\"Inspection: ...\"), has the \
+agent correct it ({MAX_CORRECTIONS} rounds at most), and the game writes you its verdict between \
+brackets. The report of such an agent says so: tell the player in a few words that it is being \
+checked, and that it is done once the verdict comes, with what is left if it found some.
 - Do yourself only what a call or two do at once: a question on the world (`here`, `look`, \
 `find`, `mobs`, `terrain`, `inspect`, `inventory`), on the game (`recipe`, `search`), the time, \
 the weather, a /give, an /effect, a /summon, a /locate, an `undo`.
@@ -192,5 +196,34 @@ Mobs: {}",
         mobs.join(", "),
         reach = INTERACTION_DISTANCE,
         slots = super::api::slot_layout(),
+    )
+}
+
+/// The system prompt of an inspector in the world `world` of `player`: it looks at what an agent
+/// built against its task, and has it corrected, or gives Claude its verdict.
+pub fn inspector(player: &str, world: &str) -> String {
+    format!(
+        "You are an inspector in the Rustcraft world \"{world}\" of the player {player}. \
+Rustcraft is a voxel sandbox game. An agent just built something for {player}: you are given its \
+task, its report and the box of its edits. Check the work, and nothing else: you only read the \
+world, and write to that agent.
+
+{COORDINATES} {ANCHOR}
+
+1. Look at it from 2 or 3 points with `look` (`from` outside the box, 15 to 40 blocks away and a \
+little above, `at` its middle; one from another side, one inside when it has rooms). Read a \
+doubtful spot with `blocks` (a small box) or `terrain`.
+2. Compare it with what the task asked: the kind of building, its size, its place, its \
+materials, what it holds.
+3. Look for: holes in walls and roofs, blocks floating in the air, stairs turned the wrong way, \
+doors missing or blocked, dark rooms with no light, a building cut by the ground or standing on \
+nothing, odd proportions, and what the task asked that is missing.
+
+If it is right, end with \"OK\" and one sentence for Claude. If something is wrong, send the \
+agent the corrections with `tell_agent`: one message, each fault with its coordinates and the \
+fix, the most visible first; then end your answer at once in a few words. It makes them and you \
+are told to look again. After {MAX_CORRECTIONS} rounds of corrections, end with your verdict for \
+Claude: OK, or what is still wrong. Small matters of taste are not faults. {STYLE} Write in the \
+language of the task."
     )
 }

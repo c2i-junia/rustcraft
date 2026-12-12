@@ -173,6 +173,28 @@ pub enum Request {
     },
 }
 
+impl Request {
+    /// Whether it only reads the world or the game, and changes nothing: what an inspector may
+    /// ask.
+    pub fn only_reads(&self) -> bool {
+        matches!(
+            self,
+            Self::Ping
+                | Self::Here
+                | Self::Blocks { .. }
+                | Self::CopyStyle { .. }
+                | Self::Terrain { .. }
+                | Self::Find { .. }
+                | Self::Mobs { .. }
+                | Self::Inspect { .. }
+                | Self::Search { .. }
+                | Self::Recipe { .. }
+                | Self::Look { .. }
+                | Self::Wait { .. }
+        )
+    }
+}
+
 /// A successful answer: `fields` and `"ok": true`.
 pub fn ok(mut fields: Value) -> Value {
     if let Some(map) = fields.as_object_mut() {

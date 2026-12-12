@@ -37,6 +37,11 @@ pub enum Rpc {
 
 /// Reads the JSON-RPC message of `body`, from the thread `thread` of `/claude`, if any.
 pub fn read(body: &[u8], thread: Option<ThreadId>) -> Rpc {
+    read_as(body, thread, false)
+}
+
+/// `read`, from an inspector when `inspector`: it has `inspector_tools` only.
+pub fn read_as(body: &[u8], thread: Option<ThreadId>, inspector: bool) -> Rpc {
     let message: Value = match serde_json::from_slice(body) {
         Ok(message) => message,
         Err(err) => return Rpc::Answer(rpc_error(Value::Null, -32700, format!("not JSON: {err}"))),
@@ -62,16 +67,19 @@ pub fn read(body: &[u8], thread: Option<ThreadId>) -> Rpc {
             ))
         }
         "ping" => Rpc::Answer(result(id, json!({}))),
-        "tools/list" => Rpc::Answer(result(id, json!({ "tools": tools(thread) }))),
-        "tools/call" => call(id, params, thread),
+        "tools/list" => {
+            let tools = tools_of(thread, inspector);
+            Rpc::Answer(result(id, json!({ "tools": tools })))
+        }
+        "tools/call" => call(id, params, tools_of(thread, inspector)),
         method => Rpc::Answer(rpc_error(id, -32601, format!("no method {method}"))),
     }
 }
 
 /// The request of the call of a tool, named as the bridge's requests.
-fn call(id: Value, params: &Value, thread: Option<ThreadId>) -> Rpc {
+fn call(id: Value, params: &Value, tools: Vec<Value>) -> Rpc {
     let name = params["name"].as_str().unwrap_or_default();
-    if !tools(thread).iter().any(|tool| tool["name"] == name) {
+    if !tools.iter().any(|tool| tool["name"] == name) {
         return Rpc::Answer(rpc_error(id, -32602, format!("no tool {name}")));
     }
     let mut fields = match &params["arguments"] {
@@ -132,6 +140,26 @@ pub fn tools(thread: Option<ThreadId>) -> Vec<Value> {
         tools.extend(agent_tools());
         tools.push(remember_tool());
     }
+    tools
+}
+
+/// The tools of the thread `thread`, an inspector when `inspector`.
+pub fn tools_of(thread: Option<ThreadId>, inspector: bool) -> Vec<Value> {
+    match (thread, inspector) {
+        (Some(_), true) => inspector_tools(),
+        _ => tools(thread),
+    }
+}
+
+/// The tools of an inspector: those that read, and `tell_agent` to the agent it inspects. None
+/// changes the world.
+pub fn inspector_tools() -> Vec<Value> {
+    let mut tools = reading_tools();
+    tools.extend(
+        agent_tools()
+            .into_iter()
+            .filter(|tool| tool["name"] == "tell_agent"),
+    );
     tools
 }
 

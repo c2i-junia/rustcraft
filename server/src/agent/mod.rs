@@ -39,6 +39,7 @@ mod land_tests;
 pub mod mcp;
 pub mod memory;
 pub mod roads;
+pub mod roles;
 pub mod scatter;
 pub mod shapes;
 pub mod style;
@@ -475,6 +476,10 @@ pub fn claude_system(
                         "Agent bridge open for Claude on port {}",
                         link.listener.port()
                     );
+                    // the models of the parts and the inspection, for the player to change
+                    if let Err(err) = roles::Settings::write_default(&link.dir) {
+                        warn!("{}: {err}", roles::SETTINGS_FILE);
+                    }
                     bridge.link = Some(link);
                     tell_lang(&mut server, author, lang("claude.opened"));
                 }
@@ -675,6 +680,17 @@ pub fn agent_requests_system(
             reply.send(error("this thread was stopped"));
             continue;
         }
+        // an inspector reads, and writes to its agent
+        let inspector = thread.filter(|id| bridge.threads.is_inspector(*id));
+        if inspector.is_some()
+            && !request.only_reads()
+            && !matches!(request, Request::TellAgent { .. })
+        {
+            reply.send(error(
+                "an inspector only reads, and writes to the agent it inspects",
+            ));
+            continue;
+        }
         let Some(player) = world_map.players.get(&host) else {
             reply.send(error("the player is not in the world"));
             continue;
@@ -856,6 +872,18 @@ pub fn agent_requests_system(
             | Request::Remember { .. } => {
                 reply.send(if thread == Some(MAIN_THREAD) {
                     direct(bridge, request, name_of(&lobby, host), &config.world_name)
+                } else if let (Some(id), Request::TellAgent { agent, message }) =
+                    (inspector, &request)
+                {
+                    let player = name_of(&lobby, host);
+                    match bridge.link.as_ref() {
+                        Some(link) => {
+                            let desk = link.desk(player, &config.world_name);
+                            let told = bridge.threads.inspector_tells(id, *agent, message, &desk);
+                            told.map_or_else(error, ok)
+                        }
+                        None => error("the bridge is closed"),
+                    }
                 } else {
                     error("only Claude, in the conversation of /claude, directs agents")
                 });

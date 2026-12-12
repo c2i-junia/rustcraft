@@ -1471,7 +1471,7 @@ mod memory {
     /// A stand-in for `claude` in `dir` that writes its arguments in `args.log` and its input in
     /// `input.log`, tells its conversation (`s-1`) and each message it read, and ends its answer to a message that says
     /// "finish". It cannot resume the conversation `gone`.
-    fn recording_claude(dir: &Path) -> PathBuf {
+    pub fn recording_claude(dir: &Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let script = dir.join("claude");
         let text = r#"#!/bin/sh
@@ -1490,12 +1490,12 @@ done
         script
     }
 
-    fn open(dir: tempfile::TempDir, message: &str) -> Desk {
+    pub fn open(dir: tempfile::TempDir, message: &str) -> Desk {
         let program = recording_claude(dir.path());
         Desk::open(dir, program, message)
     }
 
-    fn read(dir: &Path, file: &str) -> String {
+    pub fn read(dir: &Path, file: &str) -> String {
         std::fs::read_to_string(dir.join(file)).unwrap_or_default()
     }
 
@@ -1623,5 +1623,124 @@ done
             line.contains(&format!("{} {} {}", at.x, at.y, at.z)),
             "{line}"
         );
+    }
+}
+
+/// The inspector that looks at what an agent built, and has it corrected.
+#[cfg(unix)]
+mod inspection {
+    use std::collections::BTreeSet;
+
+    use bevy::math::IVec3;
+    use serde_json::json;
+    use shared::claude::{ClaudeNews, ThreadId, MAIN_THREAD};
+
+    use super::super::mcp::{self, WORK};
+    use super::super::threads::{Threads, MAX_CORRECTIONS};
+    use super::super::AgentBridge;
+    use super::at_work::{feet_block, Desk};
+    use super::memory::{open, read};
+
+    fn threads(desk: &Desk) -> &Threads {
+        &desk.app.world().resource::<AgentBridge>().threads
+    }
+
+    /// The agent `agent` builds a block of glass `x` blocks ahead of where the player stands.
+    fn build(desk: &mut Desk, agent: ThreadId, x: i32) -> IVec3 {
+        let at = feet_block(desk.player()) + IVec3::new(x, 0, 0);
+        desk.done(
+            agent,
+            json!({ "op": "build", "palette": ["glass"], "cells": [at.x, at.y, at.z, 0] }),
+        );
+        at
+    }
+
+    /// Starts an agent that builds, and lets it end: it and its inspector.
+    fn built_and_inspected(desk: &mut Desk) -> (ThreadId, ThreadId) {
+        let builder = desk.start_agent();
+        build(desk, builder, 3);
+        desk.tell(builder, "finish");
+        desk.until(|desk| threads(desk).inspector_of(builder).is_some());
+        (builder, threads(desk).inspector_of(builder).unwrap())
+    }
+
+    /// The bugs caught: an agent that built was not checked; one that built nothing was.
+    #[test]
+    fn an_agent_that_built_is_inspected_and_one_that_built_nothing_is_not() {
+        let mut desk = open(tempfile::tempdir().unwrap(), "a tower");
+        let idle = desk.start_agent();
+        desk.tell(idle, "finish");
+        desk.until(|desk| !threads(desk).is_working(idle));
+        assert_eq!(threads(&desk).inspector_of(idle), None);
+
+        let (_, inspector) = built_and_inspected(&mut desk);
+        assert!(threads(&desk).is_inspector(inspector));
+        assert!(threads(&desk).is_working(inspector));
+        // it is given the task of the agent it inspects
+        let input = read(desk.folder(), "input.log");
+        assert!(input.contains("Its task: build it"), "{input}");
+    }
+
+    /// The bugs caught: an inspector could build or run commands, write to another agent, or
+    /// send corrections without end.
+    #[test]
+    fn the_inspector_only_reads_and_corrects_its_agent_at_most_twice() {
+        let tools = mcp::tools_of(Some(2), true);
+        let names: Vec<&str> = tools
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        for acting in WORK
+            .iter()
+            .chain(&["command", "undo", "redo", "teleport", "start_agent"])
+        {
+            assert!(!names.contains(acting), "{acting} in {names:?}");
+        }
+        assert!(names.contains(&"look") && names.contains(&"tell_agent"));
+
+        let mut desk = open(tempfile::tempdir().unwrap(), "a tower and a wall");
+        let other = desk.start_agent();
+        let (builder, inspector) = built_and_inspected(&mut desk);
+
+        // the server refuses what it has no tool for
+        let at = feet_block(desk.player()) + IVec3::new(-4, 0, 0);
+        let refused = desk.call(
+            inspector,
+            json!({ "op": "build", "palette": ["glass"], "cells": [at.x, at.y, at.z, 0] }),
+        );
+        assert_eq!(refused["ok"], false);
+        assert_ne!(desk.block(at), shared::world::BlockId::from_name("glass"));
+        let command = json!({ "op": "command", "line": "/time set day" });
+        assert_eq!(desk.call(inspector, command)["ok"], false);
+        let to_other = json!({ "op": "tell_agent", "agent": other, "message": "fix it" });
+        assert_eq!(desk.call(inspector, to_other)["ok"], false);
+
+        let fix = json!({ "op": "tell_agent", "agent": builder, "message": "a hole at 1 2 3" });
+        for _ in 0..MAX_CORRECTIONS {
+            desk.done(inspector, fix.clone());
+        }
+        assert_eq!(
+            desk.call(inspector, fix)["ok"],
+            false,
+            "past the rounds allowed"
+        );
+
+        // the agent makes them, ends, and the same inspector looks again
+        desk.tell(builder, "finish");
+        let news =
+            desk.until(|desk| read(desk.folder(), "input.log").contains("made your corrections"));
+        let inspectors: BTreeSet<ThreadId> = news
+            .iter()
+            .filter_map(|news| match news {
+                ClaudeNews::Thread(head) => Some(head.id),
+                _ => None,
+            })
+            .filter(|id| threads(&desk).is_inspector(*id))
+            .chain([inspector])
+            .collect();
+        assert_eq!(inspectors.len(), 1, "one inspector for one work");
+        assert_eq!(threads(&desk).inspector_of(builder), Some(inspector));
+        assert_eq!(threads(&desk).inspector_of(other), None);
+        assert!(!threads(&desk).is_inspector(MAIN_THREAD));
     }
 }
