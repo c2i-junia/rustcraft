@@ -339,10 +339,14 @@ fn a_block_added_to_the_files_of_a_running_server_is_given_and_placed_after_a_re
     // 3. A word added to the list of the woods, and /reload: the wood, its palette and its
     // recipes reach the player
     let palette = folder.join("palette.ron");
-    let text = std::fs::read_to_string(&palette).unwrap().replace(
-        r#"["oak", "spruce", "jungle", "willow", "acacia"]"#,
-        r#"["oak", "spruce", "jungle", "willow", "acacia", "cherry"]"#,
+    // whatever woods the list holds today: the word goes after its first one
+    let text = std::fs::read_to_string(&palette).unwrap();
+    let woods = r#"{"w": ["oak","#;
+    assert!(
+        text.contains(woods),
+        "the list of the woods begins with the oak"
     );
+    let text = text.replacen(woods, r#"{"w": ["oak", "cherry","#, 1);
     std::fs::write(&palette, text).unwrap();
     client.chat("/reload");
     assert_eq!(client.wait_for_chat(), "Content files reloaded");
