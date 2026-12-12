@@ -2428,7 +2428,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "client"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "ab_glyph",
  "accesskit",
@@ -6632,7 +6632,7 @@ dependencies = [
 
 [[package]]
 name = "rustcraft-android"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "bevy",
  "client",
@@ -6643,7 +6643,7 @@ dependencies = [
 
 [[package]]
 name = "rustcraft-game"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "client",
  "server",
@@ -6882,7 +6882,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "base64 0.22.1",
  "bevy",
@@ -6947,7 +6947,7 @@ dependencies = [
 
 [[package]]
 name = "shared"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "bevy",
  "bevy_ecs",

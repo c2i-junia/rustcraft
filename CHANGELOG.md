@@ -7,6 +7,230 @@ What changed for players and operators in the last 5 versions of Rustcraft. Ever
 version has its page in [`docs/releases/`](docs/releases/README.md). What the next version will bring is in
 [`changelog.d/`](changelog.d/): `just xtask changelog` prints it.
 
+## Rustcraft 0.28
+
+Released on 2026-12-12. Network protocol 191: it changed, a game and a server of an earlier version do not join this one.
+
+Claude builds with you in your worlds and directs agents, the world grows nine new lands and four woods under a solar system you can fly to, and the launcher is laid out anew with your account in it.
+
+### New
+
+#### Account
+
+- Solo worlds can be kept in the cloud, with your Rustcraft account, to carry on playing them on another computer or on Android. Each world has its cloud off until you turn it on under Singleplayer; then it is sent each time you leave it, the worlds of the cloud missing from the device are listed there to download, and when a world changed on both sides the game asks which copy to keep. Only admins can turn it on for now. On rustcraft.dev, the Admin button becomes login: log in with your game account to see your name, skin, friends and worlds in the cloud, download or delete them, and reach the admin pages if you are staff.
+- The game no longer asks for a name or an account when it starts: it opens on the menu, and solo plays without an account. A Rustcraft account is asked only when something needs one: joining the official server or another server, opening the friends, or changing your skin. The account window logs in or creates an account, then carries on with what you asked. The local player name is gone: you play as your account, or as Player without one, and your solo worlds keep your inventory and position when you log in or out. Log out from the account window, from the button of your name on the menu. On rustcraft.dev, the login page can also create an account, and logging out there ends the session.
+
+#### Claude
+
+- `/claude` remembers a world after it closes: the places you name ("here is my base"), your tastes, the work under way and a journal of what its agents built, in `saves/<world>/claude/memory.md`, which you can read and edit. The conversation picks up where it stopped when the world opens again.
+- An inspector checks what each agent of `/claude` built: it looks at the work from a few sides, compares it with the task and has the agent fix holes, floating blocks, stairs the wrong way or missing doors and light, two rounds at most, then tells Claude. `agent/claude.json` in the game folder sets the model of Claude, of the agents and of the inspector, and turns the inspection off.
+
+#### Content
+
+- New grounds and plants, all in the creative inventory: podzol, mycelium, coarse dirt, peat, red sand, sandstone, red sandstone, calcite, packed ice and blue ice; lavender, the large fern, the dead bush and the leaf litter, fallen leaves lying flat on the ground. Saplings and berry bushes grow on podzol, mycelium, coarse dirt and peat as on dirt, and a hoe tills podzol and peat. Four sand make a sandstone, red sand smelts to glass too, and peat burns in a furnace a little longer than planks. The large fern, the dead bush and the lavender fit a flower pot. No biome has them yet.
+- Four new woods: birch, dark oak, maple and larch. Each has its log, planks, leaves and sapling, and the slabs, stairs, door, trapdoor, fence gate, table and chair of its planks, all in the creative inventory, with their recipes, campfires and furnace fuel. Maple leaves stay a fixed autumn red and larch needles a pale gold whatever the biome; birch leaves take the colour of the climate as oak leaves do. Their saplings grow the oak's shape in their own wood. No biome grows these trees yet.
+
+#### Electricity
+
+- Electricity goes aboard. A vehicle's electrical blocks form networks of their own that run while it sails, rolls or flies: batteries, solar panels, cables, breakers, and combustion generators that burn the vehicle's tank (a fuel used on one pours into it). The machines that need the world around them say *Not on vehicles* there. The Codex's electricity guide has a new part, **Aboard**.
+
+  - **Electric motor**: drives propellers and wheels as an engine does, on the power aboard. With engines aboard, the engines give first and the motors the rest.
+  - **Ion thruster**: a weak push that needs no air, no fuel and no ergol, to cruise in the Void on sunlight. Its jet glows cyan.
+  - **Ship plug and shore socket**: rest a ship's plug against a socket on the ground, anchored or nearly still, and the shore's power charges the ship, up to 4 kW, one way. Both light up with a click while energy flows.
+  - **Solar in the Void**: above y 1 500, a panel gives twice its noon power, day and night, in any weather.
+  - **Air regenerator**: fills a sealed room's air on power instead of ice, half as fast as an air generator.
+  - At the helm, the line over the hotbar shows the charge of the batteries aboard, and says when the motors are short of power. The multimeter reads the blocks of a vehicle.
+  - A new world rule, `drilling`, lets an operator forbid the drills (`/gamerule drilling false`).
+
+  Electric motors whine, ion thrusters hiss and air regenerators whir.
+
+#### Game
+
+- `/kill` says how many creatures it spared and why. `/kill wolf 8 tame` also takes away your own tame wolves, never those of other players, and `/kill <id>` takes away a single creature.
+- Twenty new commands, with their names and arguments suggested as you type. Blocks: `/setblock`, `/replace`, `/copy`, `/cut`, `/paste`, `/stack`, `/blueprint` and `/find`. Creatures: `/summon` (young, tame or still if you like) and `/kill`. Players: `/effect`, `/heal`, `/clear`, `/enchant` and `/spawnpoint`. And `/explode`, `/lightning`, `/sound`, `/title` and `/seed`. `/fill` takes a mix of blocks and may change the empty cells only, `/time set` takes any hour and `/time add` lets hours go by, `/weather` takes a duration, and `/give` takes the player it is for. Fences and walls may now be laid by `/fill` and the Architect mode. A name the game does not know is answered with those near it.
+- In a world of your own, ask `/claude` to play for you ("walk me to the village", "mine this for me") and Claude takes the controls of your own player, under the rules of the game: it walks, looks, picks from the hotbar and uses its hands as you would, and a banner at the top of the screen says so. Any key or click of yours takes the hand back at once; the keys that open Claude's drawer and the chat do not, so you can talk to it while it plays.
+- The agents of `/claude` can shape a whole place: reshape the ground (hills, hollows, flat
+  ground, rivers and ponds, painted paths), lay roads with stairs, bridges and tunnels, grow woods,
+  rocks and flowers, and build in the style of a building already there. Each of these is one step
+  of `/undo`, and what a player built is left alone.
+- Ask `/claude` to play with you and a player named Claude joins you in your world. It plays under the same rules as you: in survival it starts with an empty inventory, gets hungry, can die and respawns, and it walks, mines, builds, crafts, fights, eats and talks in the chat like any player. Ask Claude to leave and it goes.
+- The key that talks to Claude (`.` by default, `:` on an AZERTY keyboard) now opens the drawer of Claude on the right, over the game, with its field ready to write, instead of a field over the hotbar. The Claude button of the pause menu opens the same drawer and closes the menu, so the game goes on behind it; so does the key of the threads from the menu.
+- The threads of `/claude` read better: each tool an agent calls is one line in plain words, which a click unfolds, and its refusals show in red. Claude shows its plan for a request of several tasks, ticked as its agents go, and a build in progress has a bar on its card and its badge. The pictures the agents take show in their transcript, larger on a click. A toast tells when an agent ends and where it worked. A new key, `.` by default, opens a field over the hotbar to talk to Claude without opening the drawer.
+- The work of Claude shows in the world. A small amber spark floats over your shoulder once you talk to Claude: it beats while Claude works and lights up as it answers. Each agent at work sends a small cyan builder to where it works, which hovers over the layer it lays; a pale beam stands over its site, outlined, and a mark shows it on the minimap. A soft sound comes from the builder at each layer. Settings → Interface → "Claude in the world" hides all of it.
+- What you ask `/claude` for is placed from where you stood and looked as you wrote it: walk on
+  freely, "in front of me" and "here" stay where they were. A message written to an agent places
+  its work from where you are as you write it.
+- What the agents of `/claude` build rises layer by layer from the ground in a few seconds instead
+  of appearing at once. It is still one step of `/undo`.
+- The builders of Claude's agents are in Claude's orange, with "Claude" written over their heads, and so are the beams over their sites and their marks on the minimap.
+- Claude (`/claude`) now directs agents. Ask for a house: Claude hands it to an agent that builds it,
+  and stays free to talk, to start other agents (up to four work at once) and to tell you when each
+  one is done.
+
+  Their threads show in a panel like the friends', on F12, with `/claude` alone or from the badge
+  each one has at the top right while it works. Open a thread to follow what it does step by step,
+  write to it, or stop it.
+
+#### Graphics
+
+- A player who dies no longer just vanishes: a white flash, and its body bursts into little cubes of the colours of its skin, which bounce on the ground and fade within a second, with sparkles and a pop. Everyone near sees it, and the body is hidden until the player comes back.
+
+#### Launcher
+
+- The launcher is laid out anew, in the look of the admin site: a side bar with your account, your friends online (Join plays the official server and joins them), What's new and Settings, and for the game three tabs. Play shows the installation to play and one big button, which installs, updates or plays. Installations lists them as rows to search, sort by last played or name and filter by channel, with a full-page form to make or edit one (name, icon, version, game folder). Patch notes shows a card per version. The hotbar, the versions screen and the official server's status are gone; a fixed version is now chosen in the installation form.
+- You can log in to your Rustcraft account, or create one, from the launcher: the account block at the top of the side bar opens a sign-in page, and the first start offers it without ever being needed to play alone. A new account shows its recovery code once. The game the launcher starts is then signed in, and the side bar's menu logs out or opens the account's page on rustcraft.dev.
+- The game can start straight into a friend's game: `--join-friend <account>` joins the friend as the Join button of the friends panel does, which the launcher's Join button uses. With no account logged in, or a friend that cannot be joined, the game opens its menu and says why.
+
+#### Minigames
+
+- The replay at the end of a round shows what happened, as it happened: every block placed or
+  broken, the arrows, fireballs and other projectiles, the items held, the rolls, the hits and the
+  deaths. Every round of a series has its replay, not only the last one. A panel shows the health
+  of each player at each moment; the view can follow a player from behind or through its eyes
+  (`F5`), and the next player (`N`). The replay plays three times, or
+  less once every player said they saw enough (`G`, or `/replayed`), and the panel
+  shows how many did. Save keeps it in the `replays/` folder of the game, and the new Replays
+  screen of the main menu plays it again at any time.
+
+#### Mobs
+
+- Two wild animals for the new biomes. The deer is light and shy: it runs from who comes near, and from farther who sprints, faster than a player walks; sneak to come close enough to feed it. The elk is the great antlered animal of the North, bigger than a horse: it lets you come, but strike it and it charges you. Both leave leather and venison, a new meat to roast, and both breed. They live in the northern and temperate lands of new worlds, and have spawn eggs in Creative.
+
+#### Movement
+
+- Flying in creative no longer goes through blocks: walls, floors and ceilings stop you as on foot. The new spectator mode (`/spectator`, or `/gamemode spectator`) flies through everything, unseen by the other players, and touches nothing: it neither breaks, places nor uses blocks, strikes, is struck nor picks items up. `/spectator` again gives back the mode you had.
+
+#### Network
+
+- A friend who joins a world opened to friends now plays straight with its host whenever their two boxes allow it (hole punching), instead of through the hub's relay: a lower ping, and the hub no longer carries the game. The hub only introduces the two games, and only to each other (the host and a friend it let in). The game starts through the relay at once and moves to the direct connection within a few seconds once it works, and back to the relay by itself if the direct connection stops answering. Behind a NAT that lets no direct connection through (many mobile networks, strict NATs), from the browser game, or with a game or a hub of before, the game goes through the relay as before. The game menu (Escape), the debug overlay (F3) and the friends' panel say whether the connection is direct or through the relay, the host's panel for each friend, and a short message tells when it changes; never an address. Not a change of the game's protocol: games and hubs of before keep playing together through the relay.
+
+#### Space
+
+- Fly out of the world to the moon, to Rouille and to Givre and back, without a loading screen: the
+  sky and the ship stay in view all the way, the ship keeps its speed, and everyone aboard goes with
+  it. Players go alone too, with a jetpack. Ships go twice as fast in open space, and no longer burn
+  ergol for nothing at full speed. Landing gear holds a ship on the steps of a slope.
+- The moon goes around the Earth: the one you see in the sky is the Pâle, with the phases the sun
+  gives it, and one flies there. Two planets join it, each on its own orbit: Rouille, a desert of
+  red dunes, mesas and canyons under a thin air, and Givre, a ball of cracked ice with glowing
+  crystal spires. All three are round, with ground all around. The Earth is a ball too, with its
+  seas, its clouds and its night side: go over
+  y 1600 and you are in the open space around it; come back from any side and you land there. The
+  asteroids now form a ring around the Earth. What was built on the Pâle stays; what was built on
+  the old asteroids is out of reach.
+
+#### Ui
+
+- A chat message may be up to 1024 characters long, four times as long as before.
+- The chat completes every argument of the commands. A player's name suggests the players connected
+  (in any case, between quotes when it holds a space), a coordinate suggests `~` and the block you aim
+  at, the first of three suggests all three at once (`~ ~ ~`), and `/tp` the top of that block. `/give`
+  suggests a full stack of the item, `/enchant` the levels of the enchantment, `/locate biome` the
+  biomes of the world joined, and `/transfer` the servers you saved. The commands of the mods complete
+  each of their alternatives (`/bedwars skip <seconds> | break <player>`), and the arguments they
+  name a player or an axis. Where nothing can be suggested, the argument expected still shows.
+- Claude sees and does much more in your solo worlds, from afar: it reads the lie of the land, draws pictures of its work from any side and corrects it, builds domes, cones, pyramids and gable roofs whole, fills chests and furnaces, writes signs, opens doors, finds blocks and creatures, and looks up recipes.
+- The pause menu of your solo worlds has a Claude button under Friends: it opens your conversations with Claude and the agents at work, as `/claude` alone does, and tells how many are at work.
+
+#### Vehicles
+
+- In space, a ship with a gyroscope flies every way: the mouse turns it, two keys roll it, and its
+  thrusters push it ahead, back, left, right, up and down. Its dampeners stop it when you let go,
+  or keep it beside the planet or the ship you lock. A new panel draws your ship with how hard
+  each of its six sides pushes, and tells its speed, distance, weight and ergol; marks point to
+  the Earth and the planets. New block: the maneuvering thruster, small and light, for the sides
+  of a ship. The Sparrow is redesigned with them.
+
+#### Website
+
+- rustcraft.dev and its wiki take the look of the game: its charcoal panels, bevelled buttons and
+  inventory slots, and the gold of le Brasier, with one header and one footer on every page. The site
+  gains the pages a game's site has: the world from the surface to space, the official network with a
+  page for each of its games, a download page that puts your system first, the server's status, a
+  media kit, the community with the Discord, and the full changelog of every version with filters by
+  area, the changes of the next version and an Atom feed (`/changelog.xml`). The browser game's
+  loading screen and the account and code pages follow the same look.
+- The home page shows the live totals of the codebase (lines, commits, contributors) and leads to
+  the page on the code.
+- rustcraft.dev has a Code page: the lines of the codebase by language and by folder, the commits,
+  the lines added over the last day, week and month, and their history, updated every 2 minutes.
+
+#### World
+
+- New worlds have nine more lands: the tundra, the snowy taiga, the taiga and the old taiga of giant
+  spruces in the north, the moor of heather, the prairie of golden grass, and the birch, autumn and
+  dark forests. The ice plains become the snowy plains. Birches, maples, larches, spruces and dark
+  oaks grow wild there, on podzol, moss, peat or snow, with heather, lavender, ferns, mushrooms,
+  berries and fallen leaves. `/locate biome taiga` and the others find them. Worlds made before keep
+  their lands.
+
+  The saplings of these woods, and the willow's, grow the tree of their own wood. A dark oak stands on
+  a trunk of 2 x 2 logs, or on a single one where it has no room. The needles of the spruce
+  are of a colder green, in every world.
+- The biomes of new worlds have an air of their own. Mist lies over the moor and the old taiga, golden haze over the prairie, and the water darkens in the North and turns turquoise in the jungle. Leaves fall in the autumn forest, snow is blown over the frozen plains and sand over the desert, petals and pollen drift over the flowers, fireflies rise at night in the woods. And each is heard: wind, birds by day, crickets by night.
+
+### Fixes
+
+#### Claude
+
+- `/claude` turns the stairs, chests, chairs, beds, doors, ladders and wall torches it builds the right way: it names each block by the side it would be placed from, as a hand places it, and reads the blocks of the world back the same way.
+
+#### Combat
+
+- A raised shield is seen at last. In first person it comes up before the eye from the hand that holds it, and covers part of the screen; the model holds it up before its body, its face forward, so that the others see from any side that you block.
+
+#### Graphics
+
+- The shadows no longer flicker: the light of the sun and of the moon turns by small steps every two seconds instead of at every tick, which made the edges of every shadow shimmer.
+
+#### Launcher
+
+- **Play** starts the game again when the launcher runs from its sources (`cargo run`), and a game
+  that stops at once now opens the window that says why. **Open folder** works with a file manager
+  that runs in a terminal, such as yazi, and says so when nothing can open the folder. The
+  launcher no longer offers an "Official server" installation: it installs versions of the game,
+  and a friend's **Join** still picks the version the official server speaks.
+
+#### Mobs
+
+- An animal that runs away jumps onto the blocks in its way and goes round the trees, instead of running in place against them.
+
+#### Official network
+
+- Coming back to a mini-game with `/play` after leaving it no longer leaves you stuck in its waiting room with no panel and no countdown: a game now knows at once that a player left with `/lobby`, `/play` or the pause menu. Such a player also goes away at once from the other players' world and minimap, where it stayed standing.
+- In the lobby, the chat suggests every mini-game after `/play ` again: type a letter or press the arrows to choose one, and `Tab` to take it.
+
+#### Ui
+
+- Claude and its agents no longer teleport you beside what they build: they leave you where you are, whatever they do. Ask for it, as in `/claude teleport me to the village`, and they move you.
+- The interface no longer changes size when a video setting is changed in game. It happened when the world stopped being drawn under 100 % of the render scale, whether you raised the scale yourself or the target frame rate had lowered it: the interface then kept the size of the smaller picture until you sprinted, zoomed or resized the window.
+
+#### Vehicles
+
+- The middle click of creative picks the blocks of a vehicle too: aimed at a part of a boat, a car or an airship, it selects that block in the hotbar as it does on the ground.
+
+#### Website
+
+- The numbers in the titles of rustcraft.dev are drawn in a clearer font: the letters stay pixel.
+
+#### World
+
+- Water and lava flow into the holes made by TNT and other blasts, instead of standing as a wall at their edge. A stream dries up past a hole dug in its bed, and a block placed in a waterfall makes it spill around.
+
+### Balance
+
+#### Pass
+
+- In The Pass, a fall hurts two and a half times as much as elsewhere: a drop of a dozen blocks off a tower onto a bridge kills, while a step of three or four blocks only stings. A new number rule, `fall_damage_percent`, sets how much a fall hurts in any world (`/gamerule fall_damage_percent 250`).
+
+### Mods
+
+#### Mods
+
+- A worldgen mod may declare a solar system with `solar()`: the Earth as a ball, planets with a home
+  in the map and an orbit around the Earth, their gravity, their air and their look from afar, and a
+  ring of asteroids. Rebuild your mods: every component lists the new export.
+
 ## Rustcraft 0.27.1
 
 Released on 2026-12-12. Network protocol 167.
@@ -661,35 +885,6 @@ Ten games on the official network, a waiting room and a ceremony for each round,
 - Rail Rush (rail, Rail Rush in French too), a game of the official network for 1 to 8 players: minecart races over three circuits of rails in the sky, the Dawn Line, the Gorge and the Ember Run. You board a minecart held at the gold start; at GO hold forward, and the powered rails speed you up. Each circuit has two forks, a lime signal beside each: look toward the signal as you come and the switch turns your way onto its shortcut, shorter but over a gap that opens and closes on a cycle; the signal turns yellow before the gap goes and red while it is gone, and taking it then drops you into the void, back to the last station on a new minecart. Alone, you ride the three circuits against your own best ghost, kept by the hub. Two players duel: one rides, then the other against the first one's ghost, the faster takes the circuit, two circuits win. Three to eight ride a grand prix, everyone on their own lane at once, with points by place (10, 8, 6, 5...). Its portal stands on its islet of Le Brasier (/play rail); the hub runs one more instance (HUB_NETWORK_MAX_RUNNING 9). Mod API 0.3.0, also (mods must be rebuilt): world.set-rail lays a rail of a given shape, and mobs.ride seats a player on a minecart, a boat or its steed.
 - Trapline (trapline, Traquenard in French), a game of the official network for 2 to 8 players: runners cross a corridor of eight traps over the void while a trapper fires them from a gallery above, behind glass, by pressing the stone button in front of each trap. A pit opens its floor, a gust throws you off the corridor, a gate closes the way and pushes you back, flames burn whoever stands on them (jump!). Each trap shows it is coming for half a second, then recharges for a few seconds after it fires: its lights, on a post across the corridor and over its button, turn red, yellow in the last second, and green once ready, so the runners learn to read the trapper. A caught runner starts again from the last checkpoint. Two players duel over four rounds, the roles swapping each round, and the lower total time wins; three to eight hunt, one trapper against the others, and the first to cross traps the next round (points for the finishers by place, and for the trapper's catches). Its portal stands on its islet of Le Brasier (/play trapline); the hub runs one more instance (HUB_NETWORK_MAX_RUNNING 10).
 
-## Rustcraft 0.24
-
-Released on 2026-12-02.
-
-The official network opens: a lobby, transfers between servers, a kit for mini-games, combat between players and the first three games.
-
-### Changes
-
-- Mod API 0.3.0, also: a worldgen may lay a veil in its well (veil: a top, a bottom and a number of birds, at most 256), which the players see as a sea of clouds over the columns the pack lowered under it, and as a white fog from inside. Protocol 84: the sky wells carry their veil.
-- A block of content may be heard: its ambience names a looping sound (data/sounds/\<sound>.ogg), played from the nearest chunks that hold such blocks, louder the nearer and the more of them (docs/CONTENT.md).
-- A server can send a player to another server: /transfer \<player> \<host:port>, an operator's command, or any part of the server that fills PendingTransfers. The game follows it only in a session of the official network and only to the host the hub announced, showing "Changing servers..."; anywhere else the transfer is ignored. A transfer that fails brings the player back to the lobby once, then shows the error. Protocol 80.
-- The official server is listed first on the Multiplayer screen, like a saved server (a list saved before it is given it once; removed, it stays removed). Join enters the official network with the hub account (the Account dialog opens for a player not logged in): the game asks the hub where the lobby is, again while it starts, waits for it as for a hosted world ("Joining the official server..."), then joins it. A hub that is full, updating or cannot be reached is said on the error card, whose way back leads to the server list. The Account dialog shows the account's coins and wins on the official network.
-- Servers of the official network: --network-pack \<name> runs the mods of data/network/\<name>/ (built by just build-mods) beside those of the content's packs, and nowhere else; --ephemeral writes nothing, neither the world nor its players, who join with nothing; --world-type void makes a world with no terrain, only what the worldgen mods add. The rules of a world (pvp, hunger, mob_spawning, natural_regen, fall_damage, item_drops, daylight_cycle, weather), all on by default, are set by /gamerule \<rule> [true|false] and soon by the mods. A third game mode, adventure: survival that neither breaks nor places blocks. Protocol 81.
-- Moderation of the official network: an admin mutes an account on the web admin's new Network page, and the servers of the network refuse its chat within a minute ("You are muted on the official server"). /report \<player> \<reason>, open to every player on the official server, sends a report to the hub, which the admins read, resolve or act on from the same page, which also lists the lobbies and games running (kind, phase, players) and stops one. Every server takes 5 chat messages in 10 seconds from a player at most. The web admin's Worlds page and overview count the hosted worlds apart from the network's instances.
-- Mod API 0.3.0 (mods must be rebuilt): a mod hears the players join, leave, die (with the player who killed, by an arrow for now) and respawn, and the blocks they break and place; it reads a player's hub account and health, teleports, heals or kills, feeds, empties the inventory of, sets the game mode and the respawn point of a player; it reads and sets the rules of the world (as /gamerule); and a command of a mod can be open to every player, not the operators only.
-- A mod shows a side panel on the right of a player's screen (a title over up to 15 lines of 40 characters, sent only when it changes) and a line over the hotbar for a few seconds (client::set_sidebar, client::action_bar), for the scores and timers of the official network's games. Protocol 82.
-- The servers of the official network take only the players the hub sends: each start of a lobby or a game gets a netcode private key in its config, and the hub hands a short connect token, for one account and one server, with the lobby it gives (GET /v1/network) and with the places of the queue, which the server passes on with the transfer. A client without a token, or with another account's, is refused, and the packets of a connection are encrypted and authenticated. /transfer is refused on such a server; going back to the lobby after a failed transfer asks the hub again. Hosted worlds, dedicated servers and solo worlds are unchanged. Protocol 83.
-- The mods of the official network reach its hub (network::queue, to_lobby, set_phase, report, profile, games, without waiting in the tick): a lobby sends a player to a game, a game back to the lobby, and the server itself takes the place the hub gives, asking again while the game starts, and sends the player there with its token; a game tells the hub its phase and its results, once per round, and the mod hears the coins credited, the players' profiles and the catalogue of the games. Elsewhere these calls answer "unavailable". Mod API 0.3.0 still; the mods must be rebuilt.
-- The kit of the official network's mini-games (crates/minigame-kit, docs/MINIGAMES.md): a game says how its round starts, ticks, takes deaths, ends and ranks its players, and the kit runs the rest: a waiting room with a countdown once there are enough players, stopped when too few are left and shortened once full; teams; spectators for those out and those who come late; the side panel of each phase; the podium, the results sent to the hub once and the coins told to each player; then everyone back to the lobby. Its state is kept across a reload of the mod.
-- Combat between players: a left click on another player within reach is a blow the server judges, as on a creature (the weapon's damage and recharge, criticals, armour, a raised shield, the throw back, the wear), with half a second of invulnerability after each hit; the struck player flashes red, and the death screen names who slew you. Only while the rule pvp is on, and never between players a mod put in the same team (players::set_team, players::team, Mod API 0.3.0 still): the arrows of the players follow the same rule. A mod hears who killed a player by a blow. Protocol 85.
-- Breaking Ground (floor), the first game of the official network, 2 to 12 players: three floors of snow over the void, watched from a glass box above them. Each player starts on the top floor with a diamond shovel, in survival with no hunger, no blows, no fall damage and nothing dropped; after five seconds the snow crumbles a second after a player stood on it. Whoever falls below the last floor is out and watches from the box; the last one standing wins, the others ranked by the order they fell, and the side panel lists the players still in the game.
-- Parkour (course), a game of the official network for 1 to 16 players: a course of 33 jumps over the void, from a gold start to a gold finish through three light blue checkpoints, its four sections harder and harder (green, yellow, orange, red: wider gaps, single blocks, steps up and aside), every jump within the reach of a sprinting player. In adventure, with no blows, hunger, mob, drops nor fall damage; a fall takes the player back to the last checkpoint it reached, nobody is out. Its time runs over the hotbar, the live ranking (checkpoint, then time) in the side panel; a finisher stays free on the finish. The round ends once everyone finished, or after 5 minutes; the hub gets each finisher's time, the best one winning (2 coins to play, 5 to finish, 10 for the best time).
-- The lobby of the official network (data/network/lobby/): a floating island over the void, where every player arrives in adventure at the spawn, with no fight, hunger, mob, fall damage, drops nor weather, its coins, wins and rounds and the players of each game in the side panel. A portal per game (Breaking Ground north, Parkour east, Arena west), a frame of the game's colour at the end of a path of it: walking through it, or /play \<floor|course|arena>, asks the hub a place, once at a time, and tells how it went (sent, starting, full, failed). A fall off the island brings the player back to the spawn.
-- The Arena (arena), a game of the official network, 4 to 16 players in two teams, Red and Blue: a closed hall of stone over the void, the same seen from either end, with a base of each team's colour at its ends and pillars to take cover behind. Each player appears in its base with an iron sword, a bow, 32 arrows and a suit of iron armour (shift-click to wear it), in adventure: no block broken or placed, no hunger, nothing dropped, and the players of a team do not hurt each other. A death is not the end: it scores an elimination for the killer's team, the player waits five seconds in its team's glass room over the hall, then goes back to its base armed again. The first team to 20 eliminations wins, or the best score after five minutes (equal scores are a draw, which no one wins); a team whose players all left loses. The side panel shows the time left, both scores, the best players and your own eliminations and deaths; the action bar the time left, or the wait before going back.
-- A mod puts armour on a player (players::equip: the piece in its slot, the one it replaces back to the inventory) and brings a dead player back where it respawns without waiting for its click on Respawn (players::respawn, the death screen closing as after the click); Mod API 0.3.0 still. In the Arena the armour is now worn at each appearance, and a player who does not click Respawn is brought back to its base 5 seconds after its death all the same. A game of the official network whose round has ended and that no one is left in stops after 30 seconds instead of 10 minutes, freeing its place for another.
-- Hub: the official network's lobbies and game instances are realms of their own kinds, without an owner and open to every account (no whitelist, the hub's admins as operators). GET /v1/network gives the least full running lobby, or starts one, and the games being played; they run on a budget of their own (--network-max-running, 4), with the realm agent's [profiles.lobby] and [profiles.game] limits, their network pack and nothing saved.
-- Hub: the official network's queue, phases, results and profiles. Its servers ask the hub, with their realm token, for a place in a game (POST /v1/network/queue: the waiting instance with the most players but full ones, or a new instance started on demand, 503 full when none can) or a lobby (POST /v1/network/lobby), tell their phase (PUT /v1/network/phase: a playing or full game takes no one) and report a round's results once per start (POST /v1/network/results), which credits coins (participation 2, win 10; on the course finish 5 and best time 10) and records wins and bests. GET /v1/network/profile gives the account's coins, wins and records. The games are a catalogue, network.toml (--network-config, network.example.toml by default).
-- Deploying the official network: the server's image carries the network packs (lobby, floor, course, arena), their mods built and without their sources, where --network-pack finds them; the hub's compose.yaml gives it the network's budgets and the catalogue of its games (network.example.toml, or the file HUB_NETWORK_FILE names), and the realm agent's example its profiles, 512 MB and a core for a lobby (40 players) or a game (16), after a measure of 165 to 195 MB per server. hub/README.md, "Official network", says how to turn it on for a running hub.
-
 ## Older versions
 
-23 older versions, back to 0.1: [`docs/releases/`](docs/releases/README.md).
+24 older versions, back to 0.1: [`docs/releases/`](docs/releases/README.md).
