@@ -1,0 +1,1 @@
+`ClaudeNews` (feature `rustcraft:claude`) gains `Activity(Activity)`: a thread of `/claude` works at a place of the world, with `thread`, `kind` (`ActivityKind`: `Look`, `Read`, `Build`, `Furnish`, `Hands`), `at` (a point) and `area` (an optional box, both corners included).

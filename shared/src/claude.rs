@@ -40,6 +40,36 @@ pub enum ClaudeNews {
         from: Option<[f32; 3]>,
         at: Option<[f32; 3]>,
     },
+    /// A thread works at a place of the world: the game shows it there (Claude's spark, the
+    /// builder of an agent), told as it calls a tool that names a place, and at each layer of a
+    /// build it lays.
+    Activity(Activity),
+}
+
+/// What a thread does at a place of the world.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Activity {
+    pub thread: ThreadId,
+    pub kind: ActivityKind,
+    /// The point it works at: what it looks at or reads, the layer it lays.
+    pub at: [f32; 3],
+    /// The box it works on, both corners included, when it has one: the build, the box read.
+    pub area: Option<([i32; 3], [i32; 3])>,
+}
+
+/// The kind of work a thread does at a place.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityKind {
+    /// It takes a picture (`look`) toward `at`.
+    Look,
+    /// It reads the world there: blocks, terrain, a search, a chest, mobs.
+    Read,
+    /// It lays blocks: a build, or one of its layers as it goes up.
+    Build,
+    /// It fills a chest or a furnace, writes a sign, switches a lever.
+    Furnish,
+    /// It uses the hands of the player on a block or a mob.
+    Hands,
 }
 
 /// What a thread is.
