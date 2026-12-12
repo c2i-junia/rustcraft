@@ -11,8 +11,8 @@
 //! light (`players::held`, `players::off_hand`). The Veil Serpent swims its ring in the Veil and
 //! breaches at dawn; fed five lantern fruits, it trusts a player, and catches them once a day
 //! when they fall fast into the Veil, setting them down unhurt on safe ground over it (the falls
-//! are watched every 4 ticks, `tick`). `/summon` puts one of the pack's creatures at a point, for
-//! the pictures of the places (`mod/creatures.txt`).
+//! are watched every 4 ticks, `tick`). `/abyss_summon` puts one of the pack's creatures at a point,
+//! for the pictures of the places (`mod/creatures.txt`).
 //!
 //! A creature a player put with a spawn egg (`mobs::hatched`) is out of that life: it lives
 //! around its egg point, anywhere in the world, and is never removed (the `think_hatched`s).
@@ -41,7 +41,7 @@ const LOCATE_Y: i32 = 80;
 const SHAFT_Y: f32 = 50.0;
 /// The lantern fruits a wyvern eats before it is tamed for the player who fed it the last.
 const TAME_FEEDS: u8 = 3;
-/// The creatures `/summon` puts in the world: the pack's kinds.
+/// The creatures `/abyss_summon` puts in the world: the pack's kinds.
 const CREATURES: [&str; 9] = [
     "abyss_swift",
     "abyss_parasol",
@@ -53,7 +53,9 @@ const CREATURES: [&str; 9] = [
     "abyss_snatcher",
     "abyss_serpent",
 ];
-const SUMMON_USAGE: &str = "/summon <creature of the Abyss> <x> <y> <z>";
+/// Not `/summon`: that one is the game's, and a mod that takes a command of the game is refused.
+const SUMMON: &str = "abyss_summon";
+const SUMMON_USAGE: &str = "/abyss_summon <creature of the Abyss> <x> <y> <z>";
 
 /// The Abyss's state: what each creature remembers.
 pub struct Abyss {
@@ -114,7 +116,7 @@ pub struct Abyss {
     serpent_day: Option<u64>,
     falls: Vec<(PlayerId, P3, u64)>,
     catches: Vec<(PlayerId, Catch)>,
-    /// The kinds `/summon` knows, by name.
+    /// The kinds `/abyss_summon` knows, by name.
     creatures: Vec<(&'static str, MobKind)>,
 }
 
@@ -733,7 +735,7 @@ impl Gameplay for Abyss {
         reg.on_use_mob(tortoise);
         // the serpent's, its feeding
         reg.on_use_mob(serpent);
-        reg.command("summon", SUMMON_USAGE);
+        reg.command(SUMMON, SUMMON_USAGE);
         let site = common::site(
             terrain::seed(),
             terrain::surface_height,
@@ -988,7 +990,7 @@ impl Gameplay for Abyss {
         }
     }
 
-    /// `/summon <creature> <x> <y> <z>`: one of the pack's creatures, its feet at the point.
+    /// `/abyss_summon <creature> <x> <y> <z>`: one of the pack's creatures, its feet at the point.
     fn command(
         &mut self,
         _name: &str,

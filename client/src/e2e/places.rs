@@ -26,7 +26,7 @@
 //! shots after it, clear before any. A line `wait 40` runs the game that many seconds before the next shot: the time for a mod's
 //! creatures to appear around the player and fly. A line `summon abyss_tortoise x y z` after a
 //! stand puts a creature of a pack there, its feet at the point (from the centre, as a stand),
-//! once the stand's world is loaded: the pack's mod answers `/summon` (the Abyss's does). A line
+//! once the stand's world is loaded: the pack's mod answers `/abyss_summon` (the Abyss's does). A line
 //! `command /gamemode survival` sends that command right before the wait of the next shot (a
 //! player in survival is a prey to a pack's creatures). A line `up -1` turns the camera of the
 //! shots after it upside down, as a player's where the gravity pulls up (`up 1` back). Blank
@@ -262,7 +262,7 @@ fn snapshot_the_places_of_a_file() {
         );
         for (name, at) in &stand.summons {
             let at = from_centre(*at);
-            h.command(&format!("/summon {name} {} {} {}", at.x, at.y, at.z));
+            h.command(&format!("/abyss_summon {name} {} {} {}", at.x, at.y, at.z));
         }
         if let Some(vault) = places.vault {
             h.world_mut()

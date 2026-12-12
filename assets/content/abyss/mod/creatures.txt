@@ -1,7 +1,7 @@
 # The creatures under the Veil of seed 42 (docs/rfcs/abyss-creatures.md), for the e2e
 # `places` pictures (client/src/e2e/places.rs), in --release:
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/assets/content/abyss/mod/creatures.txt tools/dev/headless.sh 1500 cargo test --release -p client --lib -- --ignored --exact e2e::places::snapshot_the_places_of_a_file
-# Each creature is summoned (`summon`, the gameplay's `/summon`) at a spot of the plan of seed 42
+# Each creature is summoned (`summon`, the gameplay's `/abyss_summon`) at a spot of the plan of seed 42
 # (`--example plan`, as places.txt says) where its kind appears: a tortoise on the wide grass of
 # the Lagoon by the west wall; a weaver on two roots where its web hangs wide and free (found
 # with `common::life::weavers::plan` over the shape's roots). A summon is the stand's, from the
@@ -44,7 +44,7 @@ shot weaver_web_lagoon -33 -235 -127 -57 -236 -128
 # only), so the prowler, south of it, is at its back: it pounces at once (and, the player never
 # turning, kills the player a shot or two later: a shot takes seconds)
 stand 93 -126.5 2
-command /summon abyss_prowler -702.5 -125 143.5
+command /abyss_summon abyss_prowler -702.5 -125 143.5
 wait 1.5
 shot prowler 87 -123 2 94.5 -125.5 5.5
 command /gamemode survival
@@ -58,13 +58,13 @@ shot prowler_pounce_2 86.5 -123 1 91.5 -126.3 2.5
 # 10 east, seen from 5 off; one under its bottom (-90), seen from under it against the Veil
 time 0
 stand -30 -60 -22
-command /summon abyss_snatcher -827.5 -31 107.5
+command /abyss_summon abyss_snatcher -827.5 -31 107.5
 wait 0.3
 shot snatcher_veil_top -24 -21 -36 -30 -30 -30
-command /summon abyss_snatcher -817.5 -46 107.5
+command /abyss_summon abyss_snatcher -817.5 -46 107.5
 wait 0.3
 shot snatcher_in_veil -16 -45 -33.5 -20 -45.5 -30
-command /summon abyss_snatcher -827.5 -93 107.5
+command /abyss_summon abyss_snatcher -827.5 -93 107.5
 wait 1
 shot snatcher_under_veil -24 -99 -37 -30 -92 -30
 
@@ -81,14 +81,14 @@ shot snatcher_under_veil -24 -99 -37 -30 -92 -30
 # tail end alone at the left edge: the body is drawn though the box is off screen
 time 4.94
 stand -10 -10 140
-command /summon abyss_serpent -797.5 -18 305.5
+command /abyss_summon abyss_serpent -797.5 -18 305.5
 wait 0.5
 shot serpent_breach 0 -4 128 -6 -19 168
 time 12
 stand -10 -40 160
-command /summon abyss_serpent -797.5 -46 305.5
+command /abyss_summon abyss_serpent -797.5 -46 305.5
 wait 0.5
 shot serpent_in_veil -8 -40 152 -8 -46 168
-command /summon abyss_serpent -797.5 -46 305.5
+command /abyss_summon abyss_serpent -797.5 -46 305.5
 wait 0.5
 shot serpent_tail -2 -38 150 -2 -42 168

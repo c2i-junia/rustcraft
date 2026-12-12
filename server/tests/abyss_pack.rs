@@ -2075,7 +2075,7 @@ fn the_veil_serpent_is_fed_and_catches_a_trusted_faller_once_a_day() {
     assert!(mods.take_notices().is_empty());
 }
 
-/// `/summon` puts a creature of the pack where it is told, and refuses any other name.
+/// `/abyss_summon` puts a creature of the pack where it is told, and refuses any other name.
 #[test]
 fn summon_puts_a_creature_of_the_abyss_at_a_point() {
     let (_tmp, _paths, mut mods, mut world_map, floor) = deep_world("grass");
@@ -2085,7 +2085,10 @@ fn summon_puts_a_creature_of_the_abyss_at_a_point() {
         floor.as_vec3() + Vec3::new(0.5, 1.9, 0.5),
     );
     let feet = floor.as_vec3() + Vec3::new(10.5, 1.0, 4.5);
-    let line = format!("summon abyss_tortoise {} {} {}", feet.x, feet.y, feet.z);
+    let line = format!(
+        "abyss_summon abyss_tortoise {} {} {}",
+        feet.x, feet.y, feet.z
+    );
     let answer = mods.run_command(&line, 1, &mut world_map);
     assert_eq!(answer.as_deref(), Some("Summoned abyss_tortoise"));
     let tortoises = creatures(&world_map, "abyss_tortoise");
@@ -2094,16 +2097,16 @@ fn summon_puts_a_creature_of_the_abyss_at_a_point() {
     };
     assert_eq!(at, feet + Vec3::Y * 1.1);
     let answer = mods
-        .run_command("summon sheep 0 0 0", 1, &mut world_map)
+        .run_command("abyss_summon sheep 0 0 0", 1, &mut world_map)
         .unwrap();
     assert!(
         answer.starts_with("sheep is no creature of the Abyss"),
         "{answer}"
     );
     let answer = mods
-        .run_command("summon abyss_weaver 0 0", 1, &mut world_map)
+        .run_command("abyss_summon abyss_weaver 0 0", 1, &mut world_map)
         .unwrap();
-    assert_eq!(answer, "/summon <creature of the Abyss> <x> <y> <z>");
+    assert_eq!(answer, "/abyss_summon <creature of the Abyss> <x> <y> <z>");
     assert!(mods.take_notices().is_empty());
 }
 
