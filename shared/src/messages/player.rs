@@ -421,6 +421,22 @@ pub struct PlayerStruck {
 /// How far from the target a player is told of a blow (`PlayerStruck`), in blocks.
 pub const STRUCK_SEEN: f32 = 64.0;
 
+/// A player died: the clients within `SLAIN_SEEN` blocks draw it bursting where it was
+/// (`client::player::burst`), whatever killed it and wherever it comes back.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct PlayerSlain {
+    pub id: PlayerId,
+    /// The middle of its box when it died.
+    pub at: Vec3,
+    /// The way it faced, about the vertical, in radians (`Look::yaw`).
+    pub yaw: f32,
+    /// The height of its box, in blocks.
+    pub height: f32,
+}
+
+/// How far from a player who died the others are told of it (`PlayerSlain`), in blocks.
+pub const SLAIN_SEEN: f32 = 96.0;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct PlayerFrameInput {
     /// The number of the input, from 1, one more for each input the client simulates (`InputSeq`

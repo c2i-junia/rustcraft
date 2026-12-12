@@ -405,6 +405,8 @@ pub enum ServerToClientMessage {
     Vehicles(vehicle::VehicleNews),
     /// Where the vehicles in view are (unreliable, `STC_SNAPSHOT_CHANNEL`).
     VehicleMotions(vehicle::VehicleMotions),
+    /// A player near the player of this client died (`PlayerSlain`).
+    PlayerSlain(PlayerSlain),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.
@@ -1495,6 +1497,15 @@ mod tests {
             (
                 ServerToClientMessage::VehicleMotions(vehicle::VehicleMotions::default()),
                 88,
+            ),
+            (
+                ServerToClientMessage::PlayerSlain(PlayerSlain {
+                    id: 0,
+                    at: Vec3::ZERO,
+                    yaw: 0.0,
+                    height: 1.8,
+                }),
+                89,
             ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");

@@ -428,6 +428,11 @@ pub struct Player {
     /// fall is put on it.
     #[serde(skip)]
     pub last_mob_hit: Option<(MobKind, u32)>,
+    /// Where the player died, the middle of its box, until the server told the clients
+    /// (`messages::PlayerSlain`), which draw it bursting there. Kept apart from its position, as
+    /// a game may bring it back elsewhere within the tick.
+    #[serde(skip)]
+    pub slain_at: Option<Vec3>,
     /// The ticks of air left, up to `MAX_AIR`, while the eyes are in a liquid. Not saved: a
     /// player who joins breathes.
     #[serde(skip, default = "full_air")]
@@ -934,6 +939,7 @@ impl Player {
             self.waypoints.last_death = Some(self.position.floor().as_ivec3());
             let thrown_by = self.last_mob_hit.map(|(kind, _)| kind);
             self.death_cause = Some(DeathCause::of(source, thrown_by));
+            self.slain_at = Some(self.position);
         }
         true
     }
@@ -1127,6 +1133,7 @@ impl Player {
             portal_rest: None,
             invulnerable_ticks: 0,
             last_mob_hit: None,
+            slain_at: None,
             air: MAX_AIR,
             drowning_ticks: 0,
             bottle: MAX_BOTTLE,

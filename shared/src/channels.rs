@@ -179,6 +179,7 @@ impl ChannelResolvableExt for ServerToClientMessage {
             | ServerToClientMessage::OwnInventory(_)
             | ServerToClientMessage::OwnVitals(_)
             | ServerToClientMessage::PlayerStruck(_)
+            | ServerToClientMessage::PlayerSlain(_)
             | ServerToClientMessage::PlayerLooks(_)
             | ServerToClientMessage::MobUpdate(_)
             | ServerToClientMessage::MobStates(_)

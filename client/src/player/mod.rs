@@ -10,6 +10,7 @@ pub mod accessories;
 mod air_moves;
 pub mod armour;
 pub mod blows;
+pub mod burst;
 pub mod compass;
 mod controller;
 pub mod cosmetics;
@@ -68,6 +69,8 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<blows::ViewHold>()
         .init_resource::<blows::LocalSwingClock>()
         .init_resource::<trails::TrailLooks>()
+        .init_resource::<burst::BurstLooks>()
+        .add_message::<burst::PlayerSlainSeen>()
         .add_message::<blows::LocalSwing>()
         .add_message::<blows::Swung>()
         .init_resource::<duel::Duels>()
@@ -338,7 +341,8 @@ pub fn player_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                model::hide_the_body_from_an_eye_through_a_portal,
+                model::hide_bodies,
+                (burst::burst_slain_players, burst::fly_bursts).chain(),
                 eating::throw_crumbs,
                 dust::kick_up_dust,
                 embers::throw_wing_embers,

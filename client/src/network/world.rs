@@ -707,6 +707,9 @@ pub fn update_world_from_network(
             ServerToClientMessage::PlayerStruck(struck) => {
                 commands.write_message(crate::mob::strikes::PlayerStruckSeen(struck));
             }
+            ServerToClientMessage::PlayerSlain(slain) => {
+                commands.write_message(crate::player::burst::PlayerSlainSeen(slain));
+            }
             ServerToClientMessage::Blast { at, power } => {
                 commands.write_message(crate::world::tnt::BlastSeen { at, power });
             }

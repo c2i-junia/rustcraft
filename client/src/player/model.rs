@@ -1120,22 +1120,25 @@ pub fn apply_pose(
     }
 }
 
-/// Hides the local player's model in first person while its camera is drawn from the other side
-/// of a portal (`EyeThroughPortal`): the eye is then out of the head, and would see the body
-/// below it in the picture through the portal, where a player never sees itself.
-pub fn hide_the_body_from_an_eye_through_a_portal(
+/// Hides the model of a player who is dead: it burst where it died (`burst`), and lies nowhere
+/// until it comes back. Hides the local player's model in first person, too, while its camera is
+/// drawn from the other side of a portal (`EyeThroughPortal`): the eye is then out of the head,
+/// and would see the body below it in the picture through the portal, where a player never sees
+/// itself.
+pub fn hide_bodies(
     eye: Res<EyeThroughPortal>,
     view_mode: Res<ViewMode>,
-    players: Query<&Children, With<CurrentPlayerMarker>>,
+    players: Query<(&Player, &Children, Has<CurrentPlayerMarker>)>,
     children: Query<&Children>,
     mut roots: Query<&mut Visibility, With<PlayerModelRoot>>,
 ) {
-    let visibility = if eye.is_through() && *view_mode == ViewMode::FirstPerson {
-        Visibility::Hidden
-    } else {
-        Visibility::Inherited
-    };
-    for player_children in &players {
+    let through = eye.is_through() && *view_mode == ViewMode::FirstPerson;
+    for (player, player_children, local) in &players {
+        let visibility = if player.is_dead() || (local && through) {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
         for body in player_children {
             for descendant in children.iter_descendants(*body) {
                 if let Ok(mut root) = roots.get_mut(descendant) {

@@ -1,0 +1,1 @@
+A player who died is told to the clients near where it died (`ServerToClientMessage::PlayerSlain`): its id, the middle of its box, the way it faced and its height, so that they draw it bursting there wherever it comes back.

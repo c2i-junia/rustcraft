@@ -477,6 +477,8 @@ pub fn register_systems(app: &mut App) {
                 (
                     world::player_states::broadcast_player_states_system,
                     crate::mob::combat::send_strikes_system.in_set(FeatureSet::Combat),
+                    // the deaths after the blows that dealt them
+                    world::player_states::broadcast_slain_system,
                 )
                     .chain(),
                 // the blocks and the cracks before the chunks of the world tick, which hold

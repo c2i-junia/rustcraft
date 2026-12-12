@@ -14,8 +14,8 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::messages::{
-    OwnInventory, OwnMotion, OwnVitals, PlayerId, PlayerMotion, PlayerSnapshot, PlayerStateView,
-    ServerToClientMessage, PLAYER_MOTIONS_PER_SNAPSHOT,
+    OwnInventory, OwnMotion, OwnVitals, PlayerId, PlayerMotion, PlayerSlain, PlayerSnapshot,
+    PlayerStateView, ServerToClientMessage, PLAYER_MOTIONS_PER_SNAPSHOT, SLAIN_SEEN,
 };
 use shared::players::air::{bubble, BUBBLES};
 use shared::players::Player;
@@ -82,6 +82,47 @@ pub fn motion_period(distance: f32, culled: f32) -> Option<u64> {
         Some(4)
     } else {
         None
+    }
+}
+
+/// The deaths of the tick (`Player::slain_at`), each taken once, with who is told of it: the
+/// players within `SLAIN_SEEN` blocks of where it died, itself included, bots aside.
+pub fn take_slain(players: &mut HashMap<PlayerId, Player>) -> Vec<(PlayerId, PlayerSlain)> {
+    let slain: Vec<PlayerSlain> = players
+        .values_mut()
+        .filter_map(|player| {
+            let at = player.slain_at.take()?;
+            let ahead = player.camera_transform.forward();
+            Some(PlayerSlain {
+                id: player.id,
+                at,
+                yaw: f32::atan2(-ahead.x, -ahead.z),
+                height: player.height,
+            })
+        })
+        .collect();
+    let mut told = Vec::new();
+    for player in players.values() {
+        if crate::bots::is_bot(player.id) {
+            continue;
+        }
+        for death in &slain {
+            if player.position.distance(death.at) <= SLAIN_SEEN || player.id == death.id {
+                told.push((player.id, *death));
+            }
+        }
+    }
+    told
+}
+
+/// Tells the clients of the players who died in the tick (`take_slain`), so that they draw them
+/// bursting where they died.
+pub fn broadcast_slain_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    mut server: ResMut<RenetServer>,
+) {
+    for (to, death) in take_slain(&mut world_map.players) {
+        server.send_game_message(to, ServerToClientMessage::PlayerSlain(death));
     }
 }
 
@@ -332,5 +373,36 @@ mod tests {
         assert_eq!(motion_period(FULL_RATE_DISTANCE + 1.0, culled), Some(2));
         assert_eq!(motion_period(HALF_RATE_DISTANCE + 1.0, culled), Some(4));
         assert_eq!(motion_period(culled + 1.0, culled), None);
+    }
+
+    #[test]
+    fn a_death_is_told_once_where_it_happened_to_those_near_even_when_brought_back_elsewhere() {
+        use shared::players::game_mode::{DamageSource, MAX_HEALTH};
+        let player = |id, x: f32| {
+            let mut player = Player::new(id, format!("p{id}"), Vec3::new(x, 70.0, 0.0), default());
+            player.game_mode = shared::players::game_mode::GameMode::Survival;
+            (id, player)
+        };
+        let near = SLAIN_SEEN / 2.0;
+        let far = SLAIN_SEEN * 2.0;
+        let mut players: HashMap<PlayerId, Player> =
+            [player(1, 0.0), player(2, near), player(3, far)]
+                .into_iter()
+                .collect();
+        assert!(take_slain(&mut players).is_empty(), "nobody died");
+        let victim = players.get_mut(&1).unwrap();
+        let died_at = victim.position;
+        assert!(victim.hurt(MAX_HEALTH, DamageSource::Fall));
+        // a game brings it back at once, far from there
+        victim.respawn(Vec3::new(far, 70.0, 0.0));
+        let mut told = take_slain(&mut players);
+        told.sort_by_key(|(to, _)| *to);
+        let to: Vec<PlayerId> = told.iter().map(|(to, _)| *to).collect();
+        assert_eq!(to, [1, 2], "itself and who is near where it died");
+        for (_, death) in &told {
+            assert_eq!(death.id, 1);
+            assert_eq!(death.at, died_at);
+        }
+        assert!(take_slain(&mut players).is_empty(), "told once");
     }
 }
