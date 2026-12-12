@@ -312,6 +312,29 @@ impl Game {
         assert!(self.mods.take_notices().is_empty(), "the pack still runs");
     }
 
+    /// Ticks through the end of the game (the replay, the winners, the results) until the hub
+    /// sent each of the `players` to a lobby: however long the end lasts, not a count of ticks.
+    fn end_in_the_lobby(&mut self, players: usize) {
+        let mut transfers = PendingTransfers::with_tokens();
+        let sent = |transfers: &PendingTransfers| transfers.pending().len() == players;
+        // two minutes of the game at most, then the answer of the hub, which comes in its time
+        for _ in 0..2 * 60 * 20 {
+            self.tick(1);
+            self.mods
+                .network_answers(&mut self.world_map, &mut transfers);
+            if sent(&transfers) {
+                return;
+            }
+        }
+        wait_hub(
+            &mut self.mods,
+            &mut self.world_map,
+            &mut transfers,
+            "sent everyone to the lobby",
+            sent,
+        );
+    }
+
     /// The results the hub got, once.
     fn results(&mut self, hub: &testing::FakeHub, within: u64) -> Vec<(String, u64, bool, i64)> {
         self.tick(within);
@@ -513,16 +536,13 @@ fn a_duel_in_the_cage_where_each_hit_throws_farther_and_the_centre_takes_a_round
         ]
     );
 
-    // The results for 15 s, then everyone goes back to the lobby
-    game.tick(15 * 20);
-    let mut transfers = PendingTransfers::with_tokens();
-    wait_hub(
-        &mut game.mods,
-        &mut game.world_map,
-        &mut transfers,
-        "sent everyone to the lobby",
-        |transfers| transfers.pending().len() == 2,
+    // The results show a while, then everyone goes back to the lobby
+    game.tick(20);
+    assert!(
+        hub.requests("POST /v1/network/lobby").is_empty(),
+        "the results show"
     );
+    game.end_in_the_lobby(2);
 }
 
 /// Three players fight each for themselves: around the centre, a kill puts one out, and three
