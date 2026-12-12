@@ -297,3 +297,160 @@ fn a_zone_not_loaded_whole_is_refused_whole() {
         "no zone"
     );
 }
+
+mod roads {
+    use bevy::math::{IVec2, IVec3};
+    use serde_json::{json, Value};
+    use shared::world::{BlockId, ChunkMap};
+
+    use super::super::land::{is_crown, is_wood, Land};
+    use super::super::roads::{path, PathOrder};
+    use super::{apply, block, ground, hill, hills, nature, plant_tree};
+
+    fn laid(chunks: &ChunkMap, value: Value) -> Result<(ChunkMap, Value), String> {
+        let order: PathOrder = serde_json::from_value(value).expect("a path");
+        let mut land = Land::new(chunks);
+        let (edit, told) = path(&mut land, &nature(), &order, IVec3::ZERO)?;
+        Ok((apply(chunks, &edit), told))
+    }
+
+    fn route(told: &Value) -> Vec<IVec3> {
+        serde_json::from_value(told["route"].clone()).expect("a route")
+    }
+
+    /// A river of water across the whole land, along x, between z = `z0` and `z1`, its top a
+    /// block under the lowest ground.
+    fn river(chunks: &mut ChunkMap, z0: i32, z1: i32) -> i32 {
+        let top = 2;
+        for x in -48..48 {
+            for z in z0..=z1 {
+                for y in top - 3..=hill(x, z) {
+                    let at = IVec3::new(x, y, z);
+                    match y <= top {
+                        true => chunks.set_block(at, block("water")),
+                        false => {
+                            chunks.remove_block(at);
+                        }
+                    }
+                }
+            }
+        }
+        top
+    }
+
+    /// The bug caught: a road whose line skipped a cell, climbed a wall, or missed one of its
+    /// ends, or whose surface was not laid along it.
+    #[test]
+    fn a_road_links_its_ends_by_side_by_side_cells_that_climb_a_block_at_most() {
+        let chunks = hills();
+        let (from, to) = (IVec2::new(-30, -20), IVec2::new(30, 25));
+        let (after, told) = laid(
+            &chunks,
+            json!({ "points": [from.to_array(), to.to_array()], "width": 3 }),
+        )
+        .unwrap();
+        let line = route(&told);
+        assert_eq!(line.first().map(|at| IVec2::new(at.x, at.z)), Some(from));
+        assert_eq!(line.last().map(|at| IVec2::new(at.x, at.z)), Some(to));
+        for pair in line.windows(2) {
+            let step = pair[1] - pair[0];
+            assert_eq!(step.x.abs() + step.z.abs(), 1, "side by side: {pair:?}");
+            assert!(step.y.abs() <= 1, "a block at most: {pair:?}");
+        }
+        let gravel = BlockId::from_name("gravel");
+        for at in &line {
+            assert_eq!(
+                after.get_block(*at).map(|b| b.id),
+                gravel,
+                "the road at {at}"
+            );
+            // walkable: a stair or nothing over it
+            let over = after.get_block(*at + IVec3::Y);
+            assert!(over.is_none_or(|b| b.id.is_stairs()), "{at}: {over:?}");
+            assert!(after.get_block(*at + IVec3::Y * 2).is_none(), "{at}");
+        }
+        assert!(
+            told["stairs"].as_u64().unwrap() > 0,
+            "the hills are climbed with stairs"
+        );
+    }
+
+    /// The bug caught: a road went through water, or a bridge was not laid over it.
+    #[test]
+    fn a_road_goes_around_water_or_crosses_it_on_a_bridge() {
+        let mut chunks = hills();
+        let top = river(&mut chunks, -3, 3);
+        let points = json!([[0, -20], [0, 20]]);
+        assert!(
+            laid(&chunks, json!({ "points": points })).is_err(),
+            "no way around a river across the whole land"
+        );
+        let (after, told) = laid(&chunks, json!({ "points": points, "water": "bridge" })).unwrap();
+        assert!(told["bridge"].as_u64().unwrap() > 0, "{told}");
+        for at in route(&told) {
+            if (-3..=3).contains(&at.z) {
+                assert!(at.y > top, "over the water: {at}");
+                assert!(after.get_block(at).is_some(), "a deck at {at}");
+            }
+        }
+    }
+
+    /// The bug caught: a tree on the way of a road was cut at its foot and left floating.
+    #[test]
+    fn a_tree_on_the_way_of_a_road_goes_whole() {
+        let mut chunks = hills();
+        let base = plant_tree(&mut chunks, IVec2::new(0, 0));
+        let (after, _) = laid(
+            &chunks,
+            json!({ "points": [[-12, 0], [12, 0]], "width": 3 }),
+        )
+        .unwrap();
+        for x in base.x - 3..=base.x + 3 {
+            for z in base.z - 3..=base.z + 3 {
+                for y in base.y..base.y + 8 {
+                    let there = after.get_block(IVec3::new(x, y, z));
+                    assert!(
+                        there.is_none_or(|b| !is_wood(b.id) && !is_crown(b.id)),
+                        "{x} {y} {z}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The bug caught: a tunnel dug a cut open to the sky, or left no room to walk.
+    #[test]
+    fn a_tunnel_goes_straight_under_a_hill_with_room_to_walk() {
+        let mut chunks = hills();
+        // a high ridge across the way
+        for x in -6..=6 {
+            for z in -40..40 {
+                chunks.fill_box(
+                    IVec3::new(x, hill(x, z), z),
+                    IVec3::new(x, 30, z),
+                    BlockId::Stone,
+                );
+            }
+        }
+        let (from, to) = (IVec2::new(-20, 0), IVec2::new(20, 0));
+        let (after, told) = laid(
+            &chunks,
+            json!({ "points": [from.to_array(), to.to_array()], "tunnel": true, "width": 1 }),
+        )
+        .unwrap();
+        let line = route(&told);
+        for at in &line {
+            assert_eq!(at.z, 0, "straight: {at}");
+            // a stair where it climbs, then room
+            let over = after.get_block(*at + IVec3::Y);
+            assert!(over.is_none_or(|b| b.id.is_stairs()), "room at {at}");
+            assert!(
+                after.get_block(*at + IVec3::Y * 2).is_none(),
+                "room at {at}"
+            );
+        }
+        // under the ridge, its roof stands
+        let middle = line.iter().find(|at| at.x == 0).unwrap();
+        assert_eq!(ground(&after, IVec2::new(0, 0)).0, 30, "{middle}");
+    }
+}

@@ -117,7 +117,7 @@ fn no_arguments() -> Value {
 
 /// The tools that change the world or the player piece by piece: the work of the agents, which
 /// Claude hands them.
-const WORK: [&str; 4] = ["build", "terraform", "furnish", "act"];
+const WORK: [&str; 5] = ["build", "terraform", "path", "furnish", "act"];
 
 /// The tools of the thread `thread` of `/claude`: those that act in the world, but for Claude,
 /// who directs, the tools of the agents instead of their work. Without a thread, for an agent
@@ -488,6 +488,45 @@ fn terraform_tool() -> Value {
     })
 }
 
+fn path_tool() -> Value {
+    json!({
+        "name": "path",
+        "description": "Lays a road, a path, a bridge or a tunnel through `points` ([x, z] or \
+            [x, y, z]; one point: from where the player asked), as one edit of the player, \
+            which `undo` takes back. Along the land, its line is found from point to point: it \
+            climbs or goes down a block at most from a cell to the next, with a stair there, \
+            goes around buildings, and around water, or over it on a bridge with `water`: \
+            `bridge` (a deck of `bridge`, oak planks by default, `rails` on its sides, pillars \
+            under it). With `tunnel`, it goes straight from point to point at an even slope, \
+            dug through the hills (3 blocks of room), and laid on the land where it comes out. \
+            `width` (3 by default, 1 to 9), `block` the road (gravel by default; a mix: \
+            `gravel,cobblestone`), `border` the cells along its sides, `stairs` (hewn stone by \
+            default), `lanterns` every so many cells (on a post beside the road, hung from the \
+            roof of a tunnel), `lantern`. Trees and plants on its way are taken away. Add \
+            points between to lead it. The answer tells its `route`, [x, y, z] for each cell \
+            of its middle (y: the top of the road), its `length`, the `stairs`, `bridge` cells \
+            and `lanterns` laid, and the columns `kept` (built on, left alone).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "points": line_points(),
+                "width": { "type": "integer" },
+                "block": { "type": "string" },
+                "border": { "type": "string" },
+                "stairs": { "type": "string" },
+                "water": { "enum": ["avoid", "bridge"] },
+                "bridge": { "type": "string" },
+                "rails": { "type": "string" },
+                "tunnel": { "type": "boolean" },
+                "lanterns": { "type": "integer" },
+                "lantern": { "type": "string" },
+            },
+            "required": ["points"],
+            "additionalProperties": false,
+        },
+    })
+}
+
 /// The tools that change the world or the player.
 fn acting_tools() -> Vec<Value> {
     vec![
@@ -521,6 +560,7 @@ fn acting_tools() -> Vec<Value> {
             },
         }),
         terraform_tool(),
+        path_tool(),
         json!({
             "name": "furnish",
             "description": "Does at a distance what hands do to the block `at`: puts `items` in a \

@@ -1341,4 +1341,27 @@ mod landscape {
             "up: {layers:?}"
         );
     }
+
+    /// The bug caught: a road took several undos to take back, or left its lanterns.
+    #[test]
+    fn one_undo_takes_a_whole_road_back() {
+        let mut desk = Desk::new("a road to the east");
+        let agent = desk.start_agent();
+        let road = json!({ "op": "path", "points": [[20, 0]], "width": 3, "lanterns": 4 });
+        let told = desk.done(agent, road);
+        let route = told["route"].as_array().unwrap();
+        assert!(route.len() > 1, "{told}");
+        assert!(told["lanterns"].as_u64().unwrap() > 0, "{told}");
+        let gravel = BlockId::from_name("gravel");
+        assert_eq!(desk.block(IVec3::new(10, 0, 0)), gravel);
+        desk.done(agent, json!({ "op": "undo" }));
+        for x in -1..=21 {
+            for z in -3..=3 {
+                assert_eq!(desk.block(IVec3::new(x, 0, z)), Some(BlockId::Stone));
+                for y in 1..=3 {
+                    assert_eq!(desk.block(IVec3::new(x, y, z)), None, "{x} {y} {z}");
+                }
+            }
+        }
+    }
 }

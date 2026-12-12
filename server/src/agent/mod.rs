@@ -37,6 +37,7 @@ pub mod land;
 #[cfg(test)]
 mod land_tests;
 pub mod mcp;
+pub mod roads;
 pub mod shapes;
 pub mod survey;
 pub mod terraform;
@@ -810,6 +811,14 @@ pub fn agent_requests_system(
                 let nature = sky.nature();
                 let mut land = land::Land::new(chunks);
                 match terraform::terraform(&mut land, &nature, &order, origin) {
+                    Ok(done) => order_edit(bridge, &mut world_map, (host, thread), reply, done),
+                    Err(why) => reply.send(error(why)),
+                }
+            }
+            Request::Path(order) => {
+                let nature = sky.nature();
+                let mut land = land::Land::new(chunks);
+                match roads::path(&mut land, &nature, &order, origin) {
                     Ok(done) => order_edit(bridge, &mut world_map, (host, thread), reply, done),
                     Err(why) => reply.send(error(why)),
                 }
