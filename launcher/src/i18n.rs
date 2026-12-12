@@ -164,6 +164,7 @@ texts! {
     backup_failed: "Backup failed for", "Sauvegarde impossible pour";
     settings_sync_failed: "The shared settings could not be copied", "Les réglages partagés n'ont pas pu être copiés";
     launch_failed: "The game cannot start", "Le jeu ne peut pas démarrer";
+    open_failed: "Cannot open", "Impossible d'ouvrir";
     install_failed: "Installation failed for", "Installation impossible pour";
     update_failed: "The launcher update failed", "La mise à jour du launcher a échoué";
     join_needs_newer: "This version of the game cannot join a friend at start: it opens on the official server.", "Cette version du jeu ne sait pas rejoindre un ami au lancement : elle ouvre le serveur officiel.";

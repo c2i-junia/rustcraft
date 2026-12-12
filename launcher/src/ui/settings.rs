@@ -134,7 +134,8 @@ pub fn page(app: &mut App, ui: &mut Ui) {
 
     if open_folder {
         let _ = std::fs::create_dir_all(&app.layout.home);
-        let _ = open::that(&app.layout.home);
+        let home = app.layout.home.clone();
+        app.reveal(&home);
     }
     if app.config.settings.language != before.language {
         app.t = i18n::texts(app.config.settings.language);

@@ -260,7 +260,7 @@ fn crashed(app: &mut App, ctx: &egui::Context, crash: &mut Crash) -> bool {
                 app.copied = Some(std::time::Instant::now());
             }
             if ui.add(Button::new(t.open_log).small()).clicked() {
-                let _ = open::that(&crash.exit.log);
+                app.reveal(&crash.exit.log);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.add(Button::new(t.close).small()).clicked() {

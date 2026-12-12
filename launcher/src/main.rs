@@ -16,6 +16,7 @@ mod net;
 mod notes;
 mod official;
 mod paths;
+mod reveal;
 mod selfupdate;
 mod ui;
 mod worlds;

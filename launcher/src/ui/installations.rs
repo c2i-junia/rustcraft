@@ -267,7 +267,7 @@ fn row(app: &mut App, ui: &mut Ui, installation: &Installation, line_under: bool
     });
     if open.clicked() {
         let _ = std::fs::create_dir_all(&folder);
-        let _ = open::that(&folder);
+        app.reveal(&folder);
     }
     let more = ui.put(more_rect, |ui: &mut Ui| {
         widgets::glyph_button(ui, None, "…", t.more_actions)

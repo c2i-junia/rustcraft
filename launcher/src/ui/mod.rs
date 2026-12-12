@@ -242,6 +242,13 @@ impl App {
         });
     }
 
+    /// Opens a folder or a file in the player's application, saying so when it cannot.
+    pub fn reveal(&mut self, path: &std::path::Path) {
+        if let Err(e) = crate::reveal::reveal(path) {
+            self.error(format!("{} {}: {e}", self.t.open_failed, path.display()));
+        }
+    }
+
     pub fn refresh_index(&mut self, ctx: &egui::Context) {
         if self.index_job.is_none() {
             let cache = self.layout.cache();
