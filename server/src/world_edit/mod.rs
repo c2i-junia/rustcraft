@@ -121,7 +121,7 @@ impl CellEdit {
     }
 
     /// The box of its cells, none when it has none.
-    fn area(&self) -> Option<EditBox> {
+    pub fn area(&self) -> Option<EditBox> {
         let mut cells = self.cells.keys();
         let first = *cells.next()?;
         let (min, max) = cells.fold((first, first), |(min, max), at| {

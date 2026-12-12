@@ -115,6 +115,17 @@ fn column(chunks: &ChunkMap, x: i32, z: i32, from: i32, is_top: bool) -> Option<
     }
 }
 
+/// The height of the ground of the column `x`, `z`, where its chunks are loaded down to it.
+pub fn ground_at(chunks: &ChunkMap, x: i32, z: i32) -> Option<i32> {
+    let chunk = global_block_to_chunk_pos(&IVec3::new(x, 0, z)).xz();
+    let highest = chunks
+        .chunk_positions()
+        .filter(|at| at.xz() == chunk)
+        .map(|at| at.y)
+        .max()?;
+    column(chunks, x, z, (highest + 1) * CHUNK_SIZE - 1, true).map(|column| column.ground)
+}
+
 /// The answer to `terrain`: the columns from `min` to `max`, one every `step` blocks, read from
 /// `top` down or from the sky. `ground` holds the height of each, row by row from the north,
 /// each row from the west; `surface` a letter for the block there, told by `legend`; `over` how

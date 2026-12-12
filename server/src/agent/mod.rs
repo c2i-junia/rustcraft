@@ -25,6 +25,7 @@
 //! tools of the bridge (`threads`). The player follows them all in the threads of the game
 //! (`shared::claude`), which `/claude` alone opens, and writes to them or stops them there.
 
+pub mod activity;
 pub mod api;
 pub mod claude;
 pub mod errands;
@@ -52,7 +53,7 @@ use bevy_renet::RenetServer;
 use rand::Rng;
 use serde_json::{json, Value};
 use shared::claude::{
-    ClaudeNews, ClaudeOrder, ThreadId, MAIN_THREAD, MESSAGE_CHARS, PICTURE_BYTES,
+    ActivityKind, ClaudeNews, ClaudeOrder, ThreadId, MAIN_THREAD, MESSAGE_CHARS, PICTURE_BYTES,
 };
 use shared::features::FeatureCodec;
 use shared::messages::{
@@ -658,6 +659,20 @@ pub fn agent_requests_system(
             Some(near) => IVec3::from(near).as_vec3() + 0.5,
             None => player.position,
         };
+        // where a thread of `/claude` works, for the game to show it
+        if let Some(id) = thread {
+            let anchor = bridge.threads.anchor(id).map(|anchor| anchor.pose);
+            let body = anchor.map_or(player.position, |pose| pose.position);
+            let around = activity::Around {
+                chunks: &world_map.chunks,
+                mobs: &world_map.mobs,
+                searched_from: from(None),
+                feet_y: body.y - player.height / 2.0,
+            };
+            if let Some(place) = activity::place_of(&request, &around) {
+                bridge.threads.activity(id, place);
+            }
+        }
         let chunks = &world_map.chunks;
         match request {
             Request::Ping => reply.send(ok(json!({
@@ -740,6 +755,16 @@ pub fn agent_requests_system(
                     }
                     (from, at, _) => (from, at),
                 };
+                if let Some(id) = thread {
+                    let camera = player.camera_transform;
+                    let ahead = camera.translation + camera.forward() * LOOK_AHEAD;
+                    let place = activity::Place {
+                        kind: ActivityKind::Look,
+                        at: at.map_or(ahead, Vec3::from_array),
+                        area: None,
+                    };
+                    bridge.threads.activity(id, place);
+                }
                 let ticket = bridge.ticket();
                 bridge.looks.insert(ticket, (reply, Instant::now()));
                 let look = ClaudeNews::Look { ticket, from, at };
@@ -754,6 +779,14 @@ pub fn agent_requests_system(
                     reply.send(ok(json!({ "changed": 0 })));
                 }
                 Ok(edit) => {
+                    if let (Some(id), Some(area)) = (thread, edit.area()) {
+                        let place = activity::Place {
+                            kind: ActivityKind::Build,
+                            at: activity::top_of(area),
+                            area: Some((area.min, area.max)),
+                        };
+                        bridge.threads.activity(id, place);
+                    }
                     let ticket = bridge.ticket();
                     bridge.edits.insert(ticket, reply);
                     world_map

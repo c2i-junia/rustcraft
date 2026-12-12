@@ -114,6 +114,26 @@ then.
 - The guides say that "here", "in front of me", "to my left" and `~` are taken from the `[Game]`
   line of the message, never from where the player is now.
 
+### Where the threads work
+
+The game shows where each thread of `/claude` works (Claude's spark, the builder of an agent):
+the server tells the player of the solo world `ClaudeNews::Activity` (`thread`, `kind`, `at`,
+`area`) as a thread calls a tool that names a place (`agent::activity`), one for each call at
+most:
+
+| Tool | `kind` | `at` | `area` |
+|---|---|---|---|
+| `look` | `Look` | the point aimed at (ahead of the eyes of the anchor by default) | |
+| `blocks` | `Read` | the middle of the box | the box |
+| `terrain` | `Read` | the middle, on the ground there (else at the feet of the anchor) | the columns, at that height |
+| `find`, `mobs` | `Read` | `near`, else where the search starts | |
+| `inspect` | `Read` | the block | |
+| `build` | `Build` | the middle of the top of the build | the box of its cells |
+| `furnish` | `Furnish` | the block | |
+| `act` | `Hands` | the first block or mob a step aims at | |
+
+An outside agent (`/agent on`) tells none.
+
 ### On the screen
 
 `client/src/ui/hud/claude/`, for the player of the solo world alone:

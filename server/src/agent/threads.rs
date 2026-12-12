@@ -13,8 +13,11 @@ use std::time::Instant;
 use bevy::math::Vec3;
 use bevy::prelude::Transform;
 use serde_json::{json, Value};
-use shared::claude::{ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD};
+use shared::claude::{
+    Activity, ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD,
+};
 
+use super::activity::Place;
 use super::claude::{answer_detail, call_detail, Event, Failure, Launch, Talk, NAME};
 use super::{guide, http};
 
@@ -199,6 +202,16 @@ impl Threads {
     /// What the game is to be told of the threads since the last call.
     pub fn take_news(&mut self) -> Vec<ClaudeNews> {
         std::mem::take(&mut self.news)
+    }
+
+    /// Tells the game that the thread `id` works at `place`.
+    pub fn activity(&mut self, id: ThreadId, place: Place) {
+        self.news.push(ClaudeNews::Activity(Activity {
+            thread: id,
+            kind: place.kind,
+            at: place.at.to_array(),
+            area: place.area.map(|(a, b)| (a.to_array(), b.to_array())),
+        }));
     }
 
     fn tell(&mut self, id: ThreadId, line: ThreadLine) {

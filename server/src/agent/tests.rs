@@ -954,8 +954,11 @@ mod at_work {
 
     use bevy::math::{IVec3, Vec3};
     use bevy::prelude::{App, Transform};
+    use bevy_renet::{RenetClient, RenetServer};
     use serde_json::{json, Value};
-    use shared::claude::{ClaudeOrder, ThreadId, MAIN_THREAD};
+    use shared::claude::{Activity, ActivityKind, ClaudeNews, ClaudeOrder, ThreadId, MAIN_THREAD};
+    use shared::features::FeatureCodec;
+    use shared::messages::ServerToClientMessage;
     use shared::players::{Player, PLAYER_HEIGHT};
     use shared::world::{BlockId, ChunkMap};
     use shared::{GameFolderPaths, GameServerConfig, SoloHost};
@@ -1007,6 +1010,8 @@ mod at_work {
     /// of its threads go.
     pub struct Desk {
         pub app: App,
+        /// The game of the player, which the server tells of the threads.
+        host: RenetClient,
         calls: Sender<Call>,
         _dir: tempfile::TempDir,
     }
@@ -1023,7 +1028,7 @@ mod at_work {
             app.world_mut()
                 .resource_mut::<GameFolderPaths>()
                 .game_folder_path = dir.path().join("game");
-            connect_local(&mut app, HOST);
+            let host = connect_local(&mut app, HOST);
             app.world_mut()
                 .resource_mut::<AgentBridge>()
                 .threads
@@ -1040,9 +1045,44 @@ mod at_work {
             assert!(bridge.threads.is_working(MAIN_THREAD));
             Self {
                 app,
+                host,
                 calls,
                 _dir: dir,
             }
+        }
+
+        /// What the server told the game of its player of the threads since the last call.
+        pub fn news(&mut self) -> Vec<ClaudeNews> {
+            // what the last tick told, sent at the next
+            self.app.update();
+            let mut server = self.app.world_mut().resource_mut::<RenetServer>();
+            for packet in server.get_packets_to_send(HOST).unwrap() {
+                self.host.process_packet(&packet);
+            }
+            let mut news = Vec::new();
+            for channel in shared::STC_CHANNELS {
+                while let Some(payload) = self.host.receive_message(channel) {
+                    let message = shared::payload_to_game_message(&payload);
+                    if let Ok(ServerToClientMessage::Feature(message)) = message {
+                        news.extend(ClaudeNews::decode(&message).ok());
+                    }
+                }
+            }
+            news
+        }
+
+        /// The activities of the thread `thread` the server told, of the kind `kind`.
+        pub fn activities(&mut self, thread: ThreadId, kind: ActivityKind) -> Vec<Activity> {
+            let news = self.news().into_iter();
+            news.filter_map(|news| match news {
+                ClaudeNews::Activity(activity)
+                    if (activity.thread, activity.kind) == (thread, kind) =>
+                {
+                    Some(activity)
+                }
+                _ => None,
+            })
+            .collect()
         }
 
         /// What the thread `thread` is answered to `request`, updating the server until it is.
@@ -1168,5 +1208,64 @@ mod at_work {
         let fill = json!({ "op": "command", "line": "fill ~ ~-1 ~ ~ ~-1 ~ glass" });
         desk.done(MAIN_THREAD, fill);
         assert_eq!(desk.block(asked - IVec3::Y), BlockId::from_name("glass"));
+    }
+}
+
+/// The places the threads work at, told to the game.
+#[cfg(unix)]
+mod activity {
+    use bevy::math::IVec3;
+    use serde_json::json;
+    use shared::claude::{Activity, ActivityKind};
+
+    use super::at_work::Desk;
+
+    /// Whether `area` holds `at`.
+    fn holds(activity: &Activity, at: IVec3) -> bool {
+        activity.area.is_some_and(|(min, max)| {
+            let (min, max) = (IVec3::from(min), IVec3::from(max));
+            at.cmpge(min).all() && at.cmple(max).all()
+        })
+    }
+
+    /// The bug caught: the game was not told where an agent builds, or told a box that misses
+    /// the blocks it lays.
+    #[test]
+    fn a_build_of_an_agent_tells_the_box_it_lays_its_blocks_in() {
+        let mut desk = Desk::new("a small wall");
+        let agent = desk.start_agent();
+        desk.news();
+        let cells = [
+            IVec3::new(3, 1, 3),
+            IVec3::new(3, 3, 3),
+            IVec3::new(6, 1, -2),
+        ];
+        let flat: Vec<i32> = cells.iter().flat_map(|at| [at.x, at.y, at.z, 0]).collect();
+        desk.done(
+            agent,
+            json!({ "op": "build", "palette": ["glass"], "cells": flat }),
+        );
+        let builds = desk.activities(agent, ActivityKind::Build);
+        assert!(!builds.is_empty(), "the build is told");
+        for at in cells {
+            assert!(
+                builds.iter().all(|build| holds(build, at)),
+                "{at} in {builds:?}"
+            );
+        }
+    }
+
+    /// The bug caught: a read was told several times, or not at all, or without its box.
+    #[test]
+    fn a_read_of_a_box_is_told_once_with_its_box() {
+        let mut desk = Desk::new("what is there?");
+        let agent = desk.start_agent();
+        desk.news();
+        let (min, max) = (IVec3::new(-4, 0, 2), IVec3::new(2, 3, 5));
+        let read = json!({ "op": "blocks", "min": max.to_array(), "max": min.to_array() });
+        desk.done(agent, read);
+        let reads = desk.activities(agent, ActivityKind::Read);
+        assert_eq!(reads.len(), 1, "{reads:?}");
+        assert!(holds(&reads[0], min) && holds(&reads[0], max), "{reads:?}");
     }
 }
