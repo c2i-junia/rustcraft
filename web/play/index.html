@@ -14,20 +14,36 @@
     All its links are relative, so that the site works under any path (/play/).
   -->
   <style>
+    /*
+      The look of rustcraft.dev (web/ui/tokens.css, itself taken from the game's
+      assets/ui/theme.ron), copied here: this page is plain HTML served beside the site and
+      cannot import web/ui. Keep the values in step with web/ui/tokens.css. The site's fonts
+      (Inter, Pixelify Sans) are not served to this page: the stacks below use them when the
+      machine has them, and fall back to the system's.
+    */
     :root {
-      --bg: #0c0e12;
+      --bg: #0b0c10;
       --panel: #111318;
       --raise: #252a33;
-      --edge-hi: #48505f;
-      --edge-lo: #07080a;
-      --accent: #f0b54a;
-      --accent-lo: #8a6524;
+      --raise-hover: #2e3440;
+      --bevel-hi: #48505f;
+      --bevel-lo: #07080a;
+      --slot: #0c0e12;
+      --line: #232831;
+      --gold: #f0b54a;
+      --gold-hi: #f6cf86;
+      --gold-lo: #8a6524;
+      --teal: #3fc4b4;
+      --red: #e3593f;
       --text: #efe9da;
       --muted: #9aa2ae;
-      --danger: #e3593f;
+      --ink-on-gold: #1a1206;
+      --display: 'Pixelify Sans', 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --body: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
     }
     html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
-    body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    body { font: 15px/1.55 var(--body); }
     /* Bevy sizes the canvas to its parent (`fit_canvas_to_parent`) */
     #game { position: fixed; inset: 0; }
     #rustcraft { display: block; width: 100%; height: 100%; outline: none; }
@@ -35,46 +51,73 @@
     .screen {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
       padding: 16px; box-sizing: border-box;
-      background: var(--bg) url("background.png") repeat;
-      background-size: 320px 192px; image-rendering: pixelated;
+      background:
+        radial-gradient(ellipse at center, rgb(11 12 16 / 0.35), rgb(11 12 16 / 0.92) 75%),
+        var(--bg) url("background.png") repeat;
+      background-size: auto, 320px 192px; image-rendering: pixelated;
       transition: opacity 400ms ease;
     }
     .screen[hidden] { display: none; }
     .screen.gone { opacity: 0; pointer-events: none; }
+    /* A panel of the game: opaque charcoal, a light and a dark bevel */
     .card {
       width: min(560px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box;
       padding: 28px 32px; background: var(--panel);
-      border: 2px solid; border-color: var(--edge-hi) var(--edge-lo) var(--edge-lo) var(--edge-hi);
-      box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
+      box-shadow:
+        inset 2px 2px 0 var(--bevel-hi),
+        inset -2px -2px 0 var(--bevel-lo),
+        0 16px 48px rgb(0 0 0 / 0.6);
     }
     .title { display: block; width: 100%; max-width: 380px; margin: 0 auto 24px; image-rendering: pixelated; }
-    h1 { margin: 0 0 12px; font-size: 20px; color: var(--accent); }
+    h1 {
+      margin: 0 0 12px; font: 700 22px/1.2 var(--display); color: var(--gold);
+      font-variant-ligatures: none; text-wrap: balance;
+    }
     p { margin: 0 0 12px; }
     .muted { color: var(--muted); font-size: 13px; }
     ul { margin: 0 0 12px; padding-left: 20px; }
     li { margin: 2px 0; }
-    code { font: 13px ui-monospace, "Fira Mono", monospace; color: var(--accent); }
-
-    #bar {
-      height: 14px; margin: 4px 0 10px; background: var(--edge-lo);
-      border: 2px solid; border-color: var(--edge-lo) var(--edge-hi) var(--edge-hi) var(--edge-lo);
+    li::marker { color: var(--gold); }
+    code {
+      padding: 0.05em 0.35em; font: 13px var(--mono); color: var(--gold);
+      background: var(--slot); border: 1px solid var(--line);
     }
-    #fill { width: 0; height: 100%; background: var(--accent); box-shadow: inset 0 -3px 0 var(--accent-lo); transition: width 120ms linear; }
-    #status { display: flex; justify-content: space-between; gap: 12px; }
 
-    #error h1 { color: var(--danger); }
+    /* The bar of the download: a sunken slot that fills with gold */
+    #bar {
+      height: 16px; margin: 4px 0 10px; padding: 2px; box-sizing: border-box; background: var(--slot);
+      box-shadow: inset 2px 2px 0 var(--bevel-lo), inset -2px -2px 0 var(--bevel-hi);
+    }
+    #fill {
+      width: 0; height: 100%; background: var(--gold);
+      box-shadow: inset 0 2px 0 var(--gold-hi), inset 0 -3px 0 var(--gold-lo); transition: width 120ms linear;
+    }
+    #status { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+    #amount { font-variant-numeric: tabular-nums; }
+
+    #error h1 { color: var(--red); }
     #error-text {
       max-height: 40vh; overflow: auto; margin: 0 0 16px; padding: 12px; white-space: pre-wrap;
-      word-break: break-word; background: var(--edge-lo); font: 12px/1.45 ui-monospace, "Fira Mono", monospace;
+      word-break: break-word; background: var(--slot); font: 12px/1.45 var(--mono);
+      box-shadow: inset 2px 2px 0 var(--bevel-lo), inset -2px -2px 0 var(--bevel-hi);
     }
     .buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+    /* A button of the game: a raised surface with a light and a dark bevel */
     button {
-      font: inherit; color: var(--text); background: var(--raise); padding: 8px 18px; cursor: pointer;
-      border: 2px solid; border-color: var(--edge-hi) var(--edge-lo) var(--edge-lo) var(--edge-hi);
+      min-height: 44px; padding: 10px 20px; border: 0; border-radius: 0; cursor: pointer;
+      font: 600 15px/1.2 var(--body); color: var(--text); background: var(--raise);
+      box-shadow: inset 2px 2px 0 var(--bevel-hi), inset -2px -2px 0 var(--bevel-lo);
     }
-    button:hover { background: #2e3440; }
-    button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-    button.primary { color: #1b1408; background: var(--accent); border-color: #f6cf86 var(--accent-lo) var(--accent-lo) #f6cf86; }
+    button:hover { background: var(--raise-hover); }
+    button:active { box-shadow: inset 2px 2px 0 var(--bevel-lo), inset -2px -2px 0 var(--bevel-hi); }
+    button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    button.primary {
+      color: var(--ink-on-gold); background: var(--gold);
+      box-shadow: inset 2px 2px 0 var(--gold-hi), inset -2px -2px 0 var(--gold-lo);
+    }
+    button.primary:hover { background: var(--gold-hi); }
+    @media (max-width: 480px) { .card { padding: 22px 20px; } }
+    @media (prefers-reduced-motion: reduce) { .screen, #fill { transition: none; } }
   </style>
 </head>
 <body>
