@@ -123,6 +123,8 @@ pub struct Settings {
     pub after_launch: AfterLaunch,
     /// `None` follows the system.
     pub language: Option<Language>,
+    /// A dark veil over the home screen's picture in the evening, from the local hour.
+    pub evening_veil: bool,
 }
 
 impl Default for Settings {
@@ -134,6 +136,7 @@ impl Default for Settings {
             prune_unused: true,
             after_launch: AfterLaunch::KeepOpen,
             language: None,
+            evening_veil: true,
         }
     }
 }

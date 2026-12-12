@@ -3,6 +3,7 @@
 
 pub mod assets;
 mod dialogs;
+mod home;
 mod screens;
 mod snapshots;
 pub mod theme;
@@ -54,7 +55,6 @@ pub enum Screen {
     Installations,
     Versions,
     News,
-    Official,
     Settings,
 }
 
@@ -87,6 +87,17 @@ pub struct Game {
     pub version: String,
     pub folder: PathBuf,
     running: Running,
+}
+
+/// A friend of the player, as the hub would tell it. Nothing fills `App::friends` yet: the home
+/// screen keeps the place of their panel (`home::friends_panel`) until the launcher reads them.
+#[allow(dead_code)]
+pub struct Friend {
+    pub name: String,
+    /// What they do: a game of the network, the menu.
+    pub activity: String,
+    /// Whether "Join" takes the player where they are.
+    pub joinable: bool,
 }
 
 pub enum Dialog {
@@ -135,6 +146,8 @@ pub struct App {
     pub news_version: Option<String>,
     pub news_kind: Option<String>,
     pub copied: Option<Instant>,
+    /// The friends online; `None` while the launcher cannot know them.
+    pub friends: Option<Vec<Friend>>,
     snapshots: Option<snapshots::Snapshots>,
 }
 
@@ -177,6 +190,7 @@ impl App {
             news_version: None,
             news_kind: None,
             copied: None,
+            friends: None,
             snapshots: snapshots::Snapshots::from_env(),
         };
         app.refresh_index(&cc.egui_ctx);
@@ -481,6 +495,20 @@ impl App {
         removed
     }
 
+    /// Adds the installation of the official server, as the default configuration has it.
+    /// Returns its id.
+    pub fn add_official_installation(&mut self) -> Option<String> {
+        let mut official = Config::default()
+            .installations
+            .into_iter()
+            .find(|i| i.track == Track::Official)?;
+        official.id = self.config.new_id(&official.id);
+        let id = official.id.clone();
+        self.config.installations.push(official);
+        self.save();
+        Some(id)
+    }
+
     pub fn unused_versions(&self) -> Vec<String> {
         let keep = self.config.versions_in_use(self.index.as_ref());
         self.installed
@@ -608,15 +636,10 @@ impl App {
         {
             self.refresh_index(ctx);
         }
-        let wants_official = self.screen == Screen::Official
-            || self
-                .config
-                .get(&self.selected())
-                .is_some_and(|i| i.track == Track::Official);
-        if wants_official
-            && self
-                .official_read
-                .is_some_and(|t| t.elapsed() > Duration::from_secs(60))
+        // The bar at the top shows the official server on every screen
+        if self
+            .official_read
+            .is_some_and(|t| t.elapsed() > Duration::from_secs(60))
         {
             self.refresh_official(ctx);
         }
@@ -679,10 +702,9 @@ impl eframe::App for App {
         } else {
             ctx.request_repaint_after(Duration::from_secs(5));
         }
-        screens::sidebar(self, ui);
-        screens::main(self, ui);
+        home::window(self, ui);
         dialogs::show(self, &ctx);
-        screens::toast(self, &ctx);
+        home::toast(self, &ctx);
         snapshots::run(self, &ctx);
     }
 }

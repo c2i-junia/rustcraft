@@ -22,7 +22,6 @@ const STEPS: &[&str] = &[
     "edit",
     "versions",
     "news",
-    "official",
     "settings",
     "worlds",
     "crash",
@@ -116,7 +115,6 @@ fn enter(app: &mut App, ctx: &egui::Context, step: &str) {
         "edit" => app.dialog = Some(Dialog::Edit(dialogs::Draft::new(app))),
         "versions" => app.screen = Screen::Versions,
         "news" => app.screen = Screen::News,
-        "official" => app.screen = Screen::Official,
         "settings" => app.screen = Screen::Settings,
         // Sample worlds and a sample crash, to see the windows
         "worlds" => {
