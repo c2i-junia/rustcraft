@@ -427,7 +427,7 @@ impl Context {
             fs::rename(&folder, &backup)?;
         }
         fs::rename(&incoming, &folder)?;
-        let mut file = previous.unwrap_or_else(CloudFile::new);
+        let mut file = previous.unwrap_or_default();
         file.enabled = true;
         file.id = world.id;
         file.synced(&folder, world.revision, archive::fingerprint(&bytes));
@@ -503,7 +503,7 @@ pub fn free_name(saves: &Path, wanted: &str) -> String {
 /// Turns the cloud of the world in `folder` on or off: on, it gets an id the first time; off,
 /// nothing of it goes to the cloud any more (what the cloud has stays there).
 pub fn set_enabled(folder: &Path, enabled: bool) -> io::Result<()> {
-    let mut file = CloudFile::load(folder).unwrap_or_else(CloudFile::new);
+    let mut file = CloudFile::load(folder).unwrap_or_default();
     file.enabled = enabled;
     file.save(folder)
 }
@@ -687,8 +687,10 @@ mod tests {
         let saves = dir.path();
         let here = saves.join("Here");
         fs::create_dir(&here).unwrap();
-        let mut file = CloudFile::new();
-        file.enabled = true;
+        let file = CloudFile {
+            enabled: true,
+            ..CloudFile::default()
+        };
         file.save(&here).unwrap();
         let world = |id| CloudWorld {
             id,

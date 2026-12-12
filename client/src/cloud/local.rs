@@ -15,7 +15,7 @@ use uuid::Uuid;
 pub const CLOUD_FILE: &str = "cloud.ron";
 
 /// `cloud.ron`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudFile {
     /// Whether the world goes to the cloud: off until the player turns it on.
     #[serde(default)]
@@ -34,15 +34,20 @@ pub struct CloudFile {
     pub stamp: Option<(u64, u64)>,
 }
 
-impl CloudFile {
-    /// A world's file, off, with a new id.
-    pub fn new() -> Self {
+/// A world's file, off, with a new id: never the id of another world.
+impl Default for CloudFile {
+    fn default() -> Self {
         Self {
+            enabled: false,
             id: Uuid::new_v4(),
-            ..Default::default()
+            revision: None,
+            fingerprint: None,
+            stamp: None,
         }
     }
+}
 
+impl CloudFile {
     /// The file of the world in `folder`; none when it has none or it cannot be read, which
     /// means the cloud is off.
     pub fn load(folder: &Path) -> Option<Self> {
@@ -155,7 +160,7 @@ mod tests {
         CloudFile {
             enabled,
             revision,
-            ..CloudFile::new()
+            ..CloudFile::default()
         }
     }
 
@@ -178,8 +183,9 @@ mod tests {
 
     #[test]
     fn a_new_cloud_file_is_off() {
-        assert!(!CloudFile::new().enabled);
         assert!(!CloudFile::default().enabled);
+        // and its id is its own
+        assert_ne!(CloudFile::default().id, CloudFile::default().id);
         // and a file that says nothing of it
         let read: CloudFile =
             ron::from_str("(id: \"00000000-0000-0000-0000-000000000001\")").unwrap();
@@ -223,8 +229,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path();
         fs::write(folder.join("world.ron"), "()").unwrap();
-        let mut file = CloudFile::new();
-        file.enabled = true;
+        let mut file = CloudFile {
+            enabled: true,
+            ..CloudFile::default()
+        };
         file.synced(folder, 4, "ab".into());
         file.save(folder).unwrap();
         assert_eq!(CloudFile::load(folder), Some(file.clone()));
