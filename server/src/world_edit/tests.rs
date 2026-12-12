@@ -340,7 +340,7 @@ fn a_rising_build_of_one_layer_is_laid_at_once_and_a_tall_one_in_bounded_time() 
     // the layers come closer the more there are, a tick apart at least
     for layers in [2, 5, 40, 400] {
         let gap = layer_ticks(layers);
-        assert!(gap >= 1 && gap <= LAYER_TICKS);
+        assert!((1..=LAYER_TICKS).contains(&gap));
         assert!(
             gap == 1 || gap * (layers as u32 - 1) <= RISE_TICKS,
             "{layers} layers"
