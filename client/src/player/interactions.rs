@@ -6,6 +6,7 @@ use crate::network::buffered_client::{CurrentFrameInputs, PlayerTickInputsBuffer
 use crate::portal::shot::ShotFired;
 use crate::state::KeyMap;
 use crate::ui::hud::accessory_feedback::BuckleUsed;
+use crate::ui::hud::claude::pilot::ClaudePilot;
 use crate::ui::hud::{InventoryRoot, UIMode};
 use crate::world::prediction::BlockPredictionLedger;
 use crate::world::{BlockChanged, ClientWorldMap};
@@ -93,7 +94,11 @@ pub fn handle_block_interactions(
     world_map: ResMut<ClientWorldMap>,
     (mouse_input, latched): (Res<ButtonInput<MouseButton>>, Option<Res<LatchedInput>>),
     mut pressed_in_ui: Local<Vec<MouseButton>>,
-    (keyboard_input, key_map): (Res<ButtonInput<KeyCode>>, Res<KeyMap>),
+    (keyboard_input, key_map, pilot): (
+        Res<ButtonInput<KeyCode>>,
+        Res<KeyMap>,
+        Option<Res<ClaudePilot>>,
+    ),
     (mobs, others): (
         Query<(&Mob, &Transform), (Without<CameraController>, Without<CurrentPlayerMarker>)>,
         Query<&Player, Without<CurrentPlayerMarker>>,
@@ -111,13 +116,17 @@ pub fn handle_block_interactions(
     ),
 ) {
     // The buttons and keys of this frame, and those of the frames since the last step
+    // While Claude holds the hand, none: its clicks are in the frame (`ClaudePilot`), and played
+    // over a dialog too, the drawer where the player talks to it
+    let piloted = pilot.is_some_and(|pilot| pilot.holds());
     let (mouse_input, keyboard_input) = match latched.as_deref() {
+        _ if piloted => (ButtonInput::default(), ButtonInput::default()),
         Some(latched) => (latched.mouse(&mouse_input), latched.keys(&keyboard_input)),
         None => (mouse_input.clone(), keyboard_input.clone()),
     };
     // A button pressed over a UI, to close it for instance, is not for the world: it is ignored
     // until released
-    if *ui_mode != UIMode::Closed {
+    if *ui_mode != UIMode::Closed && !piloted {
         for button in mouse_input.get_pressed() {
             if !pressed_in_ui.contains(button) {
                 pressed_in_ui.push(*button);
@@ -144,7 +153,8 @@ pub fn handle_block_interactions(
 
     // A right click, sneaking, on a donkey or a mule of the player opens the chest on its back;
     // on a minecart with a chest, it opens its chest
-    let sneaking = is_action_pressed(GameAction::FlyDown, &keyboard_input, &key_map);
+    let sneaking = is_action_pressed(GameAction::FlyDown, &keyboard_input, &key_map)
+        || (piloted && frame_inputs.0.is_pressed(NetworkAction::SneakOrFlyDown));
     // Aimed at the grid of a vehicle nearer than at the world, the clicks go to the grid
     // (`vehicles::building`), predicted on the copy of it here, which the server's news restate
     frame_inputs.0.deck_frame = shared::vehicles::aboard::frame_for(&player, &world_map.blocks);

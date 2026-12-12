@@ -330,6 +330,8 @@ impl ClaudeThreads {
             ClaudeNews::Plan { steps } => self.replan(steps, now),
             // drawn by `super::picture`
             ClaudeNews::Look { .. } => {}
+            // played by `super::pilot`
+            ClaudeNews::Piloting(_) | ClaudeNews::Pilot(_) => {}
         }
         self.time_steps(now);
     }

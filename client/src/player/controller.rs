@@ -6,6 +6,7 @@ use crate::network::buffered_client::{
     CurrentFrameInputs, CurrentFrameInputsExt, PlayerTickInputsBuffer, SyncTime, SyncTimeExt,
 };
 use crate::state::KeyMap;
+use crate::ui::hud::claude::pilot::ClaudePilot;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::UIMode;
 use crate::world::{BlockChanged, ClientWorldMap};
@@ -173,11 +174,12 @@ pub fn player_movement_system(
         (&mut Player, &mut Transform),
         (With<CurrentPlayerMarker>, Without<Camera>),
     >,
-    (keyboard_input, ui_mode, key_map, spectator): (
+    (keyboard_input, ui_mode, key_map, spectator, pilot): (
         Res<ButtonInput<KeyCode>>,
         Res<UIMode>,
         Res<KeyMap>,
         Res<SpectatorCamera>,
+        Option<Res<ClaudePilot>>,
     ),
     (mut clock, latched, mut step_back): (
         Option<ResMut<SimClock>>,
@@ -215,7 +217,9 @@ pub fn player_movement_system(
     };
     // Gameplay keys are ignored while a dialog is open or something is being typed, and drive
     // the camera of a player who watches a round from elsewhere than its eyes
-    let keys_move = *ui_mode == UIMode::Closed && spectator.mode == WatchMode::Own;
+    // and while Claude holds the hand, which put its own in the frame (`ClaudePilot`)
+    let piloted = pilot.is_some_and(|pilot| pilot.holds());
+    let keys_move = *ui_mode == UIMode::Closed && spectator.mode == WatchMode::Own && !piloted;
     if keys_move {
         if is_action_just_pressed(GameAction::ToggleFlyMode, keyboard_input, &key_map) {
             frame_inputs.0.inputs.insert(NetworkAction::ToggleFlyMode);
@@ -236,7 +240,7 @@ pub fn player_movement_system(
         frame_inputs.0.is_pressed(NetworkAction::JumpOrFlyUp),
         frame_inputs.0.time_ms,
     );
-    if double_jump && player.game_mode.can_fly() {
+    if double_jump && player.game_mode.can_fly() && !piloted {
         frame_inputs.0.inputs.insert(NetworkAction::ToggleFlyMode);
     }
     // A double tap of the forward key starts a sprint as the sprint key does; the server sees

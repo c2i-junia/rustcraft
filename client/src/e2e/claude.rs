@@ -1,8 +1,8 @@
 //! The threads of Claude (`ui::hud::claude`), as the server tells them: each thread at work has
 //! its badge, and a click on it opens the thread in the drawer; the key of the threads opens
 //! their list, where Claude comes first, and from which a thread is chosen and Escape leads out
-//! step by step. Saved with `UI_SNAPSHOTS=1` as `claude_badges`, `claude_list` and
-//! `claude_thread`.
+//! step by step. Claude may also hold the hand of the player (`pilot`). Saved with
+//! `UI_SNAPSHOTS=1` as `claude_badges`, `claude_list`, `claude_thread` and `claude_piloting`.
 //!
 //! No message is written here: the integrated server would hand it to the Claude Code of the
 //! computer. `server/tests/agent_bridge.rs` covers what becomes of one.
@@ -28,6 +28,7 @@ use crate::ui::hud::claude::gallery::{LookThumb, PictureView};
 use crate::ui::hud::claude::marks::SiteMark;
 use crate::ui::hud::claude::notices::AgentEndedToast;
 use crate::ui::hud::claude::panel::{ClaudePanel, MessageField, StopThread, ThreadCard};
+use crate::ui::hud::claude::pilot::{ClaudePilot, PilotBanner};
 use crate::ui::hud::claude::plan::{PlanRow, PlanView};
 use crate::ui::hud::claude::scene::ClaudeSpark;
 use crate::ui::hud::claude::threads::View;
@@ -505,4 +506,88 @@ fn the_key_of_claude_opens_its_drawer_ready_to_write_over_the_game() {
     // and it opens again
     h.press(KeyCode::Period);
     wait_for_view(&mut h, View::List);
+}
+
+fn player_position(h: &mut Harness) -> Vec3 {
+    h.world_mut()
+        .query_filtered::<&Transform, With<CurrentPlayerMarker>>()
+        .single(h.world())
+        .unwrap()
+        .translation
+}
+
+fn yaw(h: &mut Harness) -> f32 {
+    h.world_mut()
+        .query::<&crate::camera::CameraController>()
+        .single(h.world())
+        .unwrap()
+        .angle_x
+}
+
+/// A frame of Claude's hand: walking forward, looking toward `yaw`.
+fn walking(yaw: f32) -> ClaudeNews {
+    ClaudeNews::Pilot(Box::new(shared::messages::PlayerFrameInput {
+        inputs: [shared::messages::NetworkAction::MoveForward]
+            .into_iter()
+            .collect(),
+        camera: Transform::from_rotation(Quat::from_rotation_y(yaw)),
+        ..default()
+    }))
+}
+
+/// Plays `frames` frames of the game, Claude sending a frame of its hand at each.
+fn pilot_for(h: &mut Harness, frames: usize, yaw: f32) {
+    for _ in 0..frames {
+        tell(h, [walking(yaw)]);
+        h.frames(1);
+    }
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn claude_walks_the_player_until_a_key_of_its_own_takes_the_hand_back() {
+    let mut h = enter_world(GameFolder::new().with_world("Claude"), "Claude");
+    h.frames(10);
+    let turned = 1.0;
+    assert!(
+        (yaw(&mut h) - turned).abs() > 0.1,
+        "the view starts elsewhere"
+    );
+    let start = player_position(&mut h);
+
+    tell(&mut h, [ClaudeNews::Piloting(true)]);
+    pilot_for(&mut h, 40, turned);
+    // the view turned as Claude looks, and the player walked that way
+    assert!((yaw(&mut h) - turned).abs() < 1e-3, "{}", yaw(&mut h));
+    let ahead = Quat::from_rotation_y(turned) * Vec3::NEG_Z;
+    let walked = player_position(&mut h) - start;
+    assert!(walked.dot(ahead) > 1.0, "walked {walked} along {ahead}");
+    assert_eq!(h.count::<PilotBanner>(), 1);
+    h.assert_layout_sane();
+    h.snapshot("claude_piloting");
+
+    // the key of Claude opens its drawer without taking the hand back, and Escape closes it
+    h.press(KeyCode::Period);
+    wait_for_view(&mut h, View::List);
+    pilot_for(&mut h, 4, turned);
+    h.press(KeyCode::Escape);
+    wait_for_no_drawer(&mut h);
+    pilot_for(&mut h, 4, turned);
+    assert!(h.world().resource::<ClaudePilot>().holds());
+
+    // a key of the player's own takes it back, and Claude's frames are no longer played
+    let left = h.world().resource::<crate::state::KeyMap>().map
+        [&crate::input::data::GameAction::MoveLeft][0];
+    h.press(left);
+    h.frames(1);
+    assert!(!h.world().resource::<ClaudePilot>().holds());
+    h.wait_until("the banner gone", SCREEN, |w| {
+        w.try_query::<&PilotBanner>()
+            .is_some_and(|mut banners| banners.iter(w).next().is_none())
+    });
+    pilot_for(&mut h, 10, -turned);
+    assert!(
+        (yaw(&mut h) + turned).abs() > 0.1,
+        "the view stays the player's"
+    );
 }

@@ -19,6 +19,7 @@ use shared::features::FeatureCodec;
 use shared::messages::ClientToServerMessage;
 use web_time::Instant;
 
+use crate::network::session::SessionOrigin;
 use crate::network::{IncomingFeatureMessage, SendGameMessageExtension};
 use crate::state::GameState;
 use crate::ui::widgets::shortened::Shortened;
@@ -33,6 +34,7 @@ pub mod marks;
 pub mod notices;
 pub mod panel;
 pub mod picture;
+pub mod pilot;
 pub mod plan;
 pub mod scene;
 pub mod threads;
@@ -60,6 +62,7 @@ pub fn claude_threads_plugin(app: &mut App) {
     notices::plugin(app);
     panel::plugin(app);
     picture::plugin(app);
+    pilot::plugin(app);
     scene::plugin(app);
     transcript::plugin(app);
 }
@@ -70,7 +73,10 @@ fn receive_news(
     mut threads: ResMut<ClaudeThreads>,
     mut pictures: ResMut<Pictures>,
     mut activities: MessageWriter<ClaudeActivity>,
+    (mut pilot, origin): (ResMut<pilot::ClaudePilot>, Option<Res<SessionOrigin>>),
 ) {
+    // Claude holds the hand of the player in a world of its own only
+    let own_world = origin.as_deref().is_none_or(SessionOrigin::is_world);
     for IncomingFeatureMessage(msg) in incoming.read() {
         if msg.feature != CLAUDE_FEATURE {
             continue;
@@ -96,6 +102,8 @@ fn receive_news(
                 threads.receive(news, Instant::now());
                 activities.write(ClaudeActivity(activity));
             }
+            Ok(ClaudeNews::Piloting(holds)) => pilot.set(holds && own_world),
+            Ok(ClaudeNews::Pilot(frame)) => pilot.receive(*frame),
             Ok(news) => threads.receive(news, Instant::now()),
             Err(err) => debug!("{err}"),
         }

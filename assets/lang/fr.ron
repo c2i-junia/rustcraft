@@ -10,6 +10,8 @@
     "action.talk_to_claude": "Parler à Claude",
     "claude.panel.empty": "Rien pour l’instant : écris ci-dessous pour commencer.",
     "claude.picture.none": "Pas d’image",
+    "claude.pilot.take_back": "Une touche ou un clic de ta part reprend la main",
+    "claude.pilot.title": "Claude joue à ta place",
     "claude.plan.count": "{done}/{all} faites",
     "claude.plan.title": "Plan",
     "claude.progress": "Avancement",
