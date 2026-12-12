@@ -16,9 +16,9 @@ use crate::ui::widgets::toast::{show_toast_with_key, ToastKey, ToastKind};
 /// Closer than this, a site is where the player stands.
 const NEAR: f32 = 6.0;
 
-/// The toast of an agent that ended.
+/// The toast of an agent that ended, with its thread (which the end-to-end tests read).
 #[derive(Component)]
-pub struct AgentEndedToast(pub ThreadId);
+pub struct AgentEndedToast(#[cfg_attr(not(test), allow(dead_code))] pub ThreadId);
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(

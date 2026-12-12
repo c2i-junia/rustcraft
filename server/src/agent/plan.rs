@@ -178,7 +178,10 @@ mod tests {
             step("x", None, Some("half")),
             step("  ", None, None),
         ] {
-            assert!(news(&[wrong.clone()], &agents).is_err(), "{wrong:?}");
+            assert!(
+                news(std::slice::from_ref(&wrong), &agents).is_err(),
+                "{wrong:?}"
+            );
         }
         let long = vec![step("x", None, None); PLAN_STEPS + 1];
         assert!(news(&long, &agents).is_err());

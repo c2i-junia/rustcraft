@@ -324,8 +324,8 @@ pub fn tr(key: &str) -> &str {
 }
 
 /// The text of `key` in the language of the game, the English one when it lacks it, or `None`
-/// when English lacks it too: for the tests, which name a key that must exist (`L::lang`).
-#[cfg(test)]
+/// when English lacks it too: for a text that may be missing (the name of a tool of Claude), and
+/// for the tests, which name a key that must exist (`L::lang`).
 pub fn tr_known(key: &str) -> Option<&'static str> {
     lookup(language(), key)
 }
