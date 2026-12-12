@@ -8,6 +8,7 @@ use shared::players::game_mode::GameMode;
 use shared::players::ViewMode;
 use shared::vehicles::flight::{Lock, Way};
 use shared::vehicles::VehicleId;
+use shared::world::BiomeSet;
 
 use super::harness::{Harness, SERVER};
 use super::locator::Locator as L;
@@ -27,11 +28,20 @@ const BESIDE_THE_EARTH: Vec3 = Vec3::new(2600.0, 11400.0, 1800.0);
 
 /// A survival player at the helm of a Sparrow in space, in a game of these `files`.
 fn pilot_in_space(name: &str, files: &[(&str, &str)]) -> (Harness, VehicleId) {
-    let mut h = enter_as_with(name, SEED, &packs(), 6, None, files, |player| {
-        player.position = BESIDE_THE_EARTH;
-        player.game_mode = GameMode::Creative;
-        player.is_flying = true;
-    });
+    let mut h = enter_as_with(
+        name,
+        SEED,
+        &packs(),
+        BiomeSet::Classic,
+        6,
+        None,
+        files,
+        |player| {
+            player.position = BESIDE_THE_EARTH;
+            player.game_mode = GameMode::Creative;
+            player.is_flying = true;
+        },
+    );
     h.frames(60);
     let id = launch_sparrow(&mut h);
     for _ in 0..5 {

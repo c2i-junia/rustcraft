@@ -14,6 +14,7 @@ use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::window::WindowRef;
 use shared::world::solar::{PlanetClock, Solar, View};
+use shared::world::BiomeSet;
 use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
 
 use super::harness::Harness;
@@ -41,7 +42,15 @@ fn tick(day: u64, hour: f32) -> u64 {
 
 impl Stage {
     fn enter(name: &str, stand: Vec3) -> Self {
-        let mut h = enter_at(name, 42, &["space".to_string()], 16, stand, None);
+        let mut h = enter_at(
+            name,
+            42,
+            &["space".to_string()],
+            BiomeSet::Classic,
+            16,
+            stand,
+            None,
+        );
         let solar = h.world().resource::<ClientWorldMap>().blocks.solar();
         let solar = solar.expect("the pack tells its system").clone();
         h.wait_until("the chunks meshed", Duration::from_secs(600), |w| {
@@ -388,7 +397,15 @@ fn the_interface_in_the_open_space() {
         ("space", Vec3::new(300., 13_000., 200.)),
         ("moon", Vec3::new(258.5, 4460., -756.5)),
     ] {
-        let mut h = enter_at(name, 42, &["space".to_string()], 8, stand, None);
+        let mut h = enter_at(
+            name,
+            42,
+            &["space".to_string()],
+            BiomeSet::Classic,
+            8,
+            stand,
+            None,
+        );
         settle_frames(&mut h, 4.);
         h.press(KeyCode::F3);
         h.frames(30);

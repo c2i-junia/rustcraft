@@ -67,7 +67,7 @@ pub fn plant_tree(chunks: &mut ChunkMap, at: IVec2) -> IVec3 {
 }
 
 pub fn nature() -> Nature {
-    Nature::new(&Biomes::vanilla())
+    Nature::new(&Biomes::classic())
 }
 
 /// `chunks` once `edit` is done.

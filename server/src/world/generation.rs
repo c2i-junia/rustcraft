@@ -984,8 +984,16 @@ pub(crate) fn grown(
         "bounce_mushroom" => Decoration::BounceMushroom,
         "cactus" => Decoration::Cactus,
         "ice_spike" => Decoration::IceSpike,
-        "spruce" => return Some(sapling_tree(BlockId::SpruceSapling, root, seed)),
-        "apple" => return Some(sapling_tree(BlockId::AppleSapling, root, seed)),
+        "spruce" => {
+            return sapling_trees(BlockId::SpruceSapling, root, seed)
+                .into_iter()
+                .next()
+        }
+        "apple" => {
+            return sapling_trees(BlockId::AppleSapling, root, seed)
+                .into_iter()
+                .next()
+        }
         _ => return None,
     };
     let random = PositionRandom {
@@ -993,7 +1001,9 @@ pub(crate) fn grown(
         coords: [root.x, root.z],
     };
     let mut blocks = Blocks::new();
-    decoration_blocks(decoration, root, &random, &mut blocks);
+    // only the shapes of a biome read it, and none of these is one
+    let biomes = Biomes::classic();
+    decoration_blocks(decoration, &biomes.defs()[0], root, &random, &mut blocks);
     Some(blocks)
 }
 

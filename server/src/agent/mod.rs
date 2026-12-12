@@ -625,7 +625,7 @@ impl Sky<'_> {
     fn nature(&self) -> land::Nature {
         match self.generation.as_deref() {
             Some(generation) => land::Nature::new(&generation.biomes),
-            None => land::Nature::new(&shared::world::biome::Biomes::vanilla()),
+            None => land::Nature::new(&shared::world::biome::Biomes::classic()),
         }
     }
 

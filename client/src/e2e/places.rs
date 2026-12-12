@@ -632,15 +632,17 @@ pub(super) fn enter_as(
     hour: Option<f32>,
     edit: impl FnOnce(&mut Player),
 ) -> Harness {
-    enter_as_with(name, seed, packs, render, hour, &[], edit)
+    enter_as_with(name, seed, packs, biomes, render, hour, &[], edit)
 }
 
 /// As `enter_as`, the game folder also holding `files`, each a name and its text (the
 /// `interface.ron` of a game in French).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn enter_as_with(
     name: &str,
     seed: u32,
     packs: &[String],
+    biomes: BiomeSet,
     render: u32,
     hour: Option<f32>,
     files: &[(&str, &str)],
