@@ -337,8 +337,8 @@ pub fn home_setup(
         ))
         .id();
     let pair_buttons = [
-        (tr("home.replays"), MainMenuButton::Replays),
         (tr("home.settings"), MainMenuButton::Settings),
+        (tr("home.replays"), MainMenuButton::Replays),
         (tr("home.quit"), MainMenuButton::Quit),
     ];
     for (label, action) in pair_buttons

@@ -357,7 +357,9 @@ fn the_keyboard_alone_opens_a_screen() {
     for (key, label) in [
         (KeyCode::ArrowDown, crate::i18n::tr("home.multiplayer")),
         (KeyCode::ArrowDown, crate::i18n::tr("home.content")),
-        (KeyCode::ArrowDown, crate::i18n::tr("home.settings")),
+        (KeyCode::ArrowDown, crate::i18n::tr("home.replays")),
+        (KeyCode::ArrowLeft, crate::i18n::tr("home.settings")),
+        (KeyCode::ArrowRight, crate::i18n::tr("home.replays")),
         (KeyCode::ArrowRight, crate::i18n::tr("home.quit")),
         (KeyCode::ArrowRight, crate::i18n::tr(SKINS_TITLE)),
         (KeyCode::ArrowLeft, crate::i18n::tr("home.quit")),
@@ -371,6 +373,11 @@ fn the_keyboard_alone_opens_a_screen() {
     assert_eq!(
         h.focus_label().as_deref(),
         Some(crate::i18n::tr("home.settings"))
+    );
+    h.press(KeyCode::Tab);
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.replays"))
     );
     h.press(KeyCode::Tab);
     assert_eq!(
@@ -402,7 +409,7 @@ fn the_keyboard_alone_opens_a_screen() {
     );
     h.tab_until(crate::i18n::tr(SKINS_TITLE), 10);
     h.key_down(KeyCode::ShiftLeft);
-    for _ in 0..3 {
+    for _ in 0..4 {
         h.press(KeyCode::Tab);
     }
     h.key_up(KeyCode::ShiftLeft);
