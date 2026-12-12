@@ -149,8 +149,9 @@ pub fn move_the_off_hand(
         (&mut HandMotion, &mut Transform, &mut Visibility, &Children),
         With<OffHandViewModel>,
     >,
-    mut holders: Query<&mut ItemHolder>,
+    mut holders: Query<(&mut ItemHolder, &mut Transform), Without<OffHandViewModel>>,
     viewfinder: Option<Res<crate::photo::Viewfinder>>,
+    main_hand: Query<&super::hand::HeldItem, With<CurrentPlayerMarker>>,
 ) {
     let Ok((player, animation, held)) = player.single() else {
         return;
@@ -169,18 +170,28 @@ pub fn move_the_off_hand(
         if let Some(held) = held.0.filter(|held| Some(held.item) == motion.shown) {
             motion.enchanted = held.enchanted;
         }
+        // A shield in the off hand comes up before the eye while it is raised
+        let main = main_hand.single().ok().and_then(|held| held.item());
+        let shielding = super::hand::shield_hand(player, main, held.item()) == Some(Hand::Off)
+            && motion.shown == Some(ItemId::Shield);
+        motion.raise_shield(shielding, time.delta_secs());
         // It strikes only with the main hand
-        let offset = hand_offset(&motion, None, animation.walk_phase, animation.walk_amount);
+        let offset = hand_offset(&motion, None, animation.walk_phase, animation.walk_amount)
+            .then(super::hand::raise_the_shield(motion.shield));
         let moved = off_hand_transform(offset);
         if *transform != moved {
             *transform = moved;
         }
+        // The right hand's holder, mirrored as the rest of the left hand
+        let right_root = mirrored(moved);
+        let shield = mirrored(super::hand::raised_shield_holder(right_root, motion.shield));
         let mut holders = holders.iter_many_mut(children);
-        while let Some(mut holder) = holders.fetch_next() {
+        while let Some((mut holder, mut placed)) = holders.fetch_next() {
             let wanted = (motion.shown, motion.enchanted);
             if (holder.wanted, holder.enchanted) != wanted {
                 (holder.wanted, holder.enchanted) = wanted;
             }
+            placed.set_if_neq(shield);
         }
     }
 }

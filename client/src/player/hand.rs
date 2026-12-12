@@ -159,6 +159,8 @@ pub struct HandMotion {
     pub lowered: f32,
     /// Where the hand is in its push, from 0 to 1, while it pushes.
     pub using: Option<f32>,
+    /// From 0, the shield in it at rest, to 1, raised before the eye (`raise_the_shield`).
+    pub shield: f32,
 }
 
 impl HandMotion {
@@ -180,6 +182,102 @@ impl HandMotion {
         } else {
             self.lowered = (self.lowered - step).max(0.0);
         }
+    }
+
+    /// Brings the shield in the hand up before the eye while it is `raised`, or down again,
+    /// `delta` seconds on: as fast as the shield rises in the game (`shield::RAISE_MS`), a
+    /// little faster down.
+    pub fn raise_shield(&mut self, raised: bool, delta: f32) {
+        self.shield = if raised {
+            (self.shield + delta / SHIELD_UP_SECONDS).min(1.0)
+        } else {
+            (self.shield - delta / SHIELD_DOWN_SECONDS).max(0.0)
+        };
+    }
+}
+
+/// Seconds the shield in the view model takes to come up before the eye, and to go down.
+const SHIELD_UP_SECONDS: f32 = shared::players::shield::RAISE_MS as f32 / 1000.0 * 0.6;
+const SHIELD_DOWN_SECONDS: f32 = 0.12;
+
+/// The hand that holds the shield `player` raises, if it raises one: the main one if it holds a
+/// shield (`main`), else the off hand (`off`). The others' shields are seen raised as their
+/// movement says (`Player::shield_ms`), as the local player's is predicted.
+pub fn shield_hand(player: &Player, main: Option<ItemId>, off: Option<ItemId>) -> Option<Hand> {
+    if player.shield_ms == 0 || player.is_dead() {
+        None
+    } else if main == Some(ItemId::Shield) {
+        Some(Hand::Main)
+    } else if off == Some(ItemId::Shield) {
+        Some(Hand::Off)
+    } else {
+        None
+    }
+}
+
+/// An easing out of `t`, from 0 to 1: quick at first, settling at the end.
+fn ease_out(t: f32) -> f32 {
+    let left = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - left * left * left
+}
+
+/// Where the hand goes as it raises the shield `raised` of the way: in toward the middle of the
+/// screen and up, behind the shield.
+pub fn raise_the_shield(raised: f32) -> HandOffset {
+    HandOffset {
+        translation: SHIELD_HAND * ease_out(raised),
+        rotation: Quat::IDENTITY,
+    }
+}
+
+/// How far the hand moves from its rest to hold the shield up, before it is shrunk.
+const SHIELD_HAND: Vec3 = Vec3::new(-0.5, 0.25, 0.0);
+/// Where the shield raised stands in the view, in the space of the frame of the view model: on
+/// the side of its hand and below the crosshair, which it leaves clear, near enough to hide a
+/// part of the screen, as in the block games; its face to the eye, turned a little to show it is a shield and
+/// not a picture.
+const SHIELD_RAISED_AT: Vec3 = Vec3::new(0.055, -0.05, -0.17);
+const SHIELD_RAISED_SIZE: f32 = 0.115;
+const SHIELD_RAISED_TURN: (f32, f32) = (-0.18, -0.08);
+
+/// The place of the holder of the shield in the right hand of the view model at `root`, raised
+/// `raised` of the way: from its place in the fist (none), to where the shield faces the eye
+/// before the middle of the screen (`SHIELD_RAISED_AT`). The left hand's is its mirror.
+pub fn raised_shield_holder(root: Transform, raised: f32) -> Transform {
+    let raised = ease_out(raised);
+    if raised <= 0.0 {
+        return Transform::IDENTITY;
+    }
+    let target = Transform::from_translation(SHIELD_RAISED_AT)
+        .with_rotation(
+            Quat::from_rotation_y(SHIELD_RAISED_TURN.0)
+                * Quat::from_rotation_x(SHIELD_RAISED_TURN.1),
+        )
+        .with_scale(Vec3::splat(SHIELD_RAISED_SIZE));
+    let grip = sprite_grip(Grip::FirstPerson);
+    let holder =
+        root.compute_affine().inverse() * target.compute_affine() * grip.compute_affine().inverse();
+    let holder = Transform::from_matrix(holder.into());
+    Transform {
+        translation: Vec3::ZERO.lerp(holder.translation, raised),
+        rotation: Quat::IDENTITY.slerp(holder.rotation, raised),
+        scale: Vec3::ONE.lerp(holder.scale, raised),
+    }
+}
+
+/// How the picture of a tool is placed in the right hand when held by `grip` (`right_grip`).
+pub fn sprite_grip(grip: Grip) -> Transform {
+    match grip {
+        Grip::FirstPerson => held_by_the_handle(
+            on_its_side(FIRST_PERSON_TILT, FIRST_PERSON_YAW),
+            FIRST_PERSON_SIZE,
+            FIRST_PERSON_GRIP,
+        ),
+        Grip::ThirdPerson => held_by_the_handle(
+            on_its_side(THIRD_PERSON_TILT, 0.0),
+            THIRD_PERSON_SIZE,
+            Vec3::ZERO,
+        ),
     }
 }
 
@@ -503,11 +601,7 @@ fn right_grip(grip: Grip, item: ItemId, look: &ItemLook) -> Transform {
                 )
                 .with_scale(Vec3::splat(FIRST_PERSON_BLOCK_SIZE))
         }
-        (Grip::FirstPerson, ItemLook::Sprite(..)) => held_by_the_handle(
-            on_its_side(FIRST_PERSON_TILT, FIRST_PERSON_YAW),
-            FIRST_PERSON_SIZE,
-            FIRST_PERSON_GRIP,
-        ),
+        (Grip::FirstPerson, ItemLook::Sprite(..)) => sprite_grip(Grip::FirstPerson),
         (Grip::ThirdPerson, ItemLook::Cube(..)) => {
             Transform::from_translation(THIRD_PERSON_BLOCK_AT)
                 .with_rotation(
@@ -518,11 +612,7 @@ fn right_grip(grip: Grip, item: ItemId, look: &ItemLook) -> Transform {
         }
         // Pointing forward and up from the fist, as a tool is held, its picture seen whole by
         // the players beside it: one pixel thick, it shows its edge only from behind and ahead
-        (Grip::ThirdPerson, ItemLook::Sprite(..)) => held_by_the_handle(
-            on_its_side(THIRD_PERSON_TILT, 0.0),
-            THIRD_PERSON_SIZE,
-            Vec3::ZERO,
-        ),
+        (Grip::ThirdPerson, ItemLook::Sprite(..)) => sprite_grip(Grip::ThirdPerson),
     }
 }
 
@@ -702,8 +792,9 @@ pub fn move_the_hand(
         (&mut HandMotion, &mut Transform, &mut Visibility, &Children),
         With<ViewModel>,
     >,
-    mut holders: Query<&mut ItemHolder>,
+    mut holders: Query<(&mut ItemHolder, &mut Transform), Without<ViewModel>>,
     viewfinder: Option<Res<crate::photo::Viewfinder>>,
+    off_hand: Query<&super::off_hand::OffHandItem, With<CurrentPlayerMarker>>,
 ) {
     let mut used = false;
     if let Ok(hotbar) = hotbar.single() {
@@ -763,18 +854,26 @@ pub fn move_the_hand(
         } else {
             offset
         };
+        // A shield in this hand comes up before the eye while it is raised
+        let off = off_hand.single().ok().and_then(|held| held.item());
+        let shielding = shield_hand(player, held.item(), off) == Some(Hand::Main)
+            && motion.shown == Some(ItemId::Shield);
+        motion.raise_shield(shielding, time.delta_secs());
+        let offset = offset.then(raise_the_shield(motion.shield));
         let draw = match motion.shown {
             Some(ItemId::DepthsCompass) => Some(needle.0),
             Some(ItemId::Compass) => Some(home.0),
             _ => draw,
         };
         *transform = view_model_transform(offset);
+        let shield = raised_shield_holder(*transform, motion.shield);
         let mut holders = holders.iter_many_mut(children);
-        while let Some(mut holder) = holders.fetch_next() {
+        while let Some((mut holder, mut placed)) = holders.fetch_next() {
             let wanted = (motion.shown, draw, motion.enchanted);
             if (holder.wanted, holder.draw, holder.enchanted) != wanted {
                 (holder.wanted, holder.draw, holder.enchanted) = wanted;
             }
+            placed.set_if_neq(shield);
         }
     }
 }
@@ -918,6 +1017,70 @@ mod tests {
         for _ in 0..(seconds / FRAME).round() as u32 {
             motion.advance(held, false, FRAME);
         }
+    }
+
+    /// The front of the picture of an item at `transform` (+Z of its picture), as it is drawn.
+    fn picture_front(transform: &Transform) -> Vec3 {
+        transform.rotation * Vec3::Z
+    }
+
+    #[test]
+    fn a_raised_shield_faces_the_eye_before_the_middle_of_the_screen_and_goes_down_again() {
+        let mut motion = HandMotion::default();
+        // where the shield is drawn in the frame of the view, its front, and its middle
+        let drawn = |motion: &HandMotion| {
+            let root = view_model_transform(raise_the_shield(motion.shield));
+            let holder = raised_shield_holder(root, motion.shield);
+            let item = Transform::from_matrix(
+                (root.compute_affine()
+                    * holder.compute_affine()
+                    * sprite_grip(Grip::FirstPerson).compute_affine())
+                .into(),
+            );
+            (picture_front(&item), item.translation, item.scale.x)
+        };
+        let (rest_front, rest_at, rest_size) = drawn(&motion);
+        assert!(
+            rest_front.z < 0.5,
+            "at rest, seen from its side: {rest_front}"
+        );
+        for _ in 0..60 {
+            motion.raise_shield(true, FRAME);
+        }
+        assert_eq!(motion.shield, 1.0, "up within a second");
+        let (front, at, size) = drawn(&motion);
+        assert!(front.z > 0.9, "its face to the eye: {front}");
+        assert!(
+            at.x.abs() < rest_at.x.abs(),
+            "nearer the middle: {at} {rest_at}"
+        );
+        assert!(at.y > rest_at.y, "higher: {at} {rest_at}");
+        assert!(at.z < 0.0, "ahead of the eye");
+        assert!(size >= rest_size, "as big or bigger");
+        let mut frames = 0;
+        while motion.shield > 0.0 {
+            motion.raise_shield(false, FRAME);
+            frames += 1;
+        }
+        assert!(frames < 60, "down within a second");
+        assert_eq!(
+            raised_shield_holder(Transform::IDENTITY, 0.0),
+            Transform::IDENTITY
+        );
+    }
+
+    #[test]
+    fn the_shield_raised_is_the_one_in_the_hand_and_none_while_down_or_dead() {
+        let mut player = Player::new(1, "p".into(), Vec3::ZERO, Transform::default());
+        let shield = Some(ItemId::Shield);
+        let sword = Some(ItemId::IronSword);
+        assert_eq!(shield_hand(&player, shield, None), None, "down");
+        player.shield_ms = 10;
+        assert_eq!(shield_hand(&player, shield, None), Some(Hand::Main));
+        assert_eq!(shield_hand(&player, sword, shield), Some(Hand::Off));
+        assert_eq!(shield_hand(&player, sword, None), None);
+        player.health = 0;
+        assert_eq!(shield_hand(&player, shield, None), None, "dead");
     }
 
     fn close(a: HandOffset, b: HandOffset) -> bool {

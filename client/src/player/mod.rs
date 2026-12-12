@@ -294,6 +294,7 @@ pub fn player_plugin(app: &mut App) {
                 hand::track_the_local_held_item,
                 hand::hold_items_in_hands,
                 model::turn_the_guarding_wrists.after(ghost::move_ghosts),
+                model::raise_the_shields.after(model::turn_the_guarding_wrists),
                 hand::spawn_view_model,
                 hand::move_the_hand,
                 eating::bring_the_food_to_the_mouth,

@@ -77,6 +77,7 @@ mod scenery;
 mod seed;
 mod settings;
 mod shaders;
+mod shield;
 mod skins;
 mod solo;
 mod space_living;

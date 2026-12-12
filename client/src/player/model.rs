@@ -36,7 +36,7 @@ use shared::world::decor::BED_HEIGHT;
 use crate::camera::{view_rotation, CameraController, EyeThroughPortal};
 use crate::ui::hud::UIMode;
 
-use super::hand::{mirrored, third_person_blade, Grip, HeldItem, ItemHolder};
+use super::hand::{mirrored, sprite_grip, third_person_blade, Grip, HeldItem, ItemHolder};
 use super::interpolation::RemoteMotion;
 use super::off_hand::{OffHandHolder, OffHandItem};
 use super::CurrentPlayerMarker;
@@ -289,6 +289,10 @@ pub struct PlayerAnimation {
     pub climb: f32,
     /// From 0, the arms down, to 1, the weapon held across the body to guard.
     pub guard: f32,
+    /// From 0, the arms down, to 1, the shield held up before the body, in the hand
+    /// `shield_hand`.
+    pub shield: f32,
+    pub shield_hand: Option<Hand>,
     /// Where the body is in its roll, from 0 to 1, while it rolls.
     pub roll: Option<f32>,
     /// Whether the player was seen rolling the frame before: a roll starts once.
@@ -360,6 +364,8 @@ pub struct Motion {
     pub is_drawing: bool,
     /// Whether the player guards with its weapon (`Fencing::guard_ms`).
     pub is_guarding: bool,
+    /// The hand whose shield the player raises, if it does (`hand::shield_hand`).
+    pub shielding: Option<Hand>,
     /// Where the hook of the player's grapple holds, seen from its right shoulder, if it does
     /// (`Footwork::rope`): the right arm reaches up the chain.
     pub reach: Option<Vec3>,
@@ -556,6 +562,15 @@ impl PlayerAnimation {
         if !motion.is_guarding && self.guard < 1e-3 {
             self.guard = 0.0;
         }
+        // A shield comes up in the hand that holds it, and goes down in the same one
+        if motion.shielding.is_some() {
+            self.shield_hand = motion.shielding;
+        }
+        self.shield += (f32::from(motion.shielding.is_some()) - self.shield) * quick;
+        if motion.shielding.is_none() && self.shield < 1e-3 {
+            self.shield = 0.0;
+            self.shield_hand = None;
+        }
         // A roll runs its course at the frame rate, whatever the updates of the server
         if motion.is_rolling && !self.rolling_seen {
             self.roll = Some(0.0);
@@ -578,6 +593,8 @@ impl PlayerAnimation {
         }
         // A guard is square to who the player looks at: no shoulder hides the blade
         self.body_yaw += angle_between(self.body_yaw, motion.look.yaw) * self.guard;
+        // And so is a shield, square to what it meets
+        self.body_yaw += angle_between(self.body_yaw, motion.look.yaw) * self.shield;
         // A climber faces its wall
         if let Some((wall, _)) = motion.climbing {
             self.body_yaw = f32::atan2(-wall.x, -wall.z);
@@ -751,6 +768,18 @@ impl PlayerAnimation {
             pose.left_arm = pose.left_arm.lerp(GUARD_LEFT_ARM + turn - lean, self.guard);
         }
 
+        if let Some(hand) = self.shield_hand.filter(|_| self.shield > 0.0) {
+            // The arm of the shield up before the chest, the shield across it
+            // (`raise_the_shields`)
+            let turn = Vec3::Y * pose.head.y;
+            let lean = Vec3::X * pose.torso.x;
+            let raised = shield_arm(hand) + turn - lean;
+            match hand {
+                Hand::Main => pose.right_arm = pose.right_arm.lerp(raised, self.shield),
+                Hand::Off => pose.left_arm = pose.left_arm.lerp(raised, self.shield),
+            }
+        }
+
         if motion.is_drawing {
             // The right arm holds the bow out where the player looks, the left one the string
             let aim = FRAC_PI_2 - motion.look.pitch - pose.torso.x;
@@ -800,6 +829,90 @@ pub fn guarding_wrist(guard: f32) -> Quat {
     let across = frame(Vec3::Z, GUARD_BLADE.normalize());
     let turned = Quat::from_mat3(&(across * held.transpose()));
     Quat::IDENTITY.slerp(arm.inverse() * turned, guard)
+}
+
+/// The arm of a shield raised, as in `Pose`, from where the head looks: out ahead of the chest
+/// and in toward its middle, the right arm for the main hand, the left one for the off hand.
+const SHIELD_ARM: Vec3 = Vec3::new(1.3, 0.7, 0.0);
+/// Where the middle of the shield raised is, from the hand, in the frame of the body: a little
+/// ahead of the fist that holds it from behind.
+const SHIELD_FROM_HAND: Vec3 = Vec3::new(0.0, 0.05, -0.1);
+
+/// The arm that raises a shield in `hand`, as in `Pose`.
+pub fn shield_arm(hand: Hand) -> Vec3 {
+    match hand {
+        Hand::Main => SHIELD_ARM,
+        Hand::Off => Vec3::new(SHIELD_ARM.x, -SHIELD_ARM.y, -SHIELD_ARM.z),
+    }
+}
+
+/// The move of the holder of what the hand `hand` of a model holds from its place at the hand,
+/// its shield raised `raised` of the way: from none to the shield upright before the body, its
+/// face forward to who faces the player, held by its middle.
+pub fn raised_shield_wrist(hand: Hand, raised: f32) -> Transform {
+    if raised <= 0.0 {
+        return Transform::IDENTITY;
+    }
+    let arm = shield_arm(hand);
+    let arm = Quat::from_euler(EulerRot::YXZ, arm.y, arm.x, arm.z);
+    let grip = match hand {
+        Hand::Main => sprite_grip(Grip::ThirdPerson),
+        Hand::Off => super::hand::mirrored_item(sprite_grip(Grip::ThirdPerson)),
+    };
+    // Its picture's front (+Z) forward (-Z), upright, read the right way round from ahead
+    let facing = Quat::from_rotation_y(PI);
+    let rotation = arm.inverse() * facing * grip.rotation.inverse();
+    let translation = arm.inverse() * SHIELD_FROM_HAND - rotation * grip.translation;
+    Transform {
+        translation: Vec3::ZERO.lerp(translation, raised),
+        rotation: Quat::IDENTITY.slerp(rotation, raised),
+        scale: Vec3::ONE,
+    }
+}
+
+/// Raises the shields in the hands of the models of the players before their bodies, and lowers
+/// them again (`PlayerAnimation::shield`). After the guard of a weapon, which a shield never
+/// raises with.
+pub fn raise_the_shields(
+    bodies: Query<(Entity, &PlayerAnimation)>,
+    children: Query<&Children>,
+    mut hands: Query<(&ItemHolder, Has<OffHandHolder>, &mut Transform)>,
+    mut raised: Local<EntityHashSet>,
+    mut rests: Local<bevy::ecs::entity::EntityHashMap<Vec3>>,
+) {
+    rests.retain(|holder, _| hands.contains(*holder));
+    raised.retain(|body| bodies.contains(*body));
+    for (body, animation) in &bodies {
+        let shields = animation.shield > 0.0 && animation.shield_hand.is_some();
+        if !shields && !raised.contains(&body) {
+            continue;
+        }
+        for descendant in children.iter_descendants(body) {
+            let Ok((holder, left, mut hand)) = hands.get_mut(descendant) else {
+                continue;
+            };
+            if holder.grip != Grip::ThirdPerson {
+                continue;
+            }
+            let this = if left { Hand::Off } else { Hand::Main };
+            // where the hand is, kept from before the first raise
+            let rest = *rests.entry(descendant).or_insert(hand.translation);
+            let placed = match animation.shield_hand {
+                Some(shield) if shield == this && shields => {
+                    raised_shield_wrist(this, animation.shield)
+                }
+                // the other hand, or both once the shield is down
+                _ if animation.guard > 0.0 && this == Hand::Main => continue,
+                _ => Transform::IDENTITY,
+            };
+            hand.set_if_neq(placed.with_translation(rest + placed.translation));
+        }
+        if shields {
+            raised.insert(body);
+        } else {
+            raised.remove(&body);
+        }
+    }
 }
 
 /// Turns what the models of the players and of the replays hold across their bodies as they
@@ -1023,6 +1136,11 @@ pub fn animate_players_system(
             is_swinging,
             is_drawing: player.bow_draw_ms > 0 && !player.is_dead(),
             is_guarding: player.fencing.guard_ms > 0 && !player.is_dead(),
+            shielding: super::hand::shield_hand(
+                player,
+                held.and_then(|held| held.item()),
+                off_hand.and_then(|held| held.item()),
+            ),
             reach: player
                 .footwork
                 .rope
@@ -1274,6 +1392,52 @@ mod tests {
             pose = animation.advance(motion, 1.0 / 60.0, frame as f32 / 60.0);
         }
         pose
+    }
+
+    #[test]
+    fn a_raised_shield_stands_up_before_the_body_its_face_forward_in_either_hand() {
+        for hand in Hand::BOTH {
+            let mut animation = PlayerAnimation::default();
+            let standing = Motion {
+                on_ground: true,
+                ..default()
+            };
+            let raising = Motion {
+                shielding: Some(hand),
+                ..standing
+            };
+            let pose = walk(&mut animation, raising, 0.3);
+            assert!(animation.shield > 0.95, "{hand:?} up within the raise");
+            let arm = match hand {
+                Hand::Main => pose.right_arm,
+                Hand::Off => pose.left_arm,
+            };
+            let arm = Quat::from_euler(EulerRot::YXZ, arm.y, arm.x, arm.z);
+            // where the hand is from the shoulder: ahead of the body, toward its middle
+            let reach = arm * Vec3::NEG_Y;
+            assert!(reach.z < -0.6, "{hand:?} ahead: {reach}");
+            let inward = match hand {
+                Hand::Main => -reach.x,
+                Hand::Off => reach.x,
+            };
+            assert!(inward > 0.1, "{hand:?} toward the middle: {reach}");
+            // the shield, upright, its face to who stands ahead of the player
+            let grip = match hand {
+                Hand::Main => sprite_grip(Grip::ThirdPerson),
+                Hand::Off => super::super::hand::mirrored_item(sprite_grip(Grip::ThirdPerson)),
+            };
+            let wrist = raised_shield_wrist(hand, animation.shield);
+            let shield = arm * wrist.rotation * grip.rotation;
+            let front = shield * Vec3::Z;
+            assert!(front.z < -0.9, "{hand:?} its face forward: {front}");
+            assert!((shield * Vec3::Y).y > 0.9, "{hand:?} upright");
+            let middle = arm * (wrist.translation + wrist.rotation * grip.translation);
+            assert!(middle.z < 0.0, "{hand:?} ahead of the hand: {middle}");
+            // and down again, the hand empty of it
+            walk(&mut animation, standing, 0.5);
+            assert_eq!(animation.shield, 0.0);
+            assert_eq!(animation.shield_hand, None);
+        }
     }
 
     #[test]
