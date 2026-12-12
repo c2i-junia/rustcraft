@@ -1203,7 +1203,7 @@ pub fn agent_replies_system(
     for (ticket, news) in std::mem::take(&mut world_map.world_edit.agent_news) {
         if let Some((id, area)) = bridge.building.remove(&ticket) {
             if let EditNews::Done { changed, .. } = &news {
-                bridge.threads.built(id, area, *changed as u64);
+                bridge.threads.built(id, area, *changed);
             }
         }
         match bridge.edits.remove(&ticket) {

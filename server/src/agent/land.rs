@@ -57,7 +57,7 @@ impl Zone {
                     disc: None,
                 }
             }
-            (None, None, Some(radius)) if radius >= 0.5 && radius <= 1024.0 => {
+            (None, None, Some(radius)) if (0.5..=1024.0).contains(&radius) => {
                 let centre = center.map(flat).transpose()?.unwrap_or(origin);
                 let reach = radius.ceil() as i32;
                 Self {

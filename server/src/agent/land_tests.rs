@@ -508,10 +508,7 @@ mod scatter {
             let there = after.get_block(*at).map(|b| b.id);
             assert!(there.is_some(), "{kind} at {at}");
             if kind != "rock" {
-                assert!(
-                    there.is_some_and(|id| is_wood(id)),
-                    "the trunk of {kind} at {at}"
-                );
+                assert!(there.is_some_and(is_wood), "the trunk of {kind} at {at}");
                 let crown = (1..12).any(|dy| {
                     after
                         .get_block(*at + IVec3::Y * dy)
