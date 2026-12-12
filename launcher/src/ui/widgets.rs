@@ -81,6 +81,8 @@ pub enum Surface {
     Card,
     /// A panel over a picture: the panel colour, translucent.
     Glass,
+    /// A warning: raised, in the colour of danger.
+    Danger,
 }
 
 /// Draws `add` on a surface with `margin` around it.
@@ -109,6 +111,13 @@ pub fn surface_shape(rect: Rect, kind: Surface) -> Shape {
             rect,
             Some(theme::alpha(k.panel, 0.86)),
             theme::alpha(k.bevel_hi, 0.9),
+            k.bevel_lo,
+            k.bevel_width,
+        ),
+        Surface::Danger => bevel_shape(
+            rect,
+            Some(theme::danger_surface()),
+            theme::mix(k.danger, k.bevel_hi, 0.5),
             k.bevel_lo,
             k.bevel_width,
         ),

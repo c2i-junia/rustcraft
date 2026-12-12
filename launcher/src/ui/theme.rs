@@ -59,9 +59,6 @@ pub struct Tokens {
     #[serde(deserialize_with = "hexes")]
     pub thumbnail_colors: Vec<Color32>,
     pub disabled_alpha: f32,
-    pub font_s: f32,
-    pub font_m: f32,
-    pub font_l: f32,
     pub font_xl: f32,
 }
 
@@ -222,6 +219,8 @@ pub fn install(ctx: &egui::Context) {
         style.spacing.window_margin = Margin::same(20);
         style.spacing.scroll.bar_width = 8.0;
         style.spacing.scroll.floating = false;
+        // The handle in the colour of a raised surface, not of the text
+        style.spacing.scroll.foreground_color = false;
         for (text, size) in [
             (egui::TextStyle::Body, 14.5),
             (egui::TextStyle::Button, 14.5),
@@ -240,13 +239,6 @@ pub fn install(ctx: &egui::Context) {
 pub fn heading(text: &str) -> RichText {
     RichText::new(text)
         .font(pixel_font(tokens().font_xl - 4.0))
-        .color(tokens().text)
-}
-
-/// A title inside a card.
-pub fn subheading(text: &str) -> RichText {
-    RichText::new(text)
-        .font(pixel_font(tokens().font_s))
         .color(tokens().text)
 }
 

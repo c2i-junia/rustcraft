@@ -45,6 +45,8 @@ pub struct Draft {
     pub share_with: String,
     pub args: String,
     pub policy: WorldPolicy,
+    /// Whether the advanced options are open.
+    pub advanced: bool,
 }
 
 impl Draft {
@@ -69,6 +71,7 @@ impl Draft {
                 .unwrap_or_default(),
             args: String::new(),
             policy: WorldPolicy::Ask,
+            advanced: false,
         }
     }
 
@@ -249,16 +252,15 @@ fn edit(app: &mut App, ctx: &egui::Context, draft: &mut Draft) -> bool {
         if widgets::choice(ui, draft.worlds == WorldsKind::Own, t.worlds_own_hint).clicked() {
             draft.worlds = WorldsKind::Own;
         }
-        if draft.editing.is_none() {
-            if widgets::choice(
+        if draft.editing.is_none()
+            && widgets::choice(
                 ui,
                 draft.worlds == WorldsKind::CopyFromStable,
                 t.worlds_copy_hint,
             )
             .clicked()
-            {
-                draft.worlds = WorldsKind::CopyFromStable;
-            }
+        {
+            draft.worlds = WorldsKind::CopyFromStable;
         }
         ui.vertical(|ui| {
             if widgets::choice(ui, draft.worlds == WorldsKind::Share, t.worlds_share_hint).clicked()
@@ -292,7 +294,14 @@ fn edit(app: &mut App, ctx: &egui::Context, draft: &mut Draft) -> bool {
         {
             draft.worlds = WorldsKind::Default;
         }
-        ui.collapsing(t.advanced, |ui| {
+        let arrow = if draft.advanced { "▾" } else { "▸" };
+        if ui
+            .add(Button::new(format!("{arrow} {}", t.advanced)).small())
+            .clicked()
+        {
+            draft.advanced = !draft.advanced;
+        }
+        if draft.advanced {
             ui.label(theme::faint(t.game_arguments));
             ui.add(
                 egui::TextEdit::singleline(&mut draft.args)
@@ -313,7 +322,7 @@ fn edit(app: &mut App, ctx: &egui::Context, draft: &mut Draft) -> bool {
                     draft.policy = WorldPolicy::Play;
                 }
             });
-        });
+        }
         ui.add_space(12.0);
         let mut keep = true;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -473,10 +482,10 @@ fn worlds(app: &mut App, ctx: &egui::Context, check: &mut WorldsCheck) -> bool {
         ui.add_space(6.0);
         ui.label(theme::dim(fill(t.older_worlds_explain, &[&check.version])));
         ui.add_space(6.0);
-        if widgets::choice(ui, check.backup == true, t.backup_then_play).clicked() {
+        if widgets::choice(ui, check.backup, t.backup_then_play).clicked() {
             check.backup = true;
         }
-        if widgets::choice(ui, check.backup == false, t.play_without_backup).clicked() {
+        if widgets::choice(ui, !check.backup, t.play_without_backup).clicked() {
             check.backup = false;
         }
         widgets::check(ui, &mut check.remember, t.always_for_installation);

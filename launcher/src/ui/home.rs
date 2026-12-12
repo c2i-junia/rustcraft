@@ -134,7 +134,7 @@ fn backdrop(app: &App, ui: &Ui, rect: Rect) {
 }
 
 /// A vertical gradient of `color` over `rect`: each stop is a height (0 to 1) and an opacity.
-fn gradient(painter: &egui::Painter, rect: Rect, color: Color32, stops: &[(f32, f32)]) {
+pub(super) fn gradient(painter: &egui::Painter, rect: Rect, color: Color32, stops: &[(f32, f32)]) {
     let mut mesh = egui::Mesh::default();
     for (n, (at, opacity)) in stops.iter().enumerate() {
         let y = rect.top() + rect.height() * at;
@@ -397,16 +397,16 @@ fn corner_download(app: &App) -> Option<String> {
 }
 
 /// The numbers of a download under way: how far it is, its bytes, its speed and its stage.
-struct Under {
-    fraction: f32,
-    done: u64,
-    total: u64,
-    speed: f64,
-    stage: Stage,
-    installation: Option<String>,
+pub(super) struct Under {
+    pub(super) fraction: f32,
+    pub(super) done: u64,
+    pub(super) total: u64,
+    pub(super) speed: f64,
+    pub(super) stage: Stage,
+    pub(super) installation: Option<String>,
 }
 
-fn under_way(app: &App, version: &str) -> Option<Under> {
+pub(super) fn under_way(app: &App, version: &str) -> Option<Under> {
     let download = app.download_of(version)?;
     let load = |n: &std::sync::atomic::AtomicU64| n.load(std::sync::atomic::Ordering::Relaxed);
     Some(Under {
@@ -421,7 +421,7 @@ fn under_way(app: &App, version: &str) -> Option<Under> {
 
 impl Under {
     /// The blocks laid: all of them once the archive is in and is checked or unpacked.
-    fn laid(&self) -> usize {
+    pub(super) fn laid(&self) -> usize {
         match self.stage {
             Stage::Verifying | Stage::Unpacking => usize::MAX,
             _ => blocks_laid(self.fraction),
@@ -445,7 +445,7 @@ fn corner_chunk(app: &mut App, ui: &mut Ui, full: Rect) {
         pos2(full.left() + 14.0, full.bottom() - 14.0 - size.y),
         size,
     );
-    let response = ui.interact(rect, egui::Id::new("corner-download"), Sense::click());
+    let response = ui.interact(rect, egui::Id::unique("corner-download"), Sense::click());
     let painter = ui.painter();
     painter.add(widgets::surface_shape(rect, Surface::Glass));
     let chunk = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(80.0, 40.0));
@@ -752,7 +752,7 @@ fn blocks_laid(fraction: f32) -> usize {
 }
 
 /// Paints the chunk in `rect`, `laid` blocks of it laid.
-fn paint_chunk(painter: &egui::Painter, rect: Rect, laid: usize) {
+pub(super) fn paint_chunk(painter: &egui::Painter, rect: Rect, laid: usize) {
     let (columns, rows) = CHUNK;
     let cell = vec2(rect.width() / columns as f32, rect.height() / rows as f32);
     for row in 0..rows {

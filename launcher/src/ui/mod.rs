@@ -140,7 +140,6 @@ pub struct App {
     pub update: Option<Update>,
     pub updated: bool,
     /// The state of the screens.
-    pub versions_tab: Channel,
     pub versions_installed_only: bool,
     pub versions_selected: Option<String>,
     pub news_version: Option<String>,
@@ -184,7 +183,6 @@ impl App {
             toast: None,
             update: None,
             updated: false,
-            versions_tab: Channel::Nightly,
             versions_installed_only: false,
             versions_selected: None,
             news_version: None,
