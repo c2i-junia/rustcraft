@@ -1,6 +1,7 @@
 //! Runs an installed build on an installation's game folder, and watches it.
 
 use std::{
+    ffi::{OsStr, OsString},
     fs,
     io::{self, BufRead, BufReader, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -40,7 +41,56 @@ pub struct Running {
     pub finished: mpsc::Receiver<Exit>,
 }
 
-/// Starts `bin/rustcraft -g <game folder>` of the build in `install`, its output in a log of
+/// What a game is started with: the program, its arguments, and the variables of the
+/// launcher's environment it must not inherit.
+#[derive(Debug, PartialEq)]
+pub struct Plan {
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    pub env_removed: Vec<OsString>,
+}
+
+/// A variable that would send the game to the wrong folder for its data. Bevy reads the base of
+/// its assets from `BEVY_ASSET_ROOT`, then `CARGO_MANIFEST_DIR`, before the binary's folder, so a
+/// launcher started with `cargo run` would hand the game the launcher's sources as its data. The
+/// other `CARGO*` variables describe the launcher's build, never the game's.
+fn leaks_into_the_game(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name == "CARGO" || name.starts_with("CARGO_") || name == "BEVY_ASSET_ROOT"
+}
+
+/// The plan of `bin/rustcraft --game-folder-path <game folder> [--assets-folder-path
+/// <install>/data] args... extra...`, `env` being the launcher's variables.
+pub fn plan(
+    install: &Path,
+    game_folder: &Path,
+    args: &str,
+    extra: &[String],
+    env: impl IntoIterator<Item = OsString>,
+) -> Plan {
+    let mut all: Vec<OsString> = vec!["--game-folder-path".into(), game_folder.into()];
+    let data = install.join("data");
+    // Said explicitly, so that the game finds its data whatever its environment; a player's own
+    // `--assets-folder-path` in the arguments comes after and wins
+    if data.is_dir() {
+        all.push("--assets-folder-path".into());
+        all.push(data.into());
+    }
+    all.extend(args.split_whitespace().map(OsString::from));
+    all.extend(extra.iter().map(OsString::from));
+    let mut env_removed: Vec<OsString> = env
+        .into_iter()
+        .filter(|name| leaks_into_the_game(name))
+        .collect();
+    env_removed.sort();
+    Plan {
+        program: paths::game_binary(install),
+        args: all,
+        env_removed,
+    }
+}
+
+/// Starts the build in `install` on `game_folder` (see [`plan`]), its output in a log of
 /// `logs/`. `args` are added, separated by spaces, then `extra`, each one a single argument.
 pub fn launch(
     layout: &Layout,
@@ -57,16 +107,25 @@ pub fn launch(
         .logs()
         .join(format!("{installation_id}-{}.log", crate::config::now()));
     let output = fs::File::create(&log)?;
-    let mut child = Command::new(paths::game_binary(install))
-        .arg("--game-folder-path")
-        .arg(game_folder)
-        .args(args.split_whitespace())
-        .args(extra)
+    let plan = plan(
+        install,
+        game_folder,
+        args,
+        extra,
+        std::env::vars_os().map(|(name, _)| name),
+    );
+    let mut command = Command::new(&plan.program);
+    command.args(&plan.args);
+    for name in &plan.env_removed {
+        command.env_remove(name);
+    }
+    let mut child = command
         .current_dir(install)
         .stdin(Stdio::null())
         .stdout(output.try_clone()?)
         .stderr(output)
-        .spawn()?;
+        .spawn()
+        .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", plan.program.display())))?;
     let (sender, finished) = mpsc::channel();
     let started = std::time::Instant::now();
     let log_path = log;
@@ -84,6 +143,20 @@ pub fn launch(
         });
     });
     Ok(Running { finished })
+}
+
+/// How long a game that ends by itself counts as one that could not start.
+pub const QUICK_EXIT_SECONDS: u64 = 15;
+
+/// Whether an end is a failure the player must see: a code other than 0, or an end within
+/// seconds whose log ends on an error. Builds up to 0.27 return 0 when their data cannot be
+/// read, after logging the error.
+pub fn failed(exit: &Exit, tail: &[String]) -> bool {
+    !exit.success
+        || (exit.seconds < QUICK_EXIT_SECONDS
+            && tail
+                .iter()
+                .any(|line| line.contains(" ERROR ") || line.contains("panicked")))
 }
 
 /// Keeps the `keep` newest logs of an installation.
@@ -218,6 +291,76 @@ mod tests {
         )
         .unwrap();
         assert_eq!(tail(&log, 2), ["line 499", "19:21Z  INFO client"]);
+    }
+
+    fn names(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn the_cargo_variables_of_the_launcher_never_reach_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = names(&[
+            "HOME",
+            "CARGO",
+            "CARGO_MANIFEST_DIR",
+            "CARGO_MANIFEST_PATH",
+            "CARGO_PKG_NAME",
+            "CARGO_PRIMARY_PACKAGE",
+            "BEVY_ASSET_ROOT",
+            "WAYLAND_DISPLAY",
+            "CARGOX",
+        ]);
+        let plan = plan(dir.path(), dir.path(), "", &[], env);
+        for kept in ["HOME", "WAYLAND_DISPLAY", "CARGOX"] {
+            assert!(!plan.env_removed.contains(&kept.into()), "{kept}");
+        }
+        for removed in [
+            "CARGO",
+            "CARGO_MANIFEST_DIR",
+            "CARGO_MANIFEST_PATH",
+            "BEVY_ASSET_ROOT",
+        ] {
+            assert!(plan.env_removed.contains(&removed.into()), "{removed}");
+        }
+    }
+
+    #[test]
+    fn the_game_is_told_where_its_data_is_and_the_player_can_override_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (install, folder) = (dir.path().join("versions/x"), dir.path().join("game"));
+        let without = plan(&install, &folder, "", &[], []);
+        assert!(!without.args.contains(&"--assets-folder-path".into()));
+
+        fs::create_dir_all(install.join("data")).unwrap();
+        let args = plan(&install, &folder, "--assets-folder-path /mine", &[], []).args;
+        let given: Vec<_> = args
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| *a == "--assets-folder-path")
+            .map(|(n, _)| args[n + 1].clone())
+            .collect();
+        assert_eq!(
+            given,
+            [install.join("data").into_os_string(), "/mine".into()]
+        );
+        assert_eq!(args[1], folder.into_os_string());
+    }
+
+    #[test]
+    fn a_quick_end_on_an_error_is_a_failure_even_with_code_0() {
+        let exit = |success, seconds| Exit {
+            success,
+            code: Some(if success { 0 } else { 1 }),
+            log: PathBuf::new(),
+            seconds,
+        };
+        let error = ["2026-12-12T17:48:29Z ERROR client: The content files cannot be read".into()];
+        let fine = ["2026-12-12T17:48:29Z  INFO client: bye".to_string()];
+        assert!(failed(&exit(true, 0), &error));
+        assert!(!failed(&exit(true, 0), &fine));
+        assert!(!failed(&exit(true, QUICK_EXIT_SECONDS * 20), &error));
+        assert!(failed(&exit(false, QUICK_EXIT_SECONDS * 20), &fine));
     }
 
     #[cfg(unix)]

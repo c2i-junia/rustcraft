@@ -693,8 +693,9 @@ impl App {
             if self.config.settings.share_settings {
                 let _ = launch::settings_out(&self.layout.shared(), &game.folder);
             }
-            if !exit.success {
-                self.crashed(game, exit);
+            let tail = launch::tail(&exit.log, 60);
+            if launch::failed(&exit, &tail) {
+                self.crashed(game, exit, tail);
             }
         }
 
@@ -733,8 +734,7 @@ impl App {
         }
     }
 
-    fn crashed(&mut self, game: Game, exit: Exit) {
-        let tail = launch::tail(&exit.log, 60);
+    fn crashed(&mut self, game: Game, exit: Exit, tail: Vec<String>) {
         let previous = self
             .installed
             .iter()
