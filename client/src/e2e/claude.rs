@@ -27,7 +27,7 @@ use crate::ui::hud::claude::marks::SiteMark;
 use crate::ui::hud::claude::panel::{ClaudePanel, MessageField, StopThread, ThreadCard};
 use crate::ui::hud::claude::scene::ClaudeSpark;
 use crate::ui::hud::claude::threads::View;
-use crate::ui::hud::claude::transcript::Transcript;
+use crate::ui::hud::claude::transcript::{CallRow, Transcript};
 use crate::ui::menus::pause::PauseMenu;
 use crate::ui::settings::{ClaudeInWorldChoice, InterfaceSettings};
 use crate::ui::widgets::drawer::Drawer;
@@ -96,7 +96,7 @@ fn wait_for_no_drawer(h: &mut Harness) {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
     let mut h = enter_world(GameFolder::new().with_world("Claude"), "Claude");
-    let (house, tower) = (1, 2);
+    let (house, tower, dome) = (1, 2, 3);
     tell(
         &mut h,
         [
@@ -127,7 +127,49 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
                     detail: "Filled 98 blocks".into(),
                 },
             ),
+            called(
+                house,
+                "find",
+                r#"{"name":"oak_log","near":[10,64,4],"radius":32}"#,
+            ),
+            line(
+                house,
+                ThreadLine::Answered {
+                    ok: true,
+                    detail: r#"{"found":[[12,64,9],[14,65,3]],"nearest":[12,64,9]}"#.into(),
+                },
+            ),
+            called(
+                house,
+                "furnish",
+                r#"{"at":[10,2,4],"chest":["bread","torch"]}"#,
+            ),
+            line(
+                house,
+                ThreadLine::Answered {
+                    ok: false,
+                    detail: "no chest at 10 2 4: the block there is oak_planks".into(),
+                },
+            ),
+            line(
+                house,
+                ThreadLine::Said(
+                    "The chest goes inside first, then the bread and the torches, by the door \
+                     on the east side so that it is the first thing seen on the way in."
+                        .into(),
+                ),
+            ),
             called(house, "build", "58 cells: oak_door@south, glass_pane"),
+            head(dome, "Glass dome", ThreadState::Working),
+            called(dome, "command", "/fill -20 1 -20 -10 8 -10 glass hollow"),
+            line(
+                dome,
+                ThreadLine::Failed(shared::messages::LangText {
+                    key: "claude.missing".into(),
+                    args: Vec::new(),
+                }),
+            ),
+            head(dome, "Glass dome", ThreadState::Failed),
             head(tower, "Stone tower", ThreadState::Working),
             called(tower, "blocks", "[-14,1,-4] → [-6,6,4]"),
             line(
@@ -169,7 +211,7 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
         cards.sort_by(|a, b| a.0.total_cmp(&b.0));
         cards.into_iter().map(|(_, id)| id).collect()
     };
-    assert_eq!(order(&mut h), [MAIN_THREAD, house, tower]);
+    assert_eq!(order(&mut h), [MAIN_THREAD, house, tower, dome]);
     h.snapshot("claude_list");
 
     // the agent at work comes before the one that ended: one down from Claude
@@ -182,6 +224,17 @@ fn the_threads_of_claude_open_from_their_badge_their_key_and_their_cards() {
         "it works: it can be stopped"
     );
     h.snapshot("claude_thread");
+    // a call of a tool unfolds under a click, whole, with its answer
+    let calls = h.find(&L::marker::<CallRow>());
+    let call = calls[0];
+    let unfolded = h.world().get::<CallRow>(call).unwrap().unfolded;
+    let display = |h: &mut Harness| h.world().get::<Node>(unfolded).unwrap().display;
+    assert_eq!(display(&mut h), Display::None, "folded at first");
+    h.click_entity(call, MouseButton::Left);
+    h.frames(4);
+    assert_eq!(display(&mut h), Display::Flex, "unfolded by the click");
+    h.assert_layout_sane();
+    h.snapshot("claude_thread_unfolded");
     // it stays at its end as the lines come, more than it holds
     let more = (0..60).map(|step| line(house, ThreadLine::Said(format!("Step {step}."))));
     tell(&mut h, more);

@@ -32,6 +32,7 @@ pub mod panel;
 pub mod picture;
 pub mod scene;
 pub mod threads;
+pub mod tools;
 pub mod transcript;
 
 use picture::{Look, Pictures};

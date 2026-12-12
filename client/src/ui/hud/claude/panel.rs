@@ -21,7 +21,7 @@ use shared::claude::{ClaudeOrder, ThreadId, MAIN_THREAD, MESSAGE_CHARS};
 use web_time::Instant;
 
 use super::threads::{time_text, ClaudeThreads, Thread, View};
-use super::transcript::Transcript;
+use super::transcript::{Transcript, TranscriptEmpty};
 use super::{send_order, spawn_cut, text, Words};
 use crate::camera::ViewSettings;
 use crate::i18n::{tr, trf};
@@ -639,6 +639,23 @@ fn spawn_thread(
     let scroll = spawn_scroll_list(commands, WheelStep::Px(3.0 * theme::font_m()));
     commands.entity(scroll.frame).insert(ChildOf(panel));
     commands.entity(scroll.list).insert(Transcript::new(id));
+    commands.spawn((
+        TranscriptEmpty(id),
+        Node {
+            padding: UiRect::all(px(theme::space_s())),
+            ..default()
+        },
+        ChildOf(scroll.list),
+        children![(
+            text(
+                tr("claude.panel.empty"),
+                font.clone(),
+                theme::font_s(),
+                theme::muted()
+            ),
+            TextLayout::linebreak(LineBreak::WordBoundary),
+        )],
+    ));
     let input = spawn_field(commands, panel, id, font);
     spawn_stop(commands, head, id, input, font);
     input

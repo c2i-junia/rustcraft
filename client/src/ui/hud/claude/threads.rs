@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use shared::claude::{ClaudeNews, ThreadHead, ThreadId, ThreadLine, ThreadState, MAIN_THREAD};
 use web_time::{Duration, Instant};
 
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, tr_lang, trf};
 use crate::ui::theme;
 
 /// The most lines a thread keeps; the oldest go first.
@@ -103,7 +103,7 @@ impl Thread {
     /// else that it thinks. In `chars` characters.
     pub fn doing(&self, chars: usize) -> String {
         let doing = match self.lines.last() {
-            Some(ThreadLine::Called { tool, detail }) => format!("{tool} {detail}"),
+            Some(ThreadLine::Called { tool, detail }) => super::tools::summary(tool, detail),
             Some(ThreadLine::Said(text)) => text.clone(),
             _ => tr("claude.thinking").to_string(),
         };
@@ -121,9 +121,24 @@ impl Thread {
         match self.head.state {
             ThreadState::Working => self.doing(chars),
             ThreadState::Done => short(last_words().unwrap_or(tr("claude.ready")), chars),
-            ThreadState::Failed => short(tr("claude.state.failed"), chars),
+            ThreadState::Failed => short(&self.why_failed(), chars),
             ThreadState::Stopped => short(tr("claude.state.stopped"), chars),
         }
+    }
+
+    /// Why it could not go on: its last failure, else the last refusal of a tool, else that it
+    /// failed.
+    pub fn why_failed(&self) -> String {
+        self.lines
+            .iter()
+            .rev()
+            .find_map(|line| match line {
+                ThreadLine::Failed(why) => Some(tr_lang(why)),
+                ThreadLine::Answered { ok: false, detail } => Some(super::tools::readable(detail)),
+                _ => None,
+            })
+            .filter(|why| !why.is_empty())
+            .unwrap_or_else(|| tr("claude.state.failed").to_string())
     }
 
     /// Its state in words, with the time its work took.
@@ -314,7 +329,7 @@ mod tests {
             detail: "/fill 0 0 0 1 1 1 stone".into(),
         };
         threads.receive(line(1, called), now);
-        assert!(doing(&threads).starts_with("command /fill"));
+        assert!(doing(&threads).contains("/fill"));
         let answered = ThreadLine::Answered {
             ok: true,
             detail: String::new(),

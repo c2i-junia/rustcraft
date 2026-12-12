@@ -10,7 +10,7 @@ use super::panel::show_panel;
 use super::threads::{time_text, ClaudeThreads, Thread, View};
 use super::{spawn_cut, text, Words};
 use crate::state::GameState;
-use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::corner::TopRightColumn;
 use crate::ui::theme;
 
@@ -92,7 +92,6 @@ fn show_badges(
 
 fn spawn_badge(commands: &mut Commands, column: Entity, id: ThreadId, assets: &AssetServer) {
     let font: Handle<Font> = assets.load(FONT_PATH);
-    let mono: Handle<Font> = assets.load(MONO_FONT_PATH);
     let badge = commands
         .spawn((
             ClaudeBadge(id),
@@ -166,6 +165,8 @@ fn spawn_badge(commands: &mut Commands, column: Entity, id: ThreadId, assets: &A
             Pickable::IGNORE,
             Node {
                 column_gap: px(theme::space_s()),
+                // the time at the right edge, whatever the length of the title
+                justify_content: JustifyContent::SpaceBetween,
                 ..default()
             },
             ChildOf(words),
@@ -176,7 +177,7 @@ fn spawn_badge(commands: &mut Commands, column: Entity, id: ThreadId, assets: &A
     let time = commands
         .spawn((
             Pickable::IGNORE,
-            text("", font, small, theme::muted()),
+            text("", font.clone(), small, theme::muted()),
             TextLayout::linebreak(LineBreak::NoWrap),
             Node {
                 flex_shrink: 0.0,
@@ -185,7 +186,7 @@ fn spawn_badge(commands: &mut Commands, column: Entity, id: ThreadId, assets: &A
             ChildOf(row),
         ))
         .id();
-    let doing = spawn_cut(commands, words, "", (&mono, small * 0.8, theme::muted()));
+    let doing = spawn_cut(commands, words, "", (&font, small * 0.85, theme::muted()));
     commands.entity(badge).insert(BadgeParts {
         light,
         title,
