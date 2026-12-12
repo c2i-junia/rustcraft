@@ -9,10 +9,10 @@ use shared::players::Player;
 use shared::world::solar::{Frame, Planet, Solar, View};
 use shared::TICKS_PER_SECOND;
 
-use crate::camera::CameraController;
 use crate::network::buffered_client::PlayerTickInputsBuffer;
 use crate::player::interpolation::RemoteClock;
 use crate::player::CurrentPlayerMarker;
+use crate::portal::PortalCamera;
 use crate::state::GameState;
 use crate::world::time::{ClientTime, DayStill};
 use crate::world::ClientWorldMap;
@@ -112,17 +112,26 @@ pub fn sight_system(
     mut sight: ResMut<SolarSight>,
     clock: Res<SolarClock>,
     map: Res<ClientWorldMap>,
-    camera: Query<&Transform, With<CameraController>>,
+    camera: Query<&Transform, (With<Camera3d>, Without<PortalCamera>)>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
 ) {
-    let here = map.blocks.solar().zip(camera.single().ok());
+    let here = map.blocks.solar().zip(camera.iter().next());
     let here = here.map(|(solar, camera)| {
         let eye = camera.translation;
-        let anchor = player.single().map_or(IVec2::ZERO, |p| p.sky_anchor);
+        let frame = solar.frame_of(eye);
+        let before = sight.0.as_ref().filter(|sight| sight.frame == frame);
+        let anchor = match before {
+            // who climbs sees the sky of the land left, which the crossing then keeps
+            _ if frame == Frame::Earth && eye.y < solar.sky as f32 => {
+                Solar::anchor_of(eye.x, eye.z)
+            }
+            Some(before) if frame == Frame::Earth => before.anchor,
+            _ => player.single().map_or(IVec2::ZERO, |p| p.sky_anchor),
+        };
         Sight {
             solar: solar.clone(),
             eye,
-            frame: solar.frame_of(eye),
+            frame,
             view: solar.view(eye, clock.time, anchor),
             time: clock.time,
             running: clock.running,

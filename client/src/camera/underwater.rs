@@ -7,6 +7,7 @@ use crate::world::lightning::Lightning;
 use crate::world::overcast::Overcast;
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
+use crate::world::vault_look::solar::sky::SolarSky;
 use crate::world::vault_look::{vault_sky, VaultRise};
 use crate::world::weather::ClientWeather;
 use crate::world::{
@@ -28,6 +29,9 @@ const UNDERWATER_FOG_START: f32 = 4.0;
 const UNDERWATER_FOG_END: f32 = 64.0;
 /// The colour of the fog with the eyes in lava, which hides all but what is at arm's length.
 pub(crate) const LAVA_FOG_COLOR: Color = Color::srgb_u8(210, 70, 10);
+
+/// Where the fog would start where there is none, in blocks.
+const NO_FOG: f32 = 1e6;
 
 /// Whether `fog` is that of the water or the lava the eyes are in (`underwater_fog_system`),
 /// which no sky shows through.
@@ -90,7 +94,9 @@ const ZONE_FOG_END: f32 = 620.0;
 /// tonemapped (`sky_fog_color`). In rain, it closes in, and a flash of lightning
 /// lights it up; up the vault, it darkens to the black of space (`vault_look::vault_sky`). In a
 /// zone of the worldgen mods, the fog is the zone's (`zone_look`), and the
-/// sun and the moon are hidden. The fog is changed in place, as the sky changes every tick.
+/// sun and the moon are hidden. Around a planet, none: its ball goes on past its chunks
+/// (`vault_look::solar::ball`), behind the dust of its air if it has any. The fog is changed in
+/// place, as the sky changes every tick.
 pub fn underwater_fog_system(
     world_map: Res<ClientWorldMap>,
     time: Res<ClientTime>,
@@ -99,7 +105,7 @@ pub fn underwater_fog_system(
     lightning: Option<Res<Lightning>>,
     curve: Option<Res<ToneCurve>>,
     zone: Option<Res<crate::world::zone_look::ZoneAmbience>>,
-    rise: Option<Res<VaultRise>>,
+    (rise, solar): (Option<Res<VaultRise>>, Option<Res<SolarSky>>),
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     mut cameras: Query<
@@ -113,6 +119,7 @@ pub fn underwater_fog_system(
     // Every chunk within the render distance of the chunk of the player is shown: the edge is
     // at least this far from the player along x and z
     let edge = (distance * CHUNK_SIZE as u32) as f32;
+    let solar = solar.and_then(|solar| solar.0);
     for (entity, transform, mut camera, fog) in &mut cameras {
         let liquid = eye_liquid(&world_map.blocks, transform.translation);
         // in a zone of the worldgen mods (`zone_look`), its fog over the sky's
@@ -138,7 +145,10 @@ pub fn underwater_fog_system(
             ),
             None => {
                 let overcast = Overcast::current(weather.as_deref());
-                let (start, end) = overcast.fog_range(edge);
+                let (start, end) = match solar {
+                    Some(sky) if sky.ground.w > 0. => (NO_FOG, NO_FOG * 2.0),
+                    _ => overcast.fog_range(edge),
+                };
                 let flash = lightning.as_ref().map_or(0., |lightning| lightning.flash());
                 let sky = flashed_sky_color(
                     weather_sky_color(sky_tick(time.0, under_veil.as_deref()), overcast),
@@ -146,6 +156,13 @@ pub fn underwater_fog_system(
                 );
                 // black up the vault, as the physical sky
                 let sky = vault_sky(sky, rise.as_deref().map_or(0., |rise| rise.0));
+                let sky = match solar {
+                    Some(solar) if solar.dust > 0. => {
+                        let dust = solar.dust_light(false);
+                        sky.mix(&Color::linear_rgb(dust.x, dust.y, dust.z), solar.dusty())
+                    }
+                    _ => sky,
+                };
                 let fog = sky_fog_color(sky, curve.as_deref());
                 match zone_fog {
                     // a haze from near the camera, thicker than the sky's

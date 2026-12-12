@@ -12,6 +12,10 @@
 //! and the top of a globe above the Void, and fades it into the sky at its far edge, and
 //! wholly at the fade, where it comes in. Nothing of it is built nor drawn under the fade, nor
 //! without a vault.
+//!
+//! In a solar system, it is bent onto the ball of the Earth (`curvature_in`), and turns into it
+//! as the camera nears the ceiling: its ground that of the ball (`solar::ball`), lit as it, until
+//! the ball itself takes over, from `BALL_FROM` up and in space.
 
 use bevy::asset::embedded_path;
 use bevy::asset::RenderAssetUsages;
@@ -24,20 +28,24 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
 use bevy::tasks::{block_on, futures_lite::future};
+use shared::world::solar::Frame;
 use shared::world::terrain::SEA_LEVEL;
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use super::{VaultRise, VaultSky};
+use super::solar::ball::{earth_params, BallBakes, BallParams, Lighting};
+use super::solar::sky::SolarSky;
+use super::{curvature_in, VaultRise, VaultSky};
 use crate::frame_work::{self, Work};
 use crate::portal::PortalCamera;
 use crate::shader_assets::{embed_shader, embedded_shader};
-use crate::state::GameState;
+use crate::state::{GameSet, GameState};
 use crate::world::celestial::smoothstep;
 use crate::world::lighting::TerrainSurfaces;
 use crate::world::rendering::graphics::daylight;
+use crate::world::solar::{Sight, SolarSight};
 use crate::world::time::ClientTime;
-use crate::world::MaterialResource;
+use crate::world::{GraphicsSettings, MaterialResource};
 use crate::world::{WorldBiomes, WorldSkyWells};
 
 /// The radius of the globe seen from the Void, in blocks: from `void_bottom`, the ground bends
@@ -57,6 +65,14 @@ const SIDES: usize = 160;
 const SHALLOW_SEA: [u8; 3] = [52, 96, 150];
 const DEEP_SEA: [u8; 3] = [24, 46, 96];
 const WELL_DEPTHS: [u8; 3] = [30, 30, 34];
+
+/// The height from which the ball of the Earth is drawn rather than the globe, and those over
+/// which the globe turns into it: painted as it, finer than its own vertices are, then under its
+/// clouds, then at its heights.
+const BALL_FROM: f32 = 1500.;
+const PAINTED: [f32; 2] = [450., 800.];
+const CLOUDED: [f32; 2] = [500., 950.];
+const RAISED: [f32; 2] = [600., 1300.];
 
 /// `GlobeParams` in `globe.wgsl`.
 #[derive(ShaderType, Clone, Copy, Debug, Default, PartialEq)]
@@ -78,6 +94,16 @@ pub struct GlobeLook {
     pub params: GlobeParams,
     #[storage(107, read_only)]
     pub weather: Handle<ShaderBuffer>,
+    /// The ball of the Earth, which the ground turns into by its `blend`, and its maps.
+    #[uniform(101)]
+    pub ball: BallParams,
+    #[texture(102, dimension = "cube")]
+    #[sampler(106, visibility(vertex, fragment))]
+    pub surface: Option<Handle<Image>>,
+    #[texture(103, dimension = "cube", visibility(vertex, fragment))]
+    pub height: Option<Handle<Image>>,
+    #[texture(104, dimension = "cube")]
+    pub clouds: Option<Handle<Image>>,
 }
 
 impl MaterialExtension for GlobeLook {
@@ -128,13 +154,27 @@ pub fn presence(rise: f32) -> f32 {
     smoothstep(0., 0.2, rise)
 }
 
+/// `presence` in a solar system, where the ground bends at once.
+pub fn presence_on_the_ball(rise: f32) -> f32 {
+    smoothstep(0., 0.07, rise)
+}
+
+/// Whether the ball of the Earth is drawn rather than the globe: out of the world, from
+/// `BALL_FROM` up, and while the globe is not built yet (`built`) for one who comes down.
+pub fn gives_way_to_the_ball(sight: &Sight, bakes: &BallBakes, built: bool) -> bool {
+    let y = sight.eye.y;
+    sight.frame != Frame::Earth
+        || y >= BALL_FROM
+        || !built && bakes.earth_is_painted() && y >= RAISED[0]
+}
+
 /// How far under the camera's horizontal the far edge of the globe lies, as a sine, for a
-/// camera `height` blocks above the sea, `rise` up the vault: its limb, where the sphere it is
+/// camera `height` blocks above the sea, the ground bent by `curvature`: its limb, where the sphere it is
 /// bent onto turns away, or, while that lies farther, where it ends (`FARTHEST`). The physical
 /// sky puts its horizon there (`VaultSky`).
-pub fn edge_dip(height: f32, rise: f32) -> f32 {
+pub fn edge_dip(height: f32, curvature: f32) -> f32 {
     let height = height.max(1.);
-    let k = curvature(rise);
+    let k = curvature;
     let (down, across) = if k > 0. {
         let radius = 1. / k;
         let limb = radius * (radius / (radius + height)).acos();
@@ -148,6 +188,17 @@ pub fn edge_dip(height: f32, rise: f32) -> f32 {
     down / down.hypot(across)
 }
 
+/// How wholly the limb of the globe is its edge, from `height` blocks above the sea: 0 while it
+/// ends before, faded into the sky.
+pub fn limb_shown(height: f32, curvature: f32) -> f32 {
+    if curvature <= 0. {
+        return 0.;
+    }
+    let radius = 1. / curvature;
+    let limb = radius * (radius / (radius + height.max(1.))).acos();
+    1. - smoothstep(0.4 * FARTHEST, FADE_START * FARTHEST, limb)
+}
+
 /// What a mesh of the globe holds: the column it is built around, the size of its cells near
 /// it, and how far it reaches.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -158,12 +209,12 @@ pub struct GlobeShape {
 }
 
 impl GlobeShape {
-    /// The shape the globe needs for a camera at `eye`, `rise` up the vault: cells larger the
-    /// higher it is, and reaching past the horizon seen from there, or `FARTHEST`.
-    pub fn needed(eye: Vec3, rise: f32) -> Self {
+    /// The shape the globe needs for a camera at `eye`, the ground bent by `curvature`: cells
+    /// larger the higher it is, and reaching past the horizon seen from there, or `FARTHEST`.
+    pub fn needed(eye: Vec3, curvature: f32) -> Self {
         let height = (eye.y - SEA_LEVEL as f32).max(1.);
         let cell = (height / 40.).clamp(4., 128.);
-        let k = curvature(rise);
+        let k = curvature;
         let horizon = if k > 0. {
             let radius = 1. / k;
             radius * (radius / (radius + height)).acos()
@@ -212,7 +263,7 @@ fn ring_radii(shape: GlobeShape) -> Vec<f32> {
 
 /// The colour of a column, linear, and the height it is drawn at, from its surface `height`,
 /// its biome's map colour `map`, and whether a sky well lowered it.
-fn paint(height: i32, map: [u8; 3], in_well: bool) -> (f32, Vec3) {
+pub(super) fn paint(height: i32, map: [u8; 3], in_well: bool) -> (f32, Vec3) {
     let linear = |srgb: [u8; 3]| {
         let color = Color::srgb_u8(srgb[0], srgb[1], srgb[2]).to_linear();
         Vec3::new(color.red, color.green, color.blue)
@@ -285,23 +336,36 @@ pub fn globe_mesh(surfaces: &TerrainSurfaces, shape: GlobeShape) -> Mesh {
 
 /// The globe being shown: the shape of its mesh, and the mesh being built.
 #[derive(Component, Default)]
-struct Globe {
+pub(super) struct Globe {
     shape: Option<GlobeShape>,
     building: Option<(GlobeShape, Work<Mesh>)>,
+    /// How much of the paint of the ball of the Earth it has taken since it was baked.
+    painted: f32,
 }
 
 /// Shows the globe up the vault and none under it: builds its mesh again when the camera of the
 /// world needs another (`GlobeShape::fits`), and gives its material the bend and the presence of
 /// the camera's height.
 #[allow(clippy::too_many_arguments)]
-fn globe_system(
-    (rise, sky): (Res<VaultRise>, Res<VaultSky>),
-    time: Option<Res<ClientTime>>,
+pub(super) fn globe_system(
+    (rise, sky, sight, solar_sky, bakes): (
+        Res<VaultRise>,
+        Res<VaultSky>,
+        Res<SolarSight>,
+        Res<SolarSky>,
+        Res<BallBakes>,
+    ),
+    (time, frame): (Option<Res<ClientTime>>, Option<Res<Time>>),
     (biomes, wells): (Option<Res<WorldBiomes>>, Option<Res<WorldSkyWells>>),
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
-    resources: Option<Res<MaterialResource>>,
+    (resources, graphics): (Option<Res<MaterialResource>>, Option<Res<GraphicsSettings>>),
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
-    mut globes: Query<(Entity, &mut Globe, &MeshMaterial3d<GlobeMaterial>)>,
+    mut globes: Query<(
+        Entity,
+        &mut Globe,
+        &MeshMaterial3d<GlobeMaterial>,
+        &mut Visibility,
+    )>,
     mut reach: ResMut<GlobeReach>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<GlobeMaterial>>,
@@ -323,9 +387,15 @@ fn globe_system(
         *surfaces = noises.map(|noises| TerrainSurfaces::new(noises, wells));
     }
     let surfaces = surfaces.clone();
-    let eye = cameras.iter().next().map(GlobalTransform::translation);
+    let sight = sight.0.as_ref();
+    // (where it was just put, over a crossing)
+    let eye = match sight {
+        Some(sight) => Some(sight.eye),
+        None => cameras.iter().next().map(GlobalTransform::translation),
+    };
+    let over_the_world = rise.0 > 0. && sight.is_none_or(|sight| sight.frame == Frame::Earth);
     let (Some(eye), Some(surfaces), Some(resources), true) =
-        (eye, surfaces, resources, rise.0 > 0.)
+        (eye, surfaces, resources, over_the_world)
     else {
         for (globe, ..) in &globes {
             commands.entity(globe).despawn();
@@ -333,7 +403,7 @@ fn globe_system(
         reach.set_if_neq(GlobeReach(None));
         return;
     };
-    let Ok((entity, mut globe, material)) = globes.single_mut() else {
+    let Ok((entity, mut globe, material, mut shown)) = globes.single_mut() else {
         commands.spawn((
             Globe::default(),
             Transform::default(),
@@ -349,6 +419,10 @@ fn globe_system(
                 extension: GlobeLook {
                     params: GlobeParams::default(),
                     weather: resources.weather.clone(),
+                    ball: BallParams::default(),
+                    surface: None,
+                    height: None,
+                    clouds: None,
                 },
             })),
             NotShadowCaster,
@@ -359,7 +433,8 @@ fn globe_system(
         ));
         return;
     };
-    let needed = GlobeShape::needed(eye, rise.0);
+    let bend = sight.map_or(curvature(rise.0), |sight| curvature_in(&sight.solar, eye.y));
+    let needed = GlobeShape::needed(eye, bend);
     let fits = |shape: &GlobeShape| shape.fits(&needed);
     if !globe.shape.as_ref().is_some_and(fits)
         && !globe
@@ -382,25 +457,59 @@ fn globe_system(
         commands.entity(entity).insert((
             Mesh3d(meshes.add(mesh)),
             Transform::from_xyz(shape.centre.x as f32, 0., shape.centre.y as f32),
-            Visibility::Inherited,
         ));
     }
+    let built = globe.shape.is_some();
+    let hidden = !built || sight.is_some_and(|sight| gives_way_to_the_ball(sight, &bakes, built));
+    shown.set_if_neq(if hidden {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    });
     reach.set_if_neq(GlobeReach(globe.shape.map(|shape| shape.extent)));
     let params = GlobeParams {
-        curvature: curvature(rise.0),
+        curvature: bend,
         datum: SEA_LEVEL as f32,
-        presence: presence(rise.0),
+        presence: sight.map_or(presence(rise.0), |_| presence_on_the_ball(rise.0)),
         fade_start: FADE_START * FARTHEST,
         fade_end: FARTHEST,
         dip: sky.dip,
         daylight: time.map_or(1., |time| daylight(time.0)),
     };
-    if materials
-        .get(material)
-        .is_some_and(|material| material.extension.params != params)
-    {
+    let maps = bakes.earth.as_ref();
+    if bakes.earth_is_fine() || bakes.earth_is_painted() && eye.y >= RAISED[0] {
+        let seconds = frame.map_or(0., |frame| frame.delta_secs());
+        globe.painted = (globe.painted + seconds).min(1.);
+    }
+    let over = |[from, to]: [f32; 2]| smoothstep(from, to, eye.y);
+    let ball = match (sight, solar_sky.0.as_ref(), maps) {
+        (Some(sight), Some(sky), Some(maps)) => BallParams {
+            blend: over(PAINTED) * globe.painted,
+            raised: over(RAISED) * globe.painted,
+            cloudy: if bakes.clouds.is_some() {
+                over(CLOUDED)
+            } else {
+                0.
+            },
+            ..earth_params(sight, sky, Lighting::of(graphics.as_deref()), maps.texel)
+        },
+        _ => BallParams::default(),
+    };
+    let surface = maps.map(|maps| maps.surface.clone());
+    if materials.get(material).is_some_and(|material| {
+        let look = &material.extension;
+        look.params != params
+            || look.ball != ball
+            || look.surface != surface
+            || look.clouds != bakes.clouds
+    }) {
         if let Some(mut material) = materials.get_mut(material) {
-            material.extension.params = params;
+            let look = &mut material.extension;
+            look.params = params;
+            look.ball = ball;
+            look.surface = surface;
+            look.height = maps.map(|maps| maps.height.clone());
+            look.clouds = bakes.clouds.clone();
         }
     }
 }
@@ -410,7 +519,13 @@ pub fn globe_plugin(app: &mut App) {
     embed_shader!(app, "globe.wgsl");
     app.add_plugins(MaterialPlugin::<GlobeMaterial>::default())
         .init_resource::<GlobeReach>()
-        .add_systems(Update, globe_system.run_if(in_state(GameState::Game)))
+        .add_systems(
+            Update,
+            globe_system
+                .after(super::solar_vault_sky)
+                .after(GameSet::Camera)
+                .run_if(in_state(GameState::Game)),
+        )
         .add_systems(OnExit(GameState::Game), |mut reach: ResMut<GlobeReach>| {
             *reach = GlobeReach::default();
         });
@@ -443,19 +558,19 @@ mod tests {
         let mut last = 0.;
         for y in (400..=6000).step_by(100) {
             let height = y as f32 - SEA_LEVEL as f32;
-            let dip = edge_dip(height, rise_at(Some(VAULT), y as f32));
+            let dip = edge_dip(height, curvature(rise_at(Some(VAULT), y as f32)));
             assert!(dip > last && dip < 1., "{y}: {dip} after {last}");
             last = dip;
         }
         // from the Void, the horizon lies well under the camera's horizontal
-        let shape = GlobeShape::needed(Vec3::new(0., 1500., 0.), 1.);
+        let shape = GlobeShape::needed(Vec3::new(0., 1500., 0.), curvature(1.));
         assert!(shape.extent < FARTHEST, "{shape:?}");
     }
 
     #[test]
     fn a_globe_built_serves_until_the_camera_moves_far_or_climbs_much() {
         let rise = |y: f32| rise_at(Some(VAULT), y);
-        let at = |x: f32, y: f32| GlobeShape::needed(Vec3::new(x, y, 30.), rise(y));
+        let at = |x: f32, y: f32| GlobeShape::needed(Vec3::new(x, y, 30.), curvature(rise(y)));
         let built = GlobeShape::to_build(at(0., 900.));
         assert!(built.fits(&at(0., 900.)));
         assert!(built.fits(&at(built.cell, 900.)));

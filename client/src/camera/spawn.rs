@@ -22,6 +22,8 @@ use crate::portal::{SURFACE_LAYER, VIEW_MODEL_LAYER};
 use crate::state::{GameSet, GameState};
 use crate::world::clouds::veil_render::VeilView;
 use crate::world::precipitation::render::PrecipitationView;
+use crate::world::solar::{sight_system, SolarSight};
+use crate::world::vault_look::solar::sky::solar_sky_system;
 use bevy::render::render_resource::TextureUsages;
 
 /// Where the player looks: the yaw (`angle_x`) and the pitch (`angle_y`) of a `Look`, in the
@@ -129,8 +131,9 @@ pub fn camera_plugin(app: &mut App) {
                 stage_the_camera,
                 crate::player::killcam::aim_the_killcam,
                 play_the_shot,
-                crate::world::solar::sight_system
-                    .run_if(resource_exists::<crate::world::solar::SolarSight>),
+                // where the camera was just put: a crossing shows on the frame it is drawn
+                sight_system.run_if(resource_exists::<SolarSight>),
+                solar_sky_system,
                 underwater_fog_system,
             )
                 .chain()

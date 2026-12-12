@@ -22,13 +22,14 @@ use bevy::shader::ShaderRef;
 
 use crate::portal::PortalCamera;
 use crate::shader_assets::{embed_shader, embedded_shader};
-use crate::state::GameState;
+use crate::state::{GameSet, GameState};
 use crate::world::celestial::{sky_rotation, smoothstep, sun_height};
 use crate::world::clouds::SPEED;
 use crate::world::lightning::Lightning;
 use crate::world::shaders::ShaderFeatures;
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
+use crate::world::vault_look::solar::sky::{Sky, SolarSky};
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, MaterialResource};
 
@@ -260,6 +261,14 @@ pub struct WeatherShading {
     /// How wet the world open to the rain is (`ClientWeather::wetness`), where the quality
     /// draws it, 0 elsewhere.
     pub wetness: f32,
+    /// The dust in the air of the planet around the camera (`solar::sky::Sky`): its light on
+    /// screen, and how much of the sky it hides in `w`; the way up there; the ball of the
+    /// planet, its radius in `w`, 0 without one; toward the sun, and in `w` whether it is the
+    /// light of the sky.
+    pub dust: Vec4,
+    pub dust_up: Vec4,
+    pub planet: Vec4,
+    pub to_sun: Vec4,
 }
 
 impl WeatherShading {
@@ -284,6 +293,10 @@ impl WeatherShading {
             storm: overcast.storm,
             flash: 0.,
             wetness,
+            dust: Vec4::ZERO,
+            dust_up: Vec4::Y,
+            planet: Vec4::ZERO,
+            to_sun: Vec4::ZERO,
         }
     }
 }
@@ -293,6 +306,17 @@ impl WeatherShading {
     pub fn with_drift(self, drift: Vec2) -> Self {
         Self {
             drift: drift.extend(0.).extend(0.),
+            ..self
+        }
+    }
+
+    /// What the shaders are told on a planet of a solar system, or in its open space.
+    pub fn with_planet(self, sky: &Sky, physical_sky: bool) -> Self {
+        Self {
+            dust: sky.dust_light(physical_sky).extend(sky.dusty()),
+            dust_up: sky.up.extend(0.),
+            planet: sky.ground,
+            to_sun: sky.sun.extend(if sky.height >= 0. { 1. } else { 0. }),
             ..self
         }
     }
@@ -327,7 +351,11 @@ pub fn overcast_plugin(app: &mut App) {
         .init_resource::<WindDrift>()
         .add_systems(
             Update,
-            (weather_shading_system, follow_camera_with_dome).run_if(in_state(GameState::Game)),
+            (
+                weather_shading_system.after(GameSet::Camera),
+                follow_camera_with_dome,
+            )
+                .run_if(in_state(GameState::Game)),
         );
 }
 
@@ -340,7 +368,7 @@ pub fn weather_shading_system(
     frame: Res<Time>,
     mut drift: ResMut<WindDrift>,
     weather: Option<Res<ClientWeather>>,
-    lightning: Option<Res<Lightning>>,
+    (lightning, solar): (Option<Res<Lightning>>, Option<Res<SolarSky>>),
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     graphics: Res<GraphicsSettings>,
     materials: Res<MaterialResource>,
@@ -362,6 +390,10 @@ pub fn weather_shading_system(
         features.sky,
     )
     .with_drift(drift.0);
+    let shading = match solar.and_then(|solar| solar.0) {
+        Some(sky) if sky.ground.w > 0. => shading.with_planet(&sky, features.sky),
+        _ => shading,
+    };
     let eye = cameras
         .iter()
         .next()
@@ -439,7 +471,7 @@ pub struct OvercastDome;
 /// colour behind the world turns grey instead), shown while the sky is overcast at all.
 fn follow_camera_with_dome(
     graphics: Res<GraphicsSettings>,
-    weather: Option<Res<ClientWeather>>,
+    (weather, solar): (Option<Res<ClientWeather>>, Option<Res<SolarSky>>),
     resources: Res<MaterialResource>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     mut domes: Query<(Entity, &mut Transform, &mut Visibility), With<OvercastDome>>,
@@ -454,7 +486,10 @@ fn follow_camera_with_dome(
         }
         return;
     };
-    let visibility = if Overcast::current(weather.as_deref()).level > 0. {
+    let dusty = solar
+        .and_then(|solar| solar.0)
+        .is_some_and(|sky| sky.dusty() > 0.);
+    let visibility = if dusty || Overcast::current(weather.as_deref()).level > 0. {
         Visibility::Inherited
     } else {
         Visibility::Hidden

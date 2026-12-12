@@ -32,6 +32,14 @@ struct Weather {
     flash: f32,
     // From 0 to 1, how wet the world open to the rain is: 0 in the qualities that draw it dry
     wetness: f32,
+    // The dust in the air of the planet around the camera: its light on screen, and in `w` how
+    // much of the sky it hides; the way up there
+    dust: vec4<f32>,
+    dust_up: vec4<f32>,
+    // The ball of that planet, its radius in `w`, 0 without one; toward the sun, and in `w` 1
+    // while it is the light of the sky
+    planet: vec4<f32>,
+    to_sun: vec4<f32>,
 }
 
 // The colour of the light of a flash of lightning: a cold white.

@@ -1,12 +1,13 @@
 // The overcast dome (`OvercastMaterial` in `overcast.rs`): the grey sky of the weather, drawn
-// on the far plane over the physical sky, as opaque as the sky is overcast.
+// on the far plane over the physical sky, as opaque as the sky is overcast; or the dust of the
+// air of a planet, which has no weather.
 
 #import bevy_pbr::{
     mesh_functions,
     mesh_view_bindings::view,
     view_transformations::position_world_to_clip,
 }
-#import rustcraft::sky::{overcast_sky, weather}
+#import rustcraft::sky::{dust_toward, overcast_sky, weather}
 
 struct Vertex {
     @builtin(instance_index) instance_index: u32,
@@ -36,5 +37,8 @@ fn vertex(vertex: Vertex) -> VertexOutput {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dir = normalize(in.world_position - view.world_position);
+    if weather.dust.w > 0.0 {
+        return dust_toward(dir);
+    }
     return vec4(overcast_sky(dir), weather.overcast);
 }

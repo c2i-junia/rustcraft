@@ -72,9 +72,30 @@ fn overcast_sky(dir: vec3<f32>) -> vec3<f32> {
     return sky;
 }
 
-// The sky toward `dir` as seen: the physical sky, under the overcast of the weather.
+// The sky toward `dir` as seen: the physical sky, under the overcast of the weather, behind the
+// dust of a planet.
 fn sky_radiance(dir: vec3<f32>, blur: f32) -> vec3<f32> {
-    return mix(clear_sky_radiance(dir, blur), overcast_sky(dir), weather.overcast);
+    let sky = mix(clear_sky_radiance(dir, blur), overcast_sky(dir), weather.overcast);
+    let dust = dust_toward(dir);
+    return mix(sky, dust.rgb, dust.a);
+}
+
+// The dust of the air of the planet around the camera toward `dir`, where nothing of the planet
+// is: thick along the ground, thin overhead, brighter around the sun.
+fn dust_toward(dir: vec3<f32>) -> vec4<f32> {
+    if weather.dust.w <= 0.0 {
+        return vec4(0.0);
+    }
+    let up = dot(dir, weather.dust_up.xyz);
+    let thick = weather.dust.w * mix(1.0, 0.62, smoothstep(0.0, 0.8, up));
+    let around = pow(max(dot(dir, weather.to_sun.xyz), 0.0), 10.0);
+    let light = weather.dust.rgb * mix(1.0, 0.62, smoothstep(0.0, 0.9, up));
+    return vec4(light * (1.0 + 0.9 * around), thick);
+}
+
+// `color` seen `distance` blocks off through that dust.
+fn through_the_dust(color: vec3<f32>, distance: f32) -> vec3<f32> {
+    return mix(color, weather.dust.rgb, weather.dust.w * (1.0 - exp(-distance / 420.0)));
 }
 
 // Whether the view has a sky to read: the environment map of the atmosphere.

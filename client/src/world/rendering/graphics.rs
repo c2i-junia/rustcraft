@@ -11,6 +11,7 @@ use crate::world::lightning::{flash_ambient, Lightning};
 use crate::world::overcast::Overcast;
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
+use crate::world::vault_look::solar::sky::SolarSky;
 use crate::world::weather::ClientWeather;
 use crate::world::{ChunkShading, GlobalMaterial, MaterialResource, WorldRenderRequestUpdateEvent};
 
@@ -316,7 +317,12 @@ const UNDER_VEIL_AMBIENT: f32 = 0.7;
 /// How much of the light of the day there is at `tick`: 1 while the sun is well up, 0 while it
 /// is well under the horizon, and fading at dawn and at dusk.
 pub fn daylight(tick: u64) -> f32 {
-    ((sun_height(tick) + 0.1) / 0.35).clamp(0., 1.)
+    daylight_under(sun_height(tick))
+}
+
+/// `daylight` with the sun at `height`, as the sine of its height.
+fn daylight_under(height: f32) -> f32 {
+    ((height + 0.1) / 0.35).clamp(0., 1.)
 }
 
 /// Dims the ambient light at night: the faces lit by the sky only are dark, if readable. Under
@@ -327,17 +333,21 @@ pub fn daylight_ambient_system(
     under_veil: Option<Res<UnderVeil>>,
     weather: Option<Res<ClientWeather>>,
     lightning: Option<Res<Lightning>>,
+    solar: Option<Res<SolarSky>>,
     mut ambient: ResMut<GlobalAmbientLight>,
 ) {
     let tick = sky_tick(time.0, under_veil.as_deref());
+    let solar = solar.and_then(|solar| solar.0);
+    let height = solar.map_or(sun_height(tick), |sky| sky.height);
     let overcast = Overcast::current(weather.as_deref());
     let flash = lightning.map_or(0., |lightning| lightning.flash());
     let brightness = NIGHT_AMBIENT
-        + (DAY_AMBIENT - NIGHT_AMBIENT) * daylight(tick) * overcast.storm_light()
-        + overcast.sky_light(sun_height(tick), false, BASE_EV100)
+        + (DAY_AMBIENT - NIGHT_AMBIENT) * daylight_under(height) * overcast.storm_light()
+        + overcast.sky_light(height, false, BASE_EV100)
         + flash_ambient(flash, BASE_EV100);
     let under = under_veil.map_or(0., |under| under.0);
-    let brightness = brightness * (1. + UNDER_VEIL_AMBIENT * under);
+    let brightness =
+        brightness * (1. + UNDER_VEIL_AMBIENT * under) * solar.map_or(1., |sky| sky.ambient());
     if (ambient.brightness - brightness).abs() > 0.5 {
         ambient.brightness = brightness;
     }

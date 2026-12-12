@@ -46,7 +46,9 @@
 #ifdef DISTANCE_FOG
 #import bevy_pbr::mesh_view_bindings::fog
 #endif
-#import rustcraft::sky::{sky_radiance, has_sky, horizon_direction, overcast_sky, weather}
+#import rustcraft::sky::{
+    sky_radiance, has_sky, horizon_direction, overcast_sky, through_the_dust, weather,
+}
 #import rustcraft::weather::FLASH_COLOR
 #ifdef DEPTH_PREPASS
 #import bevy_pbr::prepass_utils::prepass_depth
@@ -1228,6 +1230,16 @@ fn fragment(
     }
     pbr_input.material.base_color = alpha_discard(pbr_input.material, pbr_input.material.base_color);
 
+    if weather.planet.w > 0.0 && weather.to_sun.w > 0.0 {
+        // The planet under it hides the sun from what is past its terminator, farther than the
+        // shadow maps go
+        let sun = weather.to_sun.xyz;
+        let up = normalize(in.world_position.xyz - weather.planet.xyz);
+        let night = 1.0 - smoothstep(-0.12, 0.03, dot(up, sun));
+        let toward = max(dot(pbr_input.N, sun), 0.0) * night;
+        pbr_input.N = normalize(pbr_input.N - sun * toward + (up - sun * dot(up, sun)) * toward);
+    }
+
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         // under a veil, its light is shadowed by `under_the_veil` alone: the shadow map is read
@@ -1313,6 +1325,10 @@ fn fragment(
         }
     }
 #endif
+    if weather.dust.w > 0.0 {
+        let distance = length(in.world_position.xyz - view.world_position);
+        out.color = vec4(through_the_dust(out.color.rgb, distance), out.color.a);
+    }
 #ifdef DISTANCE_FOG
     // Where the fog is transparent, the chunks fade into the sky itself (`shaders.rs`)
     if fog.base_color.a == 0.0 && has_sky() {

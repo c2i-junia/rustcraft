@@ -56,6 +56,7 @@ use crate::world::celestial::{celestial_light_system, smoothstep, CelestialRoot,
 use crate::world::lightning::{flash_ambient, flash_exposure, Lightning};
 use crate::world::overcast::Overcast;
 use crate::world::vault_look::globe::GlobeReach;
+use crate::world::vault_look::solar::sky::SolarSky;
 use crate::world::vault_look::{ambient_gain, haze_presence, VaultRise, VaultSky};
 use crate::world::weather::ClientWeather;
 use crate::world::{
@@ -347,7 +348,7 @@ pub fn shaders_plugin(app: &mut App) {
                     .after(settle_the_sky),
                 settle_the_sky,
                 apply_light_features,
-                follow_camera_with_horizon,
+                follow_camera_with_horizon.after(crate::state::GameSet::Camera),
                 apply_water_features,
                 sky_fog.after(underwater_fog_system),
                 scale_sky_light
@@ -1388,7 +1389,7 @@ fn scale_sky_light(
     >,
     mut cameras: Query<(&mut Exposure, Option<&mut EnvironmentMapLight>), With<Camera3d>>,
     mut ambient: ResMut<GlobalAmbientLight>,
-    rise: Option<Res<VaultRise>>,
+    (rise, solar): (Option<Res<VaultRise>>, Option<Res<SolarSky>>),
 ) {
     let overcast = Overcast::current(weather.as_deref());
     if !features(&graphics).sky {
@@ -1402,7 +1403,14 @@ fn scale_sky_light(
         return;
     };
     let sun = root.rotation * Vec3::Z;
-    let ev100 = sky_ev100(sun.y);
+    // In a solar system, over the limb of the ball that hides it, its light free to come from
+    // under the camera in space
+    let solar = solar.and_then(|solar| solar.0);
+    let height = solar.map_or(sun.y, |sky| sky.height);
+    let lowest = solar.map_or(TWILIGHT_LIGHT_HEIGHT, |sky| {
+        sky.lowest_light(TWILIGHT_LIGHT_HEIGHT)
+    });
+    let ev100 = sky_ev100(height);
     let environment = overcast.environment_light();
     let flash = lightning.map_or(0., |lightning| lightning.flash());
     let opened = ev100 - flash_exposure(flash);
@@ -1415,26 +1423,28 @@ fn scale_sky_light(
         }
     }
     for (mut transform, mut light) in &mut lights {
-        if sun.y > -TWILIGHT {
+        if height > -TWILIGHT {
             // From where the sun is, but never from under the ground
-            let from = sun.with_y(sun.y.max(TWILIGHT_LIGHT_HEIGHT)).normalize();
+            let from = sun.with_y(sun.y.max(lowest)).normalize();
             transform.rotation = Quat::from_rotation_arc(Vec3::Z, root.rotation.inverse() * from);
-            light.illuminance = RAW_SUNLIGHT * smoothstep(-TWILIGHT, 0.1, sun.y) * overcast.sun();
+            light.illuminance = RAW_SUNLIGHT * smoothstep(-TWILIGHT, 0.1, height) * overcast.sun();
             light.color = Color::WHITE;
         } else {
-            light.illuminance *= light_scale(ev100) * smoothstep(TWILIGHT, 2. * TWILIGHT, -sun.y);
+            light.illuminance *= light_scale(ev100) * smoothstep(TWILIGHT, 2. * TWILIGHT, -height);
         }
     }
     // up the vault, the black sky lights nothing: the ambient light makes up for it
-    ambient.brightness =
-        SKY_AMBIENT * light_scale(ev100) * ambient_gain(rise.map_or(0., |rise| rise.0));
-    if sun.y >= 0. {
+    ambient.brightness = SKY_AMBIENT
+        * light_scale(ev100)
+        * ambient_gain(rise.map_or(0., |rise| rise.0))
+        * solar.map_or(1., |sky| sky.ambient());
+    if height >= 0. {
         ambient.color = overcast.ambient_color(Color::WHITE);
     } else {
         ambient.brightness *= NIGHT_AMBIENT_BOOST;
         ambient.color = overcast.ambient_color(NIGHT_AMBIENT_COLOR);
     }
-    ambient.brightness += overcast.sky_light(sun.y, true, ev100) + flash_ambient(flash, ev100);
+    ambient.brightness += overcast.sky_light(height, true, ev100) + flash_ambient(flash, ev100);
 }
 
 /// The colours lose some of their saturation under the clouds of the rain: a touch more vivid

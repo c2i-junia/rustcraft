@@ -14,7 +14,8 @@
 struct CelestialParams {
     // 0 for the sun, 1 for the moon, 2 for the stars
     kind: u32,
-    // From 0 to 1: the full moon at 0, the new moon at 0.5
+    // From 0 to 1: the full moon at 0, the new moon at 0.5. For the sun, how black the sky
+    // behind it is, where the edge of its quad would show
     phase: f32,
     // How much of the glow around the sun or the moon is drawn: the physical sky draws its own
     glow: f32,
@@ -88,7 +89,8 @@ fn sun(at: vec2<f32>) -> vec4<f32> {
     let edge = max(abs(at.x), abs(at.y)) * 8.0;
     let disk = 1.0 - smoothstep(0.92, 1.0, edge);
     let limb = mix(0.75, 1.0, sqrt(max(1.0 - edge * edge, 0.0)));
-    let glow = params.glow * (0.5 * exp(-r * 1.4) + 0.12 * exp(-r * 0.45));
+    let faded = mix(1.0, 1.0 - smoothstep(0.3, 1.0, length(at)), params.phase);
+    let glow = params.glow * (0.5 * exp(-r * 1.4) + 0.12 * exp(-r * 0.45)) * faded;
     let color = params.color.rgb;
     return vec4(color * (disk * limb * 14.0 + glow * 2.0), 1.0);
 }
@@ -182,7 +184,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let dir = normalize(in.local);
         // None behind the moon, which is opposite the sun, at -Z of the sky
         let behind_moon = smoothstep(0.9994, 0.9990, dot(dir, vec3(0.0, 0.0, -1.0)));
-        color = stars(dir) * behind_moon;
+        // (`glow`: no moon is there in a solar system)
+        color = stars(dir) * mix(behind_moon, 1.0, params.glow);
     }
     // Added to the sky behind
     return vec4(color * shown * params.intensity, 0.0);

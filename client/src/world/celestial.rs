@@ -5,6 +5,7 @@ use crate::state::GameState;
 use crate::world::overcast::Overcast;
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
+use crate::world::vault_look::solar::sky::SolarSky;
 use crate::world::vault_look::{horizon_dip, star_visibility, VaultRise};
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, ShaderQuality};
@@ -85,9 +86,11 @@ pub struct CelestialMaterial {
 pub struct CelestialParams {
     /// `CelestialKind` as a number.
     pub kind: u32,
-    /// From 0 to 1: the full moon at 0, the new moon at 0.5.
+    /// From 0 to 1: the full moon at 0, the new moon at 0.5; for the sun, how black the sky
+    /// behind it is.
     pub phase: f32,
-    /// How much of the glow around the sun or the moon is drawn.
+    /// How much of the glow around the sun or the moon is drawn; for the stars, 1 where no moon
+    /// is drawn opposite the sun, which else hides those behind it.
     pub glow: f32,
     /// How visible the body is, from 0 to 1.
     pub visibility: f32,
@@ -283,17 +286,22 @@ pub fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-/// Turns the sky to the hour and keeps it where the local player stands, so that the sun and the
+/// Turns the sky to the hour, and as the ground under the camera is on the ball of the Earth in a
+/// solar system (`SolarSky`), and keeps it where the local player stands, so that the sun and the
 /// moon stay at the same distance.
 pub fn update_celestial_bodies(
     mut query: Query<&mut Transform, (With<CelestialRoot>, Without<CurrentPlayerMarker>)>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     time: Res<ClientTime>,
     under_veil: Option<Res<UnderVeil>>,
+    solar: Option<Res<SolarSky>>,
 ) {
+    let turn = solar
+        .and_then(|solar| solar.0)
+        .map_or(Quat::IDENTITY, |sky| sky.turn);
     let at = player.single().ok().map(|player| player.translation);
     for mut tr in query.iter_mut() {
-        tr.rotation = sky_rotation(sky_tick(time.0, under_veil.as_deref()));
+        tr.rotation = turn * sky_rotation(sky_tick(time.0, under_veil.as_deref()));
         if let Some(at) = at {
             tr.translation = at;
         }
@@ -314,16 +322,20 @@ fn sun_color(height: f32) -> Vec3 {
     Vec3::new(1.0, 0.95, 0.86).lerp(Vec3::new(1.0, 0.45, 0.18), low)
 }
 
+/// The colour of the sun where there is no air.
+const SPACE_SUN: Vec3 = Vec3::new(1.0, 0.98, 0.94);
+
 /// Colours the sun, phases the moon and shows the stars at night, unless the clouds of the
 /// rain hide them; up the vault, the stars by day too, and the three of them under the
 /// camera's horizontal, down to the horizon seen from there. The physical sky of the shaders draws a glow of its own around the sun and
-/// the moon.
+/// the moon. In a solar system the moon is a planet (`vault_look::solar::ball`), and none is
+/// drawn here.
 pub fn update_celestial_materials(
     time: Res<ClientTime>,
     under_veil: Option<Res<UnderVeil>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Res<GraphicsSettings>,
-    rise: Option<Res<VaultRise>>,
+    (rise, solar): (Option<Res<VaultRise>>, Option<Res<SolarSky>>),
     mut bodies: Query<(
         &MeshMaterial3d<CelestialMaterial>,
         Has<Stars>,
@@ -332,7 +344,9 @@ pub fn update_celestial_materials(
     mut materials: ResMut<Assets<CelestialMaterial>>,
 ) {
     let tick = sky_tick(time.0, under_veil.as_deref());
-    let height = sun_height(tick);
+    let solar = solar.and_then(|solar| solar.0);
+    let height = solar.map_or(sun_height(tick), |sky| sky.height);
+    let open = solar.map_or(0., |sky| sky.open);
     let physical_sky = graphics.shaders != ShaderQuality::Off;
     let visibility = Overcast::current(weather.as_deref()).celestial_visibility();
     let rise = rise.map_or(0., |rise| rise.0);
@@ -352,6 +366,9 @@ pub fn update_celestial_materials(
         if stars {
             // by day too up the vault
             params.visibility *= star_visibility(1. - smoothstep(-0.25, 0.05, height), rise);
+            // and none through the dust of a planet by day
+            params.visibility *= solar.map_or(1., |sky| 1. - sky.dusty());
+            params.glow = if solar.is_some() { 1. } else { 0. };
             // Unseen by day, the sphere of the stars is not drawn at all: it spans the screen
             let wanted = if params.visibility > 0. {
                 Visibility::Inherited
@@ -362,9 +379,13 @@ pub fn update_celestial_materials(
                 shown.set_if_neq(wanted);
             }
         } else if params.kind == CelestialKind::Sun as u32 {
-            params.color = sun_color(height).extend(1.);
+            params.color = sun_color(height).lerp(SPACE_SUN, open).extend(1.);
+            params.phase = open;
             params.glow = if physical_sky { 0.3 } else { 1. };
         } else {
+            if solar.is_some() {
+                params.visibility = 0.;
+            }
             params.color = Vec4::new(0.86, 0.9, 1.0, 1.0);
             params.phase = moon_phase(tick);
             params.glow = if physical_sky { 0.5 } else { 1. };
@@ -392,7 +413,9 @@ pub fn light_rotation(tick: u64) -> Quat {
 /// Lights the world from the sun while it is above the horizon, and from the moon otherwise,
 /// fading out as either nears the horizon: a light from under the ground would light the faces
 /// turned down through the ground. The clouds of the rain dim either. The shadows are drawn if
-/// the settings say so. The light turns by steps (`light_rotation`), its brightness at once.
+/// the settings say so. The light turns by steps (`light_rotation`), its brightness at once. In a
+/// solar system, the light of the night comes from the planets that are lit (`SolarSky`), held by
+/// steps as wide in `held_night`, and the sun fades behind the ball that hides it.
 pub fn celestial_light_system(
     roots: Query<(&Transform, &Children), With<CelestialRoot>>,
     mut lights: Query<
@@ -402,30 +425,43 @@ pub fn celestial_light_system(
     graphics: Option<Res<GraphicsSettings>>,
     weather: Option<Res<ClientWeather>>,
     (time, under_veil): (Option<Res<ClientTime>>, Option<Res<UnderVeil>>),
+    solar: Option<Res<SolarSky>>,
+    mut held_night: Local<Vec3>,
 ) {
+    let solar = solar.and_then(|solar| solar.0);
+    if let Some(sky) = solar {
+        let step = 2. * PI * LIGHT_STEP_TICKS as f32 / DAY_DURATION_IN_TICKS as f32;
+        if held_night.distance(sky.night) > step {
+            *held_night = sky.night;
+        }
+    }
     let shadows = graphics.is_none_or(|graphics| graphics.shadows);
     let through_clouds = Overcast::current(weather.as_deref()).sun();
-    let held = time.map(|time| light_rotation(sky_tick(time.0, under_veil.as_deref())));
+    let turn = solar.map_or(Quat::IDENTITY, |sky| sky.turn);
+    let held = time.map(|time| turn * light_rotation(sky_tick(time.0, under_veil.as_deref())));
     for (root, children) in &roots {
         for child in children {
             let Ok((mut transform, mut light)) = lights.get_mut(*child) else {
                 continue;
             };
             // The sun is where the light it gives comes from, `Vec3::Z` of the anchor
-            let sun_height = (root.rotation * Vec3::Z).y;
-            let (rotation, illuminance, color) = if sun_height >= 0. {
-                (Quat::IDENTITY, SUN_ILLUMINANCE, Color::WHITE)
-            } else {
-                (
-                    Quat::from_rotation_y(PI),
-                    MOON_ILLUMINANCE,
-                    MOON_LIGHT_COLOR,
-                )
-            };
-            let fade = (sun_height.abs() / HORIZON_FADE).clamp(0., 1.);
+            let sun_height = solar.map_or((root.rotation * Vec3::Z).y, |sky| sky.height);
             // turned back from the sky's turn of now to that of its step
             let step = held.map_or(Quat::IDENTITY, |held| root.rotation.inverse() * held);
-            transform.rotation = step * rotation;
+            let (rotation, illuminance, color) = if sun_height >= 0. {
+                (step, SUN_ILLUMINANCE, Color::WHITE)
+            } else {
+                let rotation = match solar {
+                    Some(_) => {
+                        root.rotation.inverse() * Quat::from_rotation_arc(Vec3::Z, *held_night)
+                    }
+                    None => step * Quat::from_rotation_y(PI),
+                };
+                let light = MOON_ILLUMINANCE * solar.map_or(1., |sky| sky.night_light);
+                (rotation, light, MOON_LIGHT_COLOR)
+            };
+            let fade = (sun_height.abs() / HORIZON_FADE).clamp(0., 1.);
+            transform.rotation = rotation;
             light.illuminance = illuminance * fade * fade * (3. - 2. * fade) * through_clouds;
             light.color = color;
             if light.shadow_maps_enabled != shadows {

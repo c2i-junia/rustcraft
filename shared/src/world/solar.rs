@@ -379,7 +379,7 @@ impl Solar {
 
     /// How much of its turn on the ball the sky of the Earth at the height `y` has made: none up
     /// to `sky`, all of it from a little under the ceiling.
-    fn wrapping(&self, y: f32) -> f32 {
+    pub fn wrapping(&self, y: f32) -> f32 {
         let (low, high) = (self.sky as f32, self.ceiling as f32 - 50.0);
         let t = ((y - low) / (high - low)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)

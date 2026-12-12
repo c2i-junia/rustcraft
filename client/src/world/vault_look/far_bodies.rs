@@ -125,13 +125,13 @@ fn on_surface(p: Vec3, half: f32) -> Vec3 {
 }
 
 /// A number from 0 to 1 drawn from `seed` and `index`.
-fn draw(seed: u64, index: u64) -> f32 {
+pub(super) fn draw(seed: u64, index: u64) -> f32 {
     (shared::world::splitmix64(seed ^ index.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 40) as f32
         / (1u64 << 24) as f32
 }
 
 /// A smooth noise from about -1 to 1 over the directions `dir`, on a lattice `scale` apart.
-fn value_noise(seed: u64, dir: Vec3, scale: f32) -> f32 {
+pub(super) fn value_noise(seed: u64, dir: Vec3, scale: f32) -> f32 {
     let at = dir * scale;
     let cell = at.floor();
     let t = at - cell;

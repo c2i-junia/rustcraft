@@ -157,9 +157,13 @@ pub fn world_plugin(app: &mut App) {
                     .chain()
                     .after(GameSet::UiMode),
                 chunk_force_reload_system.after(GameSet::UiMode),
-                (update_celestial_bodies, celestial_light_system).chain(),
-                update_celestial_materials,
-                daylight_ambient_system,
+                // from where the camera was just put (`vault_look::solar::sky`)
+                (
+                    (update_celestial_bodies, celestial_light_system).chain(),
+                    update_celestial_materials,
+                    daylight_ambient_system,
+                )
+                    .after(GameSet::Camera),
                 ease_weather_system,
             )
                 .run_if(in_state(GameState::Game)),
