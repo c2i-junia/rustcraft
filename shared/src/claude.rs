@@ -50,6 +50,16 @@ pub enum ClaudeNews {
     /// Claude's plan for what the player asked, told whole each time Claude writes it: the steps
     /// in their order.
     Plan { steps: Vec<PlanStep> },
+    /// Claude takes the hand of the player, who asked it to (`Piloting(true)`), or gives it back
+    /// (`Piloting(false)`): its work done, stopped, or taken back by the player
+    /// (`ClaudeOrder::TakeBack`). While it holds it, the game plays the inputs of `Pilot` in place
+    /// of the player's keys and mouse, and says so on the screen.
+    Piloting(bool),
+    /// What Claude does with the hand of the player at this tick, as a client would make it of
+    /// its keys and mouse: the moves and actions held, where the camera looks, the hotbar slot,
+    /// the clicks in the inventory. The game takes it as the input of its next step, with its own
+    /// numbers and times (`seq`, `time_ms`, `sim_tick`...), and sends it to the server as its own.
+    Pilot(Box<crate::messages::PlayerFrameInput>),
 }
 
 /// The most steps of a plan.
@@ -156,6 +166,9 @@ pub enum ClaudeOrder {
     /// The picture asked by `ClaudeNews::Look`, a JPEG of at most `PICTURE_BYTES`; none when the
     /// game could not draw it.
     Picture { ticket: u32, jpeg: Option<Vec<u8>> },
+    /// The player takes its hand back from Claude (a key or a click of its own while Claude held
+    /// it, `ClaudeNews::Piloting`): Claude stops playing it at once, and is told.
+    TakeBack,
 }
 
 impl FeatureCodec for ClaudeNews {

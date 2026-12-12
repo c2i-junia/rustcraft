@@ -1,0 +1,1 @@
+Claude can take the hand of the player: `ClaudeNews::Piloting(bool)` says when it takes and gives back the hand, `ClaudeNews::Pilot` carries the input it plays at each tick (a `PlayerFrameInput`), and `ClaudeOrder::TakeBack` tells the server the player took the hand back.
