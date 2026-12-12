@@ -140,30 +140,41 @@ fn a_closed_bridge_says_so() {
     server.join().unwrap();
 }
 
+/// The cells of a build without shapes, on a world where nothing is loaded.
+fn build(palette: &[String], cells: &[i32]) -> Result<crate::world_edit::CellEdit, String> {
+    cell_edit(&ChunkMap::default(), palette, cells, &[])
+}
+
 #[test]
 fn a_build_with_a_wrong_cell_or_block_is_refused() {
     let stone = names(&["stone"]);
-    assert_eq!(cell_edit(&stone, &[]).map(|edit| edit.len()), Ok(0));
+    assert_eq!(build(&stone, &[]).map(|edit| edit.len()), Ok(0));
     assert!(
-        cell_edit(&stone, &[0, 0, 0]).is_err(),
+        build(&stone, &[0, 0, 0]).is_err(),
         "a cell without its block"
     );
-    assert!(
-        cell_edit(&stone, &[0, 0, 0, 1]).is_err(),
-        "out of the palette"
-    );
-    assert!(cell_edit(&stone, &[0, 0, 0, -1]).is_err());
-    assert!(cell_edit(&names(&["no_such_block"]), &[]).is_err());
-    assert!(cell_edit(&names(&["stone@sideways"]), &[]).is_err());
-    let tall = BlockId::all().find(|id| id.is_tall() && id.name().is_some());
-    if let Some(name) = tall.and_then(|id| id.name()) {
-        assert!(cell_edit(&names(&[name]), &[]).is_err(), "{name}");
-    }
+    assert!(build(&stone, &[0, 0, 0, 1]).is_err(), "out of the palette");
+    assert!(build(&stone, &[0, 0, 0, -1]).is_err());
+    assert!(build(&names(&["no_such_block"]), &[]).is_err());
+    assert!(build(&names(&["stone@sideways"]), &[]).is_err());
+}
+
+#[test]
+fn a_door_is_built_whole_and_a_fence_may_be() {
+    let door = BlockId::all()
+        .find(|id| id.door_top().is_some())
+        .expect("a door");
+    let built = build(&names(&[door.name().unwrap()]), &[0, 0, 0, 0]).unwrap();
+    let top = built.at(IVec3::Y).flatten().map(|block| block.id);
+    assert_eq!(top, door.door_top());
+    let fence = BlockId::all().find(|id| id.is_tall() && id.name().is_some());
+    let fence = fence.and_then(|id| id.name()).expect("a fence");
+    assert!(build(&names(&[fence]), &[0, 0, 0, 0]).is_ok());
 }
 
 #[test]
 fn a_cell_given_twice_is_one_cell_of_the_build() {
-    let edit = cell_edit(
+    let edit = build(
         &names(&["stone", "air"]),
         &[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1],
     )
@@ -191,7 +202,7 @@ fn what_blocks_reads_a_build_takes_back() {
     assert!(cell(0, 0) > 0);
     // the palette read is one a build takes
     let back: Vec<i32> = [0, 0, 0, cell(0, 0) as i32].into();
-    assert_eq!(cell_edit(&palette, &back).map(|edit| edit.len()), Ok(1));
+    assert_eq!(build(&palette, &back).map(|edit| edit.len()), Ok(1));
 }
 
 #[test]
@@ -333,7 +344,14 @@ fn claude_directs_its_agents_and_leaves_them_the_work() {
         names.map(str::to_string).collect()
     };
     let (claude, agent) = (names(Some(MAIN_THREAD)), names(Some(1)));
-    assert_eq!(agent, names(None), "an agent has the tools of the world");
+    for tool in names(None) {
+        assert!(agent.contains(&tool), "an agent has the tools of the world");
+    }
+    // only a thread is told where its player asked to go; an outside agent has `/tp`
+    assert!(!names(None).iter().any(|name| name == "teleport"));
+    assert!([&claude, &agent]
+        .iter()
+        .all(|all| all.iter().any(|name| name == "teleport")));
     for directing in ["start_agent", "tell_agent", "stop_agent"] {
         assert!(claude.iter().any(|name| name == directing));
         assert!(!agent.iter().any(|name| name == directing));
@@ -392,6 +410,7 @@ mod claude {
     use super::super::claude::{chat_lines, Event, Failure, Reading};
     use super::super::guide;
     use shared::messages::CHAT_MAX_MESSAGE_LENGTH;
+    use shared::world::ChunkMap;
 
     fn read(lines: &[&str]) -> (Vec<Event>, Reading) {
         let mut reading = Reading::default();
@@ -583,7 +602,7 @@ mod claude {
             .expect("the blocks of the game");
         let names: Vec<String> = blocks.split(", ").map(str::to_string).collect();
         assert!(names.len() > 1);
-        assert!(cell_edit(&names, &[]).is_ok());
+        assert!(cell_edit(&ChunkMap::default(), &names, &[], &[]).is_ok());
         // the commands a thread may run, Claude itself left out
         for guide in [guide, guide::claude("player", "world")] {
             let commands: Vec<&str> = guide.lines().filter(|line| line.starts_with('/')).collect();

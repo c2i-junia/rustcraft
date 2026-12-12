@@ -12,6 +12,7 @@ use rustcraft_protocol::identity::{
 };
 use server::hub::{RealmEvent, RealmLink, RealmWatch};
 use server::{read_chunk, region_file_name, region_of, write_chunk_in_region};
+use shared::commands::COMMANDS;
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FigureHolds, FullChatMessage,
     GameNightStage, JoinProof, LangText, NetworkAction, PartyPanelMember, PartyPanelPlace,
@@ -2578,6 +2579,12 @@ fn command_answer(client: &mut TestClient, content: &str) {
     assert_eq!(answer.author, "Server");
 }
 
+/// The answer to the command `name` written wrong.
+fn usage(name: &str) -> String {
+    let command = COMMANDS.iter().find(|command| command.name == name);
+    format!("Usage: {}", command.unwrap().usage())
+}
+
 fn time_set(client: &mut TestClient) -> u64 {
     client.wait_for("TimeSet", |m| match m {
         ServerToClientMessage::TimeSet(tick) => Some(*tick),
@@ -2606,8 +2613,8 @@ fn time_set_moves_every_client_to_midnight_or_noon_and_answers_its_author_only()
     assert_eq!(time_set(&mut bob), day);
     command_answer(&mut alice, "Time set to day");
 
-    alice.send(chat_message("/time set noon"));
-    command_answer(&mut alice, "Usage: /time set <day|night>");
+    alice.send(chat_message("/time set teatime"));
+    command_answer(&mut alice, &usage("time"));
 
     // The chat is ordered: once this message arrived, the earlier ones would have too
     alice.send(chat_message("hello bob"));
@@ -2658,7 +2665,7 @@ fn weather_set_changes_every_client_and_answers_its_author_only() {
     command_answer(&mut alice, "Weather set to thunder");
 
     alice.send(chat_message("/weather snow"));
-    command_answer(&mut alice, "Usage: /weather <clear|rain|thunder>");
+    command_answer(&mut alice, &usage("weather"));
 
     // A player who joins now learns the weather with its answer
     let mut carol = TestClient::connect(server.addr, PLAYER_ID + 2);

@@ -9,8 +9,8 @@
 //! slots, the picture of their tooltip, the photo in hand at the bottom right of the screen, and
 //! the prints hung on photo frames.
 
-mod capture;
-mod film;
+pub(crate) mod capture;
+pub(crate) mod film;
 mod prints;
 mod viewfinder;
 

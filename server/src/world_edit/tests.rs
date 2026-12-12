@@ -203,38 +203,28 @@ fn a_box_too_large_or_not_loaded_is_refused_whole() {
 }
 
 #[test]
-fn a_door_or_an_unknown_block_is_refused_as_material() {
+fn an_unknown_block_is_refused_as_material_and_a_fence_is_laid() {
     let mut chunks = world();
     let mut edits = WorldEdits::default();
-    let tall = BlockId::all().find(|id| id.is_tall() && id.name().is_some());
-    let area = EditBox::new(IVec3::ZERO, IVec3::ONE);
-    if let Some(tall) = tall {
-        let order = EditOrder::Fill {
-            area,
-            shape: Shape::Cuboid,
-            fill: Fill::Solid,
-            material: Material::block(BlockData::new(tall, BlockDirection::Front)),
-            mask: Mask::All,
-        };
-        edits.order(ALICE, order, Origin::Tool);
-    }
+    let at = IVec3::new(0, 8, 0);
+    let fill = |block| EditOrder::Fill {
+        area: EditBox::new(at, at + IVec3::X),
+        shape: Shape::Cuboid,
+        fill: Fill::Solid,
+        material: Material::block(block),
+        mask: Mask::All,
+    };
     let unknown = BlockData::new(BlockId::from_index(u16::MAX), BlockDirection::Front);
-    edits.order(
-        ALICE,
-        EditOrder::Fill {
-            area,
-            shape: Shape::Cuboid,
-            fill: Fill::Solid,
-            material: Material::block(unknown),
-            mask: Mask::All,
-        },
-        Origin::Tool,
+    edits.order(ALICE, fill(unknown), Origin::Tool);
+    assert_eq!(
+        run(&mut edits, &mut chunks),
+        vec![EditNews::Refused(EditRefusal::WrongBlock)]
     );
-    let news = run(&mut edits, &mut chunks);
-    assert!(!news.is_empty());
-    assert!(news
-        .iter()
-        .all(|news| *news == EditNews::Refused(EditRefusal::WrongBlock)));
+    let fence = BlockId::all().find(|id| id.is_tall() && id.name().is_some());
+    let fence = BlockData::new(fence.expect("a fence"), BlockDirection::Front);
+    edits.order(ALICE, fill(fence), Origin::Tool);
+    run(&mut edits, &mut chunks);
+    assert_eq!(chunks.get_block(at).copied(), Some(fence));
 }
 
 #[test]
@@ -270,7 +260,7 @@ fn an_agents_build_is_one_step_its_undo_takes_back_whole() {
 }
 
 #[test]
-fn an_agents_build_with_a_cell_out_of_the_world_or_a_door_changes_nothing() {
+fn an_agents_build_with_a_cell_out_of_the_world_or_an_unknown_block_changes_nothing() {
     let mut chunks = world();
     let mut edits = WorldEdits::default();
     let at = IVec3::new(0, 8, 0);
@@ -282,19 +272,18 @@ fn an_agents_build_with_a_cell_out_of_the_world_or_a_door_changes_nothing() {
         run(&mut edits, &mut chunks),
         vec![EditNews::Refused(EditRefusal::NotLoaded)]
     );
-    if let Some(tall) = BlockId::all().find(|id| id.is_tall() && id.name().is_some()) {
-        let mut door = CellEdit::default();
-        door.put(at, Some(block("glass")));
-        door.put(
-            at + IVec3::X,
-            Some(BlockData::new(tall, BlockDirection::Front)),
-        );
-        edits.order_cells(ALICE, door, Origin::Agent(2));
-        assert_eq!(
-            run(&mut edits, &mut chunks),
-            vec![EditNews::Refused(EditRefusal::WrongBlock)]
-        );
-    }
+    let mut wrong = CellEdit::default();
+    wrong.put(at, Some(block("glass")));
+    let unknown = BlockId::from_index(u16::MAX);
+    wrong.put(
+        at + IVec3::X,
+        Some(BlockData::new(unknown, BlockDirection::Front)),
+    );
+    edits.order_cells(ALICE, wrong, Origin::Agent(2));
+    assert_eq!(
+        run(&mut edits, &mut chunks),
+        vec![EditNews::Refused(EditRefusal::WrongBlock)]
+    );
     assert_eq!(chunks.get_block(at), None);
 }
 
@@ -782,19 +771,29 @@ fn every_outcome_told_in_the_chat_has_words() {
 }
 
 #[test]
-fn a_command_names_a_block_or_air_and_never_a_tall_one() {
-    assert_eq!(command_material("air"), Some(Material::air()));
+fn the_orders_of_a_command_are_claimed_by_the_agent_that_ran_it_and_no_other() {
+    let mut chunks = world();
+    let mut edits = WorldEdits::default();
+    let fill = |at: IVec3| EditOrder::Fill {
+        area: EditBox::new(at, at),
+        shape: Shape::Cuboid,
+        fill: Fill::Solid,
+        material: Material::block(block("glass")),
+        mask: Mask::All,
+    };
+    // one the player typed itself, then one of its agent on the same tick
+    edits.order(ALICE, fill(IVec3::new(0, 8, 0)), Origin::Chat);
+    let first = edits.waiting_orders();
+    assert!(!edits.claim(ALICE, 5, first), "no order came yet");
+    edits.order(ALICE, fill(IVec3::new(1, 8, 0)), Origin::Chat);
+    assert!(edits.claim(ALICE, 5, first));
+    let origins: Vec<Origin> = edits.orders.iter().map(|(.., origin)| *origin).collect();
+    assert_eq!(origins, [Origin::Chat, Origin::Agent(5)]);
+    run(&mut edits, &mut chunks);
     assert_eq!(
-        command_material("stone").map(|material| material.0[0].id),
-        BlockId::from_name("stone")
+        chunks.get_block(IVec3::new(1, 8, 0)).copied(),
+        Some(block("glass"))
     );
-    assert_eq!(command_material("no_such_block"), None);
-    if let Some(tall) = BlockId::all()
-        .find(|id| id.is_tall())
-        .and_then(BlockId::name)
-    {
-        assert_eq!(command_material(tall), None);
-    }
 }
 
 /// What the largest edit costs the server: the ticks it takes and the longest of them, for a fill

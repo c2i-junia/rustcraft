@@ -3,7 +3,8 @@
 **Status:** lot 1 (the bridge, on the server) on `main` since 2026-12-11; `/claude` (talking to
 Claude from the game's chat, over an MCP endpoint of the bridge), its thread on the screen and the
 player's hands (`inventory`, `act`) on `main` since 2026-12-11; Claude as the director of agents,
-with the drawer of their threads, built on `feat/claude-thread`, 2026-12-11. The study (needs, approaches measured, lots L0–L6, decisions D1–D6) is the artifact
+with the drawer of their threads, on `main` since 2026-12-11; the tools that work at a distance,
+the pictures and the rule that the player is never moved unasked, 2026-12-12. The study (needs, approaches measured, lots L0–L6, decisions D1–D6) is the artifact
 "Claude dans ton monde". As built: below.
 
 The player of a solo world asks an agent on the same computer to act in the world while they
@@ -60,9 +61,9 @@ number 0 is Claude's, the agents' follow as they start.
 - Stop kills the process; the next message resumes the conversation.
 - Each thread has its own configuration of the bridge, whose endpoint is `/mcp/<thread>`: the
   server knows who calls, and refuses the calls of a thread it stopped. Claude's tools are those
-  that read (`here`, `blocks`, `inventory`), `command`, `undo`, `redo`, and `start_agent` (a title
-  and a task), `tell_agent`, `stop_agent`; it has neither `build` nor `act`, so that it hands the
-  work over. An agent has the tools of the world, and no agent of its own.
+  that read, `command`, `undo`, `redo`, `teleport`, and `start_agent` (a title and a task),
+  `tell_agent`, `stop_agent`; it has neither `build`, `furnish` nor `act`, so that it hands the
+  work over. An agent has the tools of the world and `teleport`, and no agent of its own.
 - Each message to Claude ends with a line of the game: where the player is and looks, and the
   agents with their states (`[Game: {"here": ..., "agents": [...]}]`). An agent gets `here` with
   its task. What the player does past Claude (a thread stopped, a message to an agent) is told to
@@ -71,8 +72,25 @@ number 0 is Claude's, the agents' follow as they start.
   a thread while another agent works.
 
 The guides (`agent::guide`) tell Claude and the agents their parts, to be brief, in the player's
-language; that of the agents says how to build (`/fill` for boxes, `build` for details), and
-lists the commands, the blocks an edit may lay and the spawn eggs, read from the game.
+language; that of the agents says how to build (read the `terrain`, draw with `shapes`, `look` at
+the result, then `furnish`), and lists the commands, the blocks an edit may lay and the mobs,
+read from the game.
+
+### The player stays where they are
+
+The player plays while the threads work: being carried beside each building is the last thing
+they want. So nothing the threads do moves them:
+
+- `command` refuses `/tp` and `/transfer` to every thread (`MOVES_PLAYERS`), in a list of lines
+  too, none of which runs then.
+- `teleport` (`to`, what follows `/tp`; `asked`, the player's words that ask for it) moves them,
+  and only when the player wrote these words to that very thread in their last messages
+  (`Threads::was_asked`). The task Claude gives an agent is not one of them.
+- Nothing needs it: the land, the blocks, the chests and the mobs are read, changed and seen at
+  a distance (below), and the guides say never to move the player.
+
+An outside agent (`/agent on`) keeps `/tp`: its player talks to it elsewhere, where the game
+hears nothing.
 
 ### On the screen
 
@@ -114,10 +132,10 @@ an MCP client for it, which any Claude Code may use too:
 `claude --mcp-config .run/client-1/agent/mcp.json`. The endpoint is `POST /mcp` with the same
 token: the Streamable HTTP transport of MCP, each JSON-RPC request answered in the body of its
 POST (`initialize`, `ping`, `tools/list`, `tools/call`; a notification gets 202; no `GET`
-stream, no session id). Its tools are the requests below but `ping` and `say`: `here`,
-`blocks`, `build`, `command`, `undo`, `redo`, `inventory`, `act` (the threads of `/claude` have
-those of their part, at `/mcp/<thread>`). A tool's result is the request's JSON answer as
-text, an error of the tool when it is `"ok": false`.
+stream, no session id). Its tools are the requests below but `ping` and `say`, and `teleport`,
+which the threads of `/claude` alone have (those of their part, at `/mcp/<thread>`). A tool's
+result is the request's JSON answer as text, an error of the tool when it is `"ok": false`; that
+of `look` is an image.
 
 ## Using it
 
@@ -145,17 +163,52 @@ without the token, 503 once closed.
 | `op` | Fields | Answer |
 |------|--------|--------|
 | `ping` | | `world`, `player` |
-| `here` | | `name`, `feet` (x, y, z), `block` (the cell of the feet), `eyes`, `look` (a unit vector), `facing` (`north` is -z, `east` +x), `target` (`at`, `block`, `face`, `place`: the empty cell before the face; `null` past 96 blocks), `mode`, `flying`, `time`, `others` (`name`, `feet`) |
+| `here` | | `name`, `feet` (x, y, z), `block` (the cell of the feet), `eyes`, `look` (a unit vector), `facing` (`north` is -z, `east` +x), `target` (`at`, `block`, `face`, `place`: the empty cell before the face; `null` past 96 blocks), `mode`, `flying`, `health`, `food`, `effects`, `time`, `hour`, `weather`, `biome`, `difficulty`, `others` (`name`, `feet`) |
+| `look` | `from`, `at` (points), both optional | a picture of the world drawn by the game of the player, from any place toward any other; what the player sees without them (`jpeg`, in base64) |
+| `terrain` | `min`, `max` (`x, z`), `step`, `top` | `ground` (the height of each column, rows from the north), `surface` (a letter for its block, told by `legend`), `over` (how high what stands on it reaches: trees, plants); 4 096 columns at most, read from the sky or from `top` down |
+| `find` | `block` (a name or words of it), `radius`, `count` | `found`: the nearest blocks of that name (`at`, `block`, `distance`), 128 blocks away at most |
+| `mobs` | `kind`, `radius` | `mobs`: those around the player, the nearest first, with their health, owner, and whether they are young or still |
+| `inspect` | `at` | `block`, and what it `holds` (a chest), smelts (`furnace`), says (`sign`) or `shows` (a frame, a pot) |
+| `search` | `what` (`blocks`, `items`, `mobs`, `sounds`, `effects`, `enchantments`, `biomes`, `blueprints`), `text` | `names` of the game that hold every word of `text` |
+| `recipe` | `item` | how it is `crafted` and smelted, what it burns, what it goes into, the enchantments it takes |
+| `wait` | `seconds` | once they went by, 120 at most |
 | `blocks` | `min`, `max` (corners, both included) | `min`, `size`, `palette` (`"air"` first), `cells`: an index of the palette per cell, -1 where no chunk is loaded, x first, then z, then y; 262 144 cells at most |
-| `build` | `palette` (block names), `cells` (`x, y, z, index` per cell) | `changed`, `undo`, `redo` (the steps of the history), once the edit ended |
+| `build` | `shapes` (below), then `palette` (block names) and `cells` (`x, y, z, index` per cell), laid over them | `changed`, `undo`, `redo` (the steps of the history), once the edit ended |
+| `furnish` | `at`; `items` (`item`, `count`), `empty`, `sign`, `show`, `switch` | fills or empties a chest or a furnace, writes a sign, sets what a frame or a pot shows, opens a door, switches a lever; then as `inspect`, with what did not fit in `left`. Nothing is done when a part is wrong |
 | `undo`, `redo` | | as `build` |
-| `command` | `line` (with or without `/`) | `answer`: what the server answers the player who types it (the chat does not show it), empty when it answers otherwise |
+| `command` | `line` (with or without `/`), or `lines` (64 at most, run in order) | `answer`, or `answers`: what the server answers the player who types it, the outcome of the edit or of the search it orders included (the chat does not show it) |
+| `teleport` | `to`, `asked` | as `command`; for the threads of `/claude`, only what the player asked for (above) |
 | `say` | `text`, `name` (default `Claude`) | |
 | `inventory` | | `selected` (the hotbar slot in hand), `in_hand`, `cursor` (the stack picked up), `open` (`what`, `at`: the table, chest, furnace... open), `mode`, `slots` (`[slot, "item xN"]` of the slots that hold something) |
 | `act` | `steps` (1 to 32) | once done: `changed` (`[slot, before, after]`), `selected`, `in_hand`, `cursor`, `notes` (what a ray met before the block aimed at) |
 
 `here` also lists the `mobs` within 24 blocks (`id`, `kind`, `at`, `distance`), the nearest
 first, for `act` to aim at.
+
+### Shapes
+
+A `build` draws its `shapes` one over the other, so that a house is a dozen of them and not
+thousands of cells (`agent::shapes`). Each has a `shape` (`box`, `cylinder`, `sphere`, `dome`,
+`cone`, `pyramid`, `line`, `roof`), two corners `from` and `to`, a `block` (or a mix,
+`stone,stone,cobblestone`), and optionally:
+
+- `fill`: `solid`, `hollow`, `walls` or `outline`, as `/fill`. A hollow dome, cone or pyramid has
+  no floor.
+- `axis`: that of a cylinder, or of the ridge of a roof (the longest side by default). The stairs
+  of a roof and of a pyramid are turned down its slopes.
+- `gable` and `ridge`, for a roof: what closes its two ends, and what its ridge is made of.
+- `only`: the only block it lays over, `air` for the empty cells.
+- `repeat`: `dx, dy, dz, times`, for pillars, windows or floors.
+
+A door, a bed or a wide canvas is laid whole. The shapes of a build span 2^19 cells at most.
+
+### Pictures
+
+`look` is drawn by the game of the player, whose world it is: the server asks it
+(`ClaudeNews::Look`), it sets a camera of its own there, draws a few frames off the screen and
+sends a JPEG of 1024 by 640 (`ClaudeOrder::Picture`, `client/src/ui/hud/claude/picture.rs`),
+which the MCP endpoint gives as an image. The player sees nothing of it. It shows the chunks the
+game has; without an answer after 20 s the request fails.
 
 ### The player's hands
 
@@ -178,15 +231,14 @@ it checks a click of the player. A step holds, all optional but one at least:
 Each input takes one part of a step: its inventory actions first, as many as an input carries,
 then its buttons held `hold` seconds. The aim turns the camera the server simulates with, not
 the player's view. A step is refused before anything is done when its block or mob is farther
-than the reach of the hand (the guide says to `/tp` the player near first). The answer comes at
+than the reach of the hand: what is farther is done with the other requests. The answer comes at
 the first input after the last step; an `act` whose player sends no input for 15 s (a paused
 game) is given up.
 
 Block names are those of the vehicles' blueprints: `oak_planks`, `brick_stairs@east`,
 `vehicle_flap@up@east`; `air` empties a cell. The names `blocks` returns are names `build` takes.
 A cell given twice takes its last block. A build is refused whole when a cell lies in a chunk
-not loaded, a block may not be laid by an edit (a door, a bed: the tall blocks), or it holds more
-than `MAX_EDIT_CELLS`.
+not loaded, or when it holds more than `MAX_EDIT_CELLS`.
 
 ## How it is made
 
@@ -203,7 +255,11 @@ than `MAX_EDIT_CELLS`.
   `CellEdit`): the same budget per tick, the same history (Alt+Z and `/undo` take it back), the
   same refusals. It is a server-side order, not one of the protocol.
 - A command is run by the dispatcher as a chat message of the player
-  (`handlers::chat_message`, which now returns the command's answer), at its next update.
+  (`handlers::chat_message`, which returns the command's answer), at its next update. Its line
+  ends with the edit it ordered (`WorldEdits::claim`) or the search of its `/locate`, then the
+  next one runs (`errands.rs`).
+- `survey.rs` reads the world and the catalogues, `shapes.rs` draws the shapes in the edit of a
+  build, `furnish.rs` changes what a block holds, says and shows.
 - `hands.rs` holds the steps of the `act`s and lends them to the player's inputs; their answer
   is written by `agent_replies_system`, from the slots before and after.
 - `mcp.rs` reads the JSON-RPC of `/mcp` into the same requests, with the tools of each thread;
@@ -223,10 +279,7 @@ acts as the player, with the player's rights: in a solo world, every command.
 
 ## Next
 
-- What the player does that `act` does not yet: the offers of a villager (`Trade`), the text of
-  a sign, the spells (`cast`), the respawn after a death. Walking with `keys` fights the
-  prediction of the player's own client, which sends the same inputs: the guide says to `/tp`.
-- Lot 2: the TypeScript library (`Bun`) over these requests, with shapes (walls, floors, roofs)
-  and the blueprints of the vehicles.
-- Then, as the study lists: spawning mobs and vehicles with their own requests (no command
-  makes a mob appear: Claude gives spawn eggs), a full mirror of the mods' API.
+- What the player does that no request does yet: the offers of a villager (`Trade`), the spells
+  (`cast`), the respawn after a death. Walking with `keys` fights the prediction of the player's
+  own client, which sends the same inputs.
+- The vehicles' blueprints as builds, and a full mirror of the mods' API.

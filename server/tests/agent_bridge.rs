@@ -401,26 +401,23 @@ fn a_command_of_the_agent_runs_as_its_player() {
         at.y + 1,
         at.z
     );
-    ask(&mut app, &session, json!({ "op": "command", "line": line }));
-    // the fill runs on the world tick after the command
-    for _ in 0..4 {
-        app.update();
-    }
+    let filled = ask(&mut app, &session, json!({ "op": "command", "line": line }));
+    // answered once the fill ended
     assert_eq!(block_at(&mut app, &session, at + IVec3::Y), "glass");
-    let answer = ask(
+    let unknown = ask(
         &mut app,
         &session,
         json!({ "op": "command", "line": "/no_such_command" }),
     );
-    let told = received(&mut app, &mut host).into_iter().any(|message| {
-        matches!(message, ServerToClientMessage::ChatMessage(line)
-            if Some(line.content.as_str()) == answer["answer"].as_str())
-    });
-    assert!(!told, "the answer is the agent's, not a line of the chat");
-    assert!(
-        !answer["answer"].as_str().unwrap().is_empty(),
-        "the server's answer"
-    );
+    let messages = received(&mut app, &mut host);
+    for answer in [filled, unknown] {
+        let answer = answer["answer"].as_str().expect("the server's answer");
+        assert!(!answer.is_empty());
+        let told = messages.iter().any(|message| {
+            matches!(message, ServerToClientMessage::ChatMessage(line) if line.content == answer)
+        });
+        assert!(!told, "the answer is the agent's, not a line of the chat");
+    }
 
     // the agent's lines go to every player's chat under its name, never under a player's
     ask(&mut app, &session, json!({ "op": "say", "text": "Done!" }));
@@ -495,6 +492,17 @@ fn mcp(app: &mut App, folder: &Path, method: &str, params: Value) -> Value {
 
 /// `mcp`, with the configuration `config`.
 fn mcp_with(app: &mut App, config: &Path, method: &str, params: Value) -> Value {
+    mcp_feeding(app, config, method, params, |_| {})
+}
+
+/// `mcp_with`, `feed` run before each update of the server.
+fn mcp_feeding(
+    app: &mut App,
+    config: &Path,
+    method: &str,
+    params: Value,
+    feed: impl FnMut(&mut App),
+) -> Value {
     let text = std::fs::read_to_string(config).expect("the MCP configuration");
     let config: Value = serde_json::from_str(&text).unwrap();
     let server = &config["mcpServers"][server::agent::mcp::SERVER_NAME];
@@ -515,7 +523,8 @@ fn mcp_with(app: &mut App, config: &Path, method: &str, params: Value) -> Value 
         token: token.to_string(),
     };
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-    let (status, answer) = post_to(app, &session, &format!("/{path}"), token, message);
+    let path = format!("/{path}");
+    let (status, answer) = post_feeding(app, &session, &path, token, message, feed);
     assert_eq!(status, 200, "{method}: {answer}");
     answer["result"].clone()
 }
@@ -950,6 +959,225 @@ fn claude_hands_the_work_to_agents_answers_meanwhile_and_is_told_their_reports()
     switch(&mut app, HOST, false);
     app.update();
     assert!(!threads(&app).any_working());
+}
+
+/// The feet of `HOST`.
+fn feet(app: &App) -> Vec3 {
+    let player = &app.world().resource::<ServerWorldMap>().players[&HOST];
+    player.position - Vec3::Y * PLAYER_HEIGHT / 2.0
+}
+
+/// A server whose `/claude` runs the stand-in, at work on `message` of its player.
+#[cfg(unix)]
+fn claude_at_work(dir: &Path, folder: &Path, message: &str) -> (App, RenetClient) {
+    let (mut app, mut host) = solo_server_and_host(folder);
+    app.world_mut()
+        .resource_mut::<AgentBridge>()
+        .threads
+        .program = Some(stand_in(dir));
+    type_claude(&mut app, HOST, message);
+    news_until(&mut app, &mut host, MAIN_THREAD, ThreadState::Working);
+    (app, host)
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_and_its_agents_never_move_the_player_who_did_not_ask_for_it() {
+    let (dir, folder) = folder();
+    let (mut app, mut host) = claude_at_work(dir.path(), &folder, "wait, a house over there");
+    let house = json!({ "title": "House", "task": "wait for the walls" });
+    let (started, _) = call_tool_as(&mut app, &folder, MAIN_THREAD, "start_agent", house);
+    let agent: ThreadId = serde_json::from_value(started["agent"].clone()).unwrap();
+    news_until(&mut app, &mut host, agent, ThreadState::Working);
+    let stood = feet(&app);
+    for thread in [MAIN_THREAD, agent] {
+        // by a command, however it is typed and whatever comes before it
+        for line in ["/tp 9 1 9", "tp 9 1 9", "/ tp 9 1 9", "  /tp player 2"] {
+            for order in [
+                json!({ "line": line }),
+                json!({ "lines": ["/time set noon", line] }),
+            ] {
+                let (refused, failed) = call_tool_as(&mut app, &folder, thread, "command", order);
+                assert!(failed, "{line}: {refused}");
+            }
+        }
+        // nor by words the player never wrote, the task Claude gave its agent included
+        for asked in ["take me there", "wait for the walls", ""] {
+            let order = json!({ "to": "9 1 9", "asked": asked });
+            let (refused, failed) = call_tool_as(&mut app, &folder, thread, "teleport", order);
+            assert!(failed, "{asked}: {refused}");
+        }
+    }
+    app.update();
+    assert_eq!(feet(&app), stood);
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_moves_the_player_who_asks_for_it() {
+    let (dir, folder) = folder();
+    let message = "wait, then teleport me  to my friend please";
+    let (mut app, _host) = claude_at_work(dir.path(), &folder, message);
+    let order = json!({ "to": "9 1 9", "asked": "Teleport me to my friend" });
+    let (moved, failed) = call_tool_as(&mut app, &folder, MAIN_THREAD, "teleport", order);
+    assert!(!failed, "{moved}");
+    app.update();
+    let there = feet(&app);
+    assert!(there.distance(Vec3::new(9.5, 1.0, 9.5)) < 1.0, "{there}");
+}
+
+#[test]
+fn an_agent_of_the_player_s_own_keeps_every_command() {
+    let (_dir, folder) = folder();
+    let mut app = solo_server(&folder);
+    switch(&mut app, HOST, true);
+    let session = session(&folder);
+    ask(
+        &mut app,
+        &session,
+        json!({ "op": "command", "line": "/tp 9 1 9" }),
+    );
+    app.update();
+    assert!(feet(&app).distance(Vec3::new(9.5, 1.0, 9.5)) < 1.0);
+}
+
+#[test]
+fn the_lines_of_a_request_run_one_after_the_other_each_with_its_outcome() {
+    let (_dir, folder) = folder();
+    let mut app = solo_server(&folder);
+    switch(&mut app, HOST, true);
+    let session = session(&folder);
+    // each needs the one before: a glass, what it was copied to, what that was replaced with
+    let lines = [
+        "/setblock 2 1 2 glass",
+        "/copy 2 1 2 2 1 2",
+        "/paste 2 3 2",
+        "/replace 2 3 2 2 3 2 glass sand",
+        "/no_such_command",
+        "/seed",
+    ];
+    let answer = ask(
+        &mut app,
+        &session,
+        json!({ "op": "command", "lines": lines }),
+    );
+    let answers = answer["answers"].as_array().expect("the answers");
+    assert_eq!(answers.len(), lines.len(), "{answers:?}");
+    for (line, answer) in lines.iter().zip(answers) {
+        let answer = answer.as_str().expect("an answer");
+        assert!(!answer.is_empty(), "{line}");
+    }
+    assert_eq!(block_at(&mut app, &session, IVec3::new(2, 1, 2)), "glass");
+    assert_eq!(block_at(&mut app, &session, IVec3::new(2, 3, 2)), "sand");
+    for wrong in [
+        json!({ "op": "command" }),
+        json!({ "op": "command", "lines": [] }),
+    ] {
+        let (_, refused) = post(&mut app, &session, &session.token, wrong.clone());
+        assert_eq!(refused["ok"], false, "{wrong}");
+    }
+}
+
+#[test]
+fn the_search_of_a_place_answers_the_agent_that_asked_for_it() {
+    let (_dir, folder) = folder();
+    let (mut app, mut host) = solo_server_and_host(&folder);
+    switch(&mut app, HOST, true);
+    let session = session(&folder);
+    let locate = json!({ "op": "command", "line": "/locate biome plains" });
+    let found = ask(&mut app, &session, locate);
+    let answer = found["answer"].as_str().expect("where it is");
+    assert!(!answer.is_empty());
+    let told = received(&mut app, &mut host).into_iter().any(|message| {
+        matches!(message, ServerToClientMessage::ChatMessage(line) if line.content == answer)
+    });
+    assert!(!told, "the player asked for nothing");
+}
+
+#[test]
+fn a_house_of_shapes_is_one_edit_that_is_furnished_from_afar() {
+    let (_dir, folder) = folder();
+    let mut app = solo_server(&folder);
+    switch(&mut app, HOST, true);
+    let session = session(&folder);
+    let shapes = json!([
+        { "shape": "box", "from": [-20, 1, -20], "to": [-14, 4, -14], "block": "oak_planks",
+            "fill": "walls" },
+        { "shape": "roof", "from": [-21, 5, -21], "to": [-13, 5, -13], "block": "oak_stairs" },
+    ]);
+    // cells go over the shapes of their build
+    let built = ask(
+        &mut app,
+        &session,
+        json!({ "op": "build", "shapes": shapes, "palette": ["chest", "glass"],
+            "cells": [-17, 1, -17, 0, -20, 2, -17, 1] }),
+    );
+    assert!(built["changed"].as_u64() > Some(0));
+    let chest = IVec3::new(-17, 1, -17);
+    assert_eq!(
+        block_at(&mut app, &session, IVec3::new(-20, 2, -17)),
+        "glass"
+    );
+    let furnish = json!({ "op": "furnish", "at": chest.to_array(),
+        "items": [{ "item": "dirt", "count": 5 }] });
+    let furnished = ask(&mut app, &session, furnish);
+    assert_eq!(furnished["holds"].as_array().map(Vec::len), Some(1));
+    let inspected = ask(
+        &mut app,
+        &session,
+        json!({ "op": "inspect", "at": chest.to_array() }),
+    );
+    assert_eq!(inspected["holds"], furnished["holds"]);
+    ask(&mut app, &session, json!({ "op": "undo" }));
+    assert_eq!(block_at(&mut app, &session, chest), "air");
+}
+
+#[test]
+fn the_picture_an_agent_asks_for_is_drawn_by_the_game_of_its_player() {
+    let (_dir, folder) = folder();
+    let (mut app, mut host) = solo_server_and_host(&folder);
+    switch(&mut app, HOST, true);
+    app.update();
+    let jpeg = vec![0xff, 0xd8, 1, 2, 3];
+    for (drawn, is_there) in [(Some(jpeg.clone()), true), (None, false)] {
+        let config = mcp_config_file(&folder);
+        let params = json!({ "name": "look", "arguments": { "from": [9, 9, 9], "at": [0, 1, 0] } });
+        let mut asked = 0;
+        // the game of the player, told what to draw, sends it
+        let result = mcp_feeding(&mut app, &config, "tools/call", params, |app| {
+            for news in news(app, &mut host) {
+                if let ClaudeNews::Look { ticket, from, at } = news {
+                    asked += 1;
+                    assert_eq!((from, at), (Some([9.0; 3]), Some([0.0, 1.0, 0.0])));
+                    let jpeg = drawn.clone();
+                    // one of a friend is not taken
+                    let other = Some(vec![0]);
+                    order(
+                        app,
+                        FRIEND,
+                        ClaudeOrder::Picture {
+                            ticket,
+                            jpeg: other,
+                        },
+                    );
+                    order(app, HOST, ClaudeOrder::Picture { ticket, jpeg });
+                }
+            }
+        });
+        assert_eq!(asked, 1);
+        assert_eq!(result["isError"], !is_there, "{result}");
+        if is_there {
+            use base64::Engine;
+            let image = &result["content"][0];
+            assert_eq!(image["type"], "image");
+            assert_eq!(image["mimeType"], "image/jpeg");
+            let data = image["data"].as_str().unwrap();
+            let data = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .unwrap();
+            assert_eq!(data, jpeg);
+        }
+    }
 }
 
 /// The Claude Code of the computer, signed in, run by `/claude`: run it with

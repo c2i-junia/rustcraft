@@ -20,6 +20,9 @@ pub const MAIN_THREAD: ThreadId = 0;
 /// The longest message a thread takes from its player, in characters.
 pub const MESSAGE_CHARS: usize = 1000;
 
+/// The most bytes of a picture an agent asked for.
+pub const PICTURE_BYTES: usize = 512 * 1024;
+
 /// What the server tells the player of a solo world of the work of Claude.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum ClaudeNews {
@@ -29,6 +32,14 @@ pub enum ClaudeNews {
     Line { thread: ThreadId, line: ThreadLine },
     /// The player typed `/claude` alone: the threads open.
     Show,
+    /// An agent asks the game for a picture of the world, seen from `from` toward `at`, answered
+    /// by `ClaudeOrder::Picture` with the same `ticket`: what the player sees when it names no
+    /// place.
+    Look {
+        ticket: u32,
+        from: Option<[f32; 3]>,
+        at: Option<[f32; 3]>,
+    },
 }
 
 /// What a thread is.
@@ -81,6 +92,9 @@ pub enum ClaudeOrder {
     Stop(ThreadId),
     /// Writes to a thread: at work, it reads the message on its way.
     Tell { thread: ThreadId, message: String },
+    /// The picture asked by `ClaudeNews::Look`, a JPEG of at most `PICTURE_BYTES`; none when the
+    /// game could not draw it.
+    Picture { ticket: u32, jpeg: Option<Vec<u8>> },
 }
 
 impl FeatureCodec for ClaudeNews {

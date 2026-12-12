@@ -728,12 +728,18 @@ mod tests {
 
     #[test]
     fn the_ghost_shows_the_arguments_left_then_the_rest_of_the_chosen_suggestion() {
-        assert_eq!(typed("/give").ghost(), " <item> <count>");
-        assert_eq!(typed("/give ").ghost(), "<item> <count>");
+        // the usage of the command past its first words
+        let left = |line: &str, words: usize| {
+            let usage = complete(line, &ModNames::default()).unwrap().usage;
+            usage[words..].join(" ")
+        };
+        assert_eq!(typed("/give").ghost(), format!(" {}", left("/give", 1)));
+        assert_eq!(typed("/give ").ghost(), left("/give ", 1));
         assert_eq!(typed("/give oa").ghost(), "k_chair");
         assert_eq!(typed("/give OA").ghost(), "k_chair");
-        assert_eq!(typed("/give dirt ").ghost(), "<count>");
-        assert_eq!(typed("/give dirt 3").ghost(), "");
+        assert_eq!(typed("/give dirt ").ghost(), left("/give dirt ", 2));
+        // nothing is left to say past the last argument
+        assert_eq!(typed("/give dirt 3 Ada").ghost(), "");
         // a suggestion that only contains the word has no rest
         assert_eq!(typed("/give log").ghost(), "");
         // a wrong line has none
@@ -742,9 +748,9 @@ mod tests {
 
         // a suggestion chosen shows before a letter is typed
         let mut completion = typed("/time set ");
-        assert_eq!(completion.ghost(), "<day|night>");
+        assert_eq!(completion.ghost(), left("/time set ", 2));
         completion.choose(1);
-        assert_eq!(completion.ghost(), "night");
+        assert_eq!(completion.ghost(), completion.suggestions()[1].text);
     }
 
     #[test]

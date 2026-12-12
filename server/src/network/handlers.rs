@@ -39,6 +39,7 @@ use crate::network::permissions::{
 use crate::network::profiles::ProfileLookups;
 use crate::network::realm::RealmEvents;
 use crate::network::transfer::{PendingTransfers, TransferRefused};
+use crate::network::world_commands;
 use crate::world::data::{ServerWorldMap, KEPT_CHUNKS_WAIT};
 use crate::world::generation::WorldGeneration;
 use crate::world::load_from_file::load_player_data;
@@ -60,6 +61,8 @@ const QUIET_COMMANDS: &[&str] = &[
     "list",
     "packs",
     "modules",
+    "seed",
+    "find",
 ];
 
 /// The transport and the authenticated players, which most handlers need.
@@ -966,15 +969,62 @@ pub(super) fn chat_message(
                 material,
                 fill,
                 shape,
+                mask,
             }) => {
                 crate::world_edit::fill_command(
                     world_map,
                     client_id,
                     corners,
                     material,
-                    (fill, shape),
+                    (fill, shape, mask),
                 );
                 String::new()
+            }
+            Ok(Command::World(command)) => world_commands::run(
+                &mut world_commands::Place {
+                    server,
+                    lobby,
+                    world_map,
+                    rules,
+                    seed: seed.0,
+                    game_folder: &game_folder_paths.game_folder_path,
+                    assets_folder: &game_folder_paths.assets_folder_path,
+                },
+                client_id,
+                command,
+            ),
+            // to someone else, who is in the world
+            Ok(Command::Give {
+                item,
+                count,
+                to: Some(name),
+            }) => {
+                let receiver = lobby
+                    .players
+                    .iter()
+                    .find(|(_, player)| same_name(&player.name, &name))
+                    .map(|(id, _)| *id);
+                match receiver.and_then(|id| world_map.players.get_mut(&id)) {
+                    Some(player) => {
+                        let mut overflow = Vec::new();
+                        let given = run_command(
+                            Command::Give {
+                                item,
+                                count,
+                                to: None,
+                            },
+                            (time, weather, &mut world_map.difficulty),
+                            player,
+                            |_, _| String::new(),
+                            &mut overflow,
+                        );
+                        for stack in overflow {
+                            world_map.dropped_items.drop_from_player(stack, player);
+                        }
+                        format!("{given} ({})", player.name)
+                    }
+                    None => format!("{name} is not online"),
+                }
             }
             Ok(Command::Undo) => {
                 let order = shared::world::world_edit::EditOrder::Undo;

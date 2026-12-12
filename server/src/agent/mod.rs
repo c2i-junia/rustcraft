@@ -8,10 +8,15 @@
 //!
 //! The requests are taken at each world tick (`agent_requests_system`), before the edits run;
 //! a build or an undo is answered once its edit ended (`agent_replies_system`), a command once
-//! the dispatcher ran it, at the start of the next tick (`take_commands`).
+//! the dispatcher ran it, at the start of the next tick, and once the edit or the search it
+//! ordered ended (`errands`).
 //!
 //! The agent acts with the hands of the player too (`hands`): its inventory, its buttons aimed at
-//! a block or a mob, its keys, merged into its inputs before the server simulates them.
+//! a block or a mob, its keys, merged into its inputs before the server simulates them. What it
+//! would walk the player to see or to fill is done at a distance: the land and what it holds
+//! (`survey`), pictures drawn by the game of the player, chests and signs (`furnish`). The
+//! threads of `/claude` never move the player, who asks for it or stays where it is
+//! (`command_refusal`, `Request::Teleport`).
 //!
 //! The same requests are the tools of an MCP client on `/mcp` (`mcp`), whose configuration the
 //! bridge writes beside the session file. `/claude <message>` opens the bridge and hands the
@@ -22,10 +27,14 @@
 
 pub mod api;
 pub mod claude;
+pub mod errands;
+pub mod furnish;
 pub mod guide;
 pub mod hands;
 mod http;
 pub mod mcp;
+pub mod shapes;
+pub mod survey;
 #[cfg(test)]
 mod tests;
 pub mod threads;
@@ -34,31 +43,38 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use bevy::ecs::system::SystemParam;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use rand::Rng;
 use serde_json::{json, Value};
-use shared::claude::{ClaudeNews, ClaudeOrder, ThreadId, MAIN_THREAD, MESSAGE_CHARS};
+use shared::claude::{
+    ClaudeNews, ClaudeOrder, ThreadId, MAIN_THREAD, MESSAGE_CHARS, PICTURE_BYTES,
+};
 use shared::features::FeatureCodec;
 use shared::messages::{
     ChatConversation, FeatureMessage, FullChatMessage, LangText, PlayerId, ServerToClientMessage,
 };
 use shared::world::world_edit::EditOrder;
-use shared::{GameFolderPaths, GameServerConfig};
+use shared::world::{TerrainNoises, WeatherKind, WorldSeed};
+use shared::{GameFolderPaths, GameServerConfig, TICKS_PER_SECOND};
 
 use self::api::{error, ok, Request};
+use self::errands::Errands;
 use self::http::{Call, Listener, Reply};
 use self::threads::{Desk, Threads};
 use crate::init::{ServerLobby, ServerTime};
 use crate::modules::ServerModule;
 use crate::network::broadcast_chat::record_chat_message;
-use crate::network::commands::SERVER_AUTHOR;
+use crate::network::commands::{hour_at, SERVER_AUTHOR};
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
-use crate::world_edit::Origin;
+use crate::world::generation::WorldGeneration;
+use crate::world::weather::ServerWeather;
+use crate::world_edit::{chat_answer, Origin};
 
 /// The folder of the game folder the session file is written in.
 pub const AGENT_DIR: &str = "agent";
@@ -77,20 +93,31 @@ pub fn mcp_config_file(game_folder: &Path) -> PathBuf {
     game_folder.join(AGENT_DIR).join(MCP_CONFIG_FILE)
 }
 
+/// The commands that move a player, or send it away: no thread of `/claude` runs them.
+const MOVES_PLAYERS: [&str; 2] = ["tp", "transfer"];
+/// How long the game of the player has to draw a picture.
+const PICTURE_TIME: Duration = Duration::from_secs(20);
+/// The longest a `wait` lasts, in seconds.
+const LONGEST_WAIT: f32 = 120.0;
+
 /// The agent bridge of the server: closed until its player types `/agent on`.
 #[derive(Resource, Default)]
 pub struct AgentBridge {
     link: Option<Link>,
     /// The requests waiting for their edits to end, by the tickets of their orders.
     edits: HashMap<u32, Reply>,
-    /// The commands the dispatcher runs next, with their tickets and the player they run as.
-    commands: Vec<(u32, PlayerId, String)>,
-    /// The requests waiting for their commands to run, by ticket.
-    ran: HashMap<u32, Reply>,
+    /// The requests of commands under way.
+    errands: Errands,
     /// The `act`s under way, done by the hands of the player.
     pub(crate) hands: hands::Hands,
     /// The requests waiting for their `act`s to end, by ticket.
     acts: HashMap<u32, Act>,
+    /// The pictures the game of the player draws, by ticket, and since when.
+    looks: HashMap<u32, (Reply, Instant)>,
+    /// The requests that wait, and the ticks they still wait for.
+    waits: Vec<(Reply, u32)>,
+    /// The terrain of the world, which tells the biomes: made once, the first time.
+    terrain: Option<TerrainNoises>,
     next_ticket: u32,
     /// The threads of `/claude`, which act through the bridge.
     pub threads: Threads,
@@ -236,10 +263,11 @@ impl AgentBridge {
         self.threads.stop_all();
         self.link = None;
         self.edits.clear();
-        self.ran.clear();
-        self.commands.clear();
+        self.errands = Errands::default();
         self.hands.clear();
         self.acts.clear();
+        self.looks.clear();
+        self.waits.clear();
     }
 
     /// Stops the thread `id` where it is, and what it does with the hands of its player;
@@ -250,6 +278,7 @@ impl AgentBridge {
         let tickets: Vec<u32> = acts.map(|(ticket, _)| *ticket).collect();
         self.hands.forget(&tickets);
         self.acts.retain(|_, act| !of_thread(act));
+        self.errands.forget(id);
         self.threads.stop(id, by_player)
     }
 
@@ -262,21 +291,36 @@ impl AgentBridge {
         )
     }
 
-    /// The commands of the agent the dispatcher runs now, as their players typed them, each
-    /// answered with `answer_command`.
-    pub fn take_commands(&mut self) -> Vec<(u32, PlayerId, String)> {
-        std::mem::take(&mut self.commands)
+    /// Why the thread `thread` may not run the command `line`, if it may not.
+    fn command_refusal(&self, thread: Option<ThreadId>, line: &str) -> Option<&'static str> {
+        match errands::command_of(line) {
+            // the agent may be Claude itself, run by `/claude`
+            "claude" => Some("an agent does not run /claude"),
+            "undo" | "redo" => self.undo_refusal(thread),
+            // the player stays where it is, whatever the model makes of its instructions
+            name if thread.is_some() && MOVES_PLAYERS.contains(&name) => Some(
+                "the player is never moved unless they asked for it: everything here works at a \
+                 distance. When they did ask, the tool `teleport` does it, with their words",
+            ),
+            _ => None,
+        }
     }
 
-    /// Answers the command of `ticket` with what the server answered its player, or tells it
-    /// did not run.
-    pub fn answer_command(&mut self, ticket: u32, answer: Option<String>) {
-        if let Some(reply) = self.ran.remove(&ticket) {
-            reply.send(match answer {
-                Some(answer) => ok(json!({ "answer": answer })),
-                None => error("the command did not run: the player is not in the world"),
-            });
-        }
+    /// The next command of the agent the dispatcher runs: its ticket, the player it runs as and
+    /// its line as that player typed it. It is answered with `answer_command`.
+    pub fn next_command(&mut self) -> Option<(u32, PlayerId, String)> {
+        self.errands.next_line()
+    }
+
+    /// Takes what the server answered its player to the command of `ticket`, none when it did
+    /// not run; `edits` when it ordered an edit, whose outcome answers it once it ended.
+    pub fn answer_command(&mut self, ticket: u32, answer: Option<String>, edits: bool) {
+        self.errands.ran(ticket, answer, edits);
+    }
+
+    /// Takes the answer of a `/locate` of `player`, if the agent asked for it: whether it did.
+    pub fn take_located(&mut self, player: PlayerId, answer: &str) -> bool {
+        self.errands.located(player, answer)
     }
 }
 
@@ -348,6 +392,7 @@ pub fn claude_system(
         Res<GameFolderPaths>,
         ResMut<ChatConversation>,
     ),
+    sky: Sky,
 ) {
     let bridge = &mut *bridge;
     let mut messages: Vec<(PlayerId, ThreadId, String)> =
@@ -365,6 +410,12 @@ pub fn claude_system(
                 messages.push((author, thread, message));
             }
             ClaudeOrder::Tell { .. } => {}
+            ClaudeOrder::Picture { ticket, jpeg } if bridge.host() == Some(author) => {
+                if let Some((reply, _)) = bridge.looks.remove(&ticket) {
+                    reply.send(picture(jpeg));
+                }
+            }
+            ClaudeOrder::Picture { .. } => {}
         }
     }
     if let Some(link) = bridge.link.as_ref() {
@@ -427,7 +478,14 @@ pub fn claude_system(
         for line in claude::chat_lines(&format!("@{} {message}", claude::NAME)) {
             broadcast(&mut server, &lobby, &mut chat, name, line);
         }
-        let here = here_fields(&world_map, author, &lobby, time.0).unwrap_or_default();
+        let here = here_fields(
+            &world_map,
+            author,
+            &lobby,
+            time.0,
+            sky.of(&mut bridge.terrain),
+        );
+        let here = here.unwrap_or_default();
         if let Err(failure) = bridge.threads.ask(&message, here, &desk) {
             tell_lang(&mut server, author, failure.lang());
         }
@@ -520,19 +578,54 @@ pub fn agent_switch_system(
     }
 }
 
-/// Takes the agent's requests of the tick: answers at once those that read the world or write
-/// in the chat, orders its builds and undos as edits of its player, answered once they ended,
-/// and hands its commands to the dispatcher.
+/// What the sky and the terrain of the world are, for `here` and `search`.
+#[derive(SystemParam)]
+pub struct Sky<'w> {
+    weather: Option<Res<'w, ServerWeather>>,
+    seed: Option<Res<'w, WorldSeed>>,
+    generation: Option<Res<'w, WorldGeneration>>,
+}
+
+/// The sky of `Sky` over the terrain kept by the bridge.
+#[derive(Clone, Copy)]
+struct SkyOver<'a> {
+    weather: Option<WeatherKind>,
+    terrain: Option<&'a TerrainNoises>,
+    generation: Option<&'a WorldGeneration>,
+}
+
+impl Sky<'_> {
+    /// The sky, with the terrain `kept` since the first time it was asked.
+    fn of<'a>(&'a self, kept: &'a mut Option<TerrainNoises>) -> SkyOver<'a> {
+        let generation = self.generation.as_deref();
+        if let (None, Some(seed), Some(generation)) = (&*kept, self.seed.as_deref(), generation) {
+            let biomes = generation.biomes.clone();
+            *kept = Some(TerrainNoises::with(seed.0, &generation.settings, biomes));
+        }
+        SkyOver {
+            weather: self.weather.as_ref().map(|weather| weather.kind),
+            terrain: kept.as_ref(),
+            generation,
+        }
+    }
+}
+
+/// Takes the agent's requests of the tick: answers at once those that read the world, write in
+/// the chat or furnish a block, orders its builds and undos as edits of its player, answered
+/// once they ended, and hands its commands to the dispatcher and its pictures to the game of
+/// the player.
 pub fn agent_requests_system(
     mut bridge: ResMut<AgentBridge>,
     mut world_map: ResMut<ServerWorldMap>,
     mut server: ResMut<RenetServer>,
     lobby: Res<ServerLobby>,
-    (time, config, mut chat): (
+    (time, config, paths, mut chat): (
         Res<ServerTime>,
         Res<GameServerConfig>,
+        Res<GameFolderPaths>,
         ResMut<ChatConversation>,
     ),
+    sky: Sky,
 ) {
     let bridge = &mut *bridge;
     let Some(link) = bridge.link.as_ref() else {
@@ -554,16 +647,90 @@ pub fn agent_requests_system(
             reply.send(error("this thread was stopped"));
             continue;
         }
+        let Some(player) = world_map.players.get(&host) else {
+            reply.send(error("the player is not in the world"));
+            continue;
+        };
+        // where a search that names no place starts from
+        let from = |near: Option<[i32; 3]>| match near {
+            Some(near) => IVec3::from(near).as_vec3() + 0.5,
+            None => player.position,
+        };
+        let chunks = &world_map.chunks;
         match request {
             Request::Ping => reply.send(ok(json!({
                 "world": config.world_name,
                 "player": lobby.players.get(&host).map(|player| player.name.as_str()),
             }))),
-            Request::Here => reply.send(here(&world_map, host, &lobby, time.0)),
-            Request::Blocks { min, max } => {
-                reply.send(api::read_blocks(&world_map.chunks, min, max))
+            Request::Here => {
+                let sky = sky.of(&mut bridge.terrain);
+                reply.send(match here_fields(&world_map, host, &lobby, time.0, sky) {
+                    Some(fields) => ok(fields),
+                    None => error("the player is not in the world"),
+                });
             }
-            Request::Build { palette, cells } => match api::cell_edit(&palette, &cells) {
+            Request::Blocks { min, max } => reply.send(api::read_blocks(chunks, min, max)),
+            Request::Terrain {
+                min,
+                max,
+                step,
+                top,
+            } => reply.send(survey::terrain(chunks, min, max, step, top)),
+            Request::Find {
+                block,
+                near,
+                radius,
+                count,
+            } => reply.send(survey::find(chunks, from(near), &block, radius, count)),
+            Request::Mobs { kind, near, radius } => reply.send(survey::mobs(
+                &world_map.mobs,
+                from(near),
+                kind.as_deref(),
+                radius,
+            )),
+            Request::Inspect { at } => reply.send(survey::inspect(&world_map, at)),
+            Request::Search { what, text } => {
+                let biomes: Vec<String> = sky
+                    .generation
+                    .as_ref()
+                    .map(|generation| generation.biomes.defs().iter())
+                    .into_iter()
+                    .flatten()
+                    .map(|biome| biome.key.clone())
+                    .collect();
+                let folders = (
+                    paths.game_folder_path.as_path(),
+                    paths.assets_folder_path.as_path(),
+                );
+                reply.send(survey::search(what, &text, &biomes, folders));
+            }
+            Request::Recipe { item } => reply.send(survey::recipe(&item)),
+            Request::Inventory => reply.send(api::inventory_view(player)),
+            Request::Furnish(order) => {
+                reply.send(furnish::furnish(&mut world_map, &order));
+            }
+            Request::Wait { seconds } => match seconds {
+                0.0..=LONGEST_WAIT => {
+                    let ticks = (seconds * TICKS_PER_SECOND as f32).ceil() as u32;
+                    bridge.waits.push((reply, ticks));
+                }
+                _ => reply.send(error(format!("a wait lasts 0 to {LONGEST_WAIT} seconds"))),
+            },
+            Request::Look { from, at } => {
+                if from.is_some() && at.is_none() {
+                    reply.send(error("say what to look `at` from there"));
+                    continue;
+                }
+                let ticket = bridge.ticket();
+                bridge.looks.insert(ticket, (reply, Instant::now()));
+                let look = ClaudeNews::Look { ticket, from, at };
+                tell_news(&mut server, host, look);
+            }
+            Request::Build {
+                palette,
+                cells,
+                shapes,
+            } => match api::cell_edit(chunks, &palette, &cells, &shapes) {
                 Ok(edit) if edit.is_empty() => {
                     reply.send(ok(json!({ "changed": 0 })));
                 }
@@ -598,36 +765,47 @@ pub fn agent_requests_system(
                     .world_edit
                     .order(host, order, Origin::Agent(ticket));
             }
-            Request::Command { line } => {
-                let line = line.trim();
-                let line = format!("/{}", line.strip_prefix('/').unwrap_or(line));
-                let refused = match line.split_whitespace().next() {
-                    // the agent may be Claude itself, run by `/claude`
-                    Some("/claude") => Some("an agent does not run /claude"),
-                    Some("/undo" | "/redo") => bridge.undo_refusal(thread),
-                    _ => None,
-                };
+            Request::Command { line, lines } => {
+                let listed = line.is_none();
+                let lines: Vec<String> = line.into_iter().chain(lines).collect();
+                if lines.is_empty() || lines.len() > errands::MOST_LINES {
+                    let most = errands::MOST_LINES;
+                    reply.send(error(format!("give a `line`, or 1 to {most} `lines`")));
+                    continue;
+                }
+                // none runs when one may not
+                let refused = lines
+                    .iter()
+                    .find_map(|line| bridge.command_refusal(thread, line));
                 if let Some(why) = refused {
                     reply.send(error(why));
                     continue;
                 }
+                let lines = lines.iter().map(|line| errands::typed(line)).collect();
                 let ticket = bridge.ticket();
-                bridge.ran.insert(ticket, reply);
-                bridge.commands.push((ticket, host, line));
+                bridge
+                    .errands
+                    .start(ticket, host, thread, (lines, listed), reply);
+            }
+            Request::Teleport { to, asked } => {
+                if thread.is_some_and(|id| !bridge.threads.was_asked(id, &asked)) {
+                    reply.send(error(
+                        "the player did not write that to you: they are moved only when they \
+                         ask for it, with their words quoted in `asked`",
+                    ));
+                    continue;
+                }
+                let ticket = bridge.ticket();
+                let lines = vec![format!("/tp {}", to.trim())];
+                bridge
+                    .errands
+                    .start(ticket, host, thread, (lines, false), reply);
             }
             Request::Say { text, name } => {
                 let name = name.unwrap_or_else(|| api::DEFAULT_SAY_NAME.to_string());
                 reply.send(say(&mut server, &lobby, &mut chat, &name, text));
             }
-            Request::Inventory => reply.send(match world_map.players.get(&host) {
-                Some(player) => api::inventory_view(player),
-                None => error("the player is not in the world"),
-            }),
             Request::Act { steps } => {
-                let Some(player) = world_map.players.get(&host) else {
-                    reply.send(error("the player is not in the world"));
-                    continue;
-                };
                 if steps.is_empty() || steps.len() > hands::MAX_STEPS {
                     reply.send(error(format!("an act has 1 to {} steps", hands::MAX_STEPS)));
                     continue;
@@ -651,6 +829,20 @@ pub fn agent_requests_system(
                 bridge.hands.order(ticket, host, steps);
             }
         }
+    }
+}
+
+/// The answer to `look`: the picture the game drew, which the MCP endpoint gives as an image.
+fn picture(jpeg: Option<Vec<u8>>) -> Value {
+    match jpeg {
+        Some(jpeg) if jpeg.len() <= PICTURE_BYTES => {
+            use base64::Engine;
+            let text = base64::engine::general_purpose::STANDARD.encode(jpeg);
+            let mut answer = json!({});
+            answer[mcp::JPEG] = text.into();
+            ok(answer)
+        }
+        _ => error("the game of the player could not draw the picture"),
     }
 }
 
@@ -683,21 +875,15 @@ fn direct(bridge: &mut AgentBridge, request: Request, player: &str, world: &str)
     done.map_or_else(error, ok)
 }
 
-/// The answer to `here`.
-fn here(world_map: &ServerWorldMap, host: PlayerId, lobby: &ServerLobby, time: u64) -> Value {
-    match here_fields(world_map, host, lobby, time) {
-        Some(fields) => ok(fields),
-        None => error("the player is not in the world"),
-    }
-}
-
-/// What `here` tells: the view of the player the agent acts as, the time, the other players, the
-/// mobs near it. None when the player is not in the world.
+/// What `here` tells: the view of the player the agent acts as, its health and its effects, the
+/// hour, the weather, the biome, the other players, the mobs near it. None when the player is not
+/// in the world.
 fn here_fields(
     world_map: &ServerWorldMap,
     host: PlayerId,
     lobby: &ServerLobby,
     time: u64,
+    sky: SkyOver,
 ) -> Option<Value> {
     let player = world_map.players.get(&host)?;
     let mut view = api::player_view(&world_map.chunks, player);
@@ -709,8 +895,24 @@ fn here_fields(
         .filter_map(|id| world_map.players.get(id))
         .map(api::other_player)
         .collect();
+    let biome = sky
+        .terrain
+        .zip(sky.generation)
+        .map(|(terrain, generation)| {
+            let at = player.position.floor().as_ivec3();
+            let biome = terrain.column_shape(at.x, at.z).biome;
+            generation.biomes.get(biome).key.clone()
+        });
+    let hour = hour_at(world_map.day_tick(time));
     if let Some(map) = view.as_object_mut() {
+        map.insert("health".into(), json!(player.health));
+        map.insert("food".into(), json!(player.food));
+        map.insert("effects".into(), survey::effects_of(player));
         map.insert("time".into(), json!(time));
+        map.insert("hour".into(), json!((hour * 10.0).round() / 10.0));
+        map.insert("weather".into(), json!(sky.weather.map(WeatherKind::name)));
+        map.insert("biome".into(), json!(biome));
+        map.insert("difficulty".into(), json!(world_map.difficulty.name()));
         map.insert("others".into(), Value::Array(others));
         map.insert("mobs".into(), mobs);
     }
@@ -747,15 +949,37 @@ fn say(
     ok(json!({}))
 }
 
-/// Answers the agent's builds, undos and redos whose edits ended in the tick, and its `act`s
-/// done or given up.
+/// Answers the agent's builds, undos and redos whose edits ended in the tick, its `act`s done or
+/// given up, its waits over and the pictures that never came.
 pub fn agent_replies_system(
     mut bridge: ResMut<AgentBridge>,
     mut world_map: ResMut<ServerWorldMap>,
 ) {
     for (ticket, news) in std::mem::take(&mut world_map.world_edit.agent_news) {
-        if let Some(reply) = bridge.edits.remove(&ticket) {
-            reply.send(api::edit_answer(&news));
+        match bridge.edits.remove(&ticket) {
+            Some(reply) => reply.send(api::edit_answer(&news)),
+            None => {
+                let outcome = chat_answer(&news).unwrap_or_default();
+                bridge.errands.edited(ticket, outcome);
+            }
+        }
+    }
+    for (reply, ticks) in std::mem::take(&mut bridge.waits) {
+        match ticks.checked_sub(1) {
+            Some(left) => bridge.waits.push((reply, left)),
+            None => reply.send(ok(json!({}))),
+        }
+    }
+    let late = bridge
+        .looks
+        .iter()
+        .filter(|(_, (_, since))| since.elapsed() > PICTURE_TIME);
+    let late: Vec<u32> = late.map(|(ticket, _)| *ticket).collect();
+    for ticket in late {
+        if let Some((reply, _)) = bridge.looks.remove(&ticket) {
+            reply.send(error(
+                "the game of the player drew no picture in time: is its window hidden?",
+            ));
         }
     }
     let host = bridge.host();

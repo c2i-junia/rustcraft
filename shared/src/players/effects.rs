@@ -253,6 +253,14 @@ impl Player {
         self.effects.give(kind, level, ticks);
     }
 
+    /// Ends every effect of the player.
+    pub fn clear_effects(&mut self) {
+        self.effects.clear();
+        self.slowness = 0;
+        self.swiftness = 0;
+        self.jump_boost = 0;
+    }
+
     /// Whether fire, lava and magma leave the player unharmed.
     pub fn resists_fire(&self) -> bool {
         self.effects.level(EffectKind::FireResistance) > 0

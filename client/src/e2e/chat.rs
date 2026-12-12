@@ -11,10 +11,11 @@ use bevy::{
     ui::UiGlobalTransform,
     ui_widgets::ScrollbarThumb,
 };
-use shared::commands::{complete, Suggestion};
+use shared::commands::{complete, Suggestion, MOMENTS};
 use shared::messages::FullChatMessage;
 use shared::utils::unix_time_ms;
 use shared::world::ItemId;
+use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY};
 
 use super::game::{enter_world, enter_world_with, hold_click_at, slot};
 use super::harness::{Harness, Options, SCREEN, SERVER};
@@ -32,6 +33,7 @@ use crate::ui::hud::fps_counter::FpsCounter;
 use crate::ui::hud::hotbar::{Hotbar, HotbarItemName};
 use crate::ui::hud::{InventoryRoot, UIMode};
 use crate::ui::theme;
+use crate::world::time::ClientTime;
 
 impl Harness {
     /// Whether a visible line of the chat contains `part`. The lines stay on screen for a
@@ -563,6 +565,12 @@ impl Harness {
         complete(line, mods).expect("a command").suggestions
     }
 
+    /// The usage of the command `line` starts, word by word: its name, then its arguments.
+    fn usage_of(&mut self, line: &str) -> Vec<String> {
+        let mods = &self.world_mut().resource::<ModCommands>().0;
+        complete(line, mods).expect("a command").usage
+    }
+
     /// Types `word` after `before`, then presses Down until `wanted` is the suggestion chosen:
     /// the ghost shows the rest of each one on the way.
     #[track_caller]
@@ -604,8 +612,9 @@ fn commands_are_completed_as_they_are_typed() {
     h.press(KeyCode::Tab);
     assert_eq!(h.value_of::<ChatInput>(), "/give ");
     assert_eq!(h.focus_label().as_deref(), Some("Chat"));
-    assert!(h.is_visible(&L::text("/give <item> <count>")));
-    assert_eq!(h.ghost().as_deref(), Some("<item> <count>"));
+    let usage = h.usage_of("/give ");
+    assert!(h.is_visible(&L::text(&usage.join(" "))));
+    assert_eq!(h.ghost(), Some(usage[1..].join(" ")));
     h.frames(10);
     h.snapshot("items");
 
@@ -615,7 +624,7 @@ fn commands_are_completed_as_they_are_typed() {
     h.snapshot("chosen");
     h.press(KeyCode::Tab);
     assert_eq!(h.value_of::<ChatInput>(), "/give oak_log ");
-    assert_eq!(h.ghost().as_deref(), Some("<count>"));
+    assert_eq!(h.ghost(), Some(usage[2..].join(" ")));
     h.type_text("5");
     h.press(KeyCode::Enter);
     h.wait_for(&L::text_containing("Gave 5 Oak Log"), SERVER);
@@ -641,17 +650,27 @@ fn commands_are_completed_as_they_are_typed() {
     assert!(!h.is_visible(&L::marker::<ChatRoot>()));
 
     // a click takes a suggestion
-    h.type_text("/t");
-    h.click(&L::text("time set <day|night>"));
+    h.type_text("/tim");
+    let commands = h.suggestions_for("/tim");
+    let time = commands.iter().find(|command| command.text == "time");
+    h.click(&L::text(&row(time.unwrap())));
     assert_eq!(h.value_of::<ChatInput>(), "/time ");
     assert!(h.is_visible(&L::marker::<ChatRoot>()));
+    // the pointer chooses the row it is over: away from them, the first one is chosen
+    h.hover_at(Vec2::ZERO);
+    h.type_and_choose("/time ", "s", "set");
     h.press(KeyCode::Tab);
-    h.type_text("n");
+    h.type_and_choose("/time set ", "du", "dusk");
     h.press(KeyCode::Tab);
-    assert_eq!(h.value_of::<ChatInput>(), "/time set night");
-    assert!(!h.is_visible(&L::marker::<SuggestionPanel>()) || !h.suggests("night"));
+    assert_eq!(h.value_of::<ChatInput>(), "/time set dusk");
+    assert!(!h.is_visible(&L::marker::<SuggestionPanel>()) || !h.suggests("dusk"));
     h.press(KeyCode::Enter);
-    h.wait_for(&L::text_containing("Time set to night"), SERVER);
+    let dusk = MOMENTS.iter().find(|(name, _)| *name == "dusk").unwrap().1;
+    h.wait_until("the clock at dusk", SERVER, |world| {
+        let tick = world.resource::<ClientTime>().0 + DAY_DURATION_IN_TICKS - MIDNIGHT_IN_DAY;
+        let hour = (tick % DAY_DURATION_IN_TICKS) as f32 / DAY_DURATION_IN_TICKS as f32 * 24.0;
+        (hour - dusk).abs() < 1.0
+    });
 }
 
 /// A drag over the open log selects its text from the press to the pointer, which shows

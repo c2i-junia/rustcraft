@@ -6881,6 +6881,7 @@ dependencies = [
 name = "server"
 version = "0.27.0"
 dependencies = [
+ "base64 0.22.1",
  "bevy",
  "bevy_app",
  "bevy_ecs",

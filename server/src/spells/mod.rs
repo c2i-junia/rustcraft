@@ -261,8 +261,8 @@ pub fn broadcast_spells_system(
             );
             if day {
                 time.0 = crate::network::commands::next_tick_at(
-                    time.0,
-                    crate::network::commands::TimeOfDay::Day,
+                    time.0, // noon
+                    12.0,
                 );
                 if map.day_frozen_at.is_some() {
                     map.day_frozen_at = Some(time.0);

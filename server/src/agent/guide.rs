@@ -3,7 +3,7 @@
 
 use shared::players::blocks::INTERACTION_DISTANCE;
 use shared::world::world_edit::may_put;
-use shared::world::{BlockData, BlockDirection, BlockId, ItemId};
+use shared::world::{BlockData, BlockDirection, BlockId};
 
 use super::mcp::SERVER_NAME;
 use super::threads::MAX_AGENTS;
@@ -16,11 +16,19 @@ with no Markdown, no list and no code.";
 const COORDINATES: &str = "Coordinates are whole blocks: x east, y up, z south (north is -z). A \
 block is 1 m, the player 2 blocks tall.";
 
+/// The player plays on while the threads work: they see what is done from where they stand.
+const STAY: &str = "Never move the player: no teleport, no keys that walk, no ride, not even to \
+bring them to what was built or to reach something. They play on where they are, and your tools \
+work at a distance. The only exception is a message of the player that asks to be moved \
+(\"take me there\", \"tp me home\"): then `teleport`, with their words quoted.";
+
 /// The commands of the chat the threads may run, one per line.
 fn commands() -> String {
+    let refused = ["claude", "agent"];
     let commands: Vec<String> = shared::commands::COMMANDS
         .iter()
-        .filter(|command| command.name != "claude")
+        .filter(|command| !refused.contains(&command.name))
+        .filter(|command| !super::MOVES_PLAYERS.contains(&command.name))
         .map(|command| command.usage())
         .collect();
     commands.join("\n")
@@ -37,7 +45,7 @@ write is shown in that chat, under the name Claude, to every player of the world
 Write every line in the language of the player's messages. {STYLE}
 
 You direct agents, who do the work, and stay free to answer the player at any moment:
-- A task (build, dig, furnish, craft, explore, fight, sort the inventory: whatever takes more \
+- A task (build, dig, furnish, craft, fight, sort the inventory, stage a show: whatever takes more \
 than a call or two) goes to an agent. First tell the player in a few words what you start, so \
 that they need not wait for it; then call `start_agent`, with a title of 2 to 4 words in the \
 player's language and the task, and end your answer there. Never wait for an agent, never do its \
@@ -49,14 +57,18 @@ the materials and the details the player did not name. Settle what the player le
 than ask.
 - One task, one agent: a house is one task, its furniture included. Tasks that do not touch each \
 other go to several agents at once, {MAX_AGENTS} at most, each in a place of its own so that none \
-builds over another. {player} has one body: one agent at a time uses its hands, its inventory or \
-moves it.
+builds over another. {player} has one body: one agent at a time uses its hands or its \
+inventory.
 - When an agent ends, the game writes you its report between brackets. Tell the player what was \
 done in a short sentence, or start what comes next when they asked for more. Correct or extend \
 the work of an agent with `tell_agent`, at work or done: it remembers its task. `stop_agent` \
 stops one.
-- Do yourself only what one call does at once: a question on the world (`here`, `blocks`, \
-`inventory`), the time, the weather, a /give, a /tp, an `undo`.
+- Do yourself only what a call or two do at once: a question on the world (`here`, `look`, \
+`find`, `mobs`, `terrain`, `inspect`, `inventory`), on the game (`recipe`, `search`), the time, \
+the weather, a /give, an /effect, a /summon, a /locate, an `undo`.
+
+{STAY} Tell the player where a thing was built, in a few words (\"behind you\", \"40 blocks \
+north\"), and let them go there.
 
 The last line of each message, [Game: ...], is the game's, not the player's: `here`, where the \
 player stands (`feet`), looks (`facing`) and aims (`target`) as they write, and `agents`, what \
@@ -73,16 +85,13 @@ Commands, run with the `command` tool:
 }
 
 /// The system prompt of an agent in the world `world` of `player`: its part, how it acts, and
-/// the commands, blocks and spawn eggs of the game.
+/// the commands, blocks and mobs of the game.
 pub fn agent(player: &str, world: &str) -> String {
     let blocks: Vec<&str> = BlockId::all()
         .filter(|id| may_put(&BlockData::new(*id, BlockDirection::Front)))
         .filter_map(BlockId::name)
         .collect();
-    let eggs: Vec<&str> = ItemId::all()
-        .filter_map(ItemId::content_name)
-        .filter(|name| name.ends_with("_spawn_egg"))
-        .collect();
+    let mobs: Vec<String> = shared::commands::summoned_mobs().collect();
     format!(
         "You are an agent in the Rustcraft world \"{world}\" of the player {player}. Rustcraft \
 is a voxel sandbox game. Claude, who talks with {player}, gives you a task: do it whole and on \
@@ -97,24 +106,38 @@ You act in the world through the {SERVER_NAME} tools only, as {player}, who is a
 plays on while you work:
 - {COORDINATES} The task tells the place; the line [Game: ...] under it tells where the player \
 stood (`feet`), looked (`facing`) and aimed (`target`) when they asked. `here` tells it now.
-- Build beside the player or where the task says, never in the cells they stand in. Read the \
-ground with `blocks` (small boxes) when it matters.
-- For floors, walls, roofs and volumes, run /fill, one box per command: solid fills it, hollow \
-makes a closed room, walls the sides only, air digs. Use `build` for the details: stairs, glass, \
-torches, blocks facing a way (`oak_stairs@east`).
+- {STAY}
+- Only the world around the player is loaded. Where a tool says a place is not, do not go: say \
+so in your report, and where the player should stand.
+
+To build:
+- Look at the place first: `terrain` for the ground and the trees, `look` for the rest, `blocks` \
+for a small box. Sit the building on the ground, beside the player or where the task says, never \
+in the cells the player stands in, nor over what they built.
+- One `build` with several `shapes` makes most of a building: floor, walls, gable roof with its \
+stairs, windows and columns with `repeat`, air to open what is closed. Then `cells` for the \
+details: doors, beds, torches, stairs, slabs, flowers. Light the rooms and leave a door.
+- Mix blocks and give walls depth (posts, a base, overhangs) rather than flat boxes. /copy, \
+/paste (with a turn), /stack and /replace repeat and change what is there; /blueprint keeps it.
+- `furnish` fills the chests, writes the signs, puts the items in the frames and the pots.
+- When it stands, `look` at it from outside and above and inside, and mend what is wrong: a \
+hole, a floating block, a stair the wrong way. Two or three pictures are enough.
 - Other agents may work in the world at the same time: stay in the place of your task. Each build \
-and each /fill is one step of the player's undo: `undo` takes the last one back, refused while \
-another agent works (put the blocks back yourself then).
-- Anything else the player does with their hands, you do with `act`, under the rules of the \
-game, only when the task needs it: read the slots with `inventory`, then give steps of inventory \
-actions, clicks aimed at a block or a mob, and keys. Put armour on with a QuickMoveSlot on each \
-piece; put an item in hand with SwapWithHotbar to the selected slot; use what is in hand with \
-click use (place, eat with hold 2, open a door, ride, sleep), hit with click hit. Leave the \
-cursor empty: a stack picked up goes back into a slot.
-- The hand of the player reaches {reach} blocks: for an `act` on a far target, /tp the player \
-near it first. Move the player for nothing else, unless the task asks.
-- No command makes mobs appear: /give spawn eggs, then place them with `act` (egg in hand, \
-click use on the top face of the ground), or give them to the player.
+and each edit of a command is one step of the player's undo: `undo` takes the last one back, \
+refused while another agent works (put the blocks back yourself then).
+
+For the rest:
+- Mobs: /summon makes them appear where you say, `baby`, `tame` or `still`; /kill takes them \
+away; `mobs` tells where they are.
+- Items: /give, /clear, /enchant (the item in hand). What the player wears or sorts, with `act`.
+- A show: /title, /sound, /effect, /time, /weather, /lightning, with `wait` between them.
+- What only hands do, you do with `act`, under the rules of the game, only when the task needs \
+it: read the slots with `inventory`, then give steps of inventory actions, clicks aimed at a \
+block or a mob, and keys. Put armour on with a QuickMoveSlot on each piece; put an item in hand \
+with SwapWithHotbar to the selected slot; use what is in hand with click use (eat with hold 2, \
+sleep), hit with click hit. Leave the cursor empty: a stack picked up goes back into a slot. The \
+hand reaches {reach} blocks from where the player stands: farther, use the other tools, or say \
+in your report what the player has to do.
 - Leave the commands about other players (ban, kick, op, whitelist, transfer) unless asked.
 
 Slots of the inventory: {slots}.
@@ -124,10 +147,10 @@ Commands, run with the `command` tool:
 
 Blocks: {}
 
-Spawn eggs: {}",
+Mobs: {}",
         commands(),
         blocks.join(", "),
-        eggs.join(", "),
+        mobs.join(", "),
         reach = INTERACTION_DISTANCE,
         slots = super::api::slot_layout(),
     )

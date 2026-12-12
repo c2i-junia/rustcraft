@@ -6,6 +6,7 @@
 //!
 //! What each thread does is told to the game as the lines of `shared::claude` (`take_news`).
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -73,11 +74,30 @@ struct Thread {
     since: Instant,
     /// What it does: the tool it called last, or the text it wrote last.
     doing: String,
+    /// The last messages the player wrote to it, `ASKED_KEPT` at most: what they asked for.
+    asked: VecDeque<String>,
+}
+
+/// How many of the player's messages a thread keeps.
+const ASKED_KEPT: usize = 4;
+
+/// The words of `text`, in lower case, for a quote of it to be found whatever its spaces.
+fn words(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase()
 }
 
 impl Thread {
     fn is_agent(&self) -> bool {
         self.head.id != MAIN_THREAD
+    }
+
+    /// Keeps `message`, which the player wrote to it.
+    fn keep_asked(&mut self, message: &str) {
+        if self.asked.len() == ASKED_KEPT {
+            self.asked.pop_front();
+        }
+        self.asked.push_back(words(message));
     }
 }
 
@@ -120,6 +140,15 @@ impl Threads {
     /// Whether a thread is at work.
     pub fn any_working(&self) -> bool {
         self.threads.iter().any(|thread| thread.talk.is_busy())
+    }
+
+    /// Whether the player wrote `quote` to the thread `id` in their last messages.
+    pub fn was_asked(&self, id: ThreadId, quote: &str) -> bool {
+        let quote = words(quote);
+        !quote.is_empty()
+            && self
+                .get(id)
+                .is_some_and(|thread| thread.asked.iter().any(|asked| asked.contains(&quote)))
     }
 
     /// Whether an agent is at work, but the thread `but`.
@@ -172,6 +201,7 @@ impl Threads {
             }),
             since: Instant::now(),
             doing: String::new(),
+            asked: VecDeque::new(),
         });
         id
     }
@@ -204,6 +234,7 @@ impl Threads {
             self.add(NAME.to_string(), system, desk);
         }
         self.tell(MAIN_THREAD, ThreadLine::Asked(message.to_string()));
+        self.threads[MAIN_THREAD as usize].keep_asked(message);
         let mut text = String::new();
         for note in self.notes.drain(..) {
             text.push_str(&note);
@@ -290,6 +321,7 @@ impl Threads {
         }
         self.tell(id, ThreadLine::Asked(message.to_string()));
         if by_player {
+            self.threads[id as usize].keep_asked(message);
             self.notes.push(format!(
                 "[The player wrote to agent {id} \"{title}\": {message}]"
             ));

@@ -17,8 +17,12 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 pub const SERVER_NAME: &str = "rustcraft";
 /// What the client is told of the tools as a whole.
 const INSTRUCTIONS: &str = "The tools act in the Rustcraft world of the player who runs this \
-    server, as that player: start with `here` to know where they stand and look. Coordinates are \
-    whole blocks: x east, y up, z south (north is -z).";
+    server, as that player: start with `here` to know where they stand and look. All but `act` \
+    work at a distance: never move the player unless they ask for it. Coordinates are whole \
+    blocks: x east, y up, z south (north is -z).";
+
+/// The field of an answer that holds a picture, a JPEG in base 64.
+pub const JPEG: &str = "jpeg";
 
 /// What the bridge makes of a JSON-RPC message of the client.
 #[derive(Debug, PartialEq)]
@@ -83,14 +87,15 @@ fn call(id: Value, params: &Value, thread: Option<ThreadId>) -> Rpc {
 }
 
 /// The answer to the call `id` of a tool: the bridge's answer as JSON text, an error of the tool
-/// when the bridge refused.
+/// when the bridge refused, or a picture (`JPEG`) as an image.
 pub fn tool_result(id: Value, answer: &Value) -> Value {
+    let content = match answer[JPEG].as_str() {
+        Some(jpeg) => json!({ "type": "image", "data": jpeg, "mimeType": "image/jpeg" }),
+        None => json!({ "type": "text", "text": answer.to_string() }),
+    };
     result(
         id,
-        json!({
-            "content": [{ "type": "text", "text": answer.to_string() }],
-            "isError": answer["ok"] == false,
-        }),
+        json!({ "content": [content], "isError": answer["ok"] == false }),
     )
 }
 
@@ -112,18 +117,41 @@ fn no_arguments() -> Value {
 
 /// The tools that change the world or the player piece by piece: the work of the agents, which
 /// Claude hands them.
-const WORK: [&str; 2] = ["build", "act"];
+const WORK: [&str; 3] = ["build", "furnish", "act"];
 
 /// The tools of the thread `thread` of `/claude`: those that act in the world, but for Claude,
 /// who directs, the tools of the agents instead of their work. Without a thread, for an agent
 /// the player runs, those that act in the world.
 pub fn tools(thread: Option<ThreadId>) -> Vec<Value> {
     let mut tools = world_tools();
+    if thread.is_some() {
+        tools.push(teleport_tool());
+    }
     if thread == Some(MAIN_THREAD) {
         tools.retain(|tool| !WORK.iter().any(|work| tool["name"] == *work));
         tools.extend(agent_tools());
     }
     tools
+}
+
+/// The only way a thread of `/claude` moves its player: an agent the player runs itself
+/// (`/agent on`) has `/tp`.
+fn teleport_tool() -> Value {
+    json!({
+        "name": "teleport",
+        "description": "Teleports the player, only when they asked to be moved. `to` is what \
+            /tp takes: \"x y z\" or the name of a player. `asked` quotes the words of the \
+            player's message that ask for it: refused when the player did not write them to you.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "to": { "type": "string" },
+                "asked": { "type": "string" },
+            },
+            "required": ["to", "asked"],
+            "additionalProperties": false,
+        },
+    })
 }
 
 /// The tools that direct the agents.
@@ -175,18 +203,99 @@ fn agent_tools() -> Vec<Value> {
     ]
 }
 
+fn flat_corner() -> Value {
+    json!({ "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 })
+}
+
+fn point() -> Value {
+    json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 })
+}
+
+/// A shape of `build` (`super::shapes`).
+fn shape() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "shape": {
+                "enum": [
+                    "box", "cylinder", "sphere", "dome", "cone", "pyramid", "line", "roof",
+                ],
+            },
+            "from": corner(),
+            "to": corner(),
+            "block": { "type": "string" },
+            "fill": { "enum": ["solid", "hollow", "walls", "outline"] },
+            "axis": { "enum": ["x", "y", "z"] },
+            "gable": { "type": "string" },
+            "ridge": { "type": "string" },
+            "only": { "type": "string" },
+            "repeat": {
+                "type": "array",
+                "items": { "type": "integer" },
+                "minItems": 4,
+                "maxItems": 4,
+            },
+        },
+        "required": ["shape", "from", "to", "block"],
+        "additionalProperties": false,
+    })
+}
+
 /// The tools that act in the world: the requests of the bridge but `ping` and `say` (Claude's
 /// replies already go to the chat).
 fn world_tools() -> Vec<Value> {
+    let mut tools = reading_tools();
+    tools.extend(acting_tools());
+    tools
+}
+
+/// The tools that read the world, at any distance the world is loaded at.
+fn reading_tools() -> Vec<Value> {
     vec![
         json!({
             "name": "here",
             "description": "Where the player stands and looks: `feet` (x, y, z) and `block`, \
                 the cell of the feet; `eyes`, `look` and `facing` (north, south, east or west); \
                 `target`, the block aimed at within 96 blocks (`at`, the `face` hit and `place`, \
-                the empty cell before that face); the game mode, whether the player flies, the \
-                time, the other players and the nearest mobs (`id`, `kind`, `at`, `distance`).",
+                the empty cell before that face); the game mode, whether the player flies, its \
+                health and food (of 20), its effects; the hour (0 to 24), the weather, the \
+                biome, the difficulty; the other players and the nearest mobs (`id`, `kind`, \
+                `at`, `distance`).",
             "inputSchema": no_arguments(),
+        }),
+        json!({
+            "name": "look",
+            "description": "A picture of the world, drawn by the game. Without arguments, what \
+                the player sees; else the view from the point `from` toward the point `at` \
+                (without `from`, from the player's eyes), wherever the world is loaded and \
+                without moving the player. Check what you built with it, from outside, a little \
+                above, 15 to 40 blocks away.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "from": point(), "at": point() },
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "terrain",
+            "description": "The lie of the land between two corners [x, z], both included, at \
+                most 4096 columns: `ground`, the height of the ground (or of the water) of each \
+                column, a row for each z from the north, each from the west; `surface`, a letter \
+                for the block there, told by `legend`, `?` where the world is not loaded; `over`, \
+                how high the trees and plants on it reach, when there are some. `step` reads one \
+                column every few blocks, for a wide area; `top` reads from that y down, for the \
+                floor of a cave or under a roof. Read it before you place a building.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "min": flat_corner(),
+                    "max": flat_corner(),
+                    "step": { "type": "integer" },
+                    "top": { "type": "integer" },
+                },
+                "required": ["min", "max"],
+                "additionalProperties": false,
+            },
         }),
         json!({
             "name": "blocks",
@@ -203,31 +312,172 @@ fn world_tools() -> Vec<Value> {
             },
         }),
         json!({
-            "name": "build",
-            "description": "Puts blocks, as one edit of the player, which `undo` takes back. \
-                `cells` holds x, y, z and p for each cell, one after the other, p the index of \
-                its block in `palette`: \"air\", or the name of a block, with the way it faces \
-                for blocks that turn (`oak_stairs@east`). A cell given twice takes its last \
-                block; doors cannot be put. For boxes, a /fill command is shorter.",
+            "name": "find",
+            "description": "The nearest blocks of a kind: `block` is its name, or words its name \
+                holds (\"diamond\", \"oak log\"). Around the player or `near`, within `radius` \
+                (128 at most), `count` of them (8 by default).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "block": { "type": "string" },
+                    "near": corner(),
+                    "radius": { "type": "integer" },
+                    "count": { "type": "integer" },
+                },
+                "required": ["block"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "mobs",
+            "description": "The mobs around the player or `near`, within `radius` (64 by \
+                default), of `kind` if given: their id, kind, place, distance and health, whether \
+                they are young or still, and their owner.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string" },
+                    "near": corner(),
+                    "radius": { "type": "number" },
+                },
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "inspect",
+            "description": "A block, with what it holds (the slots of a chest, a furnace), says \
+                (a sign) or shows (an item frame, a flower pot).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "at": corner() },
+                "required": ["at"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "search",
+            "description": "The names of the game that hold every word of `text`, as the \
+                commands and the tools take them.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "what": {
+                        "enum": [
+                            "blocks", "items", "mobs", "sounds", "effects", "enchantments",
+                            "biomes", "blueprints",
+                        ],
+                    },
+                    "text": { "type": "string" },
+                },
+                "required": ["what"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "recipe",
+            "description": "How an item is crafted (the grid, row by row, `#family` for any item \
+                of a family) and smelted, what it smelts into, how long it burns, what it goes \
+                into, and the enchantments it takes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "item": { "type": "string" } },
+                "required": ["item"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "wait",
+            "description": "Waits `seconds` in the world (120 at most): for a crop, a furnace, a \
+                mob, an effect, or between the moments of a show.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "seconds": { "type": "number" } },
+                "required": ["seconds"],
+                "additionalProperties": false,
+            },
+        }),
+    ]
+}
+
+/// The tools that change the world or the player.
+fn acting_tools() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "build",
+            "description": "Puts blocks, at any distance, as one edit of the player, which `undo` \
+                takes back: `shapes`, drawn one over the other, then `cells`.\n\
+                A shape fills the box `from`..`to` with `block`: a name, with the way it faces \
+                for blocks that turn (`oak_stairs@east`), a mix (`stone,cobblestone`), or `air` \
+                to dig. `box`; `cylinder` (along `axis`, y by default); `sphere`; `dome`; `cone`; \
+                `pyramid` (its stairs turned outward); `line` from one corner to the other; \
+                `roof`, a gable roof whose two slopes climb, a block up for a block in, from the \
+                lowest y of the box and its long sides to a ridge along `axis` (x or z, the long \
+                side by default): give it stairs as `block`, which are turned, `gable`, the block \
+                that closes its two ends, and `ridge`, that of the top row when its width is odd. \
+                `fill`: solid (default), hollow (a closed skin; no floor under a dome, a cone or \
+                a pyramid), walls (the sides only), outline (the edges). `only` lays over that \
+                block alone: `air` keeps what stands there. `repeat` [dx, dy, dz, times] draws \
+                the shape `times` times, each a step further: columns, windows, steps, fences.\n\
+                `cells` holds x, y, z and p for each cell, one after the other, p the index of \
+                its block in `palette`. A cell given twice takes its last block. Doors, beds and \
+                wide paintings are put whole from their first half: the bottom of a door, the \
+                foot of a bed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "shapes": { "type": "array", "items": shape() },
                     "palette": { "type": "array", "items": { "type": "string" } },
                     "cells": { "type": "array", "items": { "type": "integer" } },
                 },
-                "required": ["palette", "cells"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "furnish",
+            "description": "Does at a distance what hands do to the block `at`: puts `items` in a \
+                chest, a barrel or a furnace (`empty` takes out first what a chest holds), writes \
+                `sign` on a sign (4 lines of 30 characters, \\n between them), makes an item \
+                frame or a flower pot `show` an item (`air` for nothing), and with `switch` opens \
+                or shuts a door, a trapdoor or a gate, or switches a lever. The answer is the \
+                block after, and in `left` what did not fit.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "at": corner(),
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "item": { "type": "string" },
+                                "count": { "type": "integer" },
+                            },
+                            "required": ["item"],
+                            "additionalProperties": false,
+                        },
+                    },
+                    "empty": { "type": "boolean" },
+                    "sign": { "type": "string" },
+                    "show": { "type": "string" },
+                    "switch": { "type": "boolean" },
+                },
+                "required": ["at"],
                 "additionalProperties": false,
             },
         }),
         json!({
             "name": "command",
             "description": "Runs a chat command as the player typed it (the player is an \
-                operator) and gives the server's answer: /fill, /give, /tp, /time, /weather, \
-                /vehicle... The edit of a /fill is done on the next tick.",
+                operator), or the commands of `lines`, one after the other, each once the one \
+                before ended, and gives what the server answered to each: /fill, /replace, \
+                /copy, /paste, /give, /summon, /effect, /time, /weather, /locate... Give \
+                several commands that go together in `lines`, 64 at most.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "line": { "type": "string" } },
-                "required": ["line"],
+                "properties": {
+                    "line": { "type": "string" },
+                    "lines": { "type": "array", "items": { "type": "string" } },
+                },
                 "additionalProperties": false,
             },
         }),
@@ -266,7 +516,7 @@ fn world_tools() -> Vec<Value> {
                 \"TakeCraftResult\", \"CraftAll\", {\"SwapHands\": 0}...), done first; then \
                 `click` (\"use\", the right button: place, use, eat, open, ride; \"hit\", the \
                 left: break, strike) aimed at a `block` (with its `face`: up, down, north, \
-                south, east, west), a `mob` (its id in `here`) or along a `look` [x, y, z], \
+                south, east, west), a `mob` (its id in `mobs`) or along a `look` [x, y, z], \
                 with the item of the `hotbar` slot in hand, and `keys` (forward, back, left, \
                 right, jump, sneak, sprint, toggle_fly, glide, use_accessory, slide), held \
                 `hold` seconds (0: one tick; eating holds 2). The player reaches 5 blocks. \

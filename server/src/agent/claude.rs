@@ -555,22 +555,44 @@ fn short(text: &str) -> String {
     }
 }
 
-/// What a call of `tool` with `input` asked, made short for the thread: the line of a command,
-/// the cells and the blocks of a build, the corners of a read, the arguments of the others.
+/// The texts of the array `values`.
+fn texts(values: &Value) -> Vec<&str> {
+    let values = values.as_array().into_iter().flatten();
+    values.filter_map(Value::as_str).collect()
+}
+
+/// What a call of `tool` with `input` asked, made short for the thread: the lines of a command,
+/// what a build draws and of which blocks, the corners of a read, the arguments of the others.
 pub fn call_detail(tool: &str, input: &Value) -> String {
     let detail = match tool {
-        "command" => input["line"].as_str().unwrap_or_default().to_string(),
-        "build" => {
-            let cells = input["cells"].as_array().map_or(0, Vec::len) / 4;
-            let palette: Vec<&str> = input["palette"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
-            format!("{cells} cells: {}", palette.join(", "))
+        "command" => {
+            let lines = input["line"].as_str().into_iter();
+            let lines: Vec<&str> = lines.chain(texts(&input["lines"])).collect();
+            lines.join("  ")
         }
-        "blocks" => format!("{} → {}", input["min"], input["max"]),
+        "build" => {
+            let shapes = input["shapes"].as_array().map_or(&[][..], Vec::as_slice);
+            let cells = input["cells"].as_array().map_or(0, Vec::len) / 4;
+            let mut blocks: Vec<&str> = Vec::new();
+            let drawn = shapes.iter().filter_map(|shape| shape["block"].as_str());
+            for block in drawn.chain(texts(&input["palette"])) {
+                if !blocks.contains(&block) {
+                    blocks.push(block);
+                }
+            }
+            let parts = [(shapes.len(), "shapes"), (cells, "cells")];
+            let parts = parts.iter().filter(|(count, _)| *count > 0);
+            let parts: Vec<String> = parts.map(|(count, of)| format!("{count} {of}")).collect();
+            format!("{}: {}", parts.join(", "), blocks.join(", "))
+        }
+        "blocks" | "terrain" => format!("{} → {}", input["min"], input["max"]),
+        "inspect" => input["at"].to_string(),
+        "recipe" => input["item"].as_str().unwrap_or_default().to_string(),
+        "look" => match (&input["from"], &input["at"]) {
+            (Value::Null, Value::Null) => String::new(),
+            (Value::Null, at) => format!("→ {at}"),
+            (from, at) => format!("{from} → {at}"),
+        },
         // the whole task is the first line of the agent's thread
         "start_agent" => input["title"].as_str().unwrap_or_default().to_string(),
         _ => match input {

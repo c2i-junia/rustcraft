@@ -211,7 +211,7 @@ fn develop_shot(screen: Picture, exposure: Exposure, folder: Option<PathBuf>) ->
 }
 
 /// `print` as a JPEG of at most `MAX_PRINT_BYTES`, at the best quality that fits.
-fn encode(print: &Picture) -> Option<Vec<u8>> {
+pub(crate) fn encode(print: &Picture) -> Option<Vec<u8>> {
     let rgb = print.rgb();
     let (width, height) = (
         u16::try_from(print.width).ok()?,

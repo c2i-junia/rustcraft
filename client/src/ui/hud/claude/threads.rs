@@ -212,6 +212,8 @@ impl ClaudeThreads {
                 thread.dropped += over;
             }
             ClaudeNews::Show => self.show = Some(View::List),
+            // drawn by `super::picture`
+            ClaudeNews::Look { .. } => {}
         }
     }
 

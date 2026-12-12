@@ -12,10 +12,11 @@
 //! it into the clipboard (`LoadBlueprint`), the client keeps it in the game folder, so that it
 //! goes from one world to another.
 
-use bevy::math::IVec3;
+use bevy::math::{I64Vec3, IVec3};
 use serde::{Deserialize, Serialize};
 
 use crate::features::FeatureCodec;
+use crate::world::decor::{bed_head_step, BED_HEAD};
 use crate::world::{BlockData, BlockDirection, BlockId};
 
 pub const WORLD_EDIT_FEATURE: &str = "rustcraft:world_edit";
@@ -55,13 +56,15 @@ impl EditBox {
 
     /// Its size in blocks, at least 1 on each axis.
     pub fn size(&self) -> IVec3 {
-        self.max - self.min + IVec3::ONE
+        self.max.saturating_sub(self.min).saturating_add(IVec3::ONE)
     }
 
     /// How many cells it holds.
     pub fn volume(&self) -> u64 {
-        let size = self.size().as_i64vec3();
-        (size.x * size.y * size.z).unsigned_abs()
+        let size = self.max.as_i64vec3() - self.min.as_i64vec3() + I64Vec3::ONE;
+        size.to_array().into_iter().fold(1, |cells: u64, side| {
+            cells.saturating_mul(side.unsigned_abs())
+        })
     }
 
     pub fn contains(&self, at: IVec3) -> bool {
@@ -181,13 +184,19 @@ impl Fill {
 /// has a neighbour out of the shape: on any side for `Hollow`, beside it for `Walls`, on two
 /// axes for `Outline`.
 pub fn is_filled(shape: Shape, fill: Fill, area: &EditBox, at: IVec3) -> bool {
-    if !shape.holds(area, at) {
+    fills(fill, |at| shape.holds(area, at), at)
+}
+
+/// Whether the cell `at` is one that `fill` fills of the shape whose cells `holds` tells, as
+/// `is_filled`.
+pub fn fills(fill: Fill, holds: impl Fn(IVec3) -> bool, at: IVec3) -> bool {
+    if !holds(at) {
         return false;
     }
     if fill == Fill::Solid {
         return true;
     }
-    let open = |step: IVec3| !shape.holds(area, at + step) || !shape.holds(area, at - step);
+    let open = |step: IVec3| !holds(at + step) || !holds(at - step);
     let [x, y, z] = [IVec3::X, IVec3::Y, IVec3::Z].map(open);
     match fill {
         Fill::Solid => true,
@@ -263,6 +272,18 @@ pub enum Mask {
 }
 
 impl Mask {
+    /// The names in the chat commands of those that take no block: `All`, `Empty` and `Blocks`.
+    pub const NAMES: [&'static str; 3] = ["all", "empty", "blocks"];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "all" => Some(Mask::All),
+            "empty" => Some(Mask::Empty),
+            "blocks" => Some(Mask::Blocks),
+            _ => None,
+        }
+    }
+
     /// Whether a cell that holds `here` may change.
     pub fn allows(self, here: Option<&BlockData>) -> bool {
         match self {
@@ -450,9 +471,27 @@ pub fn blueprint_parts(name: &str, text: &str) -> Vec<EditOrder> {
         .collect()
 }
 
-/// Whether an edit may put `block`: a block of the content that fits in one cell.
+/// Whether an edit may put `block`: a block of the content.
 pub fn may_put(block: &BlockData) -> bool {
-    block.id.name().is_some() && !block.id.is_tall()
+    block.id.name().is_some()
+}
+
+/// The other half of `block` laid at `at`, where `block` is the first half of a thing of two
+/// cells, and its cell: the top of a door, the head of a bed, the right of a wide canvas. What a
+/// player's hand lays with it (`players::blocks`).
+pub fn other_half(at: IVec3, block: &BlockData) -> Option<(IVec3, BlockData)> {
+    if let Some(top) = block.id.door_top() {
+        return Some((at + IVec3::Y, BlockData { id: top, ..*block }));
+    }
+    if block.id.is_bedroll() && block.level & BED_HEAD == 0 {
+        let head = BlockData {
+            level: block.level | BED_HEAD,
+            ..*block
+        };
+        return Some((at + bed_head_step(block.direction), head));
+    }
+    let (right, step) = block.id.other_painting_half(block.direction)?;
+    Some((at + step, BlockData::new(right, block.direction)))
 }
 
 #[cfg(test)]

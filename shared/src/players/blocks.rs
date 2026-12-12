@@ -1235,6 +1235,42 @@ pub fn fall_held_blocks(world_map: &mut ChunkMap, position: IVec3) -> Vec<(IVec3
     fallen
 }
 
+/// Opens or shuts the door, the trapdoor or the gate at `pos`, or switches the block of the
+/// signal or of the power there, as a right click does. Returns whether one is there.
+pub fn switch_block(world_map: &mut ChunkMap, pos: IVec3) -> bool {
+    let Some(block) = world_map.get_block(pos).copied() else {
+        return false;
+    };
+    if block.id.door().is_some() {
+        // Both halves turn, and those of the other door of a double door with them
+        let partner = double_door_partner(world_map, pos);
+        for door in [Some(pos), partner].into_iter().flatten() {
+            let step = world_map
+                .get_block(door)
+                .and_then(|half| half.id.door())
+                .map(|(_, step)| step);
+            for at in [Some(door), step.map(|step| door + step)]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(turned) = world_map.get_block(at).and_then(BlockData::door_turned) {
+                    world_map.set_block(at, turned);
+                }
+            }
+        }
+        return true;
+    }
+    // A door keeps the signal it last received (`signal::state::ON`)
+    let toggled = block.id.toggled().map(|id| BlockData { id, ..block });
+    let switched = toggled
+        .or_else(|| use_signal_block(&block))
+        .or_else(|| power::use_power_block(&block));
+    if let Some(switched) = switched {
+        world_map.set_block(pos, switched);
+    }
+    switched.is_some()
+}
+
 /// Uses the aimed block, if a right click with the held item changes it: a door, a bush of ripe
 /// berries, a soil and a hoe, a tilled soil and a carrot or a potato planted on it, a cistern
 /// and a bucket, a campfire and what it cooks or what lights it; or if it is a sign or a bedroll,
@@ -1277,41 +1313,7 @@ fn use_block(
             dropped.push(ItemStack { nb: left, ..stack });
         }
     };
-    // A door keeps the signal it last received (`signal::state::ON`)
-    let keep_level = |world_map: &mut ChunkMap, pos: IVec3, id: BlockId| {
-        if let Some(&half) = world_map.get_block(pos) {
-            world_map.set_block(pos, BlockData { id, ..half });
-        }
-    };
-    if block.id.door().is_some() {
-        // Both halves turn, and those of the other door of a double door with them
-        let partner = double_door_partner(world_map, pos);
-        for door in [Some(pos), partner].into_iter().flatten() {
-            let step = world_map
-                .get_block(door)
-                .and_then(|half| half.id.door())
-                .map(|(_, step)| step);
-            for at in [Some(door), step.map(|step| door + step)]
-                .into_iter()
-                .flatten()
-            {
-                if let Some(turned) = world_map.get_block(at).and_then(BlockData::door_turned) {
-                    world_map.set_block(at, turned);
-                }
-            }
-        }
-        return true;
-    }
-    if let Some(turned) = block.id.toggled() {
-        keep_level(world_map, pos, turned);
-        return true;
-    }
-    if let Some(used) = use_signal_block(&block) {
-        world_map.set_block(pos, used);
-        return true;
-    }
-    if let Some(used) = power::use_power_block(&block) {
-        world_map.set_block(pos, used);
+    if switch_block(world_map, pos) {
         return true;
     }
     // A canvas shows the next of its size, both halves of one of two blocks

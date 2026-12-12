@@ -17,6 +17,7 @@ use super::generation::dungeon::{self, DungeonKind};
 use super::generation::ocean;
 use super::generation::{village, WorldGeneration, WorldGenerator};
 use super::pool::generation_pool;
+use crate::agent::AgentBridge;
 use crate::init::ServerLobby;
 use crate::network::commands::SERVER_AUTHOR;
 use crate::network::extensions::SendGameMessageExtension;
@@ -431,13 +432,21 @@ fn square(ring: i32) -> Vec<(i32, i32)> {
     rows.chain(columns).collect()
 }
 
-/// Sends the answers of the searches done to the players who asked, if they are still there.
+/// Sends the answers of the searches done to the players who asked, if they are still there, or
+/// to the agent that asked as one of them.
 pub fn answer_locates_system(
     locator: Res<Locator>,
     lobby: Res<ServerLobby>,
     mut server: ResMut<RenetServer>,
+    mut agent: Option<ResMut<AgentBridge>>,
 ) {
     for (client, content) in locator.finished() {
+        let for_agent = agent
+            .as_mut()
+            .is_some_and(|agent| agent.take_located(client, &content));
+        if for_agent {
+            continue;
+        }
         if !lobby.players.contains_key(&client) {
             continue;
         }

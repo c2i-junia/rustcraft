@@ -14,16 +14,20 @@ use shared::players::inventory::{
     anvil_slots, chest_slots, furnace_slots, second_half_slots, ENGRAVING_SLOT, OFFHAND_SLOT,
 };
 use shared::players::Player;
-use shared::vehicles::blueprint::{block_of_name, name_of_block};
+use shared::vehicles::blueprint::name_of_block;
 use shared::world::raycast::raycast_colliding_face;
-use shared::world::world_edit::{may_put, EditNews, MAX_EDIT_CELLS};
+use shared::world::world_edit::{may_put, EditBox, EditNews, MAX_EDIT_CELLS};
 use shared::world::{global_block_to_chunk_pos, ChunkMap, FaceDirectionExt};
 use shared::world::{
     grid_slot, ItemId, ItemStack, MobId, ServerMob, CRAFTING_GRID_SIZE, CRAFTING_GRID_START,
 };
 use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 
+use super::furnish::Furnishing;
 use super::hands::Step;
+use super::shapes::{self, ShapeOrder};
+use super::survey::{mobs_around, Catalogue};
+use crate::network::names;
 use crate::world_edit::{chat_answer, CellEdit};
 
 /// The most cells `blocks` reads at once.
@@ -52,16 +56,83 @@ pub enum Request {
     /// Puts blocks, as one edit of the player: `cells` holds `x, y, z, p` for each cell, `p`
     /// the index of its block in `palette` (`"air"`, or a name as the vehicles' blueprints
     /// name blocks, `oak_stairs@east`). A cell given twice takes its last block.
+    ///
+    /// `shapes` are drawn first, one over the other (`super::shapes`). The other half of a door,
+    /// a bed or a wide canvas comes with the first.
     Build {
+        #[serde(default)]
         palette: Vec<String>,
+        #[serde(default)]
         cells: Vec<i32>,
+        #[serde(default)]
+        shapes: Vec<ShapeOrder>,
     },
     /// Takes back the player's last edit, the agent's or its own.
     Undo,
     /// Does again the last edit the player took back.
     Redo,
-    /// Runs a chat command as the player typed it, `/` or not before it.
-    Command { line: String },
+    /// Runs a chat command as the player typed it, `/` or not before it, or the commands of
+    /// `lines`, one after the other. A thread of `/claude` has `/tp` refused: it has
+    /// `Teleport`.
+    Command {
+        #[serde(default)]
+        line: Option<String>,
+        #[serde(default)]
+        lines: Vec<String>,
+    },
+    /// Runs `/tp` with `to`, for a thread of `/claude` whose player asked for it: `asked` quotes
+    /// the player's own words.
+    Teleport { to: String, asked: String },
+    /// The lie of the land (`super::survey::terrain`).
+    Terrain {
+        min: [i32; 2],
+        max: [i32; 2],
+        #[serde(default)]
+        step: Option<i32>,
+        #[serde(default)]
+        top: Option<i32>,
+    },
+    /// The nearest blocks of a name, around the player or `near`.
+    Find {
+        block: String,
+        #[serde(default)]
+        near: Option<[i32; 3]>,
+        #[serde(default)]
+        radius: Option<u32>,
+        #[serde(default)]
+        count: Option<usize>,
+    },
+    /// The mobs around the player or `near`.
+    Mobs {
+        #[serde(default)]
+        kind: Option<String>,
+        #[serde(default)]
+        near: Option<[i32; 3]>,
+        #[serde(default)]
+        radius: Option<f32>,
+    },
+    /// A block, and what it holds, says or shows.
+    Inspect { at: [i32; 3] },
+    /// The names of the game that hold the words of `text`.
+    Search {
+        what: Catalogue,
+        #[serde(default)]
+        text: String,
+    },
+    /// How an item is made, and what it makes.
+    Recipe { item: String },
+    /// A picture of the world, drawn by the game of the player from `from` toward `at`: what the
+    /// player sees by default.
+    Look {
+        #[serde(default)]
+        from: Option<[f32; 3]>,
+        #[serde(default)]
+        at: Option<[f32; 3]>,
+    },
+    /// Fills a chest, writes a sign, shows an item in a frame, opens a door, at a distance.
+    Furnish(Furnishing),
+    /// Answers once `seconds` went by in the world.
+    Wait { seconds: f32 },
     /// Writes a line in the chat of every player, under `name` (`DEFAULT_SAY_NAME` by default).
     Say {
         text: String,
@@ -94,11 +165,11 @@ pub fn error(why: impl Into<String>) -> Value {
     json!({ "ok": false, "error": why.into() })
 }
 
-fn vec3(v: Vec3) -> Value {
+pub fn vec3(v: Vec3) -> Value {
     json!([v.x, v.y, v.z])
 }
 
-fn ivec3(v: IVec3) -> Value {
+pub fn ivec3(v: IVec3) -> Value {
     json!([v.x, v.y, v.z])
 }
 
@@ -146,28 +217,9 @@ pub fn player_view(chunks: &ChunkMap, player: &Player) -> Value {
     })
 }
 
-/// The mobs within `MOBS_REACH` of `player`, the nearest first, `MOBS_LISTED` at most: their id
-/// (as text, a number too long for JSON), kind, centre and distance.
+/// The mobs within `MOBS_REACH` of `player`, the nearest first, `MOBS_LISTED` at most.
 pub fn mobs_near(player: &Player, mobs: &HashMap<MobId, ServerMob>) -> Value {
-    let mut near: Vec<(f32, MobId, &ServerMob)> = mobs
-        .iter()
-        .map(|(id, mob)| (mob.position.distance(player.position), *id, mob))
-        .filter(|(distance, ..)| *distance <= MOBS_REACH)
-        .collect();
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let near: Vec<Value> = near
-        .into_iter()
-        .take(MOBS_LISTED)
-        .map(|(distance, id, mob)| {
-            json!({
-                "id": id.to_string(),
-                "kind": mob.kind.name(),
-                "at": vec3(mob.position),
-                "distance": (distance * 10.0).round() / 10.0,
-            })
-        })
-        .collect();
-    Value::Array(near)
+    mobs_around(mobs, player.position, MOBS_REACH, None, MOBS_LISTED)
 }
 
 /// Another player, for `here`: its name and where its feet are.
@@ -182,9 +234,9 @@ pub fn other_player(player: &Player) -> Value {
 pub fn read_blocks(chunks: &ChunkMap, a: [i32; 3], b: [i32; 3]) -> Value {
     let (a, b) = (IVec3::from_array(a), IVec3::from_array(b));
     let (min, max) = (a.min(b), a.max(b));
-    let size = (max - min + IVec3::ONE).as_i64vec3();
-    let volume = size.x * size.y * size.z;
-    if volume > READ_CELLS as i64 {
+    let area = EditBox::new(min, max);
+    let (size, volume) = (area.size(), area.volume());
+    if volume > READ_CELLS {
         return error(format!("{volume} cells: read at most {READ_CELLS} at once"));
     }
     let mut palette = vec!["air".to_string()];
@@ -222,9 +274,14 @@ pub fn read_blocks(chunks: &ChunkMap, a: [i32; 3], b: [i32; 3]) -> Value {
     }))
 }
 
-/// The edit of `build`: the cells of `cells` (`x, y, z, p` each), with the blocks of `palette`;
-/// or why it is wrong.
-pub fn cell_edit(palette: &[String], cells: &[i32]) -> Result<CellEdit, String> {
+/// The edit of `build` in the world `chunks`: its `shapes`, then the cells of `cells` (`x, y, z,
+/// p` each), with the blocks of `palette`; or why it is wrong.
+pub fn cell_edit(
+    chunks: &ChunkMap,
+    palette: &[String],
+    cells: &[i32],
+    shapes: &[ShapeOrder],
+) -> Result<CellEdit, String> {
     if !cells.len().is_multiple_of(4) {
         return Err("cells holds x, y, z and the index of a block for each cell".to_string());
     }
@@ -239,7 +296,8 @@ pub fn cell_edit(palette: &[String], cells: &[i32]) -> Result<CellEdit, String> 
         .map(|name| match name.as_str() {
             "air" => Ok(None),
             name => {
-                let block = block_of_name(name).map_err(|err| format!("palette {name}: {err}"))?;
+                let block =
+                    names::facing_block(name).map_err(|err| format!("palette {name}: {err}"))?;
                 if may_put(&block) {
                     Ok(Some(block))
                 } else {
@@ -249,6 +307,7 @@ pub fn cell_edit(palette: &[String], cells: &[i32]) -> Result<CellEdit, String> 
         })
         .collect::<Result<Vec<_>, String>>()?;
     let mut edit = CellEdit::default();
+    shapes::draw(&mut edit, chunks, shapes)?;
     for cell in cells.as_chunks::<4>().0 {
         let block = usize::try_from(cell[3])
             .ok()
@@ -256,6 +315,7 @@ pub fn cell_edit(palette: &[String], cells: &[i32]) -> Result<CellEdit, String> 
             .ok_or_else(|| format!("no block {} in a palette of {}", cell[3], blocks.len()))?;
         edit.put(IVec3::new(cell[0], cell[1], cell[2]), *block);
     }
+    edit.complete();
     Ok(edit)
 }
 

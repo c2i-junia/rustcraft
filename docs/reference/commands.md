@@ -12,16 +12,27 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 |---------|-------|-----|
 | `/agent` | `/agent <on\|off>` | operators |
 | `/ban` | `/ban <player> [reason]` | operators |
+| `/blueprint` | `/blueprint <save\|load\|list> <name> <x1> <y1> <z1> <x2> <y2> <z2>` | operators |
 | `/claude` | `/claude [message]` | operators |
+| `/clear` | `/clear <all\|item> [player]` | operators |
+| `/copy` | `/copy <x1> <y1> <z1> <x2> <y2> <z2>` | operators |
+| `/cut` | `/cut <x1> <y1> <z1> <x2> <y2> <z2>` | operators |
 | `/deop` | `/deop <player>` | operators |
 | `/difficulty` | `/difficulty <peaceful\|easy\|normal\|hard>` | operators |
 | `/disaster` | `/disaster <tornado\|eruption\|tsunami\|stop\|list> <power> <distance> <seconds>` | operators |
-| `/fill` | `/fill <x1> <y1> <z1> <x2> <y2> <z2> <block> <solid\|hollow\|walls\|outline> <cuboid\|cylinder\|sphere>` | operators |
+| `/effect` | `/effect <effect\|clear> [seconds] [level] [player]` | operators |
+| `/enchant` | `/enchant <enchantment> [level]` | operators |
+| `/explode` | `/explode <x> <y> <z> [power]` | operators |
+| `/fill` | `/fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [solid\|hollow\|walls\|outline] [cuboid\|cylinder\|sphere] [all\|empty\|blocks]` | operators |
+| `/find` | `/find <block> [radius]` | operators |
 | `/gamemode` | `/gamemode <survival\|creative\|adventure>` | operators |
 | `/gamerule` | `/gamerule <pvp\|hunger\|mob_spawning\|natural_regen\|fall_damage\|item_drops\|keep_inventory\|daylight_cycle\|weather\|sliding\|mantling\|wall_kicking\|gliding\|flapping\|grappling\|ziplining\|bouncing\|blinking\|climbing\|blast_breaking\|giant_breaking\|drilling\|rift_pearls\|air_jumping\|rocketing\|slow_falling\|charged_jumping\|slamming\|gusting\|dashing\|photography\|jetpacking\|magnetising\|vacuum\|combat> <true\|false\|classic\|crossed>` | operators |
 | `/giant` | `/giant <titan\|wyrm\|behemoth\|kill> [size]` | operators |
-| `/give` | `/give <item> <count>` | operators |
+| `/give` | `/give <item> <count> [player]` | operators |
+| `/heal` | `/heal [player]` | operators |
 | `/kick` | `/kick <player> [reason]` | operators |
+| `/kill` | `/kill <all\|hostiles\|animals\|items\|mob> [radius]` | operators |
+| `/lightning` | `/lightning <x> <z>` | operators |
 | `/list` | `/list` | every player |
 | `/locate` | `/locate <biome\|village\|ruin\|crypt\|sanctuary\|temple\|fortress\|sunken_city\|shipwreck\|lush_caves\|crystal_caves\|basalt_galleries> <biome>` | operators |
 | `/modules` | `/modules` | operators |
@@ -31,17 +42,26 @@ In a usage, `<a|b>` is one of these words, `<name>` a value to type, and `[reaso
 | `/packs` | `/packs` | operators |
 | `/pardon` | `/pardon <player>` | operators |
 | `/party` | `/party <invite\|accept\|leave\|kick\|list> <player>` | every player |
+| `/paste` | `/paste <x> <y> <z> [0\|90\|180\|270] [keep_air\|skip_air]` | operators |
 | `/profile` | `/profile` | every player |
 | `/redo` | `/redo` | operators |
 | `/reload` | `/reload` | operators |
+| `/replace` | `/replace <x1> <y1> <z1> <x2> <y2> <z2> <block> <block>` | operators |
 | `/report` | `/report <player> <reason>` | every player |
 | `/savemap` | `/savemap <name> <x1> <y1> <z1> <x2> <y2> <z2>` | operators |
+| `/seed` | `/seed` | operators |
+| `/setblock` | `/setblock <x> <y> <z> <block>` | operators |
 | `/soiree` | `/soiree <vote\|stop> <number>` | every player |
-| `/time` | `/time set <day\|night>` | operators |
+| `/sound` | `/sound <name> [volume]` | operators |
+| `/spawnpoint` | `/spawnpoint [x] [y] [z]` | operators |
+| `/stack` | `/stack <x1> <y1> <z1> <x2> <y2> <z2> <north\|south\|east\|west\|up\|down> <count>` | operators |
+| `/summon` | `/summon <mob> [count] [x] [y] [z] [baby\|tame\|still] [baby\|tame\|still]` | operators |
+| `/time` | `/time <set\|add> <dawn\|day\|noon\|dusk\|night\|midnight\|hours>` | operators |
+| `/title` | `/title <text>` | operators |
 | `/tp` | `/tp <x\|player> <y> <z>` | operators |
 | `/transfer` | `/transfer <player> <host:port>` | operators |
 | `/undo` | `/undo` | operators |
 | `/vehicle` | `/vehicle <spawn\|save\|anchor\|remove\|list> <name>` | operators |
-| `/weather` | `/weather <clear\|rain\|thunder>` | operators |
+| `/weather` | `/weather <clear\|rain\|thunder> [seconds]` | operators |
 | `/whitelist` | `/whitelist <on\|off\|add\|remove\|list> <player>` | operators |
 | `/workshop` | `/workshop <buy\|equip\|unequip> <cosmetic>` | every player |

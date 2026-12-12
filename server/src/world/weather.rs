@@ -244,15 +244,25 @@ pub fn weather_system(
             None => (at, false),
         }
     };
-    let message = ServerToClientMessage::LightningStrike {
-        at,
-        seed: rng.gen(),
-    };
     let caught = caught.then(|| ServerToClientMessage::ModSound {
         name: STRIKE_SOUND.to_string(),
         at: at.as_vec3() + Vec3::new(0.5, 1.0, 0.5),
         volume: 1.0,
     });
+    show_strike(&mut server, &lobby, &world_map, at, rng.gen(), caught);
+}
+
+/// Shows the players near `at` the lightning that strikes it, drawn from `seed`, and what
+/// `caught` it, if anything did.
+pub fn show_strike(
+    server: &mut RenetServer,
+    lobby: &ServerLobby,
+    world_map: &ServerWorldMap,
+    at: IVec3,
+    seed: u32,
+    caught: Option<ServerToClientMessage>,
+) {
+    let message = ServerToClientMessage::LightningStrike { at, seed };
     // Farther off, it would be neither heard nor seen
     let struck = at.xz().as_vec2() + 0.5;
     for &id in lobby.players.keys() {

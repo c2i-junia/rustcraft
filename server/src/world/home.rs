@@ -45,6 +45,10 @@ pub struct Places {
     pub signs: HashMap<IVec3, String>,
     /// The bedroll of each player, by name.
     pub bedrolls: HashMap<String, IVec3>,
+    /// Where each player who typed `/spawnpoint` comes back to, its feet, by name: its bed, if
+    /// it sleeps in one since, goes first.
+    #[serde(default)]
+    pub points: HashMap<String, [f32; 3]>,
     /// The paper map each frame of a map holds (`cartography`).
     #[serde(default)]
     pub frames: HashMap<IVec3, shared::world::cartography::MapId>,
@@ -186,20 +190,25 @@ pub fn unrest(
 }
 
 /// Where `player` comes back to: where a mod asked (`ServerWorldMap::mod_spawns`), else its
-/// bedroll, while it is there, else the spawn of the world.
+/// bedroll, while it is there, else the point it chose (`Places::points`), else the spawn of the
+/// world.
 pub fn respawn_position(world_map: &ServerWorldMap, player: &Player) -> Vec3 {
     if let Some(&feet) = world_map.mod_spawns.get(&player.id) {
         return feet + Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
     }
+    let chosen = world_map.places.points.get(&player.name);
+    let spawn = chosen.map_or(world_map.spawn, |feet| {
+        Vec3::from_array(*feet) + Vec3::Y * player.height / 2.0
+    });
     let Some(&pos) = world_map.places.bedrolls.get(&player.name) else {
-        return world_map.spawn;
+        return spawn;
     };
     let chunk = shared::world::global_block_to_chunk_pos(&pos);
     let block = world_map.chunks.get_block(pos).map(|b| b.id);
     let gone = world_map.chunks.is_chunk_loaded(chunk)
         && !block.is_some_and(|id| id.is_bedroll() || id == BlockId::RespawnBeacon);
     if gone {
-        return world_map.spawn;
+        return spawn;
     }
     // on top of a respawn beacon
     if block == Some(BlockId::RespawnBeacon) {
@@ -302,7 +311,12 @@ pub fn write_sign_lines(
     if !is_sign || (at.as_vec3() + Vec3::splat(0.5)).distance(player.position) > reach {
         return;
     }
-    let text = sign_text(&lines);
+    set_sign(world_map, at, &lines);
+}
+
+/// Writes `lines` on the sign at `at`, whoever does, as `write_sign_lines` keeps them.
+pub fn set_sign(world_map: &mut ServerWorldMap, at: IVec3, lines: &[String; SIGN_LINES]) {
+    let text = sign_text(lines);
     if text.is_empty() {
         world_map.places.signs.remove(&at);
     } else {

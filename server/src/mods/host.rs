@@ -1597,10 +1597,7 @@ impl players::Host for HostState {
 
     fn clear_effects(&mut self, player: PlayerId) {
         if let Some(player) = self.world.players.get_mut(&player) {
-            player.effects.clear();
-            player.slowness = 0;
-            player.swiftness = 0;
-            player.jump_boost = 0;
+            player.clear_effects();
         }
     }
 

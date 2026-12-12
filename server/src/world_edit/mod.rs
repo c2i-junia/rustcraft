@@ -23,9 +23,9 @@ use bevy_renet::RenetServer;
 use shared::features::FeatureCodec;
 use shared::messages::{FeatureMessage, FullChatMessage, PlayerId, ServerToClientMessage};
 use shared::world::world_edit::{
-    is_blueprint_name, is_filled, may_put, EditBox, EditKind, EditNews, EditOrder, EditRefusal,
-    Fill, Mask, Material, Shape, MAX_BLUEPRINT_BYTES, MAX_EDIT_CELLS, MAX_MATERIAL_BLOCKS,
-    MAX_STACK,
+    is_blueprint_name, is_filled, may_put, other_half, EditBox, EditKind, EditNews, EditOrder,
+    EditRefusal, Fill, Mask, Material, Shape, MAX_BLUEPRINT_BYTES, MAX_EDIT_CELLS,
+    MAX_MATERIAL_BLOCKS, MAX_STACK,
 };
 use shared::world::{global_block_to_chunk_pos, BlockData, ChunkMap};
 use shared::{GameServerConfig, CHUNK_SIZE};
@@ -91,6 +91,24 @@ impl CellEdit {
     /// Puts `block` at `at` (air for `None`), in place of what the edit put there before.
     pub fn put(&mut self, at: IVec3, block: Option<BlockData>) {
         self.cells.insert(at, block);
+    }
+
+    /// Puts the other half of each door, bed and wide canvas laid by its first half
+    /// (`other_half`), as a hand lays them whole.
+    pub fn complete(&mut self) {
+        let halves: Vec<(IVec3, BlockData)> = self
+            .cells
+            .iter()
+            .filter_map(|(at, block)| other_half(*at, block.as_ref()?))
+            .collect();
+        for (at, half) in halves {
+            self.cells.insert(at, Some(half));
+        }
+    }
+
+    /// What it puts at `at`, if it puts something there: none for air.
+    pub fn at(&self, at: IVec3) -> Option<Option<BlockData>> {
+        self.cells.get(&at).copied()
     }
 
     /// How many cells it puts.
@@ -383,6 +401,25 @@ impl WorldEdits {
     /// history, which its undo takes back whole.
     pub fn order_cells(&mut self, author: PlayerId, edit: CellEdit, origin: Origin) {
         self.orders.push((author, Order::Cells(edit), origin));
+    }
+
+    /// How many orders wait for the tick.
+    pub fn waiting_orders(&self) -> usize {
+        self.orders.len()
+    }
+
+    /// Hands the orders `author` gave by a command, past the `first` of the tick, to the agent
+    /// bridge, by `ticket` (`Origin::Agent`): the bridge ran the command for its agent. Whether
+    /// there was one.
+    pub fn claim(&mut self, author: PlayerId, ticket: u32, first: usize) -> bool {
+        let mut claimed = false;
+        for (id, _, origin) in self.orders.iter_mut().skip(first) {
+            if *id == author && *origin == Origin::Chat {
+                *origin = Origin::Agent(ticket);
+                claimed = true;
+            }
+        }
+        claimed
     }
 
     /// Whether no order waits and no edit is under way.
@@ -963,11 +1000,24 @@ pub fn chat_answer(news: &EditNews) -> Option<String> {
             EditRefusal::WrongStack => "A stack takes 1 to 64 copies along an axis".to_string(),
             EditRefusal::BadBlueprint => "That blueprint cannot be read".to_string(),
         },
+        EditNews::BlueprintLoaded {
+            name,
+            size,
+            missing,
+        } => {
+            let mut answer = format!(
+                "{name} is copied, {} by {} by {}: /paste lays it",
+                size.x, size.y, size.z
+            );
+            if !missing.is_empty() {
+                answer.push_str(&format!(" (blocks not here: {})", missing.join(", ")));
+            }
+            answer
+        }
         EditNews::Access(_)
         | EditNews::Working { .. }
         | EditNews::Clipboard { .. }
-        | EditNews::Blueprint { .. }
-        | EditNews::BlueprintLoaded { .. } => {
+        | EditNews::Blueprint { .. } => {
             return None;
         }
     };
@@ -999,7 +1049,10 @@ pub fn world_edit_system(
     for (id, news, origin) in &outcome.news {
         send(&mut server, *id, news);
         if let Origin::Agent(ticket) = origin {
-            if matches!(news, EditNews::Done { .. } | EditNews::Refused(_)) {
+            if matches!(
+                news,
+                EditNews::Done { .. } | EditNews::BlueprintLoaded { .. } | EditNews::Refused(_)
+            ) {
                 edits.agent_news.push((*ticket, news.clone()));
             }
         }
@@ -1106,7 +1159,7 @@ pub fn fill_command(
     author: PlayerId,
     corners: [[shared::commands::Coordinate; 3]; 2],
     material: Material,
-    (fill, shape): (Fill, Shape),
+    (fill, shape, mask): (Fill, Shape, Mask),
 ) {
     let Some(player) = world_map.players.get(&author) else {
         return;
@@ -1126,20 +1179,9 @@ pub fn fill_command(
         shape,
         fill,
         material,
-        mask: Mask::All,
+        mask,
     };
     world_map.world_edit.order(author, order, Origin::Chat);
-}
-
-/// The material of a command: a block named as the content files name it, facing as a block
-/// placed looking north, or air.
-pub fn command_material(name: &str) -> Option<Material> {
-    if name == "air" {
-        return Some(Material::air());
-    }
-    let id = shared::world::BlockId::from_name(name)?;
-    let block = BlockData::new(id, shared::world::BlockDirection::Front);
-    may_put(&block).then(|| Material::block(block))
 }
 
 #[cfg(test)]

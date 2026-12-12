@@ -8,7 +8,25 @@ use std::ops::Range;
 use rustcraft_protocol::cosmetics::CosmeticKind;
 use serde::{Deserialize, Serialize};
 
-use crate::world::{Biomes, BlockId, ItemId, BASE_NAMESPACE};
+use crate::players::effects::EffectKind;
+use crate::vehicles::blueprint::block_of_name;
+use crate::world::world_edit::{may_put, Fill, Mask, Material, Shape, MAX_MATERIAL_BLOCKS};
+use crate::world::{Biomes, BlockId, Enchantment, ItemId, MobKind, BASE_NAMESPACE};
+
+/// The two corners of a box, both included.
+macro_rules! box_then {
+    ($($arg:expr),*) => {
+        &[
+            Arg::Coordinate("x1"),
+            Arg::Coordinate("y1"),
+            Arg::Coordinate("z1"),
+            Arg::Coordinate("x2"),
+            Arg::Coordinate("y2"),
+            Arg::Coordinate("z2"),
+            $($arg),*
+        ]
+    };
+}
 
 /// What the mods of the server add to the commands, as it tells the client: the chat suggests
 /// them, and accepts them.
@@ -102,8 +120,137 @@ pub enum Arg {
     /// A size in blocks, which may be left out: that of `/giant`, which the server brings
     /// within the sizes of the giants. It is the last argument of its command.
     Size,
-    /// The name of a block, such as `stone`, or `air`: what `/fill` lays.
+    /// The name of a block, such as `stone`, or `air`.
     Block,
+    /// What `/fill` lays: blocks as `Block`, each with the way it faces when it turns
+    /// (`oak_stairs@east`), a mix of them between commas (`stone,cobblestone`), or `air`.
+    Material,
+    /// The kind of a mob, such as `sheep`, one that `/summon` puts in the world.
+    Mob,
+    /// An effect of `/effect`, such as `night_vision`, or `clear`.
+    Effect,
+    /// An enchantment of `/enchant`, such as `bow_power`.
+    Enchantment,
+    /// What `/kill` takes away: one of these words, or the kind of a mob.
+    Victims(&'static [&'static str]),
+    /// What `/clear` takes from a player: an item as `Item`, or `all`.
+    AllOrItem,
+    /// One of these words, or the number the usage names: a moment of `/time`, as a word or an
+    /// hour.
+    WordOr(&'static [&'static str], &'static str),
+    /// The rest of the line, which may not be left out: the text of `/title`. It is the last
+    /// argument of its command.
+    Text,
+    /// This argument, which may be left out with all those after it, or before one of them that is
+    /// a word (`CommandSyntax::args_from`).
+    Optional(&'static Arg),
+}
+
+/// What `/kill` takes away but for the mobs of a kind (`Arg::Victims`): every mob that is nobody's,
+/// the hostile ones, the animals, or the items on the ground.
+pub const VICTIMS: [&str; 4] = ["all", "hostiles", "animals", "items"];
+
+/// The names of the moments of the day `/time set` takes, with their hours.
+pub const MOMENTS: [(&str, f32); 6] = [
+    ("dawn", 6.0),
+    ("day", 12.0),
+    ("noon", 12.0),
+    ("dusk", 18.0),
+    ("night", 0.0),
+    ("midnight", 0.0),
+];
+
+/// The names of `MOMENTS`.
+const MOMENT_NAMES: [&str; MOMENTS.len()] = {
+    let mut names = [""; MOMENTS.len()];
+    let mut at = 0;
+    while at < names.len() {
+        names[at] = MOMENTS[at].0;
+        at += 1;
+    }
+    names
+};
+
+/// The ways `/stack` repeats a box.
+pub const WAYS: [&str; 6] = ["north", "south", "east", "west", "up", "down"];
+
+/// What a mob of `/summon` may be, in any order: a young one, one tamed to its author, one that
+/// stays where it stands.
+pub const MOB_TRAITS: [&str; 3] = ["baby", "tame", "still"];
+
+/// The kinds of mobs `/summon` puts in the world: not the arrows and their like, nor the bosses
+/// and the giants, which come their own way.
+pub fn may_summon(kind: MobKind) -> bool {
+    !kind.is_projectile() && !kind.is_boss() && !kind.is_giant() && !kind.is_orb()
+}
+
+/// The names of the mobs of `/summon`, as `MobKind::named` reads them.
+pub fn summoned_mobs() -> impl Iterator<Item = String> {
+    (0..)
+        .map_while(MobKind::from_index)
+        .filter(|kind| may_summon(*kind))
+        .map(MobKind::name)
+}
+
+/// How a command names what the game names `name`, `Angler's Luck` or `NightVision`: its words in
+/// lowercase, joined by `_` (`anglers_luck`, `night_vision`).
+fn word_of(name: &str) -> String {
+    let mut word = String::new();
+    for c in name.chars().filter(|c| *c != '\'') {
+        if c == ' ' || (c.is_ascii_uppercase() && word.ends_with(|c: char| c.is_ascii_lowercase()))
+        {
+            word.push('_');
+        }
+        if c != ' ' {
+            word.push(c.to_ascii_lowercase());
+        }
+    }
+    word
+}
+
+/// How `/enchant` names `enchantment`.
+pub fn enchantment_name(enchantment: Enchantment) -> String {
+    word_of(enchantment.name())
+}
+
+/// The enchantment `/enchant` names `word`.
+pub fn enchantment_named(word: &str) -> Option<Enchantment> {
+    Enchantment::ALL
+        .into_iter()
+        .find(|enchantment| enchantment_name(*enchantment) == word)
+}
+
+/// How `/effect` names `effect`.
+pub fn effect_name(effect: EffectKind) -> String {
+    word_of(&format!("{effect:?}"))
+}
+
+/// The effect `/effect` names `word`.
+pub fn effect_named(word: &str) -> Option<EffectKind> {
+    EffectKind::ALL
+        .into_iter()
+        .find(|effect| effect_name(*effect) == word)
+}
+
+/// The blocks `word` names as `Arg::Material` writes them, none for `air`; or what is wrong.
+pub fn material_named(word: &str) -> Result<Material, String> {
+    if word == "air" {
+        return Ok(Material::air());
+    }
+    let blocks = word
+        .split(',')
+        .map(|name| {
+            let block = block_of_name(name).map_err(|_| format!("Unknown block: {name}"))?;
+            match may_put(&block) {
+                true => Ok(block),
+                false => Err(format!("An edit cannot lay {name}")),
+            }
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    match blocks.len() <= MAX_MATERIAL_BLOCKS {
+        true => Ok(Material(blocks)),
+        false => Err(format!("A mix has at most {MAX_MATERIAL_BLOCKS} blocks")),
+    }
 }
 
 impl Arg {
@@ -127,7 +274,29 @@ impl Arg {
             Arg::Name => "<name>".into(),
             Arg::Cosmetic => "<cosmetic>".into(),
             Arg::Size => "[size]".into(),
-            Arg::Block => "<block>".into(),
+            Arg::Block | Arg::Material => "<block>".into(),
+            Arg::Mob => "<mob>".into(),
+            Arg::Effect => "<effect|clear>".into(),
+            Arg::Enchantment => "<enchantment>".into(),
+            Arg::Victims(words) => format!("<{}|mob>", words.join("|")),
+            Arg::AllOrItem => "<all|item>".into(),
+            Arg::WordOr([], number) => format!("<{number}>"),
+            Arg::WordOr(words, number) => format!("<{}|{number}>", words.join("|")),
+            Arg::Text => "<text>".into(),
+            Arg::Optional(arg) => {
+                let shown = arg.placeholder();
+                let inner = shown.strip_prefix('<').and_then(|s| s.strip_suffix('>'));
+                format!("[{}]", inner.unwrap_or(&shown))
+            }
+        }
+    }
+
+    /// Whether the argument is the name of a player, which may hold spaces between quotes.
+    fn names_player(&self) -> bool {
+        match self {
+            Arg::Player | Arg::Destination => true,
+            Arg::Optional(arg) => arg.names_player(),
+            _ => false,
         }
     }
 
@@ -141,7 +310,22 @@ impl Arg {
                 .chain(mods.places.iter().cloned())
                 .collect(),
             Arg::Item => ItemId::all().map(|item| item.name()).collect(),
-            Arg::Block => std::iter::once("air".to_string())
+            Arg::AllOrItem => std::iter::once("all".to_string())
+                .chain(ItemId::all().map(|item| item.name()))
+                .collect(),
+            Arg::Mob => summoned_mobs().collect(),
+            Arg::Victims(words) => words
+                .iter()
+                .map(|word| word.to_string())
+                .chain(summoned_mobs())
+                .collect(),
+            Arg::WordOr(words, _) => words.iter().map(|word| word.to_string()).collect(),
+            Arg::Effect => std::iter::once("clear".to_string())
+                .chain(EffectKind::ALL.map(effect_name))
+                .collect(),
+            Arg::Enchantment => Enchantment::ALL.map(enchantment_name).to_vec(),
+            Arg::Optional(arg) => arg.values(mods),
+            Arg::Block | Arg::Material => std::iter::once("air".to_string())
                 .chain(
                     BlockId::all()
                         .filter_map(|block| block.name())
@@ -159,6 +343,7 @@ impl Arg {
             | Arg::Message
             | Arg::Address
             | Arg::Name
+            | Arg::Text
             | Arg::Size => Vec::new(),
             Arg::Cosmetic => rustcraft_protocol::cosmetics::COSMETICS
                 .iter()
@@ -187,6 +372,19 @@ impl Arg {
             }
             Arg::Item => ItemId::from_name(word).is_some(),
             Arg::Block => word == "air" || BlockId::from_name(word).is_some(),
+            Arg::Material => material_named(word).is_ok(),
+            Arg::AllOrItem => word == "all" || ItemId::from_name(word).is_some(),
+            Arg::Mob => MobKind::named(word).is_some_and(may_summon),
+            Arg::Victims(words) => words.contains(&word) || MobKind::named(word).is_some(),
+            Arg::WordOr(words, _) => {
+                words.contains(&word)
+                    || word
+                        .parse::<f32>()
+                        .is_ok_and(|number| number.is_finite() && number >= 0.0)
+            }
+            Arg::Effect => word == "clear" || effect_named(word).is_some(),
+            Arg::Enchantment => enchantment_named(word).is_some(),
+            Arg::Optional(arg) => arg.accepts(word, mods),
             Arg::Count | Arg::Number | Arg::Amount(_) => {
                 word.parse::<u32>().is_ok_and(|count| count > 0)
             }
@@ -206,6 +404,7 @@ impl Arg {
             | Arg::Reason
             | Arg::Why
             | Arg::Message
+            | Arg::Text
             | Arg::Name => true,
         }
     }
@@ -233,12 +432,31 @@ impl CommandSyntax {
         self.usage_words().join(" ")
     }
 
+    /// The places of the arguments that the word after `index` others may be: the next one, and
+    /// when it may be left out, those after it that are one of a few words, up to the first that
+    /// is needed (`/fill ... stone empty`, which names no shape).
+    fn args_from(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+        let optional = |at: &usize| matches!(self.args[*at], Arg::Optional(_));
+        let may_skip = self.args.get(index).is_some() && optional(&index);
+        let after = (index + 1..self.args.len())
+            .take_while(move |at| may_skip && optional(at))
+            .filter(|at| matches!(self.args[*at], Arg::Optional(Arg::Word(_))));
+        std::iter::once(index).chain(after)
+    }
+
     /// The answer of the server to a wrong `word` for `arg`.
     fn error(&self, arg: &Arg, word: &str) -> String {
         match arg {
-            Arg::Word(_) | Arg::Place(_) => format!("Usage: {}", self.usage()),
-            Arg::Item => format!("Unknown item: {word}"),
+            Arg::Word(_) | Arg::Place(_) | Arg::Victims(_) | Arg::WordOr(..) => {
+                format!("Usage: {}", self.usage())
+            }
+            Arg::Item | Arg::AllOrItem => format!("Unknown item: {word}"),
             Arg::Block => format!("Unknown block: {word}"),
+            Arg::Material => material_named(word).err().unwrap_or_default(),
+            Arg::Mob => format!("Unknown mob: {word}"),
+            Arg::Effect => format!("Unknown effect: {word}"),
+            Arg::Enchantment => format!("Unknown enchantment: {word}"),
+            Arg::Optional(arg) => self.error(arg, word),
             Arg::Count => format!("Invalid count: {word}"),
             Arg::Number => format!("Invalid number: {word}"),
             Arg::Amount(name) => format!("Invalid {name}: {word}"),
@@ -251,6 +469,7 @@ impl CommandSyntax {
             | Arg::Reason
             | Arg::Why
             | Arg::Message
+            | Arg::Text
             | Arg::Name
             | Arg::Cosmetic => {
                 format!("Usage: {}", self.usage())
@@ -272,8 +491,34 @@ pub const COMMANDS: &[CommandSyntax] = &[
         args: &[Arg::Player, Arg::Reason],
     },
     CommandSyntax {
+        name: "blueprint",
+        // `/blueprint load` stops after its name, `list` after its first word
+        args: &[
+            Arg::Word(&["save", "load", "list"]),
+            Arg::Name,
+            Arg::Coordinate("x1"),
+            Arg::Coordinate("y1"),
+            Arg::Coordinate("z1"),
+            Arg::Coordinate("x2"),
+            Arg::Coordinate("y2"),
+            Arg::Coordinate("z2"),
+        ],
+    },
+    CommandSyntax {
         name: "claude",
         args: &[Arg::Message],
+    },
+    CommandSyntax {
+        name: "clear",
+        args: &[Arg::AllOrItem, Arg::Optional(&Arg::Player)],
+    },
+    CommandSyntax {
+        name: "copy",
+        args: box_then![],
+    },
+    CommandSyntax {
+        name: "cut",
+        args: box_then![],
     },
     CommandSyntax {
         name: "deop",
@@ -294,19 +539,41 @@ pub const COMMANDS: &[CommandSyntax] = &[
         ],
     },
     CommandSyntax {
-        name: "fill",
-        // the kind of fill and the shape may be left out, in either order
+        name: "effect",
+        // `/effect clear` takes the name of a player only
         args: &[
-            Arg::Coordinate("x1"),
-            Arg::Coordinate("y1"),
-            Arg::Coordinate("z1"),
-            Arg::Coordinate("x2"),
-            Arg::Coordinate("y2"),
-            Arg::Coordinate("z2"),
-            Arg::Block,
-            Arg::Word(&crate::world::world_edit::Fill::NAMES),
-            Arg::Word(&crate::world::world_edit::Shape::NAMES),
+            Arg::Effect,
+            Arg::Optional(&Arg::Amount("seconds")),
+            Arg::Optional(&Arg::Amount("level")),
+            Arg::Optional(&Arg::Player),
         ],
+    },
+    CommandSyntax {
+        name: "enchant",
+        args: &[Arg::Enchantment, Arg::Optional(&Arg::Amount("level"))],
+    },
+    CommandSyntax {
+        name: "explode",
+        args: &[
+            Arg::Coordinate("x"),
+            Arg::Coordinate("y"),
+            Arg::Coordinate("z"),
+            Arg::Optional(&Arg::Amount("power")),
+        ],
+    },
+    CommandSyntax {
+        name: "fill",
+        // the kind of fill, the shape and the cells that may change, in any order
+        args: box_then![
+            Arg::Material,
+            Arg::Optional(&Arg::Word(&Fill::NAMES)),
+            Arg::Optional(&Arg::Word(&Shape::NAMES)),
+            Arg::Optional(&Arg::Word(&Mask::NAMES))
+        ],
+    },
+    CommandSyntax {
+        name: "find",
+        args: &[Arg::Block, Arg::Optional(&Arg::Amount("radius"))],
     },
     CommandSyntax {
         name: "gamemode",
@@ -326,11 +593,26 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "give",
-        args: &[Arg::Item, Arg::Count],
+        args: &[Arg::Item, Arg::Count, Arg::Optional(&Arg::Player)],
+    },
+    CommandSyntax {
+        name: "heal",
+        args: &[Arg::Optional(&Arg::Player)],
     },
     CommandSyntax {
         name: "kick",
         args: &[Arg::Player, Arg::Reason],
+    },
+    CommandSyntax {
+        name: "kill",
+        args: &[
+            Arg::Victims(&VICTIMS),
+            Arg::Optional(&Arg::Amount("radius")),
+        ],
+    },
+    CommandSyntax {
+        name: "lightning",
+        args: &[Arg::Coordinate("x"), Arg::Coordinate("z")],
     },
     CommandSyntax {
         name: "list",
@@ -389,6 +671,17 @@ pub const COMMANDS: &[CommandSyntax] = &[
         ],
     },
     CommandSyntax {
+        name: "paste",
+        // the corner of the lowest coordinates, then the turn clockwise seen from above
+        args: &[
+            Arg::Coordinate("x"),
+            Arg::Coordinate("y"),
+            Arg::Coordinate("z"),
+            Arg::Optional(&Arg::Word(&["0", "90", "180", "270"])),
+            Arg::Optional(&Arg::Word(&["keep_air", "skip_air"])),
+        ],
+    },
+    CommandSyntax {
         name: "profile",
         args: &[],
     },
@@ -399,6 +692,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "reload",
         args: &[],
+    },
+    CommandSyntax {
+        name: "replace",
+        args: box_then![Arg::Block, Arg::Material],
     },
     CommandSyntax {
         name: "report",
@@ -417,12 +714,60 @@ pub const COMMANDS: &[CommandSyntax] = &[
         ],
     },
     CommandSyntax {
+        name: "seed",
+        args: &[],
+    },
+    CommandSyntax {
+        name: "setblock",
+        args: &[
+            Arg::Coordinate("x"),
+            Arg::Coordinate("y"),
+            Arg::Coordinate("z"),
+            Arg::Material,
+        ],
+    },
+    CommandSyntax {
         name: "soiree",
         args: &[Arg::Word(&["vote", "stop"]), Arg::Number],
     },
     CommandSyntax {
+        name: "sound",
+        args: &[Arg::Name, Arg::Optional(&Arg::WordOr(&[], "volume"))],
+    },
+    CommandSyntax {
+        name: "spawnpoint",
+        args: &[
+            Arg::Optional(&Arg::Coordinate("x")),
+            Arg::Optional(&Arg::Coordinate("y")),
+            Arg::Optional(&Arg::Coordinate("z")),
+        ],
+    },
+    CommandSyntax {
+        name: "stack",
+        args: box_then![Arg::Word(&WAYS), Arg::Count],
+    },
+    CommandSyntax {
+        name: "summon",
+        args: &[
+            Arg::Mob,
+            Arg::Optional(&Arg::Count),
+            Arg::Optional(&Arg::Coordinate("x")),
+            Arg::Optional(&Arg::Coordinate("y")),
+            Arg::Optional(&Arg::Coordinate("z")),
+            Arg::Optional(&Arg::Word(&MOB_TRAITS)),
+            Arg::Optional(&Arg::Word(&MOB_TRAITS)),
+        ],
+    },
+    CommandSyntax {
         name: "time",
-        args: &[Arg::Word(&["set"]), Arg::Word(&["day", "night"])],
+        args: &[
+            Arg::Word(&["set", "add"]),
+            Arg::WordOr(&MOMENT_NAMES, "hours"),
+        ],
+    },
+    CommandSyntax {
+        name: "title",
+        args: &[Arg::Text],
     },
     CommandSyntax {
         name: "tp",
@@ -446,7 +791,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "weather",
-        args: &[Arg::Word(&crate::world::WeatherKind::NAMES)],
+        args: &[
+            Arg::Word(&crate::world::WeatherKind::NAMES),
+            Arg::Optional(&Arg::Amount("seconds")),
+        ],
     },
     CommandSyntax {
         name: "whitelist",
@@ -685,35 +1033,60 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     };
     completion.usage = command.usage_words();
     // a name between quotes may hold spaces: its words are not arguments
-    if (command.args.contains(&Arg::Player) || command.args.contains(&Arg::Destination))
-        && typed.contains('"')
-    {
+    if command.args.iter().any(Arg::names_player) && typed.contains('"') {
         return Some(completion);
     }
-    for (arg, typed) in command.args.iter().zip(typed_args) {
-        if !arg.accepts(typed, mods) {
+    // a reason takes every word left
+    let takes_the_rest = matches!(
+        command.args.last(),
+        Some(Arg::Reason | Arg::Why | Arg::Message | Arg::Text)
+    );
+    let mut index = 0;
+    for typed in typed_args {
+        let Some(arg) = command.args.get(index) else {
+            index += 1;
+            continue;
+        };
+        let Some(read) = command
+            .args_from(index)
+            .find(|at| command.args[*at].accepts(typed, mods))
+        else {
             completion.error = Some(command.error(arg, typed));
             return Some(completion);
+        };
+        index = read + 1;
+        if takes_the_rest {
+            index = index.min(command.args.len() - 1);
         }
     }
-    // a reason takes every word left
-    let index = match command.args.last() {
-        Some(Arg::Reason | Arg::Why | Arg::Message) => typed_args.len().min(command.args.len() - 1),
-        _ => typed_args.len(),
-    };
     let Some(arg) = command.args.get(index) else {
         if !word.is_empty() {
             completion.error = Some(format!("Usage: {}", command.usage()));
         }
         return Some(completion);
     };
+    // the words of those left out are suggested with its own
+    let choices: Vec<usize> = command.args_from(index).collect();
+    let mut values: Vec<(String, String)> = Vec::new();
+    for value in choices.iter().flat_map(|at| command.args[*at].values(mods)) {
+        if !values.iter().any(|(known, _)| *known == value) || choices.len() == 1 {
+            values.push((value, String::new()));
+        }
+    }
+    let read = choices
+        .into_iter()
+        .find(|at| !word.is_empty() && command.args[*at].accepts(word, mods));
+    let index = read.unwrap_or(index);
     completion.current = Some(index + 1);
     completion.more = index + 1 < command.args.len();
-    completion.suggestions = suggest(
-        word,
-        arg.values(mods).into_iter().map(|v| (v, String::new())),
-    );
-    if completion.suggestions.is_empty() && !word.is_empty() && !arg.accepts(word, mods) {
+    // the last block of a mix is the one typed
+    let mut typing = word;
+    if let (Arg::Material, Some((mix, last))) = (arg, word.rsplit_once(',')) {
+        completion.word_start += mix.len() + 1;
+        typing = last;
+    }
+    completion.suggestions = suggest(typing, values);
+    if completion.suggestions.is_empty() && !word.is_empty() && read.is_none() {
         completion.error = Some(command.error(arg, word));
     }
     Some(completion)
@@ -795,10 +1168,9 @@ mod tests {
         // how the arguments are written
         assert_eq!(detail("ban"), "<player> [reason]");
         assert_eq!(detail("party"), "<invite|accept|leave|kick|list> <player>");
-        assert_eq!(detail("give"), "<item> <count>");
+        assert_eq!(detail("give"), "<item> <count> [player]");
         assert_eq!(detail("list"), "");
         assert_eq!(detail("report"), "<player> <reason>");
-        assert_eq!(detail("time"), "set <day|night>");
         assert_eq!(detail("tp"), "<x|player> <y> <z>");
         // the lists the game knows are those of the usage, each name in it
         let names_of = |name| {
@@ -850,13 +1222,13 @@ mod tests {
 
     #[test]
     fn the_name_of_a_command_is_completed_from_its_start() {
-        let completion = complete("/ti", &ModNames::default()).unwrap();
+        let completion = complete("/tim", &ModNames::default()).unwrap();
         assert_eq!(texts(&completion), ["time"]);
-        assert_eq!(completion.suggestions[0].matched, 0..2);
+        assert_eq!(completion.suggestions[0].matched, 0..3);
         // typed in full, it is not suggested again, and its usage shows
         let completion = complete("/time", &ModNames::default()).unwrap();
         assert!(completion.suggestions.is_empty());
-        assert_eq!(completion.usage, ["/time", "set", "<day|night>"]);
+        assert_eq!(completion.usage, find("time").unwrap().usage_words());
         assert_eq!(completion.current, Some(0));
         assert!(completion.more);
     }
@@ -980,13 +1352,13 @@ mod tests {
     fn the_arguments_are_suggested_in_turn() {
         let completion = complete("/time ", &ModNames::default()).unwrap();
         assert_eq!(completion.word_start, 6);
-        assert_eq!(texts(&completion), ["set"]);
+        assert_eq!(texts(&completion), ["add", "set"]);
         assert_eq!(completion.current, Some(1));
         assert!(completion.more);
 
-        let completion = complete("/time set n", &ModNames::default()).unwrap();
+        let completion = complete("/time set ni", &ModNames::default()).unwrap();
         assert_eq!(completion.word_start, 10);
-        assert_eq!(texts(&completion), ["night"]);
+        assert_eq!(texts(&completion)[0], "night");
         assert_eq!(completion.current, Some(2));
         assert!(!completion.more);
     }
@@ -1052,10 +1424,31 @@ mod tests {
     }
 
     #[test]
+    fn the_words_of_the_arguments_left_out_are_suggested_too() {
+        let typed = |line: &str| complete(line, &ModNames::default()).unwrap();
+        let after_the_block = typed("/fill 0 0 0 1 1 1 stone ");
+        let suggested = texts(&after_the_block);
+        for word in Fill::NAMES.iter().chain(&Shape::NAMES).chain(&Mask::NAMES) {
+            assert!(suggested.contains(word), "{word} in {suggested:?}");
+        }
+        // once the shape is named, its fill is past
+        let after_the_shape = typed("/fill 0 0 0 1 1 1 stone sphere ");
+        let mut masks = Mask::NAMES.to_vec();
+        masks.sort_unstable();
+        assert_eq!(texts(&after_the_shape), masks);
+        assert!(typed("/fill 0 0 0 1 1 1 stone sphere hollow")
+            .error
+            .is_some());
+        // a word that is needed is not jumped over
+        assert!(typed("/summon baby").error.is_some());
+        assert!(typed("/effect swiftness Ada").error.is_some());
+    }
+
+    #[test]
     fn a_count_is_not_suggested_but_its_place_is_shown() {
         let completion = complete("/give dirt ", &ModNames::default()).unwrap();
         assert!(completion.suggestions.is_empty());
-        assert_eq!(completion.usage, ["/give", "<item>", "<count>"]);
+        assert_eq!(completion.usage, find("give").unwrap().usage_words());
         assert_eq!(completion.current, Some(2));
         assert_eq!(completion.error, None);
         assert_eq!(
@@ -1076,9 +1469,10 @@ mod tests {
         assert_eq!(error("/give xyz").as_deref(), Some("Unknown item: xyz"));
         assert_eq!(error("/give dirt 0").as_deref(), Some("Invalid count: 0"));
         assert_eq!(error("/give dirt x").as_deref(), Some("Invalid count: x"));
-        let usage = Some("Usage: /time set <day|night>");
-        assert_eq!(error("/time add").as_deref(), usage);
-        assert_eq!(error("/time set noon").as_deref(), usage);
+        let usage = format!("Usage: {}", find("time").unwrap().usage());
+        let usage = Some(usage.as_str());
+        assert_eq!(error("/time stop").as_deref(), usage);
+        assert_eq!(error("/time set teatime").as_deref(), usage);
         assert_eq!(error("/time set day 1").as_deref(), usage);
         // a word typed in full, with nothing after it, is fine
         assert_eq!(error("/time set day "), None);
@@ -1098,7 +1492,7 @@ mod tests {
                 .unwrap()
                 .error
                 .as_deref(),
-            Some(format!("Usage: /weather <{}>", names.join("|")).as_str())
+            Some(format!("Usage: {}", find("weather").unwrap().usage()).as_str())
         );
     }
 

@@ -12,10 +12,12 @@ use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::hostiles::Difficulty;
 use shared::world::{ItemId, ItemStack, WeatherKind};
 use shared::ActiveFeatures;
-use shared::{DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
+use shared::{DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, TICKS_PER_SECOND};
 
 use crate::init::ServerTime;
+use crate::network::names;
 use crate::network::permissions::{Admin, WhitelistAction};
+use crate::network::world_commands::{self, WorldCommand};
 use crate::world::generation::caverns::CaveBiome;
 use crate::world::generation::dungeon::DungeonKind;
 use crate::world::orders::OrdersAction;
@@ -27,7 +29,7 @@ pub const SERVER_AUTHOR: &str = "Server";
 /// The answer to a command written wrong: its usage, as the chat shows it while it is typed
 /// (`shared::commands::COMMANDS`), so that the lists it names (the rules of `/gamerule`, the
 /// weathers...) are those of the game.
-fn usage(name: &str) -> String {
+pub(super) fn usage(name: &str) -> String {
     let command = shared::commands::COMMANDS
         .iter()
         .find(|command| command.name == name)
@@ -35,26 +37,28 @@ fn usage(name: &str) -> String {
     format!("Usage: {}", command.usage())
 }
 
+/// The most hours `/time add` adds: ten days.
+const MOST_HOURS: f32 = 240.0;
+
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
 pub const OPEN_COMMANDS: &[&str] = &[
     "list", "sign", "orders", "report", "party", "night", "soiree", "profile", "workshop",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum TimeOfDay {
-    /// Noon.
-    Day,
-    /// Midnight.
-    Night,
-}
-
 #[derive(Debug, PartialEq)]
 pub enum Command {
-    /// `/time set <day|night>`
-    SetTime(TimeOfDay),
-    /// `/give <item> <count>`: to the author of the command.
-    Give { item: ItemId, count: u32 },
+    /// `/time set <day|night|...|hours>`: the next time the clock shows it, in hours from
+    /// midnight, called as it was typed.
+    SetTime { hour: f32, name: String },
+    /// `/time add <hours>`
+    AddTime(f32),
+    /// `/give <item> <count> [player]`: to the author of the command when it names no one.
+    Give {
+        item: ItemId,
+        count: u32,
+        to: Option<String>,
+    },
     /// `/gamemode <survival|creative|adventure>`: of the author of the command.
     SetGameMode(GameMode),
     /// `/gamerule <rule> [true|false]`: sets a rule of the world (`WorldRules`), or tells it.
@@ -62,8 +66,12 @@ pub enum Command {
     /// `/gamerule <rule> [word]` for a rule that holds one of a few words
     /// (`WorldRules::CHOICE_NAMES`, such as `combat classic`): sets it, or tells it.
     GameRuleChoice { name: String, value: Option<String> },
-    /// `/weather <clear|rain|thunder>`: for as long as it would last on its own.
-    SetWeather(WeatherKind),
+    /// `/weather <clear|rain|thunder> [seconds]`: for as long as it would last on its own when
+    /// it says no time.
+    SetWeather {
+        kind: WeatherKind,
+        seconds: Option<u32>,
+    },
     /// `/disaster <tornado|eruption|tsunami> [power] [distance]`, `/disaster stop`,
     /// `/disaster list`: run by the director of the disasters, on its next world tick.
     Disaster(crate::world::disasters::Order),
@@ -132,15 +140,19 @@ pub enum Command {
     /// `/vehicle spawn <name>`, `save <name>`, `anchor`, `remove`, `list`: the vehicles near
     /// the author (`crate::vehicles::command`).
     Vehicle(crate::vehicles::command::VehicleCommand),
-    /// `/fill <x1> <y1> <z1> <x2> <y2> <z2> <block|air> [fill] [shape]`: the box between the two
-    /// corners (relative to the author's feet where they say `~`), both included, filled with
-    /// the block as `fill` and `shape` say, an edit of the author (`crate::world_edit`).
+    /// `/fill <x1> <y1> <z1> <x2> <y2> <z2> <block> [fill] [shape] [mask]`: the box between the
+    /// two corners (relative to the author's feet where they say `~`), both included, filled
+    /// with the block as `fill` and `shape` say, in the cells `mask` allows, an edit of the author
+    /// (`crate::world_edit`).
     Fill {
         corners: [[Coordinate; 3]; 2],
         material: shared::world::world_edit::Material,
         fill: shared::world::world_edit::Fill,
         shape: shared::world::world_edit::Shape,
+        mask: shared::world::world_edit::Mask,
     },
+    /// A command on the mobs, the players or the blocks of the world (`world_commands`).
+    World(WorldCommand),
     /// `/undo`: the last edit of the author is taken back (`crate::world_edit`).
     Undo,
     /// `/redo`: the last edit the author took back is done again.
@@ -261,19 +273,39 @@ pub fn command_line(message: &str) -> Option<&str> {
 pub fn parse_command(line: &str) -> Result<Command, String> {
     let words: Vec<&str> = line.split_whitespace().collect();
     match words[..] {
-        ["time", ..] => match words[1..] {
-            ["set", "day"] => Ok(Command::SetTime(TimeOfDay::Day)),
-            ["set", "night"] => Ok(Command::SetTime(TimeOfDay::Night)),
-            _ => Err(usage("time")),
-        },
-        ["give", item, count] => {
-            let item = ItemId::from_name(item).ok_or_else(|| format!("Unknown item: {item}"))?;
+        ["time", "set", moment] => {
+            let named = shared::commands::MOMENTS
+                .into_iter()
+                .find(|(name, _)| *name == moment);
+            let hour = named.map(|(_, hour)| hour).or_else(|| {
+                let hour = moment.parse::<f32>().ok()?;
+                (0.0..=24.0).contains(&hour).then_some(hour)
+            });
+            hour.map(|hour| Command::SetTime {
+                hour,
+                name: moment.to_string(),
+            })
+            .ok_or_else(|| usage("time"))
+        }
+        ["time", "add", hours] => hours
+            .parse::<f32>()
+            .ok()
+            .filter(|hours| (0.0..=MOST_HOURS).contains(hours))
+            .map(Command::AddTime)
+            .ok_or_else(|| usage("time")),
+        ["time", ..] => Err(usage("time")),
+        ["give", item, count, ref to @ ..] => {
+            let item = names::item(item)?;
             let count = count
                 .parse()
                 .ok()
                 .filter(|&count| count > 0)
                 .ok_or_else(|| format!("Invalid count: {count}"))?;
-            Ok(Command::Give { item, count })
+            let to = match to.is_empty() {
+                true => None,
+                false => Some(only_player(after_words(line, 3)).ok_or_else(|| usage("give"))?),
+            };
+            Ok(Command::Give { item, count, to })
         }
         ["give", ..] => Err(usage("give")),
         ["giant", "kill"] => Ok(Command::KillGiant),
@@ -334,9 +366,19 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             })
         }
         ["gamerule", ..] => Err(usage("gamerule")),
-        ["weather", kind] => WeatherKind::from_name(kind)
-            .map(Command::SetWeather)
-            .ok_or_else(|| usage("weather")),
+        ["weather", kind, ref seconds @ ..] if seconds.len() <= 1 => {
+            let kind = WeatherKind::from_name(kind).ok_or_else(|| usage("weather"))?;
+            let seconds = seconds
+                .first()
+                .map(|word| {
+                    word.parse::<u32>()
+                        .ok()
+                        .filter(|seconds| *seconds > 0)
+                        .ok_or_else(|| format!("Invalid seconds: {word}"))
+                })
+                .transpose()?;
+            Ok(Command::SetWeather { kind, seconds })
+        }
         ["weather", ..] => Err(usage("weather")),
         ["disaster", "stop"] => Ok(Command::Disaster(crate::world::disasters::Order::Stop)),
         ["disaster", "list"] => Ok(Command::Disaster(crate::world::disasters::Order::List)),
@@ -411,8 +453,8 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             })
         }
         ["savemap", ..] => Err(usage("savemap")),
-        ["fill", x1, y1, z1, x2, y2, z2, block, ref rest @ ..] if rest.len() <= 2 => {
-            use shared::world::world_edit::{Fill, Shape};
+        ["fill", x1, y1, z1, x2, y2, z2, block, ref rest @ ..] if rest.len() <= 3 => {
+            use shared::world::world_edit::{Fill, Mask, Shape};
             let coordinate = |word: &str| {
                 Coordinate::parse(word).ok_or_else(|| format!("Invalid coordinate: {word}"))
             };
@@ -420,14 +462,15 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 [coordinate(x1)?, coordinate(y1)?, coordinate(z1)?],
                 [coordinate(x2)?, coordinate(y2)?, coordinate(z2)?],
             ];
-            let material = crate::world_edit::command_material(block)
-                .ok_or_else(|| format!("Unknown block: {block}"))?;
-            let (mut fill, mut shape) = (Fill::Solid, Shape::Cuboid);
+            let material = shared::commands::material_named(block)?;
+            let (mut fill, mut shape, mut mask) = (Fill::Solid, Shape::Cuboid, Mask::All);
             for word in rest {
-                match (Fill::from_name(word), Shape::from_name(word)) {
-                    (Some(named), _) => fill = named,
-                    (_, Some(named)) => shape = named,
-                    _ => return Err(usage("fill")),
+                if let Some(named) = Fill::from_name(word) {
+                    fill = named;
+                } else if let Some(named) = Shape::from_name(word) {
+                    shape = named;
+                } else {
+                    mask = Mask::from_name(word).ok_or_else(|| usage("fill"))?;
                 }
             }
             Ok(Command::Fill {
@@ -435,6 +478,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 material,
                 fill,
                 shape,
+                mask,
             })
         }
         ["fill", ..] => Err(usage("fill")),
@@ -546,7 +590,10 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         }
         .map(|action| Command::Admin(Admin::Whitelist(action)))
         .ok_or_else(|| usage("whitelist")),
-        _ => Err(format!("Unknown command: /{line}")),
+        _ => match world_commands::parse(&words) {
+            Some(command) => command.map(Command::World),
+            None => Err(format!("Unknown command: /{line}")),
+        },
     }
 }
 
@@ -564,15 +611,15 @@ pub fn run_command(
     overflow: &mut Vec<ItemStack>,
 ) -> String {
     match command {
-        Command::SetTime(time_of_day) => {
-            time.0 = next_tick_at(time.0, time_of_day);
-            let name = match time_of_day {
-                TimeOfDay::Day => "day",
-                TimeOfDay::Night => "night",
-            };
+        Command::SetTime { hour, name } => {
+            time.0 = next_tick_at(time.0, hour);
             format!("Time set to {name}")
         }
-        Command::Give { item, count } => {
+        Command::AddTime(hours) => {
+            time.0 += (hours / 24.0 * DAY_DURATION_IN_TICKS as f32) as u64;
+            format!("{hours} hours go by")
+        }
+        Command::Give { item, count, .. } => {
             let lost = player.inventory.add_item_to_inventory(ItemStack {
                 item_id: item,
                 item_type: item.get_default_type(),
@@ -606,8 +653,11 @@ pub fn run_command(
             player.game_mode = mode;
             format!("Game mode set to {}", mode.name())
         }
-        Command::SetWeather(kind) => {
+        Command::SetWeather { kind, seconds } => {
             weather.set(kind, &mut rand::thread_rng());
+            if let Some(seconds) = seconds {
+                weather.ticks_left = seconds.saturating_mul(TICKS_PER_SECOND as u32);
+            }
             format!("Weather set to {}", kind.name())
         }
         Command::Locate(place) => locate(place, player.position),
@@ -654,6 +704,7 @@ pub fn run_command(
         | Command::Workshop(_)
         | Command::Vehicle(_)
         | Command::Fill { .. }
+        | Command::World(_)
         | Command::Undo
         | Command::Redo
         | Command::Agent(_)
@@ -765,13 +816,11 @@ pub fn packs_answer(
     lines
 }
 
-/// The first tick from `now` on at `time_of_day`. The clock only moves forward: the autosave
-/// and the spawning of the mobs count on it.
-pub fn next_tick_at(now: u64, time_of_day: TimeOfDay) -> u64 {
-    let in_day = match time_of_day {
-        TimeOfDay::Day => NOON_IN_DAY,
-        TimeOfDay::Night => MIDNIGHT_IN_DAY,
-    };
+/// The first tick from `now` on at `hour`, from midnight. The clock only moves forward: the
+/// autosave and the spawning of the mobs count on it.
+pub fn next_tick_at(now: u64, hour: f32) -> u64 {
+    let from_midnight = (hour / 24.0 * DAY_DURATION_IN_TICKS as f32) as u64;
+    let in_day = (MIDNIGHT_IN_DAY + from_midnight) % DAY_DURATION_IN_TICKS;
     let start_of_day = now - now % DAY_DURATION_IN_TICKS;
     let tick = start_of_day + in_day;
     if tick < now {
@@ -779,6 +828,12 @@ pub fn next_tick_at(now: u64, time_of_day: TimeOfDay) -> u64 {
     } else {
         tick
     }
+}
+
+/// The hour of the day at `tick`, from midnight, as `next_tick_at` reads it.
+pub fn hour_at(tick: u64) -> f32 {
+    let from_midnight = tick % DAY_DURATION_IN_TICKS + DAY_DURATION_IN_TICKS - MIDNIGHT_IN_DAY;
+    (from_midnight % DAY_DURATION_IN_TICKS) as f32 / DAY_DURATION_IN_TICKS as f32 * 24.0
 }
 
 #[cfg(test)]
@@ -830,12 +885,13 @@ mod tests {
 
     #[test]
     fn fill_takes_two_corners_a_block_and_may_name_its_fill_and_shape() {
-        use shared::world::world_edit::{Fill, Shape};
+        use shared::world::world_edit::{Fill, Mask, Shape};
         let Ok(Command::Fill {
             corners,
             material,
             fill,
             shape,
+            mask,
         }) = parse_command("fill ~ ~-1 ~ 10 64 -3 stone")
         else {
             panic!("a fill");
@@ -847,6 +903,7 @@ mod tests {
             shared::world::BlockId::from_name("stone")
         );
         assert_eq!((fill, shape), (Fill::Solid, Shape::Cuboid));
+        assert_eq!(mask, Mask::All);
         let Ok(Command::Fill {
             material,
             fill,
@@ -858,6 +915,15 @@ mod tests {
         };
         assert!(material.is_air());
         assert_eq!((fill, shape), (Fill::Hollow, Shape::Sphere));
+        let Ok(Command::Fill { material, mask, .. }) =
+            parse_command("fill 0 0 0 4 4 4 stone,stone,stone,glass empty")
+        else {
+            panic!("a fill of the empty cells with a mix");
+        };
+        assert_eq!(mask, Mask::Empty);
+        let glass = shared::world::BlockId::from_name("glass");
+        let of_glass = material.0.iter().filter(|block| Some(block.id) == glass);
+        assert!(of_glass.count() * 2 < material.0.len());
         assert_eq!(parse_command("undo"), Ok(Command::Undo));
         assert_eq!(parse_command("redo"), Ok(Command::Redo));
         for wrong in ["fill", "fill 0 0 0 1 1 1", "fill 0 0 0 1 1 1 stone round"] {
@@ -890,44 +956,67 @@ mod tests {
     }
 
     #[test]
-    fn time_set_takes_day_or_night() {
-        assert_eq!(
-            parse_command("time set day"),
-            Ok(Command::SetTime(TimeOfDay::Day))
-        );
-        assert_eq!(
-            parse_command("time  set   night "),
-            Ok(Command::SetTime(TimeOfDay::Night))
-        );
+    fn time_is_set_to_a_moment_or_an_hour_and_moves_on_by_hours() {
+        for (name, hour) in shared::commands::MOMENTS {
+            let Ok(Command::SetTime { hour: read, .. }) =
+                parse_command(&format!("time  set   {name} "))
+            else {
+                panic!("{name}");
+            };
+            assert_eq!(read, hour, "{name}");
+        }
+        let Ok(Command::SetTime { hour, .. }) = parse_command("time set 7.5") else {
+            panic!("an hour of the day");
+        };
+        assert_eq!(hour, 7.5);
+        assert_eq!(parse_command("time add 6"), Ok(Command::AddTime(6.0)));
         for wrong in [
             "time",
             "time set",
-            "time set noon",
+            "time set teatime",
+            "time set 25",
+            "time set -1",
+            "time set NaN",
             "time add day",
+            "time add -3",
             "time set day 1",
         ] {
-            assert_eq!(
-                parse_command(wrong),
-                Err("Usage: /time set <day|night>".to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("time")), "{wrong}");
         }
     }
 
     #[test]
-    fn give_takes_an_item_and_a_count() {
-        let give = |item, count| Ok(Command::Give { item, count });
-        assert_eq!(parse_command("give dirt 3"), give(ItemId::Dirt, 3));
-        assert_eq!(parse_command("give oak_log 64"), give(ItemId::OakLog, 64));
-        assert_eq!(parse_command("give OAK_LOG 1"), give(ItemId::OakLog, 1));
-        assert_eq!(parse_command("give OakLog 1"), give(ItemId::OakLog, 1));
+    fn give_takes_an_item_a_count_and_may_name_who_gets_it() {
+        let give = |item, count, to: Option<&str>| {
+            Ok(Command::Give {
+                item,
+                count,
+                to: to.map(str::to_string),
+            })
+        };
+        assert_eq!(parse_command("give dirt 3"), give(ItemId::Dirt, 3, None));
+        assert_eq!(
+            parse_command("give oak_log 64"),
+            give(ItemId::OakLog, 64, None)
+        );
+        assert_eq!(
+            parse_command("give OAK_LOG 1"),
+            give(ItemId::OakLog, 1, None)
+        );
+        assert_eq!(
+            parse_command("give OakLog 1"),
+            give(ItemId::OakLog, 1, None)
+        );
         assert_eq!(
             parse_command("give crafting_table 2"),
-            give(ItemId::CraftingTable, 2)
+            give(ItemId::CraftingTable, 2, None)
         );
-        let usage = Err("Usage: /give <item> <count>".to_string());
-        for wrong in ["give", "give dirt", "give dirt 3 4"] {
-            assert_eq!(parse_command(wrong), usage, "{wrong}");
+        assert_eq!(
+            parse_command("give dirt 3 Ada"),
+            give(ItemId::Dirt, 3, Some("Ada"))
+        );
+        for wrong in ["give", "give dirt"] {
+            assert_eq!(parse_command(wrong), Err(usage("give")), "{wrong}");
         }
     }
 
@@ -964,16 +1053,70 @@ mod tests {
             Err("Unknown item: emerald".to_string())
         );
         // Only the names of the items, not anything serde would accept
-        assert_eq!(
-            parse_command("give oak__log 1"),
-            Err("Unknown item: oak__log".to_string())
-        );
+        let answer = parse_command("give oak__log 1").unwrap_err();
+        assert!(answer.starts_with("Unknown item: oak__log"), "{answer}");
         for count in ["0", "-1", "two", "99999999999"] {
             assert_eq!(
                 parse_command(&format!("give dirt {count}")),
                 Err(format!("Invalid count: {count}")),
                 "{count}"
             );
+        }
+    }
+
+    #[test]
+    fn a_line_the_server_reads_is_not_told_wrong_while_it_is_typed() {
+        use shared::commands::{complete, ModNames};
+        for line in [
+            "fill ~ ~ ~ ~4 ~4 ~4 stone",
+            "fill 0 0 0 4 4 4 stone,glass empty",
+            "fill 0 0 0 4 4 4 stone hollow empty",
+            "fill 0 0 0 4 4 4 stone sphere",
+            "time set dawn",
+            "time set 7.5",
+            "time add 2",
+            "weather rain 60",
+            "give dirt 3 Ada",
+            "summon sheep",
+            "summon sheep 3",
+            "summon sheep baby",
+            "summon sheep 3 ~ ~ ~5 baby still",
+            "kill hostiles",
+            "kill sheep 20",
+            "effect clear",
+            "effect swiftness 60 2 Ada",
+            "heal",
+            "heal Ada",
+            "clear all",
+            "clear dirt Ada",
+            "enchant sharpness",
+            "enchant sharpness 2",
+            "spawnpoint",
+            "spawnpoint 0 64 0",
+            "explode ~ ~ ~10 4",
+            "lightning ~5 ~",
+            "sound mob/sheep/cry1",
+            "sound mob/sheep/cry1 0.5",
+            "title The mine | opens tonight",
+            "seed",
+            "find glass 32",
+            "setblock ~ ~ ~ glass",
+            "replace 0 0 0 4 4 4 stone glass",
+            "copy 0 0 0 4 4 4",
+            "cut 0 0 0 4 4 4",
+            "paste ~ ~ ~",
+            "paste ~ ~ ~ 90",
+            "paste ~ ~ ~ skip_air",
+            "paste ~ ~ ~ 270 skip_air",
+            "stack 0 0 0 4 4 4 east 3",
+            "blueprint list",
+            "blueprint load hut",
+            "blueprint save hut 0 0 0 4 4 4",
+        ] {
+            let read = parse_command(line);
+            assert!(read.is_ok(), "/{line}: {read:?}");
+            let typed = complete(&format!("/{line}"), &ModNames::default()).unwrap();
+            assert_eq!(typed.error, None, "/{line}");
         }
     }
 
@@ -985,7 +1128,10 @@ mod tests {
             let shown = format!("Usage: {}", command.usage());
             match parse_command(command.name) {
                 Ok(_) => assert!(
-                    command.args.is_empty()
+                    command
+                        .args
+                        .iter()
+                        .all(|arg| matches!(arg, shared::commands::Arg::Optional(_)))
                         || ["orders", "party", "workshop", "night", "soiree", "claude"]
                             .contains(&command.name),
                     "/{} runs without its arguments",
@@ -1220,25 +1366,34 @@ mod tests {
     }
 
     #[test]
-    fn weather_takes_clear_rain_or_thunder() {
+    fn weather_takes_clear_rain_or_thunder_and_may_take_its_seconds() {
+        let weather = |kind, seconds| Ok(Command::SetWeather { kind, seconds });
         assert_eq!(
             parse_command("weather rain"),
-            Ok(Command::SetWeather(WeatherKind::Rain))
+            weather(WeatherKind::Rain, None)
         );
         assert_eq!(
             parse_command(" weather  thunder"),
-            Ok(Command::SetWeather(WeatherKind::Thunder))
+            weather(WeatherKind::Thunder, None)
         );
-        for wrong in ["weather", "weather snow", "weather rain 600"] {
+        assert_eq!(
+            parse_command("weather rain 600"),
+            weather(WeatherKind::Rain, Some(600))
+        );
+        for wrong in ["weather", "weather snow", "weather rain 600 now"] {
             assert_eq!(parse_command(wrong), Err(usage("weather")), "{wrong}");
         }
+        assert!(parse_command("weather rain soon").is_err());
     }
 
     #[test]
     fn weather_sets_the_weather_for_a_natural_spell_and_says_so() {
         let mut weather = ServerWeather::new(&mut rand::thread_rng());
         let answer = run_command(
-            Command::SetWeather(WeatherKind::Rain),
+            Command::SetWeather {
+                kind: WeatherKind::Rain,
+                seconds: None,
+            },
             (&mut ServerTime(0), &mut weather, &mut Difficulty::Normal),
             &mut Player::default(),
             |_, _| unreachable!(),
@@ -1323,32 +1478,22 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_moves_forward_to_the_next_noon_or_midnight() {
+    fn the_clock_moves_forward_to_the_next_time_it_shows_the_hour() {
         let day = DAY_DURATION_IN_TICKS;
-        let cases = [
-            (0, TimeOfDay::Day, NOON_IN_DAY),
-            (0, TimeOfDay::Night, MIDNIGHT_IN_DAY),
-            // Past midnight, the next one is in the next cycle
-            (
-                3 * day + MIDNIGHT_IN_DAY + 1,
-                TimeOfDay::Night,
-                4 * day + MIDNIGHT_IN_DAY,
-            ),
-            (
-                3 * day + MIDNIGHT_IN_DAY + 1,
-                TimeOfDay::Day,
-                3 * day + NOON_IN_DAY,
-            ),
-            // Already there: the clock stays
-            (3 * day + NOON_IN_DAY, TimeOfDay::Day, 3 * day + NOON_IN_DAY),
-        ];
-        for (now, time_of_day, expected) in cases {
-            assert_eq!(
-                next_tick_at(now, time_of_day),
-                expected,
-                "{now} {time_of_day:?}"
-            );
+        for now in [0, 1, day / 2, 3 * day + MIDNIGHT_IN_DAY + 1, 5 * day - 1] {
+            for hour in [0.0, 6.0, 7.5, 12.0, 18.0, 23.0] {
+                let then = next_tick_at(now, hour);
+                assert!((now..now + day).contains(&then), "{now} to {hour}: {then}");
+                assert!((hour_at(then) - hour).abs() < 0.1, "{now} to {hour}");
+                // already there, the clock stays
+                assert_eq!(next_tick_at(then, hour), then);
+            }
         }
+        assert_eq!(
+            next_tick_at(0, 12.0),
+            shared::NOON_IN_DAY,
+            "noon is the noon of the sky"
+        );
     }
 
     #[test]

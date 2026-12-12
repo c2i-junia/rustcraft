@@ -7,6 +7,8 @@
 //! the one chosen as Claude Code's transcript shows it (`transcript`), and a field that writes to
 //! it. Its key, `/claude` alone, a click on a badge and the Claude button of the pause menu
 //! (`button`) open it.
+//!
+//! The game also draws the pictures of the world they ask for (`picture`).
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -23,9 +25,11 @@ use crate::ui::widgets::shortened::Shortened;
 pub mod badges;
 pub mod button;
 pub mod panel;
+pub mod picture;
 pub mod threads;
 pub mod transcript;
 
+use picture::{Look, Pictures};
 use threads::ClaudeThreads;
 
 pub fn claude_threads_plugin(app: &mut App) {
@@ -37,6 +41,7 @@ pub fn claude_threads_plugin(app: &mut App) {
     badges::plugin(app);
     button::plugin(app);
     panel::plugin(app);
+    picture::plugin(app);
     transcript::plugin(app);
 }
 
@@ -44,12 +49,16 @@ pub fn claude_threads_plugin(app: &mut App) {
 fn receive_news(
     mut incoming: MessageReader<IncomingFeatureMessage>,
     mut threads: ResMut<ClaudeThreads>,
+    mut pictures: ResMut<Pictures>,
 ) {
     for IncomingFeatureMessage(msg) in incoming.read() {
         if msg.feature != CLAUDE_FEATURE {
             continue;
         }
         match ClaudeNews::decode(msg) {
+            Ok(ClaudeNews::Look { ticket, from, at }) => {
+                pictures.asked.push_back(Look { ticket, from, at });
+            }
             Ok(news) => threads.receive(news, Instant::now()),
             Err(err) => debug!("{err}"),
         }

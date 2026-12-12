@@ -36,6 +36,8 @@ ureq = { workspace = true, features = ["rustls", "json"] }
 sysinfo = { workspace = true, features = ["system"] }
 # The answers of the official network's calls, read whatever their status (`hub.rs`)
 serde_json.workspace = true
+# The pictures the agent bridge hands its agents (`src/agent/`)
+base64.workspace = true
 # The physics of the vehicles (`src/vehicles/`)
 rapier3d.workspace = true
 
