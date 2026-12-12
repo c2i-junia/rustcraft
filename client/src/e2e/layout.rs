@@ -235,6 +235,13 @@ fn layout_defects(world: &mut World) -> Vec<String> {
         if !is_shown(world, parent) || is_turned(world, text.entity) || is_turned(world, parent) {
             continue;
         }
+        // a text placed out of the flow, as a name beside its mark, is not held by its parent
+        if world
+            .get::<Node>(text.entity)
+            .is_some_and(|node| node.position_type == PositionType::Absolute)
+        {
+            continue;
+        }
         let room = node.content_box().width().min(holder.width());
         if text.whole.width() > room + SLACK {
             defects.push(format!(
