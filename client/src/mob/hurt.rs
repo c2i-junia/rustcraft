@@ -11,6 +11,7 @@ use shared::world::MobKind;
 
 use super::Mob;
 use crate::player::ghost::ReplayFlash;
+use crate::replay::Replays;
 
 /// How long a hurt mob stays red.
 pub const HURT_FLASH_SECONDS: f32 = 0.3;
@@ -74,12 +75,14 @@ pub fn flash_hurt_mobs(
     mut meshes: Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&OwnMaterial>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut red: ResMut<HurtMaterials>,
+    replays: Option<Res<Replays>>,
 ) {
+    let delta = time.delta_secs() * Replays::pace(replays.as_deref());
     for (entity, mut mob) in &mut mobs {
         let Some(elapsed) = mob.hurt_seconds else {
             continue;
         };
-        let elapsed = elapsed + time.delta_secs();
+        let elapsed = elapsed + delta;
         let flashing = elapsed < HURT_FLASH_SECONDS;
         mob.hurt_seconds = flashing.then_some(elapsed);
         dress(
@@ -111,7 +114,9 @@ pub fn flash_hurt_players(
     mut meshes: Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&OwnMaterial>)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut red: ResMut<HurtMaterials>,
+    replays: Option<Res<Replays>>,
 ) {
+    let delta = time.delta_secs() * Replays::pace(replays.as_deref());
     for (entity, player, flash) in &mut players {
         let Some(mut flash) = flash else {
             commands.entity(entity).insert(PlayerFlash {
@@ -127,7 +132,7 @@ pub fn flash_hurt_players(
         let Some(elapsed) = (if hurt {
             Some(0.0)
         } else {
-            flash.seconds.map(|seconds| seconds + time.delta_secs())
+            flash.seconds.map(|seconds| seconds + delta)
         }) else {
             continue;
         };

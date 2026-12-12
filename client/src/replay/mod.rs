@@ -57,6 +57,14 @@ pub struct Replays {
 }
 
 impl Replays {
+    /// How fast the picture goes: the replay's speed while one plays, so that what lasts a time
+    /// (a flash of a hurt) lasts as long in the replay's clock as it did in the game's.
+    pub fn pace(replays: Option<&Self>) -> f32 {
+        replays
+            .and_then(|replays| replays.playing.as_ref())
+            .map_or(1.0, |playing| playing.view.speed.max(0.05))
+    }
+
     /// Whether a replay plays: the messages of the world wait meanwhile.
     pub fn plays(&self) -> bool {
         self.playing.is_some()
