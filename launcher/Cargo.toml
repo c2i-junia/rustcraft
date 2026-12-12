@@ -22,7 +22,8 @@ egui_extras = { version = "0.38", features = ["image"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Reads the game's theme (`assets/ui/theme.ron`), as the client does
+# The game's theme (`assets/ui/theme.ron`), as the client reads it, the account.ron the game
+# writes in its folder, and the game's lang files
 ron = "0.12"
 ureq = "3"
 sha2 = "0.10"

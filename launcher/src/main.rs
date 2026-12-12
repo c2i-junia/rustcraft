@@ -7,6 +7,9 @@
 
 mod config;
 mod desktop;
+// Read by the home screen's friends' panel, which the new UI wires in
+#[allow(dead_code)]
+mod friends;
 mod i18n;
 mod index;
 mod install;
