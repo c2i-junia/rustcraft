@@ -189,7 +189,11 @@ pub fn player_movement_system(
     mut world_map: ResMut<ClientWorldMap>,
     (mut moves, mut block_changes): (MessageWriter<LocalPlayerMoved>, MessageWriter<BlockChanged>),
     (mut sprinting, mut taps, mut jumps): (Local<bool>, Local<ForwardTaps>, Local<ForwardTaps>),
-    mut cameras: Query<&mut CameraController>,
+    mut cameras: Query<
+        (&mut CameraController, &mut Transform),
+        (With<Camera>, Without<CurrentPlayerMarker>),
+    >,
+    mut gravity_turn: Option<ResMut<crate::camera::GravityTurn>>,
     (mut casts, mut swings): (
         MessageWriter<crate::spells::LocalCast>,
         MessageWriter<super::blows::LocalSwing>,
@@ -329,24 +333,35 @@ pub fn player_movement_system(
         if let Some(look) = outcome.turned {
             // `camera_control_system` places the camera from its yaw and pitch later in the
             // frame
-            for mut camera in &mut cameras {
+            for (mut camera, _) in &mut cameras {
                 // a portal's look is in the frame the player came out in
                 camera.gravity = player.gravity;
                 camera.angle_x = look.yaw;
                 camera.angle_y = look.pitch;
             }
         }
+        // Into another frame of the solar system, the view goes with the player
+        if let Some(crossing) = outcome.crossed {
+            for (mut controller, mut camera) in &mut cameras {
+                if let Some(turn) = gravity_turn.as_deref_mut() {
+                    turn.cross(&crossing, player.gravity, &mut controller, &mut camera);
+                }
+            }
+        }
         // The body is drawn back along the step by the share of the next one not run yet
         // (`smoothing`), but across a teleport or a portal at once
         if let Some(step_back) = step_back.as_deref_mut() {
             let jumped = outcome.turned.is_some() || player.teleport_epoch != epoch;
+            let start = outcome
+                .crossed
+                .map_or(from.position, |crossing| crossing.point(from.position));
             step_back.0 = match (from.deck, player.deck, input.deck_frame) {
                 _ if jumped => Vec3::ZERO,
                 // Aboard, the step is the one on the deck, which is drawn moving under it
                 (Some(before), Some(after), Some(frame)) if before.vehicle == after.vehicle => {
                     frame.pose.dir_to_world(before.position - after.position)
                 }
-                _ => from.position - player.position,
+                _ => start - player.position,
             };
         }
 
@@ -362,7 +377,7 @@ pub fn player_movement_system(
         // The frame's steps after a portal look the way the player came out of it, from its eyes
         // there, as the next frame's camera does: not on along the way it went in. Those the
         // server made up keep the last input's camera, as it does
-        if outcome.turned.is_some() {
+        if outcome.turned.is_some() || outcome.crossed.is_some() {
             own.camera = player.camera_transform;
         }
     }

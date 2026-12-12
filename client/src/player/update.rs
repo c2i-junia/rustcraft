@@ -285,6 +285,8 @@ pub fn update_players_system(
     mut inventory: ResMut<Inventory>,
     mut block_changes: MessageWriter<BlockChanged>,
     mut ledger: Option<ResMut<crate::world::prediction::BlockPredictionLedger>>,
+    mut camera: Query<(&mut CameraController, &mut Transform), (With<Camera>, Without<Player>)>,
+    mut gravity_turn: Option<ResMut<crate::camera::GravityTurn>>,
 ) {
     // No update can concern us before the server gave us our id
     let Some(my_id) = client.session_token else {
@@ -408,6 +410,7 @@ pub fn update_players_system(
         player.parries = own.parries;
         align_place_wait(&mut player, &own, &mut unacknowledged_inputs.0);
         let before = (player.position, player.teleport_epoch);
+        let afoot = player.deck.is_none();
         // A ghost block the moves were predicted on (or in) was settled away since the last
         // state, or the server takes the inputs in flight at other ticks: they are replayed on
         // the world as it is (`world::prediction`)
@@ -427,6 +430,22 @@ pub fn update_players_system(
         // (`OwnMotion::inputs_made_up`): their moves are in the state just taken, and the next
         // input follows them rather than playing them again, a step ahead of the server
         tick_buffer.last_seq = tick_buffer.last_seq.max(own.last_ack_seq);
+        player.sky_anchor = own.movement.sky_anchor;
+        // A correction that takes the player into another frame of the solar system, or back,
+        // takes its view along, as the crossing it predicted or not would have
+        if afoot && player.deck.is_none() && before.1 == player.teleport_epoch {
+            let time = tick_buffer.sim_tick(tick_buffer.last_seq).unwrap_or(0) as f64;
+            let clock = world_map.blocks.planet_clock();
+            let crossing = world_map.blocks.solar().and_then(|solar| {
+                let (time, running) = (clock.at(time), clock.is_running());
+                solar.crossing_between(before.0, player.position, time, running)
+            });
+            if let (Some(crossing), Some(turn)) = (crossing, gravity_turn.as_deref_mut()) {
+                for (mut controller, mut camera) in &mut camera {
+                    turn.cross(&crossing, player.gravity, &mut controller, &mut camera);
+                }
+            }
+        }
         // A correction is drawn away smoothly, from where the player was drawn
         if let Some(mut offset) = error {
             offset.absorb(before, (player.position, player.teleport_epoch));

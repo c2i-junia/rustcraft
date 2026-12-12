@@ -40,8 +40,9 @@ use crate::mob::{Mob, MobEntities};
 /// (`PlayerSnapshot::tick`).
 #[cfg(test)]
 pub const TICK_SECS: f64 = 1.0 / REALTIME_TICKS_PER_SECOND as f64;
-/// How far an entity may move between two of its states before it is drawn there at once,
-/// whatever its teleport epoch or its passes say: a safety for a jump they did not tell of.
+/// How far an entity may move between two of its states without having gone there at once: a jump
+/// its teleport epoch or its passes did not tell of, as into another frame of the solar system
+/// (`shared::world::solar`).
 pub const SNAP_DISTANCE: f32 = 64.0;
 /// How many ticks a player goes on with its last velocity when no newer state came: 50 ms.
 pub const MAX_EXTRAPOLATION_TICKS: f64 = 3.0;
@@ -117,16 +118,14 @@ impl<P> Default for Track<P> {
 
 impl<P: Timed> Track<P> {
     /// Takes `state`, unless it is not newer than the last one taken: an update that came late,
-    /// or twice, is dropped. A jump (`Timed::jumped_from`, or farther than `SNAP_DISTANCE`)
-    /// forgets the states before it, so that the entity is drawn there at once instead of sliding
-    /// across. Gives whether it was taken.
+    /// or twice, is dropped. A jump (`Timed::jumped_from`) forgets the states before it, so that
+    /// the entity is drawn there at once instead of sliding across. Gives whether it was taken.
     pub fn push(&mut self, state: P) -> bool {
         if let Some(last) = self.states.back() {
             if state.tick() <= last.tick() {
                 return false;
             }
-            if state.jumped_from(last) || last.position().distance(state.position()) > SNAP_DISTANCE
-            {
+            if state.jumped_from(last) {
                 self.states.clear();
             }
         }
@@ -157,10 +156,10 @@ impl<P: Timed> Track<P> {
 
     /// Where the entity is at the time `render_tick` (in ticks of the server): between the two
     /// states around it, at the first state when it is before them all, and past the last, on
-    /// with the last velocity for `extrapolation` ticks at most. None without a state.
+    /// with the last velocity for `extrapolation` ticks at most. Before a state farther than
+    /// `SNAP_DISTANCE` it goes on so too, and is there on its tick. None without a state.
     pub fn sample(&self, render_tick: f64, extrapolation: f64) -> Option<Sampled<P>> {
         let first = *self.states.front()?;
-        let last = *self.states.back()?;
         let at = |state: P| Sampled {
             position: state.position(),
             rotation: state.rotation(),
@@ -169,24 +168,27 @@ impl<P: Timed> Track<P> {
         if render_tick <= first.tick() as f64 {
             return Some(at(first));
         }
-        if render_tick >= last.tick() as f64 {
-            let before = self.states.len().checked_sub(2).map(|i| self.states[i]);
-            let Some(before) = before.filter(|_| extrapolation > 0.0) else {
-                return Some(at(last));
-            };
-            let velocity =
-                (last.position() - before.position()) / (last.tick() - before.tick()).max(1) as f32;
-            let ahead = (render_tick - last.tick() as f64).min(extrapolation);
-            return Some(Sampled {
-                position: last.position() + velocity * ahead as f32,
-                ..at(last)
-            });
-        }
+        let far = |a: &P, b: &P| a.position().distance(b.position()) > SNAP_DISTANCE;
         let after = self
             .states
             .iter()
-            .position(|state| state.tick() as f64 > render_tick)?;
-        let (from, to) = (self.states[after - 1], self.states[after]);
+            .position(|state| state.tick() as f64 > render_tick);
+        let last = after.unwrap_or(self.states.len()) - 1;
+        let from = self.states[last];
+        let Some(to) = after.map(|i| self.states[i]).filter(|to| !far(&from, to)) else {
+            let before = last.checked_sub(1).map(|i| self.states[i]);
+            let before = before.filter(|before| extrapolation > 0.0 && !far(before, &from));
+            let Some(before) = before else {
+                return Some(at(from));
+            };
+            let velocity =
+                (from.position() - before.position()) / (from.tick() - before.tick()).max(1) as f32;
+            let ahead = (render_tick - from.tick() as f64).min(extrapolation);
+            return Some(Sampled {
+                position: from.position() + velocity * ahead as f32,
+                ..at(from)
+            });
+        };
         let t = ((render_tick - from.tick() as f64) / (to.tick() - from.tick()) as f64) as f32;
         Some(Sampled {
             position: from.position().lerp(to.position(), t),
@@ -671,10 +673,14 @@ mod tests {
     }
 
     #[test]
-    fn a_huge_jump_of_the_same_epoch_is_still_drawn_at_once() {
+    fn a_huge_jump_of_the_same_epoch_is_never_slid_across() {
         let mut motion = motion(&[at(10, 0.0), at(11, 0.2)]);
         assert!(motion.push(at(12, 300.0)));
-        assert_eq!(x_at(&motion, 10.5), 300.0);
+        // it goes on where it was until the tick it is there
+        assert!((x_at(&motion, 10.5) - 0.1).abs() < 1e-5);
+        assert!((x_at(&motion, 11.5) - 0.3).abs() < 1e-5);
+        assert_eq!(x_at(&motion, 12.0), 300.0);
+        assert_eq!(x_at(&motion, 12.5), 300.0);
     }
 
     #[test]

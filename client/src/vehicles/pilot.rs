@@ -160,6 +160,11 @@ impl Pilot {
         self.ride.as_mut()
     }
 
+    /// Whether the player rides `ship` in space, at its helm or not.
+    pub fn rides(&self, ship: VehicleId) -> bool {
+        self.ride.is_some_and(|ride| ride.ship == ship)
+    }
+
     /// The ship it flies as in space, from its helm.
     pub fn steering(&self) -> Option<&Ride> {
         self.ride.as_ref().filter(|ride| ride.steers)

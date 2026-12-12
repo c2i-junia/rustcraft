@@ -16,6 +16,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::render_resource::{CachedPipeline, PipelineCache, PipelineDescriptor};
 use bevy::render::{Render, RenderApp, RenderSystems};
+use shared::players::Player;
 use shared::world::{vertical_render_distance, world_position_to_chunk_position};
 use shared::SPAWN_CHUNK_RADIUS;
 
@@ -275,10 +276,14 @@ pub fn arrival_plugin(app: &mut App) {
 
 /// Covers the world when the local player lands far from where they were, on chunks not shown
 /// yet. Never through a portal: the area around the twin approached was meshed for the crossing
-/// (`Approach`), and a hole left there is in the fog, as seen through the portal before.
+/// (`Approach`), and a hole left there is in the fog, as seen through the portal before. Nor
+/// for a player no one teleported (`Player::teleport_epoch`), aboard a vehicle or on its own: it
+/// went into another frame of the solar system, or fast on a slow frame. Nor in the open space,
+/// where there is nothing to show.
 fn cover_far_teleports(
     area: ArrivalArea,
-    mut last: Local<Option<IVec3>>,
+    player: Query<&Player, With<CurrentPlayerMarker>>,
+    mut last: Local<Option<(IVec3, u16)>>,
     arriving: Option<Res<Arriving>>,
     approach: Option<Res<Approach>>,
     assets: Res<AssetServer>,
@@ -287,18 +292,24 @@ fn cover_far_teleports(
     let Some(chunk) = area.player_chunk() else {
         return;
     };
-    let jumped = last.is_some_and(|last| {
+    let Ok(player) = player.single() else {
+        return;
+    };
+    let epoch = player.teleport_epoch;
+    let jumped = last.is_some_and(|(last, before)| {
         let gap = (chunk - last).abs();
-        gap.x.max(gap.y).max(gap.z) > FAR_JUMP
+        epoch != before && gap.x.max(gap.y).max(gap.z) > FAR_JUMP
     });
-    *last = Some(chunk);
+    *last = Some((chunk, epoch));
+    let solar = area.world.blocks.solar();
+    let open = player.deck.is_some() || solar.is_some_and(|solar| solar.is_open(chunk));
     let through_a_portal = approach.is_some_and(|approach| {
         approach.twins.iter().any(|&twin| {
             let gap = (chunk - twin).abs();
             gap.x.max(gap.y).max(gap.z) <= approach.radius + FAR_JUMP
         })
     });
-    if !jumped || through_a_portal || arriving.is_some() || area.shown() {
+    if !jumped || open || through_a_portal || arriving.is_some() || area.shown() {
         return;
     }
     commands.insert_resource(Arriving::now());
@@ -439,6 +450,15 @@ pub(crate) mod tests {
         covers > 0
     }
 
+    /// The local player after `teleports` teleports.
+    fn player_of(teleports: u16) -> (CurrentPlayerMarker, Player) {
+        let player = Player {
+            teleport_epoch: teleports,
+            ..default()
+        };
+        (CurrentPlayerMarker {}, player)
+    }
+
     #[test]
     fn a_far_teleport_is_covered_until_the_terrain_there_is_shown() {
         let mut app = app_in_game();
@@ -446,7 +466,7 @@ pub(crate) mod tests {
         show_area(&mut world, IVec3::ZERO, ARRIVAL_RADIUS);
         let player = app
             .world_mut()
-            .spawn((CurrentPlayerMarker {}, Transform::from_xyz(8.0, 8.0, 8.0)))
+            .spawn((player_of(0), Transform::from_xyz(8.0, 8.0, 8.0)))
             .id();
         app.update();
         assert!(!covered(&mut app));
@@ -460,9 +480,10 @@ pub(crate) mod tests {
 
         // Far away, where nothing is held yet
         let far = IVec3::new(40, 2, -30);
-        app.world_mut()
-            .entity_mut(player)
-            .insert(Transform::from_translation((far * 16 + 8).as_vec3()));
+        app.world_mut().entity_mut(player).insert((
+            player_of(1),
+            Transform::from_translation((far * 16 + 8).as_vec3()),
+        ));
         app.update();
         assert!(covered(&mut app));
         app.update();
@@ -486,15 +507,14 @@ pub(crate) mod tests {
         });
         let player = app
             .world_mut()
-            .spawn((CurrentPlayerMarker {}, Transform::from_xyz(8.0, 8.0, 8.0)))
+            .spawn((player_of(0), Transform::from_xyz(8.0, 8.0, 8.0)))
             .id();
         app.update();
         // Out of the twin, by a chunk of nothing shown yet
-        app.world_mut()
-            .entity_mut(player)
-            .insert(Transform::from_translation(
-                ((twin + IVec3::X) * 16 + 8).as_vec3(),
-            ));
+        app.world_mut().entity_mut(player).insert((
+            player_of(1),
+            Transform::from_translation(((twin + IVec3::X) * 16 + 8).as_vec3()),
+        ));
         app.update();
         assert!(!covered(&mut app));
     }
@@ -508,12 +528,32 @@ pub(crate) mod tests {
         show_area(&mut world, far, ARRIVAL_RADIUS);
         let player = app
             .world_mut()
-            .spawn((CurrentPlayerMarker {}, Transform::from_xyz(8.0, 8.0, 8.0)))
+            .spawn((player_of(0), Transform::from_xyz(8.0, 8.0, 8.0)))
+            .id();
+        app.update();
+        app.world_mut().entity_mut(player).insert((
+            player_of(1),
+            Transform::from_translation((far * 16 + 8).as_vec3()),
+        ));
+        app.update();
+        assert!(!covered(&mut app));
+    }
+
+    /// The bug caught: the loading card over a ship that crosses into another frame of the
+    /// solar system, or that went far in one slow frame.
+    #[test]
+    fn a_player_no_one_teleported_is_never_covered() {
+        let mut app = app_in_game();
+        let mut world = app.world_mut().resource_mut::<ClientWorldMap>();
+        show_area(&mut world, IVec3::ZERO, ARRIVAL_RADIUS);
+        let player = app
+            .world_mut()
+            .spawn((player_of(0), Transform::from_xyz(8.0, 8.0, 8.0)))
             .id();
         app.update();
         app.world_mut()
             .entity_mut(player)
-            .insert(Transform::from_translation((far * 16 + 8).as_vec3()));
+            .insert(Transform::from_xyz(9000.0, 8.0, 8.0));
         app.update();
         assert!(!covered(&mut app));
     }

@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use shared::gravity::Gravity;
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::movement::Look;
+use shared::world::solar::Crossing;
 
 /// The rotation of a camera that looks so in the frame of `gravity`, before its roll.
 pub fn view_rotation(gravity: Gravity, look: Look) -> Quat {
@@ -46,7 +47,11 @@ const NO_HEADING: f32 = 0.05;
 /// heading is then also taken from the top of the old view, and the look of the two that turns
 /// the view the least wins.
 pub fn reupright(from: Gravity, look: Look, to: Gravity) -> Look {
-    let old = view_rotation(from, look);
+    upright_look(view_rotation(from, look), to)
+}
+
+/// The look in the frame of `to` of a camera turned by `old` in the world (`reupright`).
+fn upright_look(old: Quat, to: Gravity) -> Look {
     let local = to.rotation().inverse() * old;
     let (forward, up) = (local * Vec3::NEG_Z, local * Vec3::Y);
     let max_pitch = MAX_PITCH_DEGREES.to_radians();
@@ -106,6 +111,10 @@ pub fn carry(from: Gravity, look: Look, to: Gravity) -> Look {
 /// moves the centre by less than 2 blocks, a respawn or a teleport much more.
 pub(crate) const MAX_EASED_SHIFT: f32 = 4.0;
 
+/// How fast the view is set upright after a crossing between two frames of the solar system, in
+/// radians a second: nothing the player did turned it, and all the sky turns with it.
+const UPRIGHT_SPEED: f32 = 0.25;
+
 /// The view's ease to a new gravity, and the camera as the simulation knows it while the eased
 /// view is drawn.
 #[derive(Resource, Default)]
@@ -124,6 +133,57 @@ impl GravityTurn {
     pub fn begin(&mut self) {
         self.pending = true;
     }
+
+    /// The player went with `crossing` into another frame of the solar system
+    /// (`shared::world::solar`): its camera, and the ease under way, turn with it, so that the
+    /// sky and its ship stay where they were in the view.
+    pub fn carry(&mut self, crossing: &Crossing, camera: &mut Transform) {
+        camera.translation = crossing.point(camera.translation);
+        camera.rotation = crossing.turn * camera.rotation;
+        if let Some((drawn, centre)) = &mut self.drawn {
+            drawn.translation = crossing.point(drawn.translation);
+            drawn.rotation = crossing.turn * drawn.rotation;
+            *centre = crossing.point(*centre);
+        }
+        if let Some(ease) = &mut self.ease {
+            ease.rotation = crossing.turn * ease.rotation * crossing.turn.inverse();
+            ease.offset = crossing.turn * ease.offset;
+        }
+    }
+
+    /// Carries the view of a player on its feet with `crossing`, where its gravity is
+    /// `gravity`: what is not upright there is eased away.
+    pub fn cross(
+        &mut self,
+        crossing: &Crossing,
+        gravity: Gravity,
+        controller: &mut CameraController,
+        camera: &mut Transform,
+    ) {
+        self.carry(crossing, camera);
+        let look = Look {
+            yaw: controller.angle_x,
+            pitch: controller.angle_y,
+        };
+        let known = view_rotation(controller.gravity, look);
+        let left = self
+            .ease
+            .as_ref()
+            .map_or(Quat::IDENTITY, Ease::rotation_left);
+        let known = crossing.turn * known;
+        let seen = left * known;
+        let look = upright_look(known, gravity);
+        (controller.angle_x, controller.angle_y) = (look.yaw, look.pitch);
+        controller.gravity = gravity;
+        let rotation = seen * view_rotation(gravity, look).inverse();
+        self.ease = Some(Ease {
+            rotation,
+            offset: Vec3::ZERO,
+            least: rotation.angle_between(Quat::IDENTITY) / UPRIGHT_SPEED,
+            elapsed: 0.0,
+            left: 1.0,
+        });
+    }
 }
 
 /// From the view drawn to the turned camera: the rotation and the offset of the drawn view from
@@ -131,7 +191,17 @@ impl GravityTurn {
 struct Ease {
     rotation: Quat,
     offset: Vec3,
+    /// The least it lasts, in seconds, but for who wants no ease at all.
+    least: f32,
     elapsed: f32,
+    /// How much of it was drawn left last.
+    left: f32,
+}
+
+impl Ease {
+    fn rotation_left(&self) -> Quat {
+        Quat::IDENTITY.slerp(self.rotation, self.left)
+    }
 }
 
 /// Slow at both ends.
@@ -163,16 +233,24 @@ pub fn ease_the_gravity_turn(
                 Some(Ease {
                     rotation: drawn.rotation * camera.rotation.inverse(),
                     offset: drawn.translation - camera.translation,
+                    least: 0.0,
                     elapsed: 0.0,
+                    left: 1.0,
                 })
             }
             _ => None,
         };
     }
     if let Some(ease) = &mut turn.ease {
-        let k = (ease.elapsed / duration).min(1.0);
+        let lasts = if duration > 0.0 {
+            duration.max(ease.least)
+        } else {
+            0.0
+        };
+        let k = (ease.elapsed / lasts).min(1.0);
         ease.elapsed += time.delta_secs();
         let e = ease_in_out(if k.is_nan() { 1.0 } else { k });
+        ease.left = 1.0 - e;
         let known = *camera;
         camera.rotation = ease.rotation.slerp(Quat::IDENTITY, e) * known.rotation;
         camera.translation = known.translation + ease.offset * (1.0 - e);
@@ -588,6 +666,44 @@ mod tests {
                 .translation += Vec3::X * 50.0;
             app.update();
             assert!(camera(&app, id).up().y < -0.9);
+        }
+    }
+
+    /// The bug caught: the sky and the ship turning about a player whose frame turns as it
+    /// leaves the Earth, or its look lost.
+    #[test]
+    fn a_crossing_turns_the_camera_with_what_it_sees_and_then_sets_it_upright() {
+        let crossing = Crossing {
+            from: Vec3::new(10.0, 1616.0, 5.0),
+            to: Vec3::new(900.0, 12_000.0, -300.0),
+            turn: Quat::from_axis_angle(Vec3::new(0.6, 0.0, 0.8), 0.5),
+            boost: Vec3::ZERO,
+        };
+        for look in looks().filter(|look| look.pitch.abs() < 0.9) {
+            let before = view_rotation(Gravity::Down, look);
+            let mut controller = CameraController {
+                angle_x: look.yaw,
+                angle_y: look.pitch,
+                ..default()
+            };
+            let mut camera = Transform::from_rotation(before);
+            let mut turn = GravityTurn::default();
+            turn.cross(&crossing, Gravity::Down, &mut controller, &mut camera);
+            let known = view_rotation(
+                controller.gravity,
+                Look {
+                    yaw: controller.angle_x,
+                    pitch: controller.angle_y,
+                },
+            );
+            let left = turn.ease.as_ref().unwrap();
+            // drawn first as the crossing turned it, then eased to the same look, upright
+            let drawn = left.rotation * known;
+            assert!(drawn.angle_between(crossing.turn * before) < 1e-2);
+            let ahead = crossing.turn * before * Vec3::NEG_Z;
+            if ahead.y.abs() < STEEP {
+                assert!((known * Vec3::NEG_Z).distance(ahead) < 1e-2, "{look:?}");
+            }
         }
     }
 }

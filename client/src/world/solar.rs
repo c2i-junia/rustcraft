@@ -10,6 +10,8 @@ use shared::world::solar::{Frame, Planet, Solar, View};
 use shared::TICKS_PER_SECOND;
 
 use crate::camera::CameraController;
+use crate::network::buffered_client::PlayerTickInputsBuffer;
+use crate::player::interpolation::RemoteClock;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::world::time::{ClientTime, DayStill};
@@ -29,16 +31,15 @@ pub struct SolarClock {
 }
 
 impl SolarClock {
-    /// Goes on by `seconds`, toward the tick `world` of the world's clock.
-    fn advance(&mut self, world: u64, running: bool, seconds: f64) {
+    /// Goes on by `seconds`, toward the time `world`.
+    fn advance(&mut self, world: f64, running: bool, seconds: f64) {
         self.running = running;
         if running {
             self.time += seconds * TICKS_PER_SECOND as f64;
         }
-        // the world's clock shows a tick once it is done
-        let lag = world as f64 + 0.5 - self.time;
+        let lag = world - self.time;
         if !running || lag.abs() > JUMP {
-            self.time = world as f64;
+            self.time = world;
         } else {
             self.time += lag * (seconds * CATCH_UP).min(1.0);
         }
@@ -76,17 +77,37 @@ impl Sight {
     }
 }
 
+/// The planets are where they are for the player as it is drawn: aboard, at the time its vehicle
+/// is drawn at, and on its own, at the tick its inputs are simulated at.
 fn run_the_clock(
     mut clock: ResMut<SolarClock>,
-    world: Res<ClientTime>,
-    still: Option<Res<DayStill>>,
-    time: Res<Time>,
+    map: Res<ClientWorldMap>,
+    player: Query<&Player, With<CurrentPlayerMarker>>,
+    (remote, inputs): (
+        Option<Res<RemoteClock>>,
+        Option<Res<PlayerTickInputsBuffer>>,
+    ),
+    (world, still): (Res<ClientTime>, Option<Res<DayStill>>),
+    (time, real): (Res<Time>, Res<Time<Real>>),
 ) {
-    let running = !still.is_some_and(|still| still.0);
-    clock.advance(world.0, running, time.delta_secs_f64());
+    let drawn = || remote?.render_tick(real.elapsed_secs_f64());
+    let simulated = || {
+        let inputs = inputs?;
+        Some(inputs.sim_tick(inputs.last_seq)? as f64)
+    };
+    let aboard = player.single().is_ok_and(|player| player.deck.is_some());
+    let tick = if aboard { drawn() } else { simulated() };
+    let planets = map.blocks.planet_clock();
+    let (now, running) = match tick {
+        Some(tick) => (planets.at(tick), planets.is_running()),
+        // not in the game yet: the world's clock shows a tick once it is done
+        None => (world.0 as f64 + 0.5, !still.is_some_and(|still| still.0)),
+    };
+    clock.advance(now, running, time.delta_secs_f64());
 }
 
-/// Where the camera is in space, from where it was drawn last.
+/// Where the camera is in space: from where it was drawn last, then again once it is placed for
+/// the frame (`GameSet::Camera`), which may be in another frame of the system.
 pub fn sight_system(
     mut sight: ResMut<SolarSight>,
     clock: Res<SolarClock>,
@@ -134,19 +155,19 @@ mod tests {
     #[test]
     fn the_clock_of_the_planets_goes_smoothly_and_follows_the_worlds() {
         let mut clock = SolarClock::default();
-        clock.advance(24_000, true, 0.0);
+        clock.advance(24_000.0, true, 0.0);
         assert_eq!(clock.time, 24_000.0, "it jumps to a world just joined");
         // 144 frames a second, the world a tick every twentieth of one
         let mut before = clock.time;
         for frame in 1..=1440u64 {
-            let world = 24_000 + frame * 20 / 144;
+            let world = (24_000 + frame * 20 / 144) as f64;
             clock.advance(world, true, 1.0 / 144.0);
             let step = clock.time - before;
             assert!(step > 0.0 && step < 0.5, "a step of {step} ticks");
-            assert!((clock.time - world as f64).abs() < 2.0);
+            assert!((clock.time - world).abs() < 2.0);
             before = clock.time;
         }
-        clock.advance(24_100, false, 1.0);
+        clock.advance(24_100.0, false, 1.0);
         assert_eq!(clock.time, 24_100.0, "still with the day");
     }
 }

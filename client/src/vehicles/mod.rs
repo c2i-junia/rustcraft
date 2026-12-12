@@ -21,9 +21,11 @@ use bevy::prelude::*;
 use shared::messages::vehicle::{VehicleMotions, VehicleNews};
 use shared::players::Player;
 use shared::vehicles::{aboard, VehicleId};
+use shared::world::solar::Crossing;
 
-use crate::camera::CameraController;
+use crate::camera::{CameraController, GravityTurn};
 use crate::player::interpolation::RemoteClock;
+use crate::player::smoothing::VisualErrorOffset;
 use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState};
 use crate::world::ClientWorldMap;
@@ -45,6 +47,7 @@ pub fn vehicles_plugin(app: &mut App) {
         .init_resource::<VehicleTracks>()
         .init_resource::<VehicleMeshes>()
         .init_resource::<pilot::Pilot>()
+        .init_resource::<DeckTurn>()
         .add_plugins(overlay::overlay_plugin)
         // Read while the world loads too: the vehicles near the player when it joins (one saved
         // with the world) are told then, once
@@ -132,6 +135,8 @@ fn apply_vehicle_news(
             VehicleNews::Torn { .. } => {}
         }
     }
+    let solar = world.blocks.solar().cloned();
+    let clock = world.blocks.planet_clock();
     for VehicleMotionsSeen(motions) in motions.read() {
         for motion in &motions.motions {
             if let Some(vehicle) = world.blocks.vehicles_mut().get_mut(motion.id) {
@@ -145,14 +150,17 @@ fn apply_vehicle_news(
                 vehicle.chute_open = motion.chute_open;
                 vehicle.charge = motion.charge;
                 vehicle.powered = motion.powered;
-                tracks.push(motion.id, motions.tick, motion, vehicle);
+                let space = solar.as_deref().map(|solar| (solar, clock));
+                tracks.push(motion.id, motions.tick, motion, vehicle, space);
             }
         }
     }
 }
 
 /// Moves each vehicle to its pose at the time drawn: its copy in the world, which the player's
-/// collisions and aim read, and its meshes; meshes again the blocks the player changed.
+/// collisions and aim read, and its meshes; meshes again the blocks the player changed. The local
+/// player aboard one that went into another frame of the solar system goes with it, its view
+/// turned by the crossing.
 fn pose_vehicles(
     time: Res<Time<Real>>,
     clock: Option<Res<RemoteClock>>,
@@ -160,6 +168,13 @@ fn pose_vehicles(
     mut world: ResMut<ClientWorldMap>,
     mut meshes: ResMut<VehicleMeshes>,
     mut roots: Query<&mut Transform, With<VehicleRoot>>,
+    mut player: Query<(&mut Player, &mut VisualErrorOffset), With<CurrentPlayerMarker>>,
+    mut camera: Query<
+        (&mut CameraController, &mut Transform),
+        (Without<VehicleRoot>, Without<CurrentPlayerMarker>),
+    >,
+    (mut turn, mut deck_turn): (ResMut<GravityTurn>, ResMut<DeckTurn>),
+    pilot: Res<pilot::Pilot>,
 ) {
     let render_tick = clock.and_then(|clock| clock.render_tick(time.elapsed_secs_f64()));
     let ids: Vec<VehicleId> = world.blocks.vehicles().ids().collect();
@@ -172,6 +187,27 @@ fn pose_vehicles(
         if !cells.is_empty() {
             meshes.cells_dirty(id, &cells);
             tracks.reweigh(id, vehicle);
+        }
+        for crossing in tracks.crossings_to(id, render_tick) {
+            let Ok((mut player, mut error)) = player.single_mut() else {
+                continue;
+            };
+            if player.deck.is_none_or(|deck| deck.vehicle != id) {
+                continue;
+            }
+            player.position = crossing.point(player.position);
+            player.velocity = crossing.velocity(player.velocity);
+            error.0 = crossing.turn * error.0;
+            deck_turn.cross(&crossing);
+            if let Ok((mut controller, mut camera)) = camera.single_mut() {
+                // who rides a ship in space sees it from its deck, however it is turned: its view
+                // has no up to be set upright to (`pilot::Ride::follow`)
+                if pilot.rides(id) {
+                    turn.carry(&crossing, &mut camera);
+                } else {
+                    turn.cross(&crossing, player.gravity, &mut controller, &mut camera);
+                }
+            }
         }
         if let Some(state) = tracks.state_at(id, render_tick, vehicle) {
             vehicle.pose = state.pose;
@@ -188,6 +224,20 @@ fn pose_vehicles(
     }
 }
 
+/// The vehicle the local player is aboard and how it was turned when last drawn
+/// (`follow_decks`).
+#[derive(Resource, Default)]
+struct DeckTurn(Option<(VehicleId, Quat)>);
+
+impl DeckTurn {
+    /// The vehicle turned with the frame it went into, and the camera too.
+    fn cross(&mut self, crossing: &Crossing) {
+        if let Some((_, rotation)) = &mut self.0 {
+            *rotation = crossing.turn * *rotation;
+        }
+    }
+}
+
 /// Draws the local player aboard a vehicle at its place on the deck as the vehicle is drawn, and
 /// turns its camera with the vehicle's yaw: a player standing still on a turning boat keeps
 /// looking at the same place of the deck.
@@ -195,7 +245,7 @@ fn follow_decks(
     world: Res<ClientWorldMap>,
     mut player: Query<(&mut Player, &mut Transform), With<CurrentPlayerMarker>>,
     mut cameras: Query<&mut CameraController>,
-    mut last_yaw: Local<Option<(VehicleId, f32)>>,
+    mut last: ResMut<DeckTurn>,
 ) {
     let Ok((mut player, mut transform)) = player.single_mut() else {
         return;
@@ -204,21 +254,22 @@ fn follow_decks(
         .deck
         .and_then(|deck| Some((deck.vehicle, world.blocks.vehicles().get(deck.vehicle)?)));
     let Some((id, vehicle)) = aboard else {
-        *last_yaw = None;
+        last.0 = None;
         return;
     };
     aboard::carry(&mut player, &world.blocks);
     transform.translation = player.position;
-    let yaw = aboard::yaw_of(vehicle.pose.rotation);
-    if let Some((last_id, last)) = *last_yaw {
+    let rotation = vehicle.pose.rotation;
+    if let Some((last_id, last)) = last.0 {
         if last_id == id {
-            let turn = (yaw - last + PI).rem_euclid(TAU) - PI;
+            let turn = aboard::yaw_of(rotation) - aboard::yaw_of(last);
+            let turn = (turn + PI).rem_euclid(TAU) - PI;
             for mut camera in &mut cameras {
                 camera.angle_x += turn;
             }
         }
     }
-    *last_yaw = Some((id, yaw));
+    last.0 = Some((id, rotation));
 }
 
 /// How far behind a player seated at the helm of a vehicle its camera is in third person: far

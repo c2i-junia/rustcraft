@@ -129,6 +129,8 @@ pub fn camera_plugin(app: &mut App) {
                 stage_the_camera,
                 crate::player::killcam::aim_the_killcam,
                 play_the_shot,
+                crate::world::solar::sight_system
+                    .run_if(resource_exists::<crate::world::solar::SolarSight>),
                 underwater_fog_system,
             )
                 .chain()
