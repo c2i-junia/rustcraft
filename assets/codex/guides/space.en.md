@@ -21,7 +21,7 @@ Above y 1 500 you weigh nothing: you drift, as in the [[guide:weightlessness|wei
 
 Go over y 1 600 and you leave the world: the Earth is a ball under you, and you are in the open space around it. Come back toward the Earth from any side and you come down on the land there: straight back down, it is the land you left.
 
-- The moon and the planets go around the Earth, each on its way and at its pace. What you see in the sky from the ground is where they are: one goes there.
+- The moon and the planets go around the Earth, each on its way and at its pace: from the ground you see them rise, cross the sky and set. What you see in the sky from the ground is where they are: one goes there.
 - A planet moves: match its speed to come near it, or let it come to you. Once near, you go along with it, and its ground stands still under you.
 - They are all balls, with ground all around. Walk far enough and you turn with the ground; where it slopes, jump from step to step.
 

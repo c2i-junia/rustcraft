@@ -66,6 +66,14 @@ standing in the open space is swept by a planet that comes through. Turning the 
 The moon's orbit is on the sun's path, full on the first day: the phases the game had come out of
 its lighting by the sun. It replaces the moon that was drawn on the sky, in a world with the pack.
 It keeps the home of the Pâle of before: what was built on it stays.
+The orbits of Rouille and Givre lean by 40° and 29° from the horizon of the spawn, about the most
+that keeps them over the bottom of the open space: both rise well into the sky, by day and by night.
+
+**Their look.** The Earth and the planets are drawn by one path (`client/src/world/vault_look/solar`):
+a ball whose colours and relief are painted once on a worker into cube maps, lit by the sun. The
+Earth's are the land itself, wrapped, from the height where its curve shows; a planet's come from
+the blocks and the kind of relief its pack tells, painted again from its chunks once a player has
+seen them. The light of the night is that of the nearest lit planet.
 
 A planet is a **round** `Body`: its norm is the distance. Its gravity for who walks stays one of
 six ways, toward the face of the cube around it; between two faces the ground slopes by 45°, and

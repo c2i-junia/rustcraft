@@ -21,7 +21,7 @@ Au-dessus de y 1 500, tu ne pèses plus rien : tu dérives, comme dans les [[gui
 
 Passe y 1 600 et tu quittes le monde : la Terre est une boule sous toi, et tu es dans l’espace autour d’elle. Reviens vers la Terre par n’importe quel côté et tu redescends sur les terres qui s’y trouvent : tout droit vers le bas, ce sont celles que tu as quittées.
 
-- La lune et les planètes tournent autour de la Terre, chacune sur sa route et à son allure. Ce que tu vois dans le ciel depuis le sol est là où elles sont : on y va.
+- La lune et les planètes tournent autour de la Terre, chacune sur sa route et à son allure : depuis le sol, tu les vois se lever, traverser le ciel et se coucher. Ce que tu vois dans le ciel depuis le sol est là où elles sont : on y va.
 - Une planète bouge : prends sa vitesse pour l’approcher, ou laisse-la venir à toi. Une fois près d’elle, tu l’accompagnes, et son sol est immobile sous toi.
 - Toutes sont des boules, avec du sol tout autour. Marche assez loin et tu tournes avec le sol ; là où il penche, saute de marche en marche.
 

@@ -199,16 +199,18 @@ const MOON: Orbit = Orbit {
     period: DAY * 8 / 7,
     phase: 0.5,
 };
-/// The planets' orbits lie flatter, each leaning its own way, farther and slower.
+/// The planets' orbits lie flatter, each leaning its own way, farther and slower: by 40° and 29°,
+/// about the most that keeps them over the bottom of the open space, so that they rise well over
+/// the horizon of the spawn.
 const ROUILLE: Orbit = Orbit {
     radius: 7600.0,
-    axis: vec3([0.25, 0.966, 0.06]),
+    axis: vec3([0.625039, 0.766044, 0.150009]),
     period: 2 * DAY,
     phase: 0.1,
 };
 const GIVRE: Orbit = Orbit {
     radius: 10_400.0,
-    axis: vec3([-0.12, 0.978, 0.17]),
+    axis: vec3([-0.279582, 0.87462, 0.396074]),
     period: 3 * DAY,
     phase: 0.62,
 };
