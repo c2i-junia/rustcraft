@@ -221,19 +221,42 @@ one layer is laid at once.
 `client/src/ui/hud/claude/`, for the player of the solo world alone:
 
 - **A badge** at the top right for each thread at work (`badges`): a beating light, the task, the
-  time it has taken and what it does (the tool it called and waits for, else its last text). It
-  lingers a few seconds at the end. A click on it, the cursor free (the chat open), opens the
-  thread.
-- **A drawer** (`panel`), the one of the friends (`ui::widgets::drawer`): the threads as cards,
-  Claude first, then the agents at work, then those that ended, each with its light, what it does
-  or its report, its time and its Stop. Enter or a click opens a thread; Escape goes back, then
-  closes. `/claude` alone or F12 (`GameAction::OpenThreads`) opens it.
+  time it has taken at the right edge and what it does (the tool it called and waits for, by its
+  name in the language files and what it asked in words, else its last text; a failed thread
+  says why). Under it, a thin bar while a build rises (see below). It lingers a few seconds at the
+  end. A click on it, the cursor free (the chat open), opens the thread.
+- **A drawer** (`panel`), the one of the friends (`ui::widgets::drawer`): Claude's plan if it wrote
+  one (`plan`), then the threads as cards, Claude first, then the agents at work, then those that
+  ended, each with its light, what it does or its report (or why it failed), its time, its bar and
+  its Stop. Enter or a click opens a thread; Escape goes back, then closes. `/claude` alone or F12
+  (`GameAction::OpenThreads`) opens it.
+- **The plan** (`plan`): Claude calls `plan` (its tool alone, `server/src/agent/plan.rs`) for a
+  request of several tasks, with its steps, each naming the agent that does it by number or title;
+  the game is told `ClaudeNews::Plan { steps }`, whole each time. A box a step: empty, under way,
+  ticked or failed, with its time. A step with an agent follows the agent (a stopped one counts as
+  failed) unless Claude set its `state`; the others take the state Claude gives.
+- **The progress of a thread**, on its card and its badge: only while it lays a build, from the
+  `Build` Activity of each layer (`at`) and the box of the build (`area`): the part of its layers
+  laid, which only rises, until the build is answered. No bar rather than a wrong one.
 - **A transcript** (`transcript`), as Claude Code's: what the thread was asked, its texts, each
-  tool called with its arguments made short and the answer under it (an error in red), the agents
-  that ended, the end of each answer with its time and turns. It follows its end unless the
-  player scrolled up.
+  tool called on one line (`tools`: a dot that turns from waiting to done or refused, the tool's
+  name, what it asked in words rather than JSON, cut to the width), which a click unfolds with its
+  answer; a refusal shows under it, folded or not. Then the agents that ended, the end of each
+  answer with its time and turns over a rule. An empty thread says so. It follows its end unless
+  the player scrolled up.
+- **Pictures** (`gallery`): the game keeps a smaller copy (512 x 320) of the last pictures of each
+  thread (`picture::Gallery`, 6 a thread and 24 in all), told by `ClaudeNews::Look { thread }`;
+  the transcript shows a thumbnail in place of the call of `look`, the n-th picture of a thread
+  for its n-th call. A click shows it large over the game; a click or Escape closes it.
+- **A toast** as an agent ends (`notices`): its title, how it ended, and where it worked from the
+  player ("40 m north"), from its last Activity.
 - **A field** at the foot of the drawer, which writes to the thread shown, and to Claude from the
   list.
+- **A word to Claude** without the drawer (`ask`): Talk to Claude (`GameAction::TalkToClaude`,
+  the period by default) opens a field over the hotbar, under a line that tells the block aimed at
+  and its distance, as `here` will. Enter writes to Claude (`ClaudeOrder::Tell` to `MAIN_THREAD`,
+  which the server anchors where the player is as it takes it, as `/claude`), Escape closes; the
+  game goes on behind.
 
 Their work shows in the world too (`scene`, `builders`, `marks`, from the state of `crew`), as the
 server tells it with `ClaudeNews::Activity { thread, kind, at, area }` at each tool that names a
