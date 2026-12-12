@@ -16,7 +16,7 @@ use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkIns
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::markup::lang_line;
-use shared::messages::{GhostStyle, ServerToClientMessage};
+use shared::messages::ServerToClientMessage;
 use shared::players::blocks::UsedItem;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
@@ -542,22 +542,23 @@ fn a_duel_of_collapse_counts_the_seconds_up() {
         world_map.players.get_mut(&faller).unwrap().position.y = 10.0;
         clock.tick(2, &mut mods, &mut world_map);
         assert_eq!(feet(&world_map, 1), Vec3::new(0.5, 65.0, 0.5), "round over");
+        // The last fall of every round plays again on the client of each player, which draws
+        // it from what it received (`client::replay`), the floors as they were: the server
+        // names the window and whom it shows first
+        let replays: Vec<_> = mods
+            .take_replays()
+            .into_iter()
+            .filter_map(|(player, view)| Some((player, view?)))
+            .collect();
+        for player in [1, 2] {
+            let view = replays.iter().find(|(to, _)| *to == player);
+            assert!(
+                view.is_some_and(|(_, view)| view.from < view.to && !view.focus.is_empty()),
+                "the replay of the round {round} to {player}: {replays:?}"
+            );
+        }
         if round == 2 {
-            // The last fall plays again, each player drawn as itself, to each of them, over
-            // the floor as it was: the floors are gone from the world, not from the replay
-            let replays = clock.1.iter().filter(|(_, message)| {
-                matches!(message, ServerToClientMessage::GhostStart(view)
-                    if view.style == GhostStyle::Replay)
-            });
-            assert_eq!(replays.count(), 4, "two players, to each of them");
-            let edge = IVec3::new(-8, 50, 0);
-            assert_eq!(block_at(&world_map, edge), None);
-            let drawn = clock.1.iter().any(|(_, message)| {
-                matches!(message, ServerToClientMessage::BlockUpdates(updates)
-                    if updates.updates.iter().any(|u| u.position == edge
-                        && u.block.map(|block| block.id) == Some(snow)))
-            });
-            assert!(drawn, "the top floor drawn as it was");
+            assert_eq!(block_at(&world_map, IVec3::new(-8, 50, 0)), None);
         }
         assert!(mods.take_notices().is_empty(), "the pack still runs");
         if round < 2 {

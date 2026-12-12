@@ -71,6 +71,7 @@ mod preload;
 mod progress;
 mod raw_client;
 mod release_notes;
+mod replay;
 mod review;
 mod round_ceremony;
 mod scenery;
