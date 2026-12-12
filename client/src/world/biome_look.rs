@@ -24,6 +24,7 @@ use shared::world::{AmbientParticles, BiomeDef, BiomeLook, TerrainNoises, Tint};
 use crate::frame_work::{self, Work};
 use crate::portal::PortalCamera;
 use crate::state::GameState;
+use crate::world::vault_look::solar::sky::SolarSky;
 use crate::world::WorldBiomes;
 
 /// A tint as numbers that add up over columns: its colour in linear RGB times its strength, and
@@ -314,11 +315,13 @@ impl BiomeAir {
 }
 
 /// Keeps `BiomeAir` up to date: computes the look of the columns around the camera, on the task
-/// pool, as it moves, and eases the look shown toward it.
+/// pool, as it moves, and eases the look shown toward it. Out of the air of the Earth, in the
+/// open space or on another planet, no biome has any.
 pub fn biome_air_system(
     biomes: Option<Res<WorldBiomes>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     time: Res<Time>,
+    solar: Option<Res<SolarSky>>,
     mut air: ResMut<BiomeAir>,
 ) {
     let Some(biomes) = biomes else {
@@ -330,6 +333,14 @@ pub fn biome_air_system(
     if !air.active {
         return;
     }
+    let out_of_the_air = solar.and_then(|s| s.0).is_some_and(|sky| sky.open > 0.5);
+    if out_of_the_air {
+        // asked for again on the way back
+        (air.asked, air.task) = (None, None);
+        if air.target != PlaceLook::default() {
+            air.target = default();
+        }
+    }
     if let Some(task) = air.task.as_mut() {
         if let Some(look) = block_on(future::poll_once(task)) {
             air.target = look;
@@ -337,7 +348,7 @@ pub fn biome_air_system(
         }
     }
     let eye = cameras.iter().next().map(GlobalTransform::translation);
-    if let Some(eye) = eye {
+    if let Some(eye) = eye.filter(|_| !out_of_the_air) {
         let column = eye.xz().floor().as_ivec2();
         if air.task.is_none() && air.moved(column) {
             let noises = Arc::clone(&biomes.0);
@@ -480,5 +491,40 @@ mod tests {
     fn a_world_of_the_classic_biomes_computes_nothing_for_the_camera() {
         let noises = TerrainNoises::with(42, &WorldGenSettings::legacy(), Biomes::classic());
         assert!(!sets_place_look(&noises));
+    }
+
+    #[test]
+    fn no_biome_has_air_out_of_that_of_the_earth() {
+        use crate::world::vault_look::solar::sky::Sky;
+        let noises = TerrainNoises::with(42, &WorldGenSettings::legacy(), Biomes::classic());
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .insert_resource(WorldBiomes(Arc::new(noises)))
+            .init_resource::<SolarSky>()
+            .init_resource::<BiomeAir>()
+            .add_systems(Update, biome_air_system);
+        app.update();
+        let birds = PlaceLook {
+            ambience: Some(("birds".to_string(), 1.)),
+            ..default()
+        };
+        let mut air = app.world_mut().resource_mut::<BiomeAir>();
+        air.active = true;
+        air.target = birds.clone();
+        for (open, target) in [(0., birds), (1., PlaceLook::default())] {
+            app.insert_resource(SolarSky(Some(Sky {
+                turn: Quat::IDENTITY,
+                sun: Vec3::Y,
+                height: 1.,
+                open,
+                night: Vec3::Y,
+                night_light: 1.,
+                dust: 0.,
+                up: Vec3::Y,
+                ground: Vec4::ZERO,
+            })));
+            app.update();
+            assert_eq!(app.world().resource::<BiomeAir>().target, target, "{open}");
+        }
     }
 }
