@@ -3,6 +3,9 @@
 //! to hide what falls under it. Leaves, glass and cacti stop it; water stops it at its surface;
 //! grass, flowers and torches let it through to the ground.
 //!
+//! The particles of the biomes (`motes.rs`) fly under the crowns of the trees too: while they are
+//! drawn, a second map, `OcclusionMap::under_leaves`, holds the ground under the leaves.
+//!
 //! The heights lie in a texture of one texel per column, wrapped around like the climate map:
 //! the column `(x, z)` is at `(x, z)` modulo its size. It holds the chunk columns within
 //! `REACH` of the camera's. A chunk column is scanned again when one of its chunks comes or
@@ -15,7 +18,7 @@ use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use shared::world::liquid::surface_height;
-use shared::world::{BlockTransparency, Chunk, ChunkMap, MAX_VERTICAL_RENDER_DISTANCE};
+use shared::world::{BlockId, BlockTransparency, Chunk, ChunkMap, MAX_VERTICAL_RENDER_DISTANCE};
 use shared::CHUNK_SIZE;
 
 use crate::portal::PortalCamera;
@@ -47,8 +50,14 @@ const COLUMNS_PER_FRAME: usize = 12;
 const VERTICAL_REACH: i32 = MAX_VERTICAL_RENDER_DISTANCE + 2;
 
 /// Whether `block` stops the rain: any block but the decorations, which are no shelter.
-fn stops_rain(block: shared::world::BlockId) -> bool {
+fn stops_rain(block: BlockId) -> bool {
     block.get_visibility() != BlockTransparency::Decoration
+}
+
+/// Whether `block` is ground or a roof for what flies under the crowns: what stops the rain, but
+/// the leaves.
+pub(crate) fn stops_under_leaves(block: BlockId) -> bool {
+    stops_rain(block) && block.sapling().is_none()
 }
 
 /// The chunks of the chunk column `column` held in `map` from `top` down to `bottom`, with their
@@ -62,15 +71,15 @@ fn column_chunks(map: &ChunkMap, column: IVec2, top: i32, bottom: i32) -> Vec<(i
 }
 
 /// The height at which the precipitation stops at the column `local` (x, z in its chunk),
-/// looking down through `chunks` (`column_chunks`): the top of its highest block that stops it,
-/// or the surface of its water; `OPEN` for none.
-fn stop_height(chunks: &[(i32, &Chunk)], local: IVec2) -> f32 {
+/// looking down through `chunks` (`column_chunks`): the top of its highest block that `stops`
+/// it, or the surface of its water; `OPEN` for none.
+fn stop_height(chunks: &[(i32, &Chunk)], local: IVec2, stops: fn(BlockId) -> bool) -> f32 {
     for &(chunk_y, chunk) in chunks {
         for local_y in (0..CHUNK_SIZE).rev() {
             let Some(block) = chunk.get(IVec3::new(local.x, local_y, local.y)) else {
                 continue;
             };
-            if !stops_rain(block.id) {
+            if !stops(block.id) {
                 continue;
             }
             let y = (chunk_y * CHUNK_SIZE + local_y) as f32;
@@ -128,6 +137,8 @@ fn write_height(data: &mut [u8], x: i32, z: i32, height: f32) {
 #[derive(Resource)]
 pub struct OcclusionMap {
     pub image: Handle<Image>,
+    /// What stops what falls.
+    stops: fn(BlockId) -> bool,
     /// The chunk column whose columns each slot of the map holds, by slot, once scanned.
     slots: HashMap<IVec2, IVec2>,
     /// The chunk columns of the map to scan again.
@@ -147,9 +158,18 @@ impl OcclusionMap {
     pub fn new(images: &mut Assets<Image>) -> Self {
         Self {
             image: images.add(new_occlusion_map()),
+            stops: stops_rain,
             slots: HashMap::new(),
             dirty: HashSet::new(),
             centre: None,
+        }
+    }
+
+    /// A map as `new`, of the ground under the leaves of the trees.
+    pub fn under_leaves(images: &mut Assets<Image>) -> Self {
+        Self {
+            stops: stops_under_leaves,
+            ..Self::new(images)
         }
     }
 
@@ -225,7 +245,8 @@ impl OcclusionMap {
                 position.x.rem_euclid(CHUNK_SIZE),
                 position.z.rem_euclid(CHUNK_SIZE),
             );
-            writes.push((position.x, position.z, stop_height(&chunks, local)));
+            let height = stop_height(&chunks, local, self.stops);
+            writes.push((position.x, position.z, height));
         }
 
         let mut nearest: Vec<IVec2> = self.dirty.iter().copied().collect();
@@ -239,7 +260,7 @@ impl OcclusionMap {
             for x in 0..CHUNK_SIZE {
                 for z in 0..CHUNK_SIZE {
                     let height = if known {
-                        stop_height(&chunks, IVec2::new(x, z))
+                        stop_height(&chunks, IVec2::new(x, z), self.stops)
                     } else {
                         UNKNOWN
                     };
@@ -328,7 +349,7 @@ pub fn forget_occlusion_map(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::world::{BlockData, BlockDirection, BlockId};
+    use shared::world::{BlockData, BlockDirection};
 
     fn block(id: BlockId) -> BlockData {
         BlockData::new(id, BlockDirection::Front)
@@ -352,12 +373,26 @@ mod tests {
     }
 
     fn stop_at(map: &ChunkMap, x: i32, z: i32) -> f32 {
+        stop_of(map, x, z, stops_rain)
+    }
+
+    fn stop_of(map: &ChunkMap, x: i32, z: i32, stops: fn(BlockId) -> bool) -> f32 {
         let column = chunk_column(x, z);
         let chunks = column_chunks(map, column, 10, -10);
         stop_height(
             &chunks,
             IVec2::new(x.rem_euclid(CHUNK_SIZE), z.rem_euclid(CHUNK_SIZE)),
+            stops,
         )
+    }
+
+    #[test]
+    fn the_ground_under_a_crown_is_found_through_its_leaves_and_not_through_a_roof() {
+        let mut map = ground();
+        map.set_block(IVec3::new(5, 70, 4), block(BlockId::OakLeaves));
+        assert_eq!(stop_of(&map, 5, 4, stops_under_leaves), 64.);
+        map.set_block(IVec3::new(5, 67, 4), block(BlockId::OakPlanks));
+        assert_eq!(stop_of(&map, 5, 4, stops_under_leaves), 68.);
     }
 
     #[test]

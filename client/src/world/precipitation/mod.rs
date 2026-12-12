@@ -1,5 +1,6 @@
 //! The rain and the snow: where they fall (`occlusion.rs`, and the climate map, which tells
-//! rain from snow), and how they are drawn (`render.rs`, `precipitation.wgsl`).
+//! rain from snow), and how they are drawn (`render.rs`, `precipitation.wgsl`), with the
+//! particles that float in the air of the biomes (`motes.rs`).
 
 use bevy::prelude::*;
 
@@ -8,12 +9,14 @@ use crate::portal::PortalCamera;
 use crate::state::GameState;
 use crate::world::weather::ClientWeather;
 use crate::world::{ClientWorldMap, GraphicsSettings, MaterialResource, ShaderQuality};
+use motes::{motes_system, Motes};
 use occlusion::{forget_occlusion_map, update_occlusion_map_system, OcclusionMap};
 use render::{
     precipitation_render_plugin, PrecipitationDraw, PrecipitationParams, PrecipitationSources,
     PrecipitationView, UnderWaterView,
 };
 
+pub mod motes;
 pub mod occlusion;
 pub mod render;
 
@@ -22,12 +25,14 @@ pub fn precipitation_plugin(app: &mut App) {
     app.add_plugins(precipitation_render_plugin)
         .init_resource::<OcclusionMap>()
         .add_systems(OnEnter(GameState::Game), forget_occlusion_map)
+        .init_resource::<Motes>()
         .add_systems(OnExit(GameState::Game), stop_drawing_precipitation)
         .add_systems(
             Update,
             (
                 update_occlusion_map_system,
-                precipitation_draw_system,
+                motes_system,
+                precipitation_draw_system.after(motes_system),
                 mark_views_under_water,
             )
                 .run_if(in_state(GameState::Game)),
@@ -49,32 +54,43 @@ pub fn counts(quality: ShaderQuality) -> PrecipitationParams {
         rain,
         snow,
         splashes,
-        level: 0.,
         opacity,
         sheets,
-        ash: 0.,
+        ..default()
     }
 }
 
-/// Tells the pass of the rain and the snow what to draw: nothing while nothing falls. Whether a
-/// view draws them is its own (`UnderWaterView`).
+/// Tells the pass of the rain and the snow what to draw: nothing while nothing falls, nor
+/// floats in the air (`Motes`). Whether a view draws them is its own (`UnderWaterView`).
 fn precipitation_draw_system(
     weather: Res<ClientWeather>,
     graphics: Res<GraphicsSettings>,
     materials: Res<MaterialResource>,
     occlusion: Res<OcclusionMap>,
+    motes: Res<Motes>,
     mut draw: ResMut<PrecipitationDraw>,
 ) {
     let level = weather.precipitation();
     let ash = weather.local_ash * weather.open();
-    let sources = (level > 0. || ash > 0.).then(|| PrecipitationSources {
+    let falls = level > 0. || ash > 0.;
+    let floating = motes.shown();
+    let sources = (falls || floating.is_some()).then(|| PrecipitationSources {
         weather: materials.weather.clone(),
         climate: materials.climate_map.clone(),
         occlusion: occlusion.image.clone(),
+        ground: floating
+            .map_or(&occlusion.image, |(ground, ..)| &ground.image)
+            .clone(),
         params: PrecipitationParams {
             level,
             ash,
-            ..counts(graphics.shaders)
+            motes: floating.map_or(0., |(_, _, count)| count),
+            mote_kind: floating.map_or(0, |(_, kind, _)| kind as u32),
+            ..if falls {
+                counts(graphics.shaders)
+            } else {
+                default()
+            }
         },
     });
     if draw.0 != sources {
@@ -102,8 +118,9 @@ fn mark_views_under_water(
     }
 }
 
-fn stop_drawing_precipitation(mut draw: ResMut<PrecipitationDraw>) {
+fn stop_drawing_precipitation(mut draw: ResMut<PrecipitationDraw>, mut motes: ResMut<Motes>) {
     draw.0 = None;
+    *motes = Motes::default();
 }
 
 #[cfg(test)]
@@ -133,7 +150,7 @@ mod tests {
             level: 1.,
             opacity: 1.,
             sheets: 2,
-            ash: 0.,
+            ..default()
         };
         assert_eq!(params.vertices(), 6 * 14 + 12 * 3 + 2 * 6 * SHEET_SEGMENTS);
     }
@@ -160,6 +177,7 @@ mod tests {
             .init_resource::<ClientWorldMap>()
             .init_resource::<OcclusionMap>()
             .init_resource::<PrecipitationDraw>()
+            .init_resource::<Motes>()
             .add_systems(Update, (precipitation_draw_system, mark_views_under_water));
         let mut map = app.world_mut().resource_mut::<ClientWorldMap>();
         map.blocks

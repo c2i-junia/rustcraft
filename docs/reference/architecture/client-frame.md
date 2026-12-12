@@ -323,6 +323,15 @@ surface), scanned again when chunks come and go and the same frame a block chang
 column not scanned yet, after a jump or in a new world, stops everything. The rain
 rings the water in `chunk.wgsl`'s `water_normal`, in every preset that draws its waves.
 
+The same pass draws the particles that float in the air of the biomes (`BiomeLook::particles`,
+`motes.rs`): fireflies, pollen, leaves and petals falling, sand and snow blown over the ground,
+spores, ash. At most a thousand, of one kind at a time, in a box around the eye of the player's
+camera only; as many as the share of the columns around that have them (`BiomeAir`), eased, so
+that they come and go a few at a time. They fly over the ground under the crowns of the trees, a
+second occlusion map that the leaves do not stop (`OcclusionMap::under_leaves`), made and kept only
+while there are some. How each kind looks and moves is `mote_of` in `precipitation.wgsl`; none is
+drawn with the Effects off.
+
 In High and Ultra (`ShaderFeatures::wet`) the world gets wet; elsewhere the wetness reaches the
 shaders as 0 and every wet term is skipped. The chunks bind the occlusion map at 108, so that
 `chunk.wgsl` wets only the faces the rain reaches, and each block texture has a surface
@@ -357,6 +366,11 @@ Effects volume, at the nearest sources within 64 blocks (`loops_to_play`), loude
 and the more blocks, the loops of one sound softened together so that their sum is no louder
 than the loudest of them (no clipping); a loop follows its sound to the next source rather than starting again,
 fades in and out, and is kept 2 blocks from the ears toward its source, as the thunder.
+
+The ambience of the biomes around the camera (`BiomeLook::ambience`) is a bed, a loop without a
+place, on the Weather volume (`play_biome_beds`): as loud as the share of the columns around that
+have it and as the player stands in the open, it fades into the next one as the biome or, for the
+two loops of `"day|night"`, the hour changes.
 
 The network is polled in `PreUpdate`, every frame, and the inputs are uploaded in
 `FixedUpdate`. A message of chunks of 4 KiB or more is decoded on the compute pool, and the

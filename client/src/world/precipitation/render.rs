@@ -1,5 +1,6 @@
-//! The pass that draws the rain, the snow and the splashes (`precipitation.wgsl`): no mesh and
-//! no entity, every drop placed and moved by the vertex shader from its index and the time.
+//! The pass that draws the rain, the snow, the splashes and the particles of the biomes
+//! (`motes.rs`), all in `precipitation.wgsl`: no mesh and no entity, every drop placed and moved
+//! by the vertex shader from its index and the time.
 //!
 //! It runs in Bevy's `Core3d` schedule after the TAA and before the bloom and the tonemapping,
 //! into the main texture of the camera of the player. The TAA keeps most of the frame before
@@ -77,16 +78,26 @@ pub struct PrecipitationParams {
     /// How much of an eruption's ash falls over the camera, from 0 to 1
     /// (`ClientWeather::local_ash`): the flakes fall as grey ash, whatever the climate.
     pub ash: f32,
+    /// The particles of the biomes shown (`motes.rs`), the last one fading in, and their kind,
+    /// an `AmbientParticles` as a number.
+    pub motes: f32,
+    pub mote_kind: u32,
 }
 
 /// The segments of a sheet of rain around the eye, each a quad (`precipitation.wgsl`).
 pub const SHEET_SEGMENTS: u32 = 48;
 
 impl PrecipitationParams {
-    /// The vertices the pass draws: six for a drop or a flake, twelve for a splash, its ring
-    /// on the ground and its droplets, and six for each segment of a sheet.
+    /// The vertices of what falls: six for a drop or a flake, twelve for a splash, its ring
+    /// on the ground and its droplets, and six for each segment of a sheet. Those of the
+    /// particles of the biomes come after them (`mote_vertices`).
     pub fn vertices(&self) -> u32 {
         6 * (self.rain + self.snow) + 12 * self.splashes + 6 * SHEET_SEGMENTS * self.sheets
+    }
+
+    /// The vertices of the particles of the biomes: six each.
+    pub fn mote_vertices(&self) -> u32 {
+        6 * self.motes.ceil() as u32
     }
 }
 
@@ -101,6 +112,9 @@ pub struct PrecipitationSources {
     pub weather: Handle<ShaderBuffer>,
     pub climate: Handle<Image>,
     pub occlusion: Handle<Image>,
+    /// The ground under the crowns, over which the particles of the biomes fly
+    /// (`OcclusionMap::under_leaves`); the occlusion map while there are none.
+    pub ground: Handle<Image>,
     pub params: PrecipitationParams,
 }
 
@@ -166,6 +180,7 @@ impl FromWorld for PrecipitationPipeline {
                         texture_2d(TextureSampleType::Float { filterable: false }),
                         texture_2d(TextureSampleType::Float { filterable: true }),
                         depth,
+                        texture_2d(TextureSampleType::Float { filterable: false }),
                     ),
                 ),
             )
@@ -286,16 +301,19 @@ fn prepare_precipitation_bind_groups(
     for (entity, depth, msaa, under_water, own_occlusion) in &views {
         let resources = sources.filter(|_| !under_water).and_then(|sources| {
             let occlusion = own_occlusion.map_or(&sources.occlusion, |own| &own.0);
+            let occlusion = images.get(occlusion)?;
             Some((
                 sources,
                 buffers.get(&sources.weather)?,
-                images.get(occlusion)?,
+                occlusion,
+                // not on the GPU yet in the frame it is made
+                images.get(&sources.ground).unwrap_or(occlusion),
                 images.get(&sources.climate)?,
                 view_uniforms.uniforms.binding()?,
                 globals.buffer.binding()?,
             ))
         });
-        let Some((sources, weather, occlusion, climate, view, globals)) = resources else {
+        let Some((sources, weather, occlusion, ground, climate, view, globals)) = resources else {
             commands.entity(entity).remove::<PrecipitationBindGroup>();
             continue;
         };
@@ -322,11 +340,18 @@ fn prepare_precipitation_bind_groups(
                 &occlusion.texture_view,
                 &climate.texture_view,
                 depth.view(),
+                &ground.texture_view,
             )),
         );
+        // The particles are those of the biomes around the player: none behind the twin of a
+        // portal, whose view has an occlusion map of its own
+        let motes = match own_occlusion {
+            None => sources.params.mote_vertices(),
+            Some(_) => 0,
+        };
         commands.entity(entity).insert(PrecipitationBindGroup {
             bind_group,
-            vertices: sources.params.vertices(),
+            vertices: sources.params.vertices() + motes,
         });
     }
 }

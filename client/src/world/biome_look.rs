@@ -6,7 +6,8 @@
 //! are blended, which `chunk.wgsl` reads on the faces of the water. The rest belongs to the
 //! camera: the mean of the looks of the columns around it (`AirLook`), eased over time
 //! (`BiomeAir`), which the fog (`underwater_fog_system`), the sky (`WeatherShading::sky_tint`,
-//! the tint dome of `overcast.rs`) and the ambience read.
+//! the tint dome of `overcast.rs`), the particles (`precipitation/motes.rs`) and the ambience
+//! (`play_biome_beds`) read.
 //!
 //! A tint adds up over columns as its linear colour times its strength, and its strength
 //! (`tint_sum`): the mean of these is the mean colour of the tints, each weighing its strength,
@@ -368,7 +369,7 @@ pub fn biome_look_plugin(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::world::Biomes;
+    use shared::world::{Biomes, WorldGenSettings};
 
     fn look(water: Option<Tint>) -> BiomeLook {
         BiomeLook {
@@ -477,6 +478,7 @@ mod tests {
 
     #[test]
     fn a_world_of_the_classic_biomes_computes_nothing_for_the_camera() {
-        assert!(!sets_place_look(&TerrainNoises::new(42)));
+        let noises = TerrainNoises::with(42, &WorldGenSettings::legacy(), Biomes::classic());
+        assert!(!sets_place_look(&noises));
     }
 }

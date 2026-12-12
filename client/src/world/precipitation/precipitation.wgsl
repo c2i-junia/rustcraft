@@ -8,7 +8,9 @@
 // The vertices are, in order: six for each drop of rain, six for each flake of snow, twelve
 // for each splash (a ring on the ground, and droplets thrown up), and six for each segment of
 // the sheets of rain, cylinders around the eye on which the fine drops far off are drawn as a
-// pattern that falls. A drop beyond the part shown is folded into a point, which draws nothing.
+// pattern that falls; then six for each particle of the biomes around (`motes.rs`), which
+// floats in a box of its own. A drop beyond the part shown is folded into a point, which draws
+// nothing.
 
 #import bevy_render::view::View
 #import bevy_render::globals::Globals
@@ -26,6 +28,9 @@ struct Params {
     sheets: u32,
     // How much of an eruption's ash falls: the flakes fall as ash, whatever the climate
     ash: f32,
+    // The particles of the biomes shown, the last one fading in, and their kind, a `MOTE_…`
+    motes: f32,
+    mote_kind: u32,
 }
 
 // The colour of a flake of ash, as a share of the light of the sky
@@ -44,6 +49,8 @@ const ASH_FLAKE: vec3<f32> = vec3(0.42, 0.4, 0.38);
 #else
 @group(0) @binding(6) var depth: texture_depth_2d;
 #endif
+// For each column around the camera, as `occlusion`, the height of the ground under the crowns
+@group(0) @binding(7) var ground: texture_2d<f32>;
 
 // The values of `PrecipitationKind`, and what a sprite is
 const RAIN: u32 = 0u;
@@ -52,6 +59,18 @@ const NOTHING: u32 = 2u;
 const SPLASH_RING: u32 = 3u;
 const SPLASH_CROWN: u32 = 4u;
 const SHEET: u32 = 5u;
+const LEAF: u32 = 6u;
+const GLOW: u32 = 7u;
+
+// The particles of the biomes, `AmbientParticles` in `shared`
+const MOTE_FIREFLIES: u32 = 1u;
+const MOTE_POLLEN: u32 = 2u;
+const MOTE_FALLING_LEAVES: u32 = 3u;
+const MOTE_PETALS: u32 = 4u;
+const MOTE_SAND: u32 = 5u;
+const MOTE_SNOW_DUST: u32 = 6u;
+const MOTE_SPORES: u32 = 7u;
+const MOTE_ASH: u32 = 8u;
 
 // `SNOW_LINE` of the generation, in `shared`: above it, what falls is snow, give or take
 // `SNOW_BAND` blocks from a drop to the next
@@ -490,6 +509,208 @@ fn sheet(index: u32, segment: u32, corner: vec2<f32>) -> VertexOutput {
     return out;
 }
 
+// How the particles of a biome look and move: the half width of their box around the eye, its
+// height and how far it reaches under the eye, as a `Band`; their half width, in blocks, the
+// least and the most; how fast they come down, in blocks per second, the least and the most (they
+// rise below 0); how much of the wind carries them (as `SNOW_DRIFT`, see `DRIFT_WRAP`), and how
+// fast they blow along it whatever its strength; how wide they sway; how high over the ground
+// they fly; how long they are drawn along their way, 0 for those as long as wide; how opaque they
+// are, and the sprite they are drawn as.
+struct Mote {
+    extent: vec3<f32>,
+    size: vec2<f32>,
+    fall: vec2<f32>,
+    wind: f32,
+    blow: f32,
+    sway: f32,
+    rise: f32,
+    streak: f32,
+    alpha: f32,
+    kind: u32,
+}
+
+fn mote_of(kind: u32) -> Mote {
+    switch kind {
+        case MOTE_FIREFLIES: {
+            return Mote(vec3(20.0, 16.0, 8.0), vec2(0.1, 0.16), vec2(0.0), 0.0, 0.0, 1.4, 5.0, 0.0, 1.0, GLOW);
+        }
+        case MOTE_POLLEN: {
+            return Mote(vec3(12.0, 12.0, 6.0), vec2(0.02, 0.036), vec2(-0.05, 0.12), 0.4, 0.0, 0.5, 8.0, 0.0, 0.9, SNOW);
+        }
+        case MOTE_FALLING_LEAVES: {
+            return Mote(vec3(16.0, 18.0, 8.0), vec2(0.07, 0.11), vec2(0.5, 0.9), 0.8, 0.0, 0.7, 12.0, 0.0, 1.0, LEAF);
+        }
+        case MOTE_PETALS: {
+            return Mote(vec3(16.0, 16.0, 7.0), vec2(0.04, 0.065), vec2(0.35, 0.65), 0.8, 0.3, 0.8, 12.0, 0.0, 1.0, LEAF);
+        }
+        case MOTE_SAND: {
+            return Mote(vec3(16.0, 8.0, 5.0), vec2(0.02, 0.045), vec2(0.0, 0.25), 2.0, 5.0, 0.1, 4.0, 0.5, 0.8, RAIN);
+        }
+        case MOTE_SNOW_DUST: {
+            return Mote(vec3(18.0, 12.0, 6.0), vec2(0.018, 0.04), vec2(0.15, 0.5), 2.0, 2.0, 0.4, 7.0, 0.0, 0.85, SNOW);
+        }
+        case MOTE_SPORES: {
+            return Mote(vec3(12.0, 12.0, 6.0), vec2(0.03, 0.055), vec2(-0.16, 0.04), 0.2, 0.0, 0.6, 7.0, 0.0, 0.9, SNOW);
+        }
+        default: {
+            return Mote(vec3(15.0, 16.0, 7.0), vec2(0.022, 0.05), vec2(0.35, 0.8), 0.8, 0.0, 0.4, 40.0, 0.0, 0.85, SNOW);
+        }
+    }
+}
+
+// The colour of a particle of `kind` picked by `pick`, in linear RGB, as a share of the light of
+// the sky; of a firefly, its own light.
+fn mote_color(kind: u32, pick: f32) -> vec3<f32> {
+    switch kind {
+        case MOTE_FIREFLIES: {
+            return mix(vec3(0.75, 1.0, 0.22), vec3(1.0, 0.85, 0.25), pick);
+        }
+        case MOTE_POLLEN: {
+            return vec3(2.2, 1.7, 0.6);
+        }
+        case MOTE_FALLING_LEAVES: {
+            var leaves = array(
+                vec3(0.85, 0.5, 0.06), vec3(0.8, 0.28, 0.04), vec3(0.6, 0.09, 0.03), vec3(0.33, 0.17, 0.06),
+            );
+            return leaves[u32(pick * 3.999)];
+        }
+        case MOTE_PETALS: {
+            return mix(vec3(1.2, 0.5, 0.68), vec3(1.3, 0.95, 1.05), pick);
+        }
+        case MOTE_SAND: {
+            return mix(vec3(0.8, 0.52, 0.26), vec3(1.9, 1.5, 0.95), pick);
+        }
+        case MOTE_SNOW_DUST: {
+            return vec3(1.45);
+        }
+        case MOTE_SPORES: {
+            return mix(vec3(0.55, 1.1, 0.85), vec3(0.9, 0.8, 1.2), pick);
+        }
+        default: {
+            return ASH_FLAKE;
+        }
+    }
+}
+
+// The particle `index` of the biomes, at its corner `corner`: it floats over the ground under the
+// crowns, in a box around the eye that it wraps around.
+fn mote(index: u32, corner: vec2<f32>) -> VertexOutput {
+    let kind = params.mote_kind;
+    let look = mote_of(kind);
+    let r = random4(index * 2u + 0x51ed270bu);
+    let s = random4(index * 2u + 0x3c6ef372u);
+    let time = globals.time;
+    let extent = look.extent;
+    let size = vec3(2.0 * extent.x, extent.y, 2.0 * extent.x);
+    let eye = view.world_position;
+    let low = eye - vec3(extent.x, extent.z, extent.x);
+    let start = r.xyz * size;
+    let phase = s.w * 6.2832;
+    let pace = mix(0.5, 1.1, s.z);
+    let swaying = look.sway * mix(0.5, 1.0, s.y) * vec3(
+        sin(pace * time + phase),
+        0.35 * sin(1.31 * pace * time + 2.3 * phase),
+        cos(0.83 * pace * time + 1.7 * phase),
+    );
+    let speed = mix(look.fall.x, look.fall.y, s.x);
+    let wind = wind_drift(start.xz, time) * look.wind;
+    let along = weather.wind.xy / max(length(weather.wind.xy), 0.01) * look.blow * mix(0.7, 1.3, s.y);
+
+    var at: vec3<f32>;
+    var floor_height: f32;
+    if kind == MOTE_FIREFLIES {
+        // About a spot of its own over the ground
+        at = wrap(vec3(start.x, 0.0, start.z), low, size);
+        floor_height = textureLoad(ground, texel_of(floor(at.xz), textureDimensions(ground)), 0).r;
+        at.y = floor_height + 0.8 + 2.4 * r.y * r.y;
+        at += swaying;
+    } else {
+        let blown = along * time + wind.xy;
+        at = wrap(start + vec3(blown.x, -speed * time, blown.y) + swaying, low, size);
+        floor_height = textureLoad(ground, texel_of(floor(at.xz), textureDimensions(ground)), 0).r;
+    }
+    let over = at.y - floor_height;
+    let crown = stop_height(floor(at.xz));
+    let under_crown = crown > floor_height + 0.01 && crown < UNKNOWN;
+    // Nothing under the ground or a roof, nor where the world is not loaded; the leaves come
+    // from the crowns, not from above them
+    if over < 0.0 || over > look.rise || crown >= UNKNOWN
+        || (look.kind == LEAF && under_crown && at.y > crown) {
+        return hidden();
+    }
+
+    var alpha = look.alpha * clamp(params.motes - f32(index), 0.0, 1.0);
+    alpha *= smoothstep(0.0, 0.15, over) * (1.0 - smoothstep(0.6 * look.rise, look.rise, over));
+    let to_eye = eye - at;
+    let dist = max(length(to_eye), 0.01);
+    alpha *= smoothstep(0.4, 1.2, dist)
+        * (1.0 - smoothstep(0.7 * extent.x, extent.x, length(to_eye.xz)));
+    if kind != MOTE_FIREFLIES {
+        let height = at.y - low.y;
+        alpha *= smoothstep(0.0, 1.5, height) * (1.0 - smoothstep(extent.y - 2.0, extent.y, height));
+    }
+    if kind == MOTE_SAND {
+        // Blown in gusts, low over the ground
+        let gust = sin(0.35 * at.x - 2.1 * time + 1.5 * sin(0.23 * at.z)) * sin(0.17 * at.z + 0.4 * time);
+        alpha *= smoothstep(-0.5, 0.7, gust);
+    }
+    if alpha < 0.002 {
+        return hidden();
+    }
+
+    var radius = mix(look.size.x, look.size.y, r.w);
+    let smallest = 0.5 * MIN_PIXELS * pixel_size(dist);
+    if radius < smallest {
+        alpha *= radius / smallest;
+        radius = smallest;
+    }
+    var light = sky_light();
+    if under_crown && at.y < crown {
+        light *= 0.6;
+    }
+    var color = mote_color(kind, s.x) * light;
+
+    var position: vec3<f32>;
+    if look.streak > 0.0 {
+        let way = normalize(vec3(along.x + wind.z, -speed, along.y + wind.w));
+        let side = normalize(cross(way, to_eye / dist) + vec3(0.0, 1e-5, 0.0));
+        position = at + side * corner.x * radius + way * corner.y * look.streak * 0.5 * mix(0.4, 1.0, s.z);
+    } else {
+        let spin = (s.y - 0.5) * 2.4 * time + phase;
+        var turned = corner;
+        if look.kind == LEAF {
+            // Tumbling, seen flat then by the edge
+            let tumble = cos(1.7 * pace * time + 2.0 * phase);
+            turned.x *= mix(0.25, 1.0, abs(tumble));
+            color *= mix(0.75, 1.2, tumble * 0.5 + 0.5);
+        }
+        turned = vec2(
+            turned.x * cos(spin) - turned.y * sin(spin),
+            turned.x * sin(spin) + turned.y * cos(spin),
+        );
+        let right = view.world_from_view[0].xyz;
+        let up = view.world_from_view[1].xyz;
+        position = at + (right * turned.x + up * turned.y) * radius;
+    }
+    if kind == MOTE_FIREFLIES {
+        // Lit by fits, its own light
+        color = mote_color(kind, s.x);
+        alpha *= smoothstep(-0.1, 0.8, sin(mix(0.9, 1.8, s.y) * time + 3.0 * phase));
+    } else if kind == MOTE_SPORES {
+        // A faint glimmer in the dark of the woods
+        color += mote_color(kind, s.x) * 0.12;
+    }
+    var out: VertexOutput;
+    out.position = clip(position);
+    out.uv = corner;
+    out.world_y = position.y;
+    out.color = vec4(color, alpha);
+    out.kind = look.kind;
+    out.shape = vec4(0.6, 0.0, s.w, 0.0);
+    out.stop = -UNKNOWN;
+    return out;
+}
+
 @vertex
 fn vertex(@builtin(vertex_index) index: u32) -> VertexOutput {
     let rain_vertices = params.rain * 6u;
@@ -508,6 +729,10 @@ fn vertex(@builtin(vertex_index) index: u32) -> VertexOutput {
     }
     let sheet_index = splash_index - splash_vertices;
     let quad = sheet_index / 6u;
+    let segments = params.sheets * SHEET_SEGMENTS;
+    if quad >= segments {
+        return mote(quad - segments, corner_of(sheet_index % 6u));
+    }
     return sheet(quad / SHEET_SEGMENTS, quad % SHEET_SEGMENTS, corner_of(sheet_index % 6u));
 }
 
@@ -638,6 +863,18 @@ fn sheet_cover(world: vec3<f32>, angle: f32, radius: f32, pixel: f32, index: f32
     return (0.45 * cover + veil) * fade * snowless;
 }
 
+// How much of a leaf or a petal covers `uv`: a small pointed blade.
+fn leaf(uv: vec2<f32>) -> f32 {
+    let half_width = 0.62 * (1.0 - uv.y * uv.y);
+    return 1.0 - smoothstep(half_width - 0.12, half_width + 0.02, abs(uv.x));
+}
+
+// How bright a firefly is at `uv`: a bright speck in a faint halo.
+fn glow(uv: vec2<f32>) -> f32 {
+    let dist = length(uv);
+    return (2.5 * exp(-dist * dist * 40.0) + 0.22 * exp(-dist * dist * 5.0)) * (1.0 - smoothstep(0.7, 1.0, dist));
+}
+
 // Whether the world drawn hides the fragment at `position`.
 fn behind_world(position: vec4<f32>) -> bool {
     let world = textureLoad(depth, vec2<i32>(position.xy), 0);
@@ -671,6 +908,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         case SHEET: {
             let world = vec3(in.world_xz.x, in.world_y, in.world_xz.y);
             cover = sheet_cover(world, in.uv.x, in.uv.y, sheet_pixel, in.shape.x);
+        }
+        case LEAF: {
+            cover = leaf(in.uv);
+        }
+        case GLOW: {
+            // A light, added to the frame
+            return vec4(in.color.rgb * in.color.a * glow(in.uv), 0.0);
         }
         default: {
             discard;
