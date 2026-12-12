@@ -70,6 +70,8 @@ pub enum Field {
     Players,
     Ping,
     Protocol,
+    /// How the game reaches the friends of the world, or the friend's world.
+    FriendLink,
 }
 
 /// The bar `n` of the frame time graph, from the left. Spawned only while the overlay is shown
@@ -631,6 +633,9 @@ pub fn setup_hud(
     });
     labelled(&mut commands, &fonts, network, "Protocol", |value| {
         value.spawn(fonts.field(Field::Protocol));
+    });
+    labelled(&mut commands, &fonts, network, "Friends", |value| {
+        value.spawn(fonts.field(Field::FriendLink));
     });
 }
 

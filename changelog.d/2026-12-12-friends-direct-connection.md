@@ -1,0 +1,5 @@
+---
+kind: feature
+area: network
+---
+A friend who joins a world opened to friends now plays straight with its host whenever their two boxes allow it (hole punching), instead of through the hub's relay: a lower ping, and the hub no longer carries the game. The hub only introduces the two games, and only to each other (the host and a friend it let in). The game starts through the relay at once and moves to the direct connection within a few seconds once it works, and back to the relay by itself if the direct connection stops answering. Behind a NAT that lets no direct connection through (many mobile networks, strict NATs), from the browser game, or with a game or a hub of before, the game goes through the relay as before. The game menu (Escape), the debug overlay (F3) and the friends' panel say whether the connection is direct or through the relay, the host's panel for each friend, and a short message tells when it changes; never an address. Not a change of the game's protocol: games and hubs of before keep playing together through the relay.

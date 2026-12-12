@@ -23,12 +23,14 @@ use super::locator::{is_inside, is_shown, Locator as L};
 use super::multi::selected_server;
 use super::seed::GameFolder;
 use crate::constants::{INTERFACE_SETTINGS_PATH, SAVE_PATH};
+use crate::network::friends::FriendBridge;
 use crate::network::{hash_string_to_u64, LocalServerHandle};
 use crate::state::GameState;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::{HudBottom, InventoryCell, InventoryRoot, UIMode};
 use crate::ui::menus::pause::{
-    PauseButton, PauseMenu, SaveState, SaveStateLine, PAUSE_TITLE, SAVING, WORLD_SAVED,
+    FriendLinkLine, PauseButton, PauseMenu, SaveState, SaveStateLine, PAUSE_TITLE, SAVING,
+    WORLD_SAVED,
 };
 use crate::ui::menus::settings::controls::PRESS_A_KEY;
 use crate::ui::menus::settings::SettingsRoot;
@@ -39,6 +41,7 @@ use crate::ui::theme;
 use crate::ui::widgets::dev_pill::DevPill;
 use crate::ui::widgets::friends_button::{FriendsButton, FRIENDS_LABEL};
 use crate::ui::widgets::hints::HintBar;
+use rustcraft_protocol::relay::{bridge::GuestBridge, RelayToken};
 
 /// The pause menu, found by its role and title.
 fn pause_menu() -> L {
@@ -140,6 +143,30 @@ fn the_pause_menu_opens_on_back_to_game_and_escape_returns_to_the_game() {
     // the Escape that closed it does not open it again
     h.frames(2);
     assert_eq!(h.count::<PauseMenu>(), 0);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_game_menu_says_how_a_friend_s_world_is_reached() {
+    let mut h = enter_world(GameFolder::new().with_world("Link"), "Link");
+    // a world without friends says nothing of it
+    h.press(KeyCode::Escape);
+    h.wait_for(&pause_menu(), SCREEN);
+    assert!(!h.is_visible(&L::marker::<FriendLinkLine>()));
+    h.press(KeyCode::Escape);
+    // a friend's bridge that the relay never paired (nothing listens there) goes through the
+    // relay, and the menu says so
+    let bridge = GuestBridge::start("127.0.0.1:9", RelayToken([1; 16])).unwrap();
+    h.world_mut().insert_resource(FriendBridge(bridge));
+    h.press(KeyCode::Escape);
+    h.wait_for(
+        &L::lang("connection.link.relayed").within(pause_menu()),
+        SCREEN,
+    );
+    assert!(h.is_visible(&L::marker::<FriendLinkLine>()));
+    h.frames(3);
+    h.assert_layout_sane();
+    h.snapshot("pause_friend_link");
 }
 
 #[test]

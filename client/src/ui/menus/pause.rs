@@ -346,6 +346,7 @@ pub(crate) struct PauseContext<'w, 's> {
     key_map: Option<Res<'w, KeyMap>>,
     time: Option<Res<'w, ClientTime>>,
     client: Option<Res<'w, RenetClient>>,
+    link: Option<Res<'w, crate::network::friends::FriendLink>>,
     players: Query<'w, 's, &'static Player, With<CurrentPlayerMarker>>,
     assets: Res<'w, AssetServer>,
 }
@@ -417,6 +418,7 @@ pub fn pause_plugin(app: &mut App) {
             show_save_state.after(watch_save_now),
             sync_dev_pill,
             keep_the_focus_in_the_menu,
+            show_friend_link_line.run_if(resource_exists::<crate::network::friends::FriendLink>),
         )
             .after(toggle_pause_menu)
             .run_if(any_with_component::<PauseMenu>),
@@ -551,6 +553,33 @@ pub(crate) fn toggle_pause_menu(
 #[derive(Component)]
 pub struct SaveStateLine;
 
+/// The line of the game menu that says how the game reaches the friends of the world, or the
+/// friend's world: direct or through the relay.
+#[derive(Component)]
+pub struct FriendLinkLine;
+
+/// Keeps [`FriendLinkLine`] in step while the menu shows.
+fn show_friend_link_line(
+    link: Res<crate::network::friends::FriendLink>,
+    mut lines: Query<(&mut Text, &mut Node), With<FriendLinkLine>>,
+) {
+    let line = link.line();
+    for (mut text, mut node) in &mut lines {
+        let shown = line.as_deref().unwrap_or_default();
+        if text.0 != shown {
+            text.0 = shown.to_string();
+        }
+        let display = if line.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
 /// The dot before the state of the save.
 #[derive(Component)]
 struct SaveStateDot;
@@ -648,6 +677,23 @@ pub(crate) fn spawn_pause_menu(commands: &mut Commands, context: &PauseContext) 
             ChildOf(header),
         ));
     }
+    // in a world with friends: how the game reaches them (`show_friend_link_line`)
+    let link = context.link.as_deref().and_then(|link| link.line());
+    commands.spawn((
+        FriendLinkLine,
+        Text::new(link.clone().unwrap_or_default()),
+        small.clone(),
+        TextColor(theme::muted()),
+        Node {
+            display: if link.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            },
+            ..default()
+        },
+        ChildOf(header),
+    ));
     let column = commands
         .spawn((
             Node {

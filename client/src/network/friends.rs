@@ -13,7 +13,8 @@ use bevy::prelude::*;
 use rustcraft_protocol::api::{ErrorCode, HostingGuest, HostingSession};
 #[cfg(not(target_arch = "wasm32"))]
 use rustcraft_protocol::relay::bridge::GuestBridge;
-use rustcraft_protocol::relay::bridge::HostBridge;
+use rustcraft_protocol::relay::bridge::{GuestLinkState, HostBridge};
+use rustcraft_protocol::relay::punch::Route;
 use rustcraft_protocol::relay::{format_code, RelayToken};
 use uuid::Uuid;
 
@@ -75,23 +76,141 @@ pub struct GuestLink {
 /// The bridge of a session joined with a friend's code, while the session lasts. It is only
 /// held: removed with the session, it drops, which stops it.
 #[derive(Resource)]
-pub struct FriendBridge(
-    #[cfg_attr(
-        not(target_arch = "wasm32"),
-        expect(dead_code, reason = "held for its Drop, which stops the bridge")
-    )]
-    pub GuestLink,
-);
+pub struct FriendBridge(pub GuestLink);
 
 impl FriendBridge {
     /// The token the connection frames its packets for the relay with, in a page; the
     /// desktop's bridge frames them.
+    /// How the game's packets go: straight to the friend once punched, through the relay
+    /// otherwise; a page, which cannot punch, always through the relay.
+    pub fn route(&self) -> Route {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.0.route();
+        #[cfg(target_arch = "wasm32")]
+        Route::Relayed
+    }
+
     pub fn relay_token(&self) -> Option<RelayToken> {
         #[cfg(target_arch = "wasm32")]
         return Some(self.0.token);
         #[cfg(not(target_arch = "wasm32"))]
         None
     }
+}
+
+/// How the game reaches the friends of the world it opened, or the friend's world it is in:
+/// what the game menu, the debug overlay and the friends' drawer say, never an address.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub enum FriendLink {
+    /// Not a world with friends.
+    #[default]
+    None,
+    /// In a friend's world.
+    Guest(Route),
+    /// In the player's world, open to friends: each friend in it.
+    Host(Vec<GuestLinkState>),
+}
+
+impl FriendLink {
+    /// The friends reached straight, and through the relay (punching or for good).
+    pub fn counts(&self) -> (usize, usize) {
+        let routes: Vec<Route> = match self {
+            FriendLink::None => Vec::new(),
+            FriendLink::Guest(route) => vec![*route],
+            FriendLink::Host(links) => links.iter().map(|link| link.route).collect(),
+        };
+        let direct = routes.iter().filter(|&&r| r == Route::Direct).count();
+        (direct, routes.len() - direct)
+    }
+
+    /// The line that says it, as "connection: direct (hole punching)": none outside a world
+    /// with friends, or before a friend came in.
+    pub fn line(&self) -> Option<String> {
+        match self.counts() {
+            (0, 0) => None,
+            (_, 0) => Some(tr("connection.link.direct").to_string()),
+            (0, _) => Some(tr("connection.link.relayed").to_string()),
+            (direct, relayed) => Some(trf(
+                "connection.link.mixed",
+                &[
+                    ("direct", &direct.to_string()),
+                    ("relayed", &relayed.to_string()),
+                ],
+            )),
+        }
+    }
+
+    /// The word of one route, for a friend's row: "direct" or "relay".
+    pub fn route_word(route: Route) -> String {
+        match route {
+            Route::Direct => tr("connection.route.direct").to_string(),
+            Route::Punching | Route::Relayed => tr("connection.route.relayed").to_string(),
+        }
+    }
+
+    /// The lang key of the toast that tells a change from `before` to this, if any: once the
+    /// game goes direct, once a punch fails, once a direct path is lost.
+    pub fn toast_since(&self, before: &FriendLink) -> Option<&'static str> {
+        match (before, self) {
+            (FriendLink::Guest(was), FriendLink::Guest(now)) => match (was, now) {
+                (Route::Punching | Route::Relayed, Route::Direct) => {
+                    Some("connection.toast.direct")
+                }
+                (Route::Punching, Route::Relayed) => Some("connection.toast.relayed"),
+                (Route::Direct, Route::Relayed | Route::Punching) => Some("connection.toast.lost"),
+                _ => None,
+            },
+            (FriendLink::Host(was), FriendLink::Host(now)) => {
+                let route_of = |links: &[GuestLinkState], link: &GuestLinkState| {
+                    link.account.and_then(|account| {
+                        links
+                            .iter()
+                            .find(|other| other.account == Some(account))
+                            .map(|other| other.route)
+                    })
+                };
+                // the change of the first friend that changed, by account
+                now.iter()
+                    .find_map(|link| match (route_of(was, link), link.route) {
+                        (Some(Route::Punching), Route::Direct) | (None, Route::Direct) => {
+                            Some("connection.toast.friend_direct")
+                        }
+                        (Some(Route::Punching), Route::Relayed) => {
+                            Some("connection.toast.friend_relayed")
+                        }
+                        (Some(Route::Direct), Route::Relayed) => {
+                            Some("connection.toast.friend_lost")
+                        }
+                        _ => None,
+                    })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Keeps [`FriendLink`] in step with the bridges, and tells the player each change of it in a
+/// short toast.
+fn watch_friend_link(
+    hosting: Res<FriendsHosting>,
+    bridge: Option<Res<FriendBridge>>,
+    mut link: ResMut<FriendLink>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    let now = match (&*hosting, bridge) {
+        (FriendsHosting::Open { bridge, .. }, _) => FriendLink::Host(bridge.links()),
+        (_, Some(bridge)) => FriendLink::Guest(bridge.route()),
+        _ => FriendLink::None,
+    };
+    if *link == now {
+        return;
+    }
+    if let Some(key) = now.toast_since(&link) {
+        info!("Friends' connection: {key}");
+        show_toast(&mut commands, &tr(key), ToastKind::Info, load_font(&assets));
+    }
+    *link = now;
 }
 
 /// What the player is told of a refusal of the hub about friends' worlds.
@@ -277,10 +396,12 @@ fn link_address(bridge: &GuestLink) -> (SocketAddr, String) {
 
 pub fn friends_plugin(app: &mut App) {
     app.init_resource::<FriendsHosting>()
+        .init_resource::<FriendLink>()
         .add_systems(
             Update,
             (
                 watch_friends_hosting.run_if(in_state(GameState::Game)),
+                watch_friend_link,
                 finish_rejoining.run_if(resource_exists::<Rejoining>),
             ),
         )
@@ -404,4 +525,75 @@ fn close_on_leaving(
 /// The session joined with a code is over: its bridge stops.
 fn drop_friend_bridge(mut commands: Commands) {
     commands.remove_resource::<FriendBridge>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(routes: &[(u128, Route)]) -> FriendLink {
+        FriendLink::Host(
+            routes
+                .iter()
+                .map(|&(account, route)| GuestLinkState {
+                    account: Some(Uuid::from_u128(account)),
+                    route,
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_guest_is_told_once_the_game_goes_direct_cannot_or_loses_it() {
+        let guest = FriendLink::Guest;
+        let told = |before: Route, now: Route| guest(now).toast_since(&guest(before));
+        assert_eq!(
+            told(Route::Punching, Route::Direct),
+            Some("connection.toast.direct")
+        );
+        assert_eq!(
+            told(Route::Punching, Route::Relayed),
+            Some("connection.toast.relayed")
+        );
+        assert_eq!(
+            told(Route::Direct, Route::Relayed),
+            Some("connection.toast.lost")
+        );
+        assert_eq!(told(Route::Relayed, Route::Relayed), None);
+        // joining says nothing yet: the punch is under way
+        assert_eq!(guest(Route::Punching).toast_since(&FriendLink::None), None);
+    }
+
+    #[test]
+    fn a_host_is_told_of_each_friend_whose_route_changes() {
+        let before = host(&[(1, Route::Punching), (2, Route::Direct)]);
+        assert_eq!(
+            host(&[(1, Route::Direct), (2, Route::Direct)]).toast_since(&before),
+            Some("connection.toast.friend_direct")
+        );
+        assert_eq!(
+            host(&[(1, Route::Relayed), (2, Route::Direct)]).toast_since(&before),
+            Some("connection.toast.friend_relayed")
+        );
+        assert_eq!(
+            host(&[(1, Route::Punching), (2, Route::Relayed)]).toast_since(&before),
+            Some("connection.toast.friend_lost")
+        );
+        assert_eq!(before.toast_since(&before), None);
+    }
+
+    #[test]
+    fn the_line_says_direct_only_when_every_friend_is() {
+        assert_eq!(FriendLink::None.line(), None);
+        assert_eq!(host(&[]).line(), None, "no friend came in yet");
+        let direct = host(&[(1, Route::Direct)]).line();
+        let relayed = host(&[(1, Route::Punching)]).line();
+        let mixed = host(&[(1, Route::Direct), (2, Route::Relayed)]).line();
+        assert_eq!(direct, FriendLink::Guest(Route::Direct).line());
+        assert_eq!(relayed, FriendLink::Guest(Route::Relayed).line());
+        assert!(direct.is_some() && relayed.is_some() && mixed.is_some());
+        assert_ne!(direct, relayed);
+        assert_ne!(mixed, direct);
+        assert_ne!(mixed, relayed);
+    }
 }

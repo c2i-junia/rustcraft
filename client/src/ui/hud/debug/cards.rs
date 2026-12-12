@@ -410,8 +410,10 @@ pub fn write_network(
     mobs: Query<&Mob>,
     players: Query<(), With<Player>>,
     client: Option<Res<RenetClient>>,
+    link: Option<Res<crate::network::friends::FriendLink>>,
     mut texts: Query<(&Field, &mut Text, &mut TextColor)>,
 ) {
+    let link = link.and_then(|link| link.line());
     let ping = client.map(|client| client.rtt() * 1000.0);
     let mut mob_count = 0;
     let kinds = mobs.iter().map(|mob| {
@@ -434,6 +436,7 @@ pub fn write_network(
                 ping.map_or("N/A".into(), |ms| format!("{ms:.0} ms"))
             }
             Field::Protocol => PROTOCOL_ID.to_string(),
+            Field::FriendLink => link.clone().unwrap_or_else(|| "-".into()),
             _ => continue,
         };
         if text.0 != value {

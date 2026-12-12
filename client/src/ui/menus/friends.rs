@@ -51,7 +51,7 @@ use crate::friends::{Friends, FriendsWatch};
 use crate::i18n::{tr, trf};
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
-use crate::network::friends::FriendsHosting;
+use crate::network::friends::{FriendLink, FriendsHosting};
 use crate::network::leave::Quitting;
 use crate::network::session::SessionOrigin;
 use crate::state::{GameSet, GameState, KeyMap};
@@ -389,6 +389,15 @@ pub struct HostFoot {
     /// The text of that line: the code of the world.
     code: Entity,
     copy: Entity,
+    /// How many friends are reached straight, once some came.
+    link: Entity,
+}
+
+/// The foot of the drawer in a friend's world: whether the game goes straight to the friend
+/// or through the relay. Never an address.
+#[derive(Component)]
+pub struct FriendLinkFoot {
+    line: Entity,
 }
 
 /// The switch that opens the world to friends.
@@ -453,6 +462,7 @@ pub(super) fn plugin(app: &mut App) {
             follow_focus_with_hints::<FriendsHints>,
             row_buttons_take_tab_on_the_selected_card,
             show_hosting,
+            show_friend_link,
         )
             .run_if(any_with_component::<FriendsRoot>),
     )
@@ -764,8 +774,9 @@ fn build_board(
                 .and_modify(|mut node| node.align_self = AlignSelf::FlexStart);
         }
         (FriendsContext::Game, true) => build_host_foot(commands, panel, &font),
-        // on a server, the world is not the player's to open
-        (FriendsContext::Game, false) => {}
+        // on a server, the world is not the player's to open; in a friend's, it says how the
+        // game reaches it
+        (FriendsContext::Game, false) => build_friend_link_foot(commands, panel, &font),
     }
     commands.entity(root).insert(Board {
         tab: Tab::Friends,
@@ -884,18 +895,105 @@ fn build_host_foot(commands: &mut Commands, panel: Entity, font: &Handle<Font>) 
             },
         ),
     ));
+    let link = commands
+        .spawn((
+            text("", theme::font_s(), theme::muted(), font),
+            Node {
+                display: Display::None,
+                ..default()
+            },
+            ChildOf(foot),
+        ))
+        .id();
     commands.entity(foot).insert(HostFoot {
         switch,
         status,
         code,
         copy,
+        link,
     });
+}
+
+/// Builds the foot of the drawer in a friend's world, hidden until the session is one
+/// (`show_friend_link`).
+fn build_friend_link_foot(commands: &mut Commands, panel: Entity, font: &Handle<Font>) {
+    let foot = commands
+        .spawn((
+            Node {
+                display: Display::None,
+                flex_shrink: 0.0,
+                padding: UiRect::all(px(theme::space_m())),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    let line = commands
+        .spawn((
+            text("", theme::font_s(), theme::muted(), font),
+            ChildOf(foot),
+        ))
+        .id();
+    commands.entity(foot).insert(FriendLinkFoot { line });
+}
+
+/// The line of a friend's world: direct or through the relay, as its bridge goes now.
+fn show_friend_link(
+    link: Res<FriendLink>,
+    feet: Query<(Entity, &FriendLinkFoot)>,
+    mut paint: Paint,
+) {
+    let line = match &*link {
+        FriendLink::Guest(_) => link.line(),
+        _ => None,
+    };
+    for (foot, part) in &feet {
+        paint.display(foot, line.is_some());
+        paint.set(part.line, line.as_deref().unwrap_or_default(), None);
+    }
+}
+
+/// The line of the world open to friends once some came in: how each is reached, by name
+/// when the friends' list knows it ("alex: direct · sam: relay"), the whole otherwise.
+fn host_link_line(link: &FriendLink, friends: Option<&Friends>) -> Option<String> {
+    let FriendLink::Host(links) = link else {
+        return None;
+    };
+    let view = friends.and_then(Friends::view);
+    let name_of = |account: Option<Uuid>| {
+        let account = account?;
+        view?
+            .friends
+            .iter()
+            .find(|friend| friend.account == account)
+            .map(|friend| friend.name.clone())
+    };
+    let named: Option<Vec<String>> = links
+        .iter()
+        .map(|state| {
+            name_of(state.account).map(|name| {
+                trf(
+                    "connection.friend",
+                    &[
+                        ("name", &name),
+                        ("route", &FriendLink::route_word(state.route)),
+                    ],
+                )
+            })
+        })
+        .collect();
+    match named {
+        Some(named) if !named.is_empty() => Some(named.join(" · ")),
+        _ => link.line(),
+    }
 }
 
 /// Keeps the foot of a world in step with whether it is open to friends: the switch, and under
 /// it "Inviting..." while it opens, then its code and the button that copies it.
 fn show_hosting(
     hosting: Option<Res<FriendsHosting>>,
+    link: Res<FriendLink>,
+    friends: Option<Res<Friends>>,
     feet: Query<&HostFoot>,
     mut switches: Query<&mut Switch>,
     mut paint: Paint,
@@ -918,6 +1016,9 @@ fn show_hosting(
         };
         paint.display(foot.status, line.is_some());
         paint.set(foot.code, line.as_deref().unwrap_or_default(), None);
+        let link = host_link_line(&link, friends.as_deref());
+        paint.display(foot.link, link.is_some());
+        paint.set(foot.link, link.as_deref().unwrap_or_default(), None);
         let copies = hosting.code().is_some();
         paint.display(foot.copy, copies);
         // a hidden button would still take Tab

@@ -178,6 +178,11 @@ pub fn read_from_relay(token: RelayToken, datagram: &[u8]) -> FromRelay {
             PacketKind::Data => FromRelay::Data(datagram.len() - packet.payload.len()),
             PacketKind::Hello => FromRelay::Hello,
             PacketKind::Close => FromRelay::Close,
+            // a page never says it can punch: no relay pairs it
+            PacketKind::Candidates
+            | PacketKind::Peer
+            | PacketKind::Punch
+            | PacketKind::PunchAck => FromRelay::Other,
         },
         _ => FromRelay::Other,
     }
